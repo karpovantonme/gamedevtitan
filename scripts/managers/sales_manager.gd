@@ -22,7 +22,12 @@ static func compute_revenue(project: Project, rating: int) -> float:
 	var audience: float = _audience(project.console_id)
 	var rating_factor: float = pow(clampf(float(rating) / 100.0, 0.0, 1.0), RATING_EXPONENT)
 	var genre_bias_mult: float = _console_genre_bias(project.console_id, project.genre_id)
-	return audience * rating_factor * PRICE_PER_COPY * genre_bias_mult
+	var base_revenue: float = audience * rating_factor * PRICE_PER_COPY * genre_bias_mult
+	# Хайп подталкивает стартовые продажи (рубеж 3, F).
+	var hype_mult: float = 1.0 + (GameState.hype / 100.0) * HypeManager.HYPE_SALES_FACTOR
+	# Фанбаза — лояльные покупатели, доход поверх рейтингов (рубеж 3, H).
+	var fanbase_revenue: float = FanbaseManager.revenue_from_fanbase()
+	return base_revenue * hype_mult + fanbase_revenue
 
 
 # Раскладка для UI/headless: видно, из чего получился доход.
@@ -32,12 +37,19 @@ static func breakdown(project: Project, rating: int) -> Dictionary:
 	var audience: float = _audience(project.console_id)
 	var rating_factor: float = pow(clampf(float(rating) / 100.0, 0.0, 1.0), RATING_EXPONENT)
 	var genre_bias_mult: float = _console_genre_bias(project.console_id, project.genre_id)
-	var revenue: float = audience * rating_factor * PRICE_PER_COPY * genre_bias_mult
+	var base_revenue: float = audience * rating_factor * PRICE_PER_COPY * genre_bias_mult
+	var hype_mult: float = 1.0 + (GameState.hype / 100.0) * HypeManager.HYPE_SALES_FACTOR
+	var fanbase_revenue: float = FanbaseManager.revenue_from_fanbase()
 	return {
 		"audience": audience,
 		"rating_factor": rating_factor,
 		"genre_bias_mult": genre_bias_mult,
-		"revenue": revenue,
+		"base_revenue": base_revenue,
+		"hype_mult": hype_mult,
+		"hype": GameState.hype,
+		"fanbase_revenue": fanbase_revenue,
+		"fanbase": GameState.fanbase,
+		"revenue": base_revenue * hype_mult + fanbase_revenue,
 		"weeks_in_dev": project.weeks_in_dev(TimeManager.current_week),
 	}
 

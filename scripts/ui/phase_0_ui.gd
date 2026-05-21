@@ -44,6 +44,8 @@ var _training_list: VBoxContainer
 var _events_panel: VBoxContainer
 var _events_list: VBoxContainer
 var _relationships_label: Label
+var _marketing_button: Button
+var _marketing_status_label: Label
 
 
 func _ready() -> void:
@@ -63,6 +65,9 @@ func _ready() -> void:
 	GameState.life_event_pending.connect(_on_life_event_pending)
 	GameState.life_event_resolved.connect(_on_life_event_resolved)
 	GameState.employee_left.connect(_on_employee_left)
+	GameState.reputation_changed.connect(_on_reputation_changed)
+	GameState.hype_changed.connect(_on_hype_changed)
+	GameState.fanbase_changed.connect(_on_fanbase_changed)
 	TimeManager.tick.connect(_on_week_tick)
 
 	_start_button.pressed.connect(_on_start_pressed)
@@ -197,6 +202,18 @@ func _build_upgrades_panel(panel: VBoxContainer) -> void:
 	_tech_button.text = "Прокачать tech_level (+%.2f)" % UpgradesManager.TECH_LEVEL_STEP
 	_tech_button.pressed.connect(_on_tech_upgrade_pressed)
 	tech_row.add_child(_tech_button)
+
+	# Маркетинговая кампания (рубеж 3): доступна только во время активного проекта.
+	var mk_row := HBoxContainer.new()
+	panel.add_child(mk_row)
+	_marketing_status_label = Label.new()
+	_marketing_status_label.text = ""
+	_marketing_status_label.custom_minimum_size = Vector2(360, 0)
+	mk_row.add_child(_marketing_status_label)
+	_marketing_button = Button.new()
+	_marketing_button.text = "Маркетинг (+%.0f хайпа за %.0f$)" % [HypeManager.MARKETING_HYPE_BOOST, HypeManager.MARKETING_COST]
+	_marketing_button.pressed.connect(_on_marketing_pressed)
+	mk_row.add_child(_marketing_button)
 
 	# Разблокировки
 	var unlocks_title := Label.new()
@@ -362,27 +379,37 @@ func _on_release_pressed() -> void:
 	if not ReleaseManager.can_release(project):
 		return
 	var rating_breakdown: Dictionary = PressRating.breakdown(project)
+	# Захватим hype до релиза для отчёта (release сбросит его в 0).
+	var hype_at_release: float = GameState.hype
+	var predicted_at_release: int = HypeManager.predicted_rating(project)
 	var released: ReleasedGame = ReleaseManager.release(project)
 	if released == null:
 		_log("Релиз провалился")
 		return
 	var sales: Dictionary = SalesManager.breakdown(project, released.rating)
-	_log("Релиз «%s» (%s/%s/%s): rating=%d (raw_q=%.1f, тема×%.2f, консоль×%.2f, power×%.2f)" % [
+	_log("Релиз «%s» (%s/%s/%s): rating=%d (baseline=%.1f)" % [
 		released.title,
 		ContentLoader.get_genre(released.genre_id).get("name", released.genre_id),
 		ContentLoader.get_theme(released.theme_id).get("name", released.theme_id),
 		ContentLoader.get_console(released.console_id).get("name", released.console_id),
 		released.rating,
-		rating_breakdown.get("raw_quality", 0.0),
-		rating_breakdown.get("theme_genre_mult", 1.0),
-		rating_breakdown.get("console_genre_mult", 1.0),
-		rating_breakdown.get("power_mult", 1.0),
+		rating_breakdown.get("baseline", 0.0),
 	])
-	_log("Доход: %.0f$ (audience=%.0f × rating_f=%.2f × bias=%.2f). %d недель в разработке." % [
+	for c in rating_breakdown.get("critics", []):
+		_log("  %s: %d (genre_bias=%.2f, mood=%.0f, severity=%.2f)" % [
+			c.get("name", "?"), int(c.get("score", 0)),
+			float(c.get("genre_bias", 1.0)), float(c.get("mood", 50.0)), float(c.get("severity", 1.0))
+		])
+	var hype_gap: float = hype_at_release - float(released.rating)
+	if hype_gap > float(HypeManager.BUBBLE_DELTA):
+		_log("⚠ ХАЙП-ПУЗЫРЬ: хайп %.0f обогнал rating %d на %.0f → удар по репутации и фанбазе" % [
+			hype_at_release, released.rating, hype_gap,
+		])
+	_log("Доход: %.0f$ (база=%.0f × хайп×%.2f + фанбаза=%.0f). %d недель в разработке." % [
 		sales.get("revenue", 0.0),
-		sales.get("audience", 0.0),
-		sales.get("rating_factor", 0.0),
-		sales.get("genre_bias_mult", 1.0),
+		sales.get("base_revenue", 0.0),
+		sales.get("hype_mult", 1.0),
+		sales.get("fanbase_revenue", 0.0),
 		sales.get("weeks_in_dev", 0),
 	])
 	_show_setup_panel()
@@ -517,6 +544,20 @@ func _on_employee_left(employee: Employee, reason: String) -> void:
 	_log("Уход: %s (%s)" % [employee.employee_name, reason])
 
 
+func _on_reputation_changed(value: float, delta: float, reason: String) -> void:
+	if absf(delta) >= 1.0:
+		_log("Репутация: %+.0f (%s) → %.0f" % [delta, reason, value])
+
+
+func _on_hype_changed(_value: float, _delta: float, _reason: String) -> void:
+	_update_status()  # маркер пузыря может появиться/исчезнуть
+
+
+func _on_fanbase_changed(value: float, delta: float, reason: String) -> void:
+	if absf(delta) >= 1.0:
+		_log("Фанбаза: %+.0f (%s) → %.0f" % [delta, reason, value])
+
+
 func _resolved_summary(event: Dictionary, choice_key: String) -> String:
 	for opt in event.get("options", []):
 		if String(opt.get("key", "")) == choice_key:
@@ -570,6 +611,16 @@ func _on_tech_upgrade_pressed() -> void:
 		_log("Не удалось прокачать tech_level (нет денег или упёрлись в потолок эпохи)")
 
 
+func _on_marketing_pressed() -> void:
+	# Прозрачность: если уже в риске пузыря — варнинг до покупки.
+	if GameState.has_active_project():
+		var risk: String = HypeManager.risk_level(GameState.current_project)
+		if risk == "warning" or risk == "bubble":
+			_log("⚠ Хайп уже в зоне %s. Покупка маркетинга усугубит риск пузыря." % risk)
+	if not HypeManager.buy_marketing():
+		_log("Не удалось купить маркетинг (нет денег, хайп на потолке или нет активного проекта)")
+
+
 func _on_unlock_pressed(unlock_id: String) -> void:
 	if not UpgradesManager.buy_unlock(unlock_id):
 		_log("Не удалось купить разблокировку %s" % unlock_id)
@@ -587,6 +638,20 @@ func _rebuild_upgrades() -> void:
 		GameState.tech_level, UpgradesManager.tech_level_cap(), UpgradesManager.TECH_LEVEL_COST,
 	]
 	_tech_button.disabled = not UpgradesManager.can_upgrade_tech()
+
+	# Маркетинг — показываем риск пузыря для прозрачности (уточнение PO к рубежу 3).
+	if _marketing_button != null:
+		_marketing_button.disabled = not HypeManager.can_buy_marketing()
+		if GameState.has_active_project():
+			var predicted: int = HypeManager.predicted_rating(GameState.current_project)
+			var risk: String = HypeManager.risk_level(GameState.current_project)
+			var risk_label: String = ""
+			match risk:
+				"warning": risk_label = " ⚠ хайп приближается к зоне риска"
+				"bubble": risk_label = " ⚠⚠ ПУЗЫРЬ ВЕРОЯТЕН"
+			_marketing_status_label.text = "Хайп: %.0f / прогноз рейтинга: %d%s" % [GameState.hype, predicted, risk_label]
+		else:
+			_marketing_status_label.text = "Маркетинг — только во время активного проекта."
 
 	for child in _unlocks_list.get_children():
 		child.queue_free()
@@ -651,7 +716,12 @@ func _refresh_relationships_label() -> void:
 
 func _update_status() -> void:
 	var era: Dictionary = EraManager.current_era()
-	_status_label.text = "Студия: %s | Деньги: %.0f$ | %d г. (%s) | Неделя: %d | Команда: %d | Релизов: %d" % [
+	var hype_marker: String = ""
+	if GameState.has_active_project():
+		match HypeManager.risk_level(GameState.current_project):
+			"bubble": hype_marker = " ⚠ПУЗЫРЬ"
+			"warning": hype_marker = " ⚠риск"
+	_status_label.text = "Студия: %s | %.0f$ | %d г. (%s) | Неделя: %d | Команда: %d | Релизов: %d | Реп: %.0f | Хайп: %.0f%s | Фанбаза: %.0f" % [
 		GameState.studio_name,
 		GameState.money,
 		TimeManager.get_year(),
@@ -659,6 +729,10 @@ func _update_status() -> void:
 		TimeManager.current_week,
 		GameState.team.size(),
 		GameState.released_games.size(),
+		GameState.reputation,
+		GameState.hype,
+		hype_marker,
+		GameState.fanbase,
 	]
 
 

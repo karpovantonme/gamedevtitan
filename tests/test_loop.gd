@@ -42,6 +42,7 @@ func _run() -> void:
 	_cover_life_events()
 	_cover_release_human_effects()
 	_cover_departure_shock()
+	_cover_reception_layer()
 
 	# 3 цикла — каждый в своей эпохе, чтобы покрыть весь путь временной линии.
 	# Между циклами двигаем время до старта нужной эпохи: payroll списывается,
@@ -516,6 +517,102 @@ func _cover_departure_shock() -> void:
 		_assert(lost >= GameState.DEPARTURE_TEAM_MORALE_PENALTY - 0.0001,
 			"после ухода мораль %s должна упасть на %.1f, факт %.2f" % [emp.employee_name, GameState.DEPARTURE_TEAM_MORALE_PENALTY, lost])
 
+	GameState.current_project = null
+
+
+# Рубеж 3: репутация, критики, хайп (с прозрачностью пузыря), фанбаза.
+func _cover_reception_layer() -> void:
+	# Сброс — потому что предыдущие тесты могли подрасти.
+	# Для теста рубежа 3 нам важна именно дельта.
+
+	# --- 1) Репутация: дельты по рейтингу ---
+	GameState.reputation = 50.0
+	var rep_before: float = GameState.reputation
+	ReputationManager.apply_release_effect(85, false)
+	_assert(is_equal_approx(GameState.reputation - rep_before, ReputationManager.RELEASE_GREAT_DELTA),
+		"rating=85 должен дать +%.0f репутации, факт %.2f" % [ReputationManager.RELEASE_GREAT_DELTA, GameState.reputation - rep_before])
+	rep_before = GameState.reputation
+	ReputationManager.apply_release_effect(30, false)
+	_assert(is_equal_approx(GameState.reputation - rep_before, ReputationManager.RELEASE_FAIL_DELTA),
+		"rating=30 должен дать %.0f репутации" % ReputationManager.RELEASE_FAIL_DELTA)
+	rep_before = GameState.reputation
+	ReputationManager.apply_release_effect(60, true)  # средний rating + пузырь
+	_assert(is_equal_approx(GameState.reputation - rep_before, ReputationManager.BUBBLE_EXTRA_DELTA),
+		"средний rating + пузырь = только %.0f от пузыря" % ReputationManager.BUBBLE_EXTRA_DELTA)
+
+	# --- 2) Критики: 4 шт., final_score возвращает clamp(0..100) ---
+	CriticsManager.ensure_generated()
+	_assert(GameState.critics.size() == CriticsManager.CRITICS_COUNT, "должно быть %d критиков" % CriticsManager.CRITICS_COUNT)
+	for c in GameState.critics:
+		_assert(float(c.get("severity", 0.0)) >= CriticsManager.SEVERITY_MIN, "severity не ниже минимума")
+		_assert(float(c.get("severity", 0.0)) <= CriticsManager.SEVERITY_MAX, "severity не выше максимума")
+		_assert(c.get("genre_bias", {}).size() >= 8, "у критика есть genre_bias на все жанры")
+	# evaluate должен вернуть оценки 4 критиков
+	var demo_project := Project.new("critics-test", "rpg", "fantasy", "home_pc", TimeManager.current_week, {"design": 0.4, "code": 0.3, "art": 0.2, "sound": 0.1})
+	for stage in Project.STAGES:
+		demo_project.quality[stage] = 200.0
+	var evals: Array = CriticsManager.evaluate(demo_project)
+	_assert(evals.size() == CriticsManager.CRITICS_COUNT, "evaluate возвращает оценку каждого критика")
+	for e in evals:
+		_assert(int(e.get("score", -1)) >= 0 and int(e.get("score", -1)) <= 100, "оценка критика в [0..100]")
+
+	# --- 3) Хайп: пассивный рост; маркетинг; пузырь по hype > rating + delta ---
+	GameState.reputation = 50.0  # фактор накопления = 1.0/нед
+	GameState.hype = 0.0
+	GameState.set_current_project(demo_project)
+	HypeManager.weekly_accumulate()
+	_assert(GameState.hype >= 1.0 - 0.0001, "после 1 тика хайп должен вырасти ≈ +1 при репутации 50")
+
+	# predicted_rating не должен ломаться даже на проекте с нулевым прогрессом
+	var demo_zero := Project.new("hype-test-zero", "rpg", "fantasy", "home_pc", TimeManager.current_week, {"design": 0.4, "code": 0.3, "art": 0.2, "sound": 0.1})
+	_assert(HypeManager.predicted_rating(demo_zero) >= 0, "predicted_rating не должен крашиться на пустом проекте")
+
+	# Маркетинг — стоит денег, добавляет 20 хайпа
+	var money_before: float = GameState.money
+	var hype_before_mk: float = GameState.hype
+	_assert(HypeManager.can_buy_marketing(), "маркетинг доступен при активном проекте и достаточных деньгах")
+	_assert(HypeManager.buy_marketing(), "buy_marketing должен сработать")
+	_assert(is_equal_approx(GameState.money, money_before - HypeManager.MARKETING_COST), "маркетинг списывает %.0f$" % HypeManager.MARKETING_COST)
+	_assert(is_equal_approx(GameState.hype, hype_before_mk + HypeManager.MARKETING_HYPE_BOOST),
+		"маркетинг даёт +%.0f хайпа" % HypeManager.MARKETING_HYPE_BOOST)
+
+	# Пузырь: hype > rating + 30 — да, иначе — нет
+	GameState.hype = 90.0
+	_assert(HypeManager.evaluate_bubble(50), "hype=90 vs rating=50 (gap=40) — должен быть пузырь")
+	GameState.hype = 70.0
+	_assert(not HypeManager.evaluate_bubble(50), "hype=70 vs rating=50 (gap=20) — не пузырь")
+
+	# risk_level: при достаточном gap = warning, при > 30 = bubble
+	GameState.hype = 50.0
+	# создадим проект с predicted ~10 (мало quality)
+	var low_q := Project.new("risk-test", "rpg", "fantasy", "home_pc", TimeManager.current_week, {"design": 0.4, "code": 0.3, "art": 0.2, "sound": 0.1})
+	for stage in Project.STAGES:
+		low_q.progress[stage] = 0.5
+		low_q.quality[stage] = 5.0  # очень мало
+	var risk: String = HypeManager.risk_level(low_q)
+	_assert(risk == "bubble" or risk == "warning", "при низком прогнозе и среднем хайпе риск должен быть warning/bubble, факт %s" % risk)
+
+	# Сброс хайпа после релиза
+	HypeManager.reset_after_release()
+	_assert(GameState.hype == 0.0, "после reset_after_release хайп должен быть 0")
+
+	# --- 4) Фанбаза: рост при успехе, падение при провале и пузыре, доход ---
+	GameState.fanbase = 0.0
+	var fan_project := Project.new("fan-test", "rpg", "fantasy", "home_pc", TimeManager.current_week, {})
+	FanbaseManager.apply_release_effect(fan_project, 90, false)  # успех
+	_assert(GameState.fanbase > 0.0, "после успеха фанбаза должна вырасти")
+	var fan_after_success: float = GameState.fanbase
+	FanbaseManager.apply_release_effect(fan_project, 30, false)  # провал
+	_assert(GameState.fanbase < fan_after_success, "после провала фанбаза должна упасть")
+	var fan_before_bubble: float = GameState.fanbase
+	FanbaseManager.apply_release_effect(fan_project, 60, true)  # средний rating + пузырь
+	_assert(GameState.fanbase < fan_before_bubble, "после пузыря фанбаза должна упасть")
+	# Доход от фанбазы
+	GameState.fanbase = 100.0
+	_assert(is_equal_approx(FanbaseManager.revenue_from_fanbase(), 100.0 * FanbaseManager.FAN_PRICE),
+		"доход от фанбазы = fanbase × %.1f" % FanbaseManager.FAN_PRICE)
+
+	# Прибраться — current_project, чтобы не мешать дальше
 	GameState.current_project = null
 
 

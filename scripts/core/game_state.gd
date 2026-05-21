@@ -19,6 +19,9 @@ signal relationship_changed(id_a: String, id_b: String, delta: float, reason: St
 signal life_event_pending(event: Dictionary)
 signal life_event_resolved(event: Dictionary, choice_key: String)
 signal employee_left(employee: Employee, reason: String)
+signal reputation_changed(new_value: float, delta: float, reason: String)
+signal hype_changed(new_value: float, delta: float, reason: String)
+signal fanbase_changed(new_value: float, delta: float, reason: String)
 
 const STARTING_MONEY: float = 50000.0
 const STARTING_TECH_LEVEL: float = 1.0
@@ -35,6 +38,10 @@ var event_log: Array = []           # хроника событий рубежа
 var pending_events: Array = []      # жизненные события, ожидающие решения игрока
 var events_rng: RandomNumberGenerator = RandomNumberGenerator.new()
 var _events_counter: int = 0        # монотонный id событий
+var reputation: float = ReputationManager.STARTING_REPUTATION  # 0..100, «вес имени»
+var hype: float = 0.0               # 0..100, копится перед релизом, сбрасывается после
+var fanbase: float = 0.0            # лояльные покупатели (целое в сути, float для точности)
+var critics: Array = []             # 4 «обезличенных» критика (CriticsManager создаёт)
 
 
 func _ready() -> void:
@@ -58,9 +65,16 @@ func reset() -> void:
 	pending_events.clear()
 	_events_counter = 0
 	events_rng.seed = 0  # детерминизм; sweep/sim перетирают своим seed-ом отдельно
+	reputation = ReputationManager.STARTING_REPUTATION
+	hype = 0.0
+	fanbase = 0.0
+	critics.clear()
 	money_changed.emit(money)
 	team_changed.emit()
 	tech_level_changed.emit(tech_level)
+	reputation_changed.emit(reputation, 0.0, "reset")
+	hype_changed.emit(hype, 0.0, "reset")
+	fanbase_changed.emit(fanbase, 0.0, "reset")
 
 
 func add_money(amount: float) -> void:
@@ -154,7 +168,11 @@ func _on_week_tick(week: int) -> void:
 	_weekly_morale_pass()
 	if has_active_project() and not current_project.is_finished():
 		DevelopmentSim.tick_project(current_project, team)
+		HypeManager.weekly_accumulate()
 		project_progressed.emit(current_project)
+	# Ежегодные «социальные» события — drift mood критиков.
+	if week % TimeManager.WEEKS_PER_YEAR == 0 and week > 0:
+		CriticsManager.annual_mood_drift()
 
 
 # Еженедельный «слой людей»:

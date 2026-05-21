@@ -31,6 +31,7 @@ static func release(project: Project) -> ReleasedGame:
 		push_error("ReleaseManager.release: project не готов к релизу")
 		return null
 	var rating: int = PressRating.score(project)
+	var was_bubble: bool = HypeManager.evaluate_bubble(rating)
 	var revenue: float = SalesManager.compute_revenue(project, rating)
 	var week: int = TimeManager.current_week
 	project.is_released = true
@@ -47,9 +48,31 @@ static func release(project: Project) -> ReleasedGame:
 	GameState.record_release(released)
 	GameState.add_money(revenue)
 	_apply_human_layer_effects(rating)
+	_apply_reception_effects(project, rating, was_bubble)
 	# Текущий проект «закрывается» — игрок может начать новый.
 	GameState.current_project = null
 	return released
+
+
+# Эффекты релиза на слой репутации и приёма (рубеж 3):
+#  - репутация — по дельтам для рейтинга, плюс штраф за пузырь;
+#  - фанбаза — рост при успехе, потеря при провале и пузыре;
+#  - критики — эхо в mood (для жанра-фаворита критика);
+#  - хайп — сбрасывается в 0 после релиза.
+static func _apply_reception_effects(project: Project, rating: int, was_bubble: bool) -> void:
+	ReputationManager.apply_release_effect(rating, was_bubble)
+	FanbaseManager.apply_release_effect(project, rating, was_bubble)
+	CriticsManager.apply_release_echo(project, rating)
+	if was_bubble:
+		GameState.event_log.append({
+			"week": TimeManager.current_week,
+			"type": "hype_bubble",
+			"project_title": project.title,
+			"hype_at_release": GameState.hype,
+			"actual_rating": rating,
+			"reason": "хайп %.0f обогнал рейтинг %d более чем на %d" % [GameState.hype, rating, HypeManager.BUBBLE_DELTA],
+		})
+	HypeManager.reset_after_release()
 
 
 # Эффект релиза на слой людей (рубеж 2):

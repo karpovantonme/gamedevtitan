@@ -14,8 +14,8 @@ extends RefCounted
 #   score             = normalized * theme_genre_mult * console_genre_mult * power_mult
 #   rating            = clamp(round(score), 0, 100)
 #
-# Фаза 0: без критиков, репутации, трендов — это Фаза 1+.
-# Блок 4 рубежа 1 — балансировка чисел через headless-прогоны.
+# Без критиков, репутации, трендов — они вне рубежей 1-2 Фазы 1 (следующие рубежи).
+# Числа балансируются через headless-прогоны.
 
 const POWER_BASE: float = 0.85
 const POWER_SCALE: float = 0.15

@@ -12,6 +12,16 @@
       "genre_bias": { "strategy": 1.15, "rpg": 1.1, "simulation": 1.1 }
     },
     {
+      "id": "pc_8bit",
+      "name": "8-битный ПК",
+      "audience": 400,
+      "power": 1.0,
+      "era_id": "era_8bit",
+      "release_year": 1984,
+      "obsolete_year": 1991,
+      "genre_bias": { "strategy": 1.15, "rpg": 1.15, "simulation": 1.15, "puzzle": 1.05 }
+    },
+    {
       "id": "arcade_box",
       "name": "Аркадный автомат",
       "audience": 250,

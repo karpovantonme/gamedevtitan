@@ -66,8 +66,7 @@ static func can_upgrade_tech() -> bool:
 static func upgrade_tech() -> bool:
 	if not can_upgrade_tech():
 		return false
-	if not GameState.spend_money(TECH_LEVEL_COST):
-		return false
+	GameState.spend_money(TECH_LEVEL_COST)
 	GameState.tech_level += TECH_LEVEL_STEP
 	GameState.tech_level_changed.emit(GameState.tech_level)
 	return true
@@ -105,8 +104,7 @@ static func buy_unlock(unlock_id: String) -> bool:
 	if not can_buy_unlock(unlock_id):
 		return false
 	var spec: Dictionary = get_unlock(unlock_id)
-	if not GameState.spend_money(float(spec.get("cost", 0.0))):
-		return false
+	GameState.spend_money(float(spec.get("cost", 0.0)))
 	GameState.unlocks[unlock_id] = true
 	GameState.unlock_acquired.emit(unlock_id)
 	return true
@@ -141,8 +139,9 @@ static func train(employee_id: String, stage: String) -> bool:
 	if not can_train(employee_id, stage):
 		return false
 	var emp: Employee = GameState.find_employee(employee_id)
-	if emp == null or not GameState.spend_money(TRAIN_COST):
+	if emp == null:
 		return false
+	GameState.spend_money(TRAIN_COST)
 	var current: float = emp.skill_for(stage)
 	emp.skills[stage] = min(TRAIN_SKILL_CAP, current + TRAIN_SKILL_STEP)
 	GameState.team_changed.emit()

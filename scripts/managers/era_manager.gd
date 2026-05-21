@@ -10,16 +10,17 @@ extends RefCounted
 
 
 static func era_at_year(year: int) -> Dictionary:
-	var last_era: Dictionary = {}
-	var first_era: Dictionary = {}
+	# Граничные эпохи берём по реальным датам, не по порядку ключей словаря —
+	# чтобы перестановки в eras.json не ломали логику.
+	var first_era: Dictionary = {}    # минимальный start_year
+	var last_era: Dictionary = {}     # максимальный end_year
 	for era_id in ContentLoader.era_ids():
 		var era: Dictionary = ContentLoader.get_era(era_id)
-		if first_era.is_empty():
-			first_era = era
 		if int(era.get("start_year", 0)) <= year and year <= int(era.get("end_year", 0)):
 			return era
-		# Запомнить эпоху с наибольшим end_year — она «последняя».
-		if int(era.get("end_year", 0)) > int(last_era.get("end_year", 0)):
+		if first_era.is_empty() or int(era.get("start_year", 0)) < int(first_era.get("start_year", 0)):
+			first_era = era
+		if last_era.is_empty() or int(era.get("end_year", 0)) > int(last_era.get("end_year", 0)):
 			last_era = era
 	if year < int(first_era.get("start_year", 0)):
 		return first_era

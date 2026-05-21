@@ -29,8 +29,9 @@ var unlocks: Dictionary = {}  # unlock_id -> bool
 
 func _ready() -> void:
 	reset()
-	# Подписка на сигнал TimeManager делается после _ready autoload-ов:
-	# к этому моменту TimeManager._ready уже выполнен.
+	# Подписку на TimeManager.tick можно ставить здесь сразу: signal — поле
+	# класса, оно существует с момента инстанцирования autoload-а. Порядок
+	# вызовов _ready между autoload-ами для этого неважен.
 	TimeManager.tick.connect(_on_week_tick)
 
 
@@ -52,12 +53,13 @@ func add_money(amount: float) -> void:
 	money_changed.emit(money)
 
 
-func spend_money(amount: float) -> bool:
-	# В Фазе 1 рубеж 1 «банкротства» нет: деньги могут уходить в минус.
-	# Это сознательно — экономика балансится отдельным блоком.
+func spend_money(amount: float) -> void:
+	# Банкротства пока нет — деньги могут уходить в минус. Когда добавим
+	# банкротство (следующие рубежи), здесь появится проверка и решение
+	# (отказ + сигнал, или фолбэк). Возвращаемого значения нет — нечего
+	# проверять; вызовы списывают деньги безусловно.
 	money -= amount
 	money_changed.emit(money)
-	return true
 
 
 func add_employee(employee: Employee) -> void:

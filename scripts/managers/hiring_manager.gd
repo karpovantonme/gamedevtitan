@@ -6,7 +6,7 @@ extends RefCounted
 # Стоимость найма = HIRE_COST_WEEKS × недельная ЗП кандидата («подъёмные»).
 # Это и есть замыкание цикла: после релиза игрок может потратить доход на найм.
 #
-# Фаза 0: пул кандидатов фиксирован — для воспроизводимости headless-тестов.
+# Пул кандидатов фиксирован — для воспроизводимости headless-тестов.
 # Процедурная генерация и Фаза 1+.
 
 const HIRE_COST_WEEKS: int = 4
@@ -101,8 +101,7 @@ static func hire(candidate_id: String) -> Employee:
 		return null
 	if not can_hire(candidate):
 		return null
-	if not GameState.spend_money(hire_cost(candidate)):
-		return null
+	GameState.spend_money(hire_cost(candidate))
 	var employee := Employee.new(
 		String(candidate.get("id", "")),
 		String(candidate.get("name", "Без имени")),

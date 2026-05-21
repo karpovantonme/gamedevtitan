@@ -1,9 +1,10 @@
 extends Node
 
 # Entry point. Маршрутизирует запуск по аргументам командной строки.
-#   (без аргументов)            — UI-режим (Фаза 0: заглушки).
+#   (без аргументов)            — UI-режим (Фаза 1 рубеж 2 в работе: заглушки + панели).
 #   -- --test                   — smoke-тест полного цикла (tests/test_loop.gd).
-#   -- --sim                    — демо-прогон цикла с логами (sim/headless_run.gd).
+#   -- --sim                    — реалистичный прогон одной партии (sim/headless_run.gd).
+#   -- --sweep                  — прогон балансной матрицы по seed'ам (sim/balance_sweep.gd).
 # Двойное тире — стандартный разделитель Godot: всё после `--` идёт в user args.
 
 
@@ -14,6 +15,9 @@ func _ready() -> void:
 		return
 	if "--sim" in user_args:
 		_run_node("res://sim/headless_run.gd")
+		return
+	if "--sweep" in user_args:
+		_run_node("res://sim/balance_sweep.gd")
 		return
 	_start_ui()
 
@@ -30,7 +34,7 @@ func _run_node(script_path: String) -> void:
 
 
 func _start_ui() -> void:
-	print("GameDevTitan — Фаза 0 — boot OK")
+	print("GameDevTitan — Фаза 1 — boot OK")
 	var ui_scene: PackedScene = load("res://scenes/ui/phase_0_ui.tscn")
 	if ui_scene == null:
 		print("UI-сцена не найдена. Используется консольный режим.")

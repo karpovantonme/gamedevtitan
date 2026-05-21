@@ -13,7 +13,8 @@ var revenue: float     # доход с релиза
 var week_released: int
 var franchise_id: String = ""        # пустая строка = франшиза ещё не создана/не привязана
 var sequel_number: int = 0           # 1 = первая часть серии, 2 = II, и т.д.
-var remaster_released: bool = false  # исходная игра уже пережила ремастер/re-release (блок 3)
+var remaster_released: bool = false  # исходная игра пережила ремастер/re-release (постоянный)
+var retro_cooldown_until_week: int = 0  # «Пропустить волну» ставит кулдаун, чтобы не долбило каждый год
 
 
 func _init(p_title: String, p_genre: String, p_theme: String, p_console: String, p_rating: int, p_revenue: float, p_week: int) -> void:

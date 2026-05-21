@@ -35,6 +35,11 @@ const REPUTATION_RERELEASE: float = 2.0
 const FANBASE_REMASTER_GAIN: float = 100.0  # ностальгия возвращает старых фанов
 const FANBASE_RERELEASE_GAIN: float = 40.0
 
+# По решению PO (ревью рубежа 4): «Пропустить волну» — это кулдаун, не вечный
+# флаг. Тот же релиз может пережить ретро-волну позже (реалистично), но не
+# спамит каждый год.
+const IGNORE_COOLDOWN_YEARS: int = 9
+
 const RNG_OFFSET: int = 0xBA5EBA11
 
 
@@ -81,11 +86,13 @@ static func apply_choice(ev: Dictionary, choice_key: String) -> void:
 			rg.remaster_released = true
 			_log_event(rg, "rerelease", revenue)
 		"ignore", _:
+			rg.retro_cooldown_until_week = TimeManager.current_week + IGNORE_COOLDOWN_YEARS * TimeManager.WEEKS_PER_YEAR
 			GameState.event_log.append({
 				"week": TimeManager.current_week,
 				"type": "retro_ignored",
 				"title": rg.title,
 				"released_index": released_index,
+				"cooldown_until_week": rg.retro_cooldown_until_week,
 			})
 
 
@@ -93,6 +100,8 @@ static func apply_choice(ev: Dictionary, choice_key: String) -> void:
 
 static func _eligible(rg: ReleasedGame, current_year: int) -> bool:
 	if rg.remaster_released:
+		return false
+	if rg.retro_cooldown_until_week > TimeManager.current_week:
 		return false
 	if rg.rating < MIN_RATING_FOR_BOOM:
 		return false

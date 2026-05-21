@@ -15,6 +15,7 @@ var title: String
 var genre_id: String
 var theme_id: String
 var console_id: String
+var parent_franchise_id: String = ""  # рубеж 4: пусто = новый IP, иначе сиквел
 
 var focus_weights: Dictionary = {}  # stage -> 0.0..1.0, сумма = 1.0
 var progress: Dictionary = {}       # stage -> 0.0..1.0
@@ -25,16 +26,21 @@ var week_started: int = 0
 var week_released: int = 0
 
 
-func _init(p_title: String, p_genre: String, p_theme: String, p_console: String, p_week_started: int = 0, p_focus: Dictionary = {}) -> void:
+func _init(p_title: String, p_genre: String, p_theme: String, p_console: String, p_week_started: int = 0, p_focus: Dictionary = {}, p_parent_franchise: String = "") -> void:
 	title = p_title
 	genre_id = p_genre
 	theme_id = p_theme
 	console_id = p_console
 	week_started = p_week_started
+	parent_franchise_id = p_parent_franchise
 	focus_weights = _normalize_focus(p_focus)
 	for stage in STAGES:
 		progress[stage] = 0.0
 		quality[stage] = 0.0
+
+
+func is_sequel() -> bool:
+	return parent_franchise_id != ""
 
 
 # Стадия с максимальным прогрессом — для UI «что сейчас сильнее идёт».

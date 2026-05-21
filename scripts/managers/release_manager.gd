@@ -47,6 +47,12 @@ static func release(project: Project) -> ReleasedGame:
 	)
 	GameState.record_release(released)
 	GameState.add_money(revenue)
+	# Привязываем релиз к франшизе (рубеж 4): новый IP → создаём, сиквел → добавляем.
+	var released_index: int = GameState.released_games.size() - 1
+	if project.is_sequel():
+		FranchiseManager.add_release(project.parent_franchise_id, released_index)
+	else:
+		FranchiseManager.create_for_release(released_index)
 	_apply_human_layer_effects(rating)
 	_apply_reception_effects(project, rating, was_bubble)
 	# Текущий проект «закрывается» — игрок может начать новый.

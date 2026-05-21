@@ -18,13 +18,30 @@ static func can_start(genre_id: String, theme_id: String, console_id: String) ->
 
 # focus_weights — словарь stage -> вес. Сырые (не нормированные) значения,
 # нормировку делает Project._init. Пустой словарь → равные доли.
-static func start_project(title: String, genre_id: String, theme_id: String, console_id: String, focus_weights: Dictionary = {}) -> Project:
-	if not can_start(genre_id, theme_id, console_id):
-		push_error("ProjectManager.start_project: invalid selection (genre=%s theme=%s console=%s)" % [genre_id, theme_id, console_id])
+# parent_franchise_id — если задан, проект стартует как сиквел: жанр и имя
+# берутся из франшизы, тема и консоль остаются на выбор игрока.
+static func start_project(title: String, genre_id: String, theme_id: String, console_id: String, focus_weights: Dictionary = {}, parent_franchise_id: String = "") -> Project:
+	var effective_genre: String = genre_id
+	var effective_title: String = title
+	if parent_franchise_id != "":
+		if not GameState.franchises.has(parent_franchise_id):
+			push_error("ProjectManager.start_project: франшиза '%s' не найдена" % parent_franchise_id)
+			return null
+		# Сиквел наследует жанр серии и автоматически именуется следующей частью.
+		effective_genre = FranchiseManager.genre_for_franchise(parent_franchise_id)
+		effective_title = FranchiseManager.next_sequel_title(parent_franchise_id)
+	if not can_start(effective_genre, theme_id, console_id):
+		push_error("ProjectManager.start_project: invalid selection (genre=%s theme=%s console=%s)" % [effective_genre, theme_id, console_id])
 		return null
 	var week: int = TimeManager.current_week
-	var project := Project.new(title, genre_id, theme_id, console_id, week, focus_weights)
+	var project := Project.new(effective_title, effective_genre, theme_id, console_id, week, focus_weights, parent_franchise_id)
 	GameState.set_current_project(project)
+	# Сиквел получает стартовый хайп от веса франшизы (рубеж 4, решение D).
+	if parent_franchise_id != "":
+		var weight: float = FranchiseManager.compute_weight(parent_franchise_id)
+		var bonus: float = clampf((weight - 50.0) * 0.5, 0.0, 100.0)
+		if bonus > 0.0:
+			HypeManager.apply_franchise_bonus(bonus, parent_franchise_id, weight)
 	return project
 
 

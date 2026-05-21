@@ -40,6 +40,13 @@ static func revenue_from_fanbase() -> float:
 	return GameState.fanbase * FAN_PRICE
 
 
+# Прирост фанбазы от ретро-события (ремастер/re-release вернули старых фанов).
+static func apply_remaster_gain(gain: float, reason: String) -> void:
+	if gain <= 0.0:
+		return
+	_set_fanbase(GameState.fanbase + gain, reason)
+
+
 # --- internals ---
 
 static func _set_fanbase(value: float, reason: String) -> void:

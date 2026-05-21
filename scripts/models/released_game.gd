@@ -2,6 +2,7 @@ class_name ReleasedGame
 extends RefCounted
 
 # Запись о выпущенной игре. Хранится в GameState.released_games.
+# Поля franchise_id/sequel_number — рубеж 4 (наследие студии).
 
 var title: String
 var genre_id: String
@@ -10,6 +11,9 @@ var console_id: String
 var rating: int        # 0..100, оценка прессы
 var revenue: float     # доход с релиза
 var week_released: int
+var franchise_id: String = ""        # пустая строка = франшиза ещё не создана/не привязана
+var sequel_number: int = 0           # 1 = первая часть серии, 2 = II, и т.д.
+var remaster_released: bool = false  # исходная игра уже пережила ремастер/re-release (блок 3)
 
 
 func _init(p_title: String, p_genre: String, p_theme: String, p_console: String, p_rating: int, p_revenue: float, p_week: int) -> void:

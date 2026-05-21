@@ -80,8 +80,7 @@ func _player_turn() -> void:
 		_start_new_project()
 
 
-# Эвристика «среднего игрока» для жизненных событий: выбирает дорогой,
-# но щадящий вариант, если денег хватает; иначе минимальный.
+# Эвристика «среднего игрока» для жизненных и ретро-событий.
 func _resolve_pending_events() -> void:
 	var queue: Array = GameState.pending_events.duplicate()
 	for ev in queue:
@@ -93,6 +92,8 @@ func _resolve_pending_events() -> void:
 				choice = "full_pay" if GameState.money > EventsManager.COST_PARENTAL_FULL_PAY * 2 else "minimum"
 			"quit_offer":
 				choice = "retain" if GameState.money > EventsManager.QUIT_RETENTION_BONUS * 2 else "let_go"
+			"retro_boom":
+				choice = "remaster" if GameState.money > RetroManager.REMASTER_COST * 3 else "rerelease"
 			_:
 				choice = String(ev.get("default", ""))
 		EventsManager.resolve(int(ev.get("id", -1)), choice)
@@ -104,15 +105,38 @@ func _start_new_project() -> void:
 		return
 	var console_id: String = consoles[_rng.randi() % consoles.size()]
 	var bias: Dictionary = ContentLoader.get_console(console_id).get("genre_bias", {})
-	var genre_id: String = _pick_genre_for_console(console_id, bias)
+
+	# 50% шанс выбрать сиквел, если есть подходящая франшиза (вес > 60).
+	var parent_franchise_id: String = _pick_franchise_for_sequel(console_id)
+	var genre_id: String
+	if parent_franchise_id != "":
+		genre_id = FranchiseManager.genre_for_franchise(parent_franchise_id)
+	else:
+		genre_id = _pick_genre_for_console(console_id, bias)
 	var theme_id: String = _pick_theme_for_genre(genre_id)
 	var focus: Dictionary = _focus_for_genre(genre_id)
 
 	_project_counter += 1
 	var title: String = "%s #%d" % [TITLES_BY_GENRE.get(genre_id, "Проект"), _project_counter]
-	var project: Project = ProjectManager.start_project(title, genre_id, theme_id, console_id, focus)
+	var project: Project = ProjectManager.start_project(title, genre_id, theme_id, console_id, focus, parent_franchise_id)
 	if project == null:
 		return
+
+
+# Если у студии есть франшиза с весом > 60, и консоль подходит её жанру —
+# 50% шанс выбрать сиквел. Иначе пусто (новый IP).
+func _pick_franchise_for_sequel(console_id: String) -> String:
+	var summaries: Array = FranchiseManager.owned_franchises_summary()
+	var good: Array = []
+	var bias: Dictionary = ContentLoader.get_console(console_id).get("genre_bias", {})
+	for s in summaries:
+		if float(s.get("weight", 0.0)) >= 60.0 and float(bias.get(s.get("genre_id", ""), 1.0)) >= 1.0:
+			good.append(s)
+	if good.is_empty():
+		return ""
+	if _rng.randf() >= 0.5:
+		return ""
+	return String(good[_rng.randi() % good.size()].get("id", ""))
 
 
 func _release_current_project() -> void:

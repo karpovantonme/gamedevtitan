@@ -26,6 +26,8 @@ var _dev_panel: VBoxContainer
 var _genre_pick: OptionButton
 var _theme_pick: OptionButton
 var _console_pick: OptionButton
+var _ip_choice_button: OptionButton
+var _ip_status_label: Label
 var _focus_sliders: Dictionary = {}      # stage -> HSlider
 var _focus_value_labels: Dictionary = {} # stage -> Label
 var _start_button: Button
@@ -138,6 +140,20 @@ func _make_panel(title: String) -> VBoxContainer:
 
 
 func _build_setup_panel(panel: VBoxContainer) -> void:
+	# Выбор «Новый IP / Сиквел» — рубеж 4.
+	var ip_row := HBoxContainer.new()
+	panel.add_child(ip_row)
+	var ip_label := Label.new()
+	ip_label.text = "Тип проекта:"
+	ip_row.add_child(ip_label)
+	_ip_choice_button = OptionButton.new()
+	ip_row.add_child(_ip_choice_button)
+	_ip_status_label = Label.new()
+	_ip_status_label.text = ""
+	_ip_status_label.custom_minimum_size = Vector2(400, 0)
+	ip_row.add_child(_ip_status_label)
+	_ip_choice_button.item_selected.connect(_on_ip_choice_changed)
+
 	var choices := HBoxContainer.new()
 	panel.add_child(choices)
 	_genre_pick = _add_labeled_picker(choices, "Жанр:")
@@ -290,6 +306,58 @@ func _fill_choices() -> void:
 	_fill_option_button(_genre_pick, ContentLoader.genre_ids(), func(id): return ContentLoader.get_genre(id).get("name", id))
 	_fill_option_button(_theme_pick, ContentLoader.theme_ids(), func(id): return ContentLoader.get_theme(id).get("name", id))
 	_refill_consoles()
+	_refill_ip_choices()
+
+
+func _refill_ip_choices() -> void:
+	_ip_choice_button.clear()
+	_ip_choice_button.add_item("Новый IP", -1)
+	var summaries: Array = FranchiseManager.owned_franchises_summary()
+	# Стабильный порядок: по id (counter монотонный).
+	summaries.sort_custom(func(a, b): return String(a.get("id", "")) < String(b.get("id", "")))
+	for i in summaries.size():
+		var s: Dictionary = summaries[i]
+		var label: String = "Сиквел: %s (часть %d → %s, вес %.0f)" % [
+			s.get("name", "?"),
+			int(s.get("release_count", 0)),
+			_roman_numeral(int(s.get("release_count", 0)) + 1),
+			float(s.get("weight", 0.0)),
+		]
+		_ip_choice_button.add_item(label, i)
+	_on_ip_choice_changed(_ip_choice_button.get_selected_id())
+
+
+func _on_ip_choice_changed(_id: int) -> void:
+	var summaries: Array = FranchiseManager.owned_franchises_summary()
+	summaries.sort_custom(func(a, b): return String(a.get("id", "")) < String(b.get("id", "")))
+	var idx: int = _ip_choice_button.get_selected_id()
+	if idx < 0:
+		_genre_pick.disabled = false
+		_ip_status_label.text = "Новый IP — жанр на выбор."
+		return
+	if idx >= summaries.size():
+		_genre_pick.disabled = false
+		_ip_status_label.text = "—"
+		return
+	var s: Dictionary = summaries[idx]
+	_genre_pick.disabled = true
+	# Подсветим жанр серии в picker'е, чтобы было видно.
+	var ids: Array = ContentLoader.genre_ids()
+	for i in ids.size():
+		if String(ids[i]) == String(s.get("genre_id", "")):
+			_genre_pick.select(i)
+			break
+	var weight: float = float(s.get("weight", 0.0))
+	var bonus: float = clampf((weight - 50.0) * 0.5, 0.0, 100.0)
+	_ip_status_label.text = "Сиквел: %s. Жанр зафиксирован. Бонус хайпа: +%.0f" % [s.get("name", "?"), bonus]
+
+
+func _roman_numeral(n: int) -> String:
+	const ROMANS: Array[String] = ["", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X",
+		"XI", "XII", "XIII", "XIV", "XV", "XVI", "XVII", "XVIII", "XIX", "XX"]
+	if n >= 0 and n < ROMANS.size():
+		return ROMANS[n]
+	return str(n)
 
 
 func _refill_consoles() -> void:
@@ -310,6 +378,7 @@ func _show_setup_panel() -> void:
 	_upgrades_panel.visible = true
 	_dev_panel.visible = false
 	_refill_consoles()
+	_refill_ip_choices()
 	_rebuild_hire_list()
 	_rebuild_upgrades()
 
@@ -343,21 +412,39 @@ func _on_start_pressed() -> void:
 	var theme_id: String = _selected_id(_theme_pick, ContentLoader.theme_ids())
 	var available_consoles: Array[String] = EraManager.available_console_ids(TimeManager.get_year())
 	var console_id: String = _selected_id(_console_pick, available_consoles)
-	if genre_id == "" or theme_id == "" or console_id == "":
+	# Определяем тип проекта: новый IP или сиквел.
+	var summaries: Array = FranchiseManager.owned_franchises_summary()
+	summaries.sort_custom(func(a, b): return String(a.get("id", "")) < String(b.get("id", "")))
+	var ip_idx: int = _ip_choice_button.get_selected_id()
+	var parent_franchise_id: String = ""
+	if ip_idx >= 0 and ip_idx < summaries.size():
+		parent_franchise_id = String(summaries[ip_idx].get("id", ""))
+	if theme_id == "" or console_id == "":
+		_log("Выбор не полный")
+		return
+	if parent_franchise_id == "" and genre_id == "":
 		_log("Выбор не полный")
 		return
 	var focus: Dictionary = _collect_focus_weights()
 	var title: String = "Проект #%d" % (GameState.released_games.size() + 1)
-	var project: Project = ProjectManager.start_project(title, genre_id, theme_id, console_id, focus)
+	var project: Project = ProjectManager.start_project(title, genre_id, theme_id, console_id, focus, parent_franchise_id)
 	if project == null:
 		_log("Не удалось начать проект (%s/%s/%s)" % [genre_id, theme_id, console_id])
 		return
-	_log("Старт: «%s» — %s / %s / %s" % [
-		title,
-		ContentLoader.get_genre(genre_id).get("name", genre_id),
-		ContentLoader.get_theme(theme_id).get("name", theme_id),
-		ContentLoader.get_console(console_id).get("name", console_id),
-	])
+	if project.is_sequel():
+		_log("Старт сиквела: «%s» — %s / %s / %s" % [
+			project.title,
+			ContentLoader.get_genre(project.genre_id).get("name", project.genre_id),
+			ContentLoader.get_theme(theme_id).get("name", theme_id),
+			ContentLoader.get_console(console_id).get("name", console_id),
+		])
+	else:
+		_log("Старт: «%s» — %s / %s / %s" % [
+			title,
+			ContentLoader.get_genre(genre_id).get("name", genre_id),
+			ContentLoader.get_theme(theme_id).get("name", theme_id),
+			ContentLoader.get_console(console_id).get("name", console_id),
+		])
 	_log("Фокус: %s" % _format_focus(project.focus_weights))
 
 
@@ -395,6 +482,10 @@ func _on_release_pressed() -> void:
 		released.rating,
 		rating_breakdown.get("baseline", 0.0),
 	])
+	if released.franchise_id != "":
+		var franchise_name: String = String(GameState.franchises.get(released.franchise_id, {}).get("name", released.franchise_id))
+		var new_weight: float = FranchiseManager.compute_weight(released.franchise_id)
+		_log("Серия: %s, часть %d, вес стал %.0f" % [franchise_name, released.sequel_number, new_weight])
 	for c in rating_breakdown.get("critics", []):
 		_log("  %s: %d (genre_bias=%.2f, mood=%.0f, severity=%.2f)" % [
 			c.get("name", "?"), int(c.get("score", 0)),

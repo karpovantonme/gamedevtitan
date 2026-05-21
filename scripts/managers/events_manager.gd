@@ -220,11 +220,15 @@ static func _check_quit(emp: Employee, team: Array[Employee]) -> Dictionary:
 # --- применение выбора ---
 
 static func _apply_choice(ev: Dictionary, choice: Dictionary) -> void:
-	var emp: Employee = GameState.find_employee(String(ev.get("employee_id", "")))
 	match String(ev.get("type", "")):
-		"burnout": _apply_burnout(ev, choice, emp)
-		"parental_leave": _apply_parental(ev, choice, emp)
-		"quit_offer": _apply_quit(ev, choice, emp)
+		"burnout":
+			_apply_burnout(ev, choice, GameState.find_employee(String(ev.get("employee_id", ""))))
+		"parental_leave":
+			_apply_parental(ev, choice, GameState.find_employee(String(ev.get("employee_id", ""))))
+		"quit_offer":
+			_apply_quit(ev, choice, GameState.find_employee(String(ev.get("employee_id", ""))))
+		"retro_boom":
+			RetroManager.apply_choice(ev, String(choice.get("key", "")))
 
 
 static func _apply_burnout(_ev: Dictionary, choice: Dictionary, emp: Employee) -> void:

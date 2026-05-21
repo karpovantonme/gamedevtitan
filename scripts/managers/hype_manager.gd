@@ -105,6 +105,14 @@ static func reset_after_release() -> void:
 	_set_hype(0.0, "сброс после релиза")
 
 
+# Стартовый бонус хайпа от веса франшизы (рубеж 4): сильная серия начинает
+# с хайпом, выдохшаяся — без. Только при старте сиквела.
+static func apply_franchise_bonus(bonus: float, franchise_id: String, weight: float) -> void:
+	if bonus <= 0.0:
+		return
+	_set_hype(GameState.hype + bonus, "вес франшизы %s = %.0f" % [franchise_id, weight])
+
+
 # --- internals ---
 
 static func _set_hype(value: float, reason: String) -> void:

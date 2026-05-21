@@ -43,6 +43,7 @@ func _run() -> void:
 	_cover_release_human_effects()
 	_cover_departure_shock()
 	_cover_reception_layer()
+	_cover_legacy_layer()
 
 	# 3 цикла — каждый в своей эпохе, чтобы покрыть весь путь временной линии.
 	# Между циклами двигаем время до старта нужной эпохи: payroll списывается,
@@ -614,6 +615,132 @@ func _cover_reception_layer() -> void:
 
 	# Прибраться — current_project, чтобы не мешать дальше
 	GameState.current_project = null
+
+
+# Рубеж 4: франшизы, вес, ретро-бум.
+# Покрывает: создание франшизы при первом релизе, наследование при сиквеле,
+# фиксацию жанра, вес = средневзвешенный rating, бонус хайпа для сиквела,
+# триггер ретро-бума, выбор ремастера → доход + репутация + фанбаза.
+func _cover_legacy_layer() -> void:
+	# Сохраним state — этот тест мутирует released_games / current_week.
+	var saved_week: int = TimeManager.current_week
+	var saved_releases: Array = GameState.released_games.duplicate()
+	var saved_franchises: Dictionary = GameState.franchises.duplicate()
+	var saved_counter: int = GameState._franchise_counter
+	var saved_reputation: float = GameState.reputation
+	var saved_hype: float = GameState.hype
+	var saved_fanbase: float = GameState.fanbase
+
+	# Чистый стейт для теста.
+	GameState.franchises.clear()
+	GameState._franchise_counter = 0
+	GameState.released_games.clear()
+	GameState.reputation = 50.0
+	GameState.hype = 0.0
+	GameState.fanbase = 0.0
+
+	# --- 1) Первый релиз (новый IP) → создаётся франшиза ---
+	var first := ReleasedGame.new("Серия", "rpg", "fantasy", "home_pc", 75, 100000.0, TimeManager.current_week)
+	GameState.released_games.append(first)
+	var fid: String = FranchiseManager.create_for_release(0)
+	_assert(fid != "", "create_for_release должен вернуть id")
+	_assert(GameState.franchises.has(fid), "франшиза должна быть в GameState.franchises")
+	_assert(first.franchise_id == fid, "релизу должен быть присвоен franchise_id")
+	_assert(first.sequel_number == 1, "первая часть = sequel_number 1")
+	_assert(String(GameState.franchises[fid].get("genre_id", "")) == "rpg", "жанр серии фиксируется на первом релизе")
+
+	# --- 2) Сиквел → наследует id, sequel_number 2 ---
+	var second := ReleasedGame.new("Серия II", "rpg", "sci_fi", "home_pc", 80, 110000.0, TimeManager.current_week)
+	GameState.released_games.append(second)
+	FranchiseManager.add_release(fid, 1)
+	_assert(second.franchise_id == fid, "сиквел наследует franchise_id")
+	_assert(second.sequel_number == 2, "вторая часть = sequel_number 2")
+	_assert(int(GameState.franchises[fid].get("release_count", 0)) == 2, "release_count в франшизе = 2")
+
+	# --- 3) Вес франшизы — средневзвешенный rating последних 3 ---
+	# С двумя релизами (75, 80) с весами (последний=1.0, предпоследний=0.6):
+	# weight = (80*1.0 + 75*0.6) / (1.0 + 0.6) = (80 + 45) / 1.6 = 78.125
+	var weight: float = FranchiseManager.compute_weight(fid)
+	_assert(abs(weight - 78.125) < 0.5, "вес 2 релизов (75, 80) должен быть ~78, факт %.2f" % weight)
+
+	# --- 4) Бонус хайпа сиквелу при старте проекта ---
+	# Очистим хайп, имитируем старт проекта-сиквела
+	GameState.hype = 0.0
+	var hype_before: float = GameState.hype
+	# weight 78 → bonus = (78 - 50) × 0.5 = 14
+	var p_sequel: Project = ProjectManager.start_project("Серия III", "rpg", "fantasy", "home_pc", {}, fid)
+	_assert(p_sequel != null, "ProjectManager должен принять сиквел")
+	_assert(p_sequel.is_sequel(), "проект помечен как сиквел")
+	_assert(p_sequel.genre_id == "rpg", "жанр сиквела = жанр серии")
+	_assert(GameState.hype > hype_before + 10.0, "сиквел получает заметный бонус хайпа (вес 78), факт %.2f" % GameState.hype)
+
+	# Чистим проект, чтобы не мешать
+	GameState.current_project = null
+
+	# --- 5) Имя сиквела через next_sequel_title ---
+	var next_title: String = FranchiseManager.next_sequel_title(fid)
+	_assert(next_title.find("Серия") == 0, "имя сиквела начинается с имени серии")
+
+	# --- 6) Triggers retro-бума: добавим старый release и попробуем ---
+	# Поставим неделю на ~25 лет вперёд от первого релиза.
+	var old_release := ReleasedGame.new("Древняя", "platformer", "fairytale", "arcade_box", 85, 50000.0, 100)
+	GameState.released_games.append(old_release)
+	# Симулируем что старый релиз был 25 лет назад: для триггера нужно current_year - release_year ≥ 20.
+	# release.week_released = 100, release_year = START_YEAR + 1 = 1978.
+	# Чтобы prошло 20+ лет — current_week нужно ≥ 100 + 20*52 = 1140.
+	var fake_week_for_retro: int = 100 + 21 * TimeManager.WEEKS_PER_YEAR
+	TimeManager.current_week = fake_week_for_retro
+	GameState.pending_events.clear()
+	GameState.events_rng.seed = 1  # детерминизм; в худшем случае randf < 0.08 — несколько прогонов
+	# annual_check рандомизирует — может не сработать. Тестируем вручную через _spawn_event-эквивалент.
+	# Лучше — добавим прямую проверку eligibility и затем ручное событие.
+	# Eligibility:
+	var release_year: int = TimeManager.START_YEAR + int(old_release.week_released / TimeManager.WEEKS_PER_YEAR)
+	_assert(TimeManager.get_year() - release_year >= RetroManager.MIN_AGE_YEARS,
+		"древний релиз должен быть ≥%d лет старше" % RetroManager.MIN_AGE_YEARS)
+	_assert(old_release.rating >= RetroManager.MIN_RATING_FOR_BOOM, "rating ≥%d" % RetroManager.MIN_RATING_FOR_BOOM)
+	_assert(not old_release.remaster_released, "ещё не было ремастера")
+
+	# --- 7) Применение «remaster» через EventsManager.resolve ---
+	GameState._events_counter += 1
+	var retro_evt: Dictionary = {
+		"id": GameState._events_counter,
+		"type": "retro_boom",
+		"released_index": GameState.released_games.size() - 1,
+		"title": old_release.title,
+		"created_week": TimeManager.current_week,
+		"deadline_week": TimeManager.current_week + 4,
+		"options": [
+			{"key": "remaster", "summary": "ремастер"},
+			{"key": "ignore", "summary": "пропустить"},
+		],
+		"default": "ignore",
+	}
+	GameState.pending_events.append(retro_evt)
+	var money_before: float = GameState.money
+	var reputation_before: float = GameState.reputation
+	var fanbase_before: float = GameState.fanbase
+	EventsManager.resolve(int(retro_evt.id), "remaster")
+	_assert(old_release.remaster_released, "после remaster флаг должен быть true")
+	# Деньги: −REMASTER_COST + revenue (audience × rating/100 × REVENUE_REMASTER_FACTOR)
+	var audience: float = float(ContentLoader.get_console(old_release.console_id).get("audience", 0.0))
+	var expected_revenue: float = audience * float(old_release.rating) / 100.0 * RetroManager.REVENUE_REMASTER_FACTOR
+	var expected_money_delta: float = expected_revenue - RetroManager.REMASTER_COST
+	_assert(is_equal_approx(GameState.money, money_before + expected_money_delta),
+		"после ремастера деньги должны вырасти на %.0f, факт %.0f" % [expected_money_delta, GameState.money - money_before])
+	_assert(is_equal_approx(GameState.reputation, reputation_before + RetroManager.REPUTATION_REMASTER),
+		"после ремастера репутация должна вырасти на %.0f" % RetroManager.REPUTATION_REMASTER)
+	_assert(GameState.fanbase > fanbase_before, "после ремастера фанбаза должна вырасти")
+
+	# Восстановим state — последующие циклы _run_cycle полагаются на текущее время и список.
+	TimeManager.current_week = saved_week
+	GameState.released_games = saved_releases
+	GameState.franchises = saved_franchises
+	GameState._franchise_counter = saved_counter
+	GameState.reputation = saved_reputation
+	GameState.hype = saved_hype
+	GameState.fanbase = saved_fanbase
+	GameState.pending_events.clear()
 
 
 # Payroll списывается еженедельно: один тик TimeManager.advance — одно списание.

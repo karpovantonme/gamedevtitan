@@ -42,6 +42,8 @@ var reputation: float = ReputationManager.STARTING_REPUTATION  # 0..100, «ве�
 var hype: float = 0.0               # 0..100, копится перед релизом, сбрасывается после
 var fanbase: float = 0.0            # лояльные покупатели (целое в сути, float для точности)
 var critics: Array = []             # 4 «обезличенных» критика (CriticsManager создаёт)
+var franchises: Dictionary = {}     # id → record (FranchiseManager.create_for_release)
+var _franchise_counter: int = 0     # монотонный id для новых франшиз
 
 
 func _ready() -> void:
@@ -69,6 +71,8 @@ func reset() -> void:
 	hype = 0.0
 	fanbase = 0.0
 	critics.clear()
+	franchises.clear()
+	_franchise_counter = 0
 	money_changed.emit(money)
 	team_changed.emit()
 	tech_level_changed.emit(tech_level)
@@ -170,9 +174,10 @@ func _on_week_tick(week: int) -> void:
 		DevelopmentSim.tick_project(current_project, team)
 		HypeManager.weekly_accumulate()
 		project_progressed.emit(current_project)
-	# Ежегодные «социальные» события — drift mood критиков.
+	# Ежегодные события — drift mood критиков + проверка ретро-бума.
 	if week % TimeManager.WEEKS_PER_YEAR == 0 and week > 0:
 		CriticsManager.annual_mood_drift()
+		RetroManager.annual_check()
 
 
 # Еженедельный «слой людей»:

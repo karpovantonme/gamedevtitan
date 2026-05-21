@@ -1,199 +1,252 @@
 extends Node
 
-# Headless-демо полного цикла Фазы 1 рубежа 1 с подробными логами.
+# Headless-демо «реалистичной партии» Фазы 1 рубежа 1.
 # Запуск: Godot --headless --path . -- --sim  (см. main.gd).
 #
-# Цель — глазами видеть, что фокус-модель работает:
-#   3 цикла с разным фокусом → разный профиль качества и рейтинг.
-# Время двигает только TimeManager.advance; GameState сам тикает симуляцию
-# и списывает payroll по сигналу TimeManager.tick.
+# Имитирует игрока, который:
+#   - сразу запускает проект, как только освободился;
+#   - выбирает жанр+тему «адекватно» (фокус по stage_weights жанра);
+#   - тратит часть денег на апгрейды между релизами;
+#   - нанимает по мере накопления денег;
+#   - играет до END_YEAR.
+# Цель — увидеть кривую экономики и калибровать константы (блок 4 рубежа 1).
 
-const CYCLES: int = 3
-const TICK_CAP: int = 500
+const END_YEAR: int = 1995  # конец 16-бит — конец партии Фазы 1
+const TICK_CAP: int = 10000
+
+const TITLES_BY_GENRE: Dictionary = {
+	"action": "Удар",
+	"rpg": "Сказание",
+	"strategy": "Поход",
+	"puzzle": "Узел",
+	"simulation": "Завод",
+	"racing": "Скорость",
+	"sports": "Стадион",
+	"shooter": "Прорыв",
+	"adventure": "Тропа",
+	"platformer": "Прыжок",
+}
+
+var _rng := RandomNumberGenerator.new()
+var _project_counter: int = 0
+var _yearly_snapshots: Array = []
+var _last_logged_year: int = 0
 
 
 func _ready() -> void:
+	_rng.seed = 0xBADCAFE
 	_run.call_deferred()
 
 
 func _run() -> void:
-	_log("=== GameDevTitan headless-прогон, Фаза 1 рубеж 1 ===")
-	_log("Старт. Деньги: %.0f, контент: consoles=%d genres=%d themes=%d" % [
-		GameState.money,
-		ContentLoader.consoles.size(),
-		ContentLoader.genres.size(),
-		ContentLoader.themes.size(),
-	])
-
+	_log("=== GameDevTitan headless-прогон, реалистичная партия ===")
 	_seed_starting_team()
-	_log("Команда: %s (недельный payroll=%.0f)" % [_team_names(), TeamManager.weekly_payroll(GameState.team)])
-	_log("Стартовый год: %d (%s)" % [TimeManager.get_year(), EraManager.current_era().get("name", "?")])
+	_log("Старт: %d г. (%s). Деньги: %.0f. Команда payroll/нед: %.0f" % [
+		TimeManager.get_year(), EraManager.current_era().get("name", "?"),
+		GameState.money, TeamManager.weekly_payroll(GameState.team),
+	])
+	_record_year_snapshot()
+	_last_logged_year = TimeManager.get_year()
 
-	for cycle in CYCLES:
-		_log("\n--- Цикл %d ---" % (cycle + 1))
-		_run_one_cycle(cycle)
+	var ticks: int = 0
+	while TimeManager.get_year() <= END_YEAR and ticks < TICK_CAP:
+		_player_turn()
+		TimeManager.advance(1)
+		ticks += 1
+		if TimeManager.get_year() != _last_logged_year:
+			_record_year_snapshot()
+			_last_logged_year = TimeManager.get_year()
 
-	_log("\n=== Итог ===")
-	_log("Деньги: %.0f | Неделя: %d" % [GameState.money, TimeManager.current_week])
-	_log("Релизов: %d" % GameState.released_games.size())
-	for rg in GameState.released_games:
-		_log("  - «%s» (%s/%s/%s): rating=%d revenue=%.0f week=%d" % [
-			rg.title, rg.genre_id, rg.theme_id, rg.console_id,
-			rg.rating, rg.revenue, rg.week_released,
-		])
-	_log("Команда на конец: %s" % _team_names())
-	_log("=== Готово ===")
+	_log("\n=== Конец партии (%d г.) ===" % TimeManager.get_year())
+	_log("Релизов: %d, тиков: %d, деньги: %.0f, команда: %d" % [
+		GameState.released_games.size(), ticks, GameState.money, GameState.team.size(),
+	])
+	_log_year_snapshots()
+	_log_rating_distribution()
+	_log_release_table()
 	get_tree().quit(0)
 
+
+# --- ход игрока ---
+
+func _player_turn() -> void:
+	if GameState.has_active_project() and GameState.current_project.is_finished():
+		_release_current_project()
+		_player_invest_between()
+	if not GameState.has_active_project():
+		_start_new_project()
+
+
+func _start_new_project() -> void:
+	var consoles: Array[String] = EraManager.available_console_ids(TimeManager.get_year())
+	if consoles.is_empty():
+		return
+	var console_id: String = consoles[_rng.randi() % consoles.size()]
+	var bias: Dictionary = ContentLoader.get_console(console_id).get("genre_bias", {})
+	var genre_id: String = _pick_genre_for_console(console_id, bias)
+	var theme_id: String = _pick_theme_for_genre(genre_id)
+	var focus: Dictionary = _focus_for_genre(genre_id)
+
+	_project_counter += 1
+	var title: String = "%s #%d" % [TITLES_BY_GENRE.get(genre_id, "Проект"), _project_counter]
+	var project: Project = ProjectManager.start_project(title, genre_id, theme_id, console_id, focus)
+	if project == null:
+		return
+
+
+func _release_current_project() -> void:
+	var project: Project = GameState.current_project
+	if project == null or not ReleaseManager.can_release(project):
+		return
+	ReleaseManager.release(project)
+
+
+func _player_invest_between() -> void:
+	# Очередь приоритетов: 1) tech_level если ниже потолка эпохи,
+	# 2) разблокировка с лучшим эффектом, 3) найм если payroll позволяет,
+	# 4) тренировка слабого скилла стартовых сотрудников.
+	for _try in 3:
+		# Сначала — найм (быстрее команда, быстрее проекты, больше денег).
+		var hired_someone: bool = false
+		for candidate in HiringManager.candidates():
+			var cost: float = HiringManager.hire_cost(candidate)
+			if HiringManager.can_hire(candidate) and GameState.money > cost * 3 and GameState.team.size() < 6:
+				HiringManager.hire(String(candidate.get("id", "")))
+				hired_someone = true
+				break
+		if hired_someone:
+			continue
+		# Tech_level — даёт скорость, экономит payroll.
+		if UpgradesManager.can_upgrade_tech() and GameState.money > UpgradesManager.TECH_LEVEL_COST * 2:
+			UpgradesManager.upgrade_tech()
+			continue
+		# Разблокировки — точечный буст качества.
+		var bought_unlock: bool = false
+		for unlock_id in UpgradesManager.unlocks_list():
+			if UpgradesManager.can_buy_unlock(String(unlock_id)) and GameState.money > float(UpgradesManager.get_unlock(String(unlock_id)).get("cost", 0)) * 1.5:
+				UpgradesManager.buy_unlock(String(unlock_id))
+				bought_unlock = true
+				break
+		if bought_unlock:
+			continue
+		# Тренировки — слабые скиллы.
+		var trained: bool = false
+		for emp in GameState.team:
+			for stage in Project.STAGES:
+				if UpgradesManager.can_train(emp.id, stage) and emp.skill_for(stage) < 0.7 and GameState.money > UpgradesManager.TRAIN_COST * 3:
+					UpgradesManager.train(emp.id, stage)
+					trained = true
+					break
+			if trained:
+				break
+		if not trained:
+			break
+
+
+# --- эвристики выбора ---
+
+func _pick_genre_for_console(_console_id: String, bias: Dictionary) -> String:
+	var best_id: String = ""
+	var best_value: float = -1.0
+	for id in ContentLoader.genre_ids():
+		var v: float = float(bias.get(id, 1.0))
+		if v > best_value:
+			best_value = v
+			best_id = String(id)
+	if best_id == "":
+		var all_ids: Array = ContentLoader.genre_ids()
+		return String(all_ids[_rng.randi() % all_ids.size()])
+	return best_id
+
+
+func _pick_theme_for_genre(genre_id: String) -> String:
+	var best_id: String = ""
+	var best_value: float = -1.0
+	for id in ContentLoader.theme_ids():
+		var fits: Dictionary = ContentLoader.get_theme(String(id)).get("genre_fit", {})
+		var v: float = float(fits.get(genre_id, 1.0))
+		if v > best_value:
+			best_value = v
+			best_id = String(id)
+	if best_id == "":
+		var all_ids: Array = ContentLoader.theme_ids()
+		return String(all_ids[_rng.randi() % all_ids.size()])
+	return best_id
+
+
+# Фокус — по stage_weights жанра, чтобы вкладывать в важные стадии.
+func _focus_for_genre(genre_id: String) -> Dictionary:
+	var weights: Dictionary = ContentLoader.get_genre(genre_id).get("stage_weights", {})
+	var out: Dictionary = {}
+	var sum: float = 0.0
+	for stage in Project.STAGES:
+		var v: float = float(weights.get(stage, 1.0))
+		out[stage] = v
+		sum += v
+	if sum > 0.0:
+		for stage in Project.STAGES:
+			out[stage] = float(out[stage]) / sum
+	return out
+
+
+# --- логи и метрики ---
 
 func _seed_starting_team() -> void:
 	for emp in TeamManager.create_starting_team():
 		GameState.add_employee(emp)
 
 
-func _run_one_cycle(cycle_index: int) -> void:
-	var plan: Dictionary = _plan_for_cycle(cycle_index)
-	_advance_to_year(int(plan.target_year))
-	var project: Project = ProjectManager.start_project(
-		"Проект-%d" % (cycle_index + 1),
-		plan.genre, plan.theme, plan.console,
-		plan.focus,
-	)
-	if project == null:
-		_log("ОШИБКА: не удалось начать проект (консоль доступна? %s)" % str(EraManager.is_console_available(plan.console, TimeManager.get_year())))
-		return
-	_log("Старт: %s / %s / %s (%d г., %s)" % [
-		plan.genre, plan.theme, plan.console,
-		TimeManager.get_year(), EraManager.current_era().get("name", "?"),
-	])
-	_log("Фокус: %s" % _format_focus(project.focus_weights))
+func _record_year_snapshot() -> void:
+	_yearly_snapshots.append({
+		"year": TimeManager.get_year(),
+		"week": TimeManager.current_week,
+		"money": GameState.money,
+		"releases": GameState.released_games.size(),
+		"team": GameState.team.size(),
+		"tech_level": GameState.tech_level,
+		"unlocks": GameState.unlocks.size(),
+		"era": EraManager.current_era().get("name", "?"),
+	})
 
-	_advance_until_finished(project)
-	_log("Готов: %d недель в разработке. Качество по стадиям:" % project.weeks_in_dev(TimeManager.current_week))
-	for stage in Project.STAGES:
-		_log("  %s: progress=%.2f quality=%.0f" % [
-			stage, float(project.progress.get(stage, 0.0)), float(project.quality.get(stage, 0.0)),
+
+func _log_year_snapshots() -> void:
+	_log("\nПо годам:")
+	_log("year | era      | money       | releases | team | tech | unlocks")
+	for s in _yearly_snapshots:
+		_log("%4d | %-8s | %11.0f | %8d | %4d | %.2f | %7d" % [
+			s.year, s.era, s.money, s.releases, s.team, s.tech_level, s.unlocks,
 		])
 
-	var rating_breakdown: Dictionary = PressRating.breakdown(project)
-	_log("Рейтинг: %d (raw_q=%.1f, тема×%.2f, консоль×%.2f, power×%.2f)" % [
-		int(rating_breakdown.get("rating", 0)),
-		float(rating_breakdown.get("raw_quality", 0.0)),
-		float(rating_breakdown.get("theme_genre_mult", 1.0)),
-		float(rating_breakdown.get("console_genre_mult", 1.0)),
-		float(rating_breakdown.get("power_mult", 1.0)),
-	])
 
-	var released: ReleasedGame = ReleaseManager.release(project)
-	if released == null:
-		_log("ОШИБКА: релиз не прошёл")
+func _log_rating_distribution() -> void:
+	if GameState.released_games.is_empty():
 		return
-	var sales_bd: Dictionary = SalesManager.breakdown(project, released.rating)
-	_log("Доход: revenue=%.0f (audience=%.0f × rating_f=%.2f × genre_bias=%.2f)" % [
-		float(sales_bd.get("revenue", 0.0)),
-		float(sales_bd.get("audience", 0.0)),
-		float(sales_bd.get("rating_factor", 0.0)),
-		float(sales_bd.get("genre_bias_mult", 1.0)),
-	])
-	_log("Деньги после релиза: %.0f" % GameState.money)
-
-	_try_hire_after_cycle(cycle_index)
-	_try_upgrades_after_cycle(cycle_index)
-
-
-func _plan_for_cycle(cycle_index: int) -> Dictionary:
-	# Три прохода — каждая своя эпоха, чтобы видеть как меняется фильтр консолей
-	# и как идёт время между релизами.
-	var plans: Array = [
-		{
-			"target_year": 1977,
-			"genre": "rpg", "theme": "fantasy", "console": "home_pc",
-			"focus": {"design": 0.4, "code": 0.3, "art": 0.2, "sound": 0.1},
-		},
-		{
-			"target_year": 1985,
-			"genre": "platformer", "theme": "fairytale", "console": "home_console_a",
-			"focus": {"design": 0.3, "code": 0.3, "art": 0.3, "sound": 0.1},
-		},
-		{
-			"target_year": 1992,
-			"genre": "strategy", "theme": "military", "console": "advanced_pc",
-			"focus": {"design": 0.45, "code": 0.3, "art": 0.15, "sound": 0.1},
-		},
-	]
-	return plans[cycle_index % plans.size()]
+	var sum: int = 0
+	var min_r: int = 1000
+	var max_r: int = -1
+	var buckets: Dictionary = {"0-39": 0, "40-59": 0, "60-79": 0, "80-100": 0}
+	for rg in GameState.released_games:
+		sum += rg.rating
+		if rg.rating < min_r: min_r = rg.rating
+		if rg.rating > max_r: max_r = rg.rating
+		if rg.rating < 40: buckets["0-39"] += 1
+		elif rg.rating < 60: buckets["40-59"] += 1
+		elif rg.rating < 80: buckets["60-79"] += 1
+		else: buckets["80-100"] += 1
+	_log("\nРейтинги: avg=%.1f min=%d max=%d" % [float(sum) / GameState.released_games.size(), min_r, max_r])
+	_log("Распределение: %s" % str(buckets))
 
 
-# Двигаем время до целевого года (между циклами — payroll списывается, эпоха меняется).
-func _advance_to_year(target_year: int) -> void:
-	if TimeManager.get_year() >= target_year:
-		return
-	_log("…проматываем время до %d (с %d)" % [target_year, TimeManager.get_year()])
-	while TimeManager.get_year() < target_year:
-		TimeManager.advance(1)
-	_log("…на дворе %d г., эпоха «%s», деньги: %.0f$" % [
-		TimeManager.get_year(),
-		EraManager.current_era().get("name", "?"),
-		GameState.money,
-	])
-
-
-func _advance_until_finished(project: Project) -> void:
-	var ticks: int = 0
-	while not project.is_finished() and ticks < TICK_CAP:
-		TimeManager.advance(1)
-		ticks += 1
-	if ticks >= TICK_CAP:
-		_log("ВНИМАНИЕ: проект не закрылся за %d тиков (cap)" % TICK_CAP)
-
-
-func _try_hire_after_cycle(cycle_index: int) -> void:
-	if cycle_index >= CYCLES - 1:
-		return
-	for candidate in HiringManager.candidates():
-		if HiringManager.can_hire(candidate):
-			var hired: Employee = HiringManager.hire(String(candidate.get("id", "")))
-			if hired != null:
-				_log("Нанят: %s (ЗП %.0f/нед, стоимость %.0f). Деньги: %.0f" % [
-					hired.employee_name, hired.salary_per_week,
-					HiringManager.hire_cost(candidate), GameState.money
-				])
-			return
-	_log("Найм пропущен: денег не хватает или все кандидаты уже в команде.")
-
-
-# Демо апгрейдов: после каждого цикла, если можем, прокачиваем tech_level
-# и покупаем первую доступную разблокировку — чтобы было видно их эффект.
-func _try_upgrades_after_cycle(cycle_index: int) -> void:
-	if cycle_index >= CYCLES - 1:
-		return
-	if UpgradesManager.can_upgrade_tech():
-		if UpgradesManager.upgrade_tech():
-			_log("Прокачали tech_level: %.2f (потолок эпохи: %.2f). Деньги: %.0f" % [
-				GameState.tech_level, UpgradesManager.tech_level_cap(), GameState.money,
-			])
-	for unlock_id in UpgradesManager.unlocks_list():
-		if UpgradesManager.can_buy_unlock(String(unlock_id)):
-			var spec: Dictionary = UpgradesManager.get_unlock(String(unlock_id))
-			if UpgradesManager.buy_unlock(String(unlock_id)):
-				_log("Купили разблокировку «%s» (%s). Деньги: %.0f" % [
-					spec.get("name", unlock_id), spec.get("description", ""), GameState.money,
-				])
-			break
-
-
-func _team_names() -> String:
-	var names: Array[String] = []
-	for emp in GameState.team:
-		names.append(emp.employee_name)
-	return ", ".join(names)
-
-
-func _format_focus(focus: Dictionary) -> String:
-	var parts: Array[String] = []
-	for stage in Project.STAGES:
-		parts.append("%s=%.2f" % [stage, float(focus.get(stage, 0.0))])
-	return ", ".join(parts)
+func _log_release_table() -> void:
+	_log("\nПоследние 10 релизов:")
+	var games: Array = GameState.released_games
+	var start: int = max(0, games.size() - 10)
+	for i in range(start, games.size()):
+		var rg: ReleasedGame = games[i]
+		_log("%4d г.: «%s» (%s/%s/%s) rating=%d revenue=%.0f" % [
+			TimeManager.START_YEAR + rg.week_released / TimeManager.WEEKS_PER_YEAR,
+			rg.title, rg.genre_id, rg.theme_id, rg.console_id, rg.rating, rg.revenue,
+		])
 
 
 func _log(msg: String) -> void:

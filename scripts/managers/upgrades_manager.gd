@@ -17,7 +17,7 @@ extends RefCounted
 
 # --- Tech level ---
 const TECH_LEVEL_STEP: float = 0.1
-const TECH_LEVEL_COST: float = 5000.0
+const TECH_LEVEL_COST: float = 10000.0
 const TECH_LEVEL_MIN: float = 1.0  # стартовое значение
 
 # --- Тренировки ---

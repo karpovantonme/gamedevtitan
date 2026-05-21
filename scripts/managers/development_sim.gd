@@ -25,8 +25,8 @@ extends RefCounted
 const STAGES: Array[String] = ["design", "code", "art", "sound"]
 const STAGES_COUNT: int = 4
 
-const BASE_RATE: float = 0.04
-const RATE_PER_SKILL: float = 0.05
+const BASE_RATE: float = 0.008
+const RATE_PER_SKILL: float = 0.010
 const QUALITY_PER_SKILL: float = 9.0
 const MIN_FOCUS_FRACTION: float = 0.2  # доля усилий на «забытую» фокусом стадию
 

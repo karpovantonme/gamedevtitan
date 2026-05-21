@@ -12,7 +12,7 @@ extends RefCounted
 #
 # Точная балансировка — в блоке 4 рубежа 1 (через headless-прогоны).
 
-const PRICE_PER_COPY: float = 300.0
+const PRICE_PER_COPY: float = 600.0
 const RATING_EXPONENT: float = 1.4
 
 

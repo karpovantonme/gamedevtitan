@@ -25,7 +25,7 @@ const RATING_MAX: int = 100
 # Подбирается в блоке 4 по плейтестам; пока такое число, чтобы средне-хороший
 # проект (фокус не размазан, ~3-4 сотрудника, разумный жанр+платформа)
 # давал rating 70-85, идеальный — 95+, провальный — 20-40.
-const NOMINAL_QUALITY: float = 600.0
+const NOMINAL_QUALITY: float = 1500.0
 
 
 static func score(project: Project) -> int:

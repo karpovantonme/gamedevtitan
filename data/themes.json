@@ -1,0 +1,55 @@
+{
+  "_comment": "Темы Фазы 0. genre_fit — мягкий множитель рейтинга при сочетании темы и жанра. 1.0 = нейтрально, отсутствующие комбинации трактуются как 1.0.",
+  "themes": [
+    {
+      "id": "sci_fi",
+      "name": "Sci-Fi",
+      "genre_fit": { "shooter": 1.15, "rpg": 1.1, "strategy": 1.1, "adventure": 1.05 }
+    },
+    {
+      "id": "fantasy",
+      "name": "Фэнтези",
+      "genre_fit": { "rpg": 1.2, "adventure": 1.1, "strategy": 1.05 }
+    },
+    {
+      "id": "military",
+      "name": "Военная",
+      "genre_fit": { "shooter": 1.15, "strategy": 1.15, "simulation": 1.05 }
+    },
+    {
+      "id": "business",
+      "name": "Бизнес",
+      "genre_fit": { "simulation": 1.2, "strategy": 1.1, "puzzle": 1.05 }
+    },
+    {
+      "id": "sports",
+      "name": "Спорт",
+      "genre_fit": { "sports": 1.25, "racing": 1.1 }
+    },
+    {
+      "id": "mystery",
+      "name": "Детектив",
+      "genre_fit": { "adventure": 1.2, "puzzle": 1.15, "rpg": 1.05 }
+    },
+    {
+      "id": "historical",
+      "name": "Историческая",
+      "genre_fit": { "strategy": 1.15, "rpg": 1.05, "adventure": 1.05 }
+    },
+    {
+      "id": "dystopia",
+      "name": "Дистопия",
+      "genre_fit": { "rpg": 1.1, "adventure": 1.1, "shooter": 1.1, "platformer": 1.05 }
+    },
+    {
+      "id": "post_apocalypse",
+      "name": "Постапокалипсис",
+      "genre_fit": { "rpg": 1.15, "shooter": 1.1, "adventure": 1.05, "racing": 1.05 }
+    },
+    {
+      "id": "fairytale",
+      "name": "Сказка",
+      "genre_fit": { "platformer": 1.2, "adventure": 1.1, "puzzle": 1.05 }
+    }
+  ]
+}

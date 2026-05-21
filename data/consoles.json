@@ -1,0 +1,54 @@
+{
+  "_comment": "Консоли-заглушки Фазы 0. audience — оценка размера аудитории (условные единицы). power — мощность платформы (0..2, 1 = средняя). genre_bias — мягкий множитель рейтинга по жанрам, 1.0 = нейтрально.",
+  "consoles": [
+    {
+      "id": "home_pc",
+      "name": "Домашний ПК",
+      "audience": 300,
+      "power": 0.8,
+      "genre_bias": { "strategy": 1.15, "rpg": 1.1, "simulation": 1.1 }
+    },
+    {
+      "id": "arcade_box",
+      "name": "Аркадный автомат",
+      "audience": 250,
+      "power": 0.6,
+      "genre_bias": { "action": 1.2, "racing": 1.15, "shooter": 1.15 }
+    },
+    {
+      "id": "handheld_a",
+      "name": "Карманная консоль А",
+      "audience": 400,
+      "power": 0.5,
+      "genre_bias": { "puzzle": 1.2, "platformer": 1.15 }
+    },
+    {
+      "id": "home_console_a",
+      "name": "Домашняя консоль А",
+      "audience": 600,
+      "power": 1.0,
+      "genre_bias": { "platformer": 1.1, "action": 1.1, "sports": 1.1 }
+    },
+    {
+      "id": "home_console_b",
+      "name": "Домашняя консоль Б",
+      "audience": 700,
+      "power": 1.2,
+      "genre_bias": { "shooter": 1.15, "racing": 1.1, "sports": 1.1 }
+    },
+    {
+      "id": "advanced_pc",
+      "name": "Продвинутый ПК",
+      "audience": 500,
+      "power": 1.5,
+      "genre_bias": { "strategy": 1.2, "rpg": 1.2, "simulation": 1.15, "shooter": 1.1 }
+    },
+    {
+      "id": "handheld_b",
+      "name": "Карманная консоль Б",
+      "audience": 550,
+      "power": 0.7,
+      "genre_bias": { "puzzle": 1.15, "adventure": 1.1, "platformer": 1.1 }
+    }
+  ]
+}

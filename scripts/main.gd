@@ -1,4 +1,38 @@
 extends Node
 
+# Entry point. Маршрутизирует запуск по аргументам командной строки.
+#   (без аргументов)            — UI-режим (Фаза 0: заглушки).
+#   -- --test                   — smoke-тест полного цикла (tests/test_loop.gd).
+#   -- --sim                    — демо-прогон цикла с логами (sim/headless_run.gd).
+# Двойное тире — стандартный разделитель Godot: всё после `--` идёт в user args.
+
+
 func _ready() -> void:
+	var user_args: PackedStringArray = OS.get_cmdline_user_args()
+	if "--test" in user_args:
+		_run_node("res://tests/test_loop.gd")
+		return
+	if "--sim" in user_args:
+		_run_node("res://sim/headless_run.gd")
+		return
+	_start_ui()
+
+
+func _run_node(script_path: String) -> void:
+	var script: Script = load(script_path)
+	if script == null:
+		printerr("main: не удалось загрузить %s" % script_path)
+		get_tree().quit(1)
+		return
+	var node: Node = Node.new()
+	node.set_script(script)
+	add_child(node)
+
+
+func _start_ui() -> void:
 	print("GameDevTitan — Фаза 0 — boot OK")
+	var ui_scene: PackedScene = load("res://scenes/ui/phase_0_ui.tscn")
+	if ui_scene == null:
+		print("UI-сцена не найдена. Используется консольный режим.")
+		return
+	add_child(ui_scene.instantiate())

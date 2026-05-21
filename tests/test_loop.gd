@@ -356,11 +356,12 @@ func _cover_life_events() -> void:
 	_assert(not _has_pending_event_id(int(burnout_evt.id)), "событие должно исчезнуть из pending")
 
 	# --- 3) Default outcome для просроченного события ---
-	# Создадим искусственное burnout-событие с просроченным deadline.
+	# Создаём через тот же счётчик, что и живые события — без риска коллизии id.
 	target.morale = 100.0  # чтобы apply_default не накатил негатив на ничего не связанное
 	target.unavailable_until_week = 0  # сделаем снова доступным
+	var fake_evt_id: int = _allocate_event_id()
 	var fake_evt: Dictionary = {
-		"id": 999999,
+		"id": fake_evt_id,
 		"type": "burnout",
 		"employee_id": target.id,
 		"employee_name": target.employee_name,
@@ -373,7 +374,7 @@ func _cover_life_events() -> void:
 	}
 	GameState.pending_events.append(fake_evt)
 	EventsManager.apply_default_outcomes()
-	_assert(not _has_pending_event_id(999999), "просроченное событие должно быть resolved через default")
+	_assert(not _has_pending_event_id(fake_evt_id), "просроченное событие должно быть resolved через default")
 	_assert(target.unavailable_until_week >= TimeManager.current_week + EventsManager.BURNOUT_LEAVE_MIN_WEEKS,
 		"после ignore сотрудник должен выпасть минимум на %d недель" % EventsManager.BURNOUT_LEAVE_MIN_WEEKS)
 
@@ -381,8 +382,9 @@ func _cover_life_events() -> void:
 	# Берём другого сотрудника, чтобы не сломать target.
 	var quitter: Employee = GameState.team[0]
 	var team_size_before: int = GameState.team.size()
+	var fake_quit_id: int = _allocate_event_id()
 	var fake_quit: Dictionary = {
-		"id": 999998,
+		"id": fake_quit_id,
 		"type": "quit_offer",
 		"employee_id": quitter.id,
 		"employee_name": quitter.employee_name,
@@ -395,9 +397,15 @@ func _cover_life_events() -> void:
 		"default": "let_go",
 	}
 	GameState.pending_events.append(fake_quit)
-	EventsManager.resolve(999998, "let_go")
+	EventsManager.resolve(fake_quit_id, "let_go")
 	_assert(GameState.team.size() == team_size_before - 1, "после let_go команда должна уменьшиться на 1")
 	_assert(GameState.find_employee(quitter.id) == null, "ушедший не должен находиться в команде")
+
+
+# Выделение id события через счётчик — нет риска коллизии с живыми триггерами.
+func _allocate_event_id() -> int:
+	GameState._events_counter += 1
+	return GameState._events_counter
 
 
 func _find_event_by_type(events: Array, type_name: String) -> Dictionary:

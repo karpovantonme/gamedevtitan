@@ -62,15 +62,13 @@ static func check_triggers(team: Array[Employee]) -> Array:
 
 
 # Проверка просроченных событий (deadline прошёл) — применяем default-выбор.
+# resolve() сама удаляет событие из GameState.pending_events.
 static func apply_default_outcomes() -> void:
 	var now: int = TimeManager.current_week
-	var still_pending: Array = []
-	for ev in GameState.pending_events:
+	# Копия — resolve мутирует исходный список во время итерации.
+	for ev in GameState.pending_events.duplicate():
 		if int(ev.get("deadline_week", now + 1)) <= now:
 			resolve(int(ev.get("id", -1)), String(ev.get("default", "")))
-		else:
-			still_pending.append(ev)
-	# resolve удаляет из GameState.pending_events; здесь нам делать нечего больше.
 
 
 # Применить выбор игрока.
@@ -112,7 +110,11 @@ static func _check_burnout(emp: Employee) -> Dictionary:
 		emp.low_morale_streak = 0
 	if emp.low_morale_streak < BURNOUT_LOW_STREAK_THRESHOLD:
 		return {}
-	emp.low_morale_streak = 0  # сбрасываем, чтобы не триггерить повторно сразу
+	# By design: сбрасываем streak при спавне события. Если игрок выбрал "talk",
+	# а мораль ниже LOW_MORALE_THRESHOLD удерживается — выгорание триггернётся
+	# заново через BURNOUT_LOW_STREAK_THRESHOLD недель. Это не баг: «поговорил,
+	# но корневая проблема осталась» — естественный сюжет.
+	emp.low_morale_streak = 0
 	return {
 		"type": "burnout",
 		"employee_id": emp.id,
@@ -303,8 +305,9 @@ static func _find_choice(ev: Dictionary, key: String) -> Dictionary:
 
 static func _hash(s: String) -> int:
 	# Простая стабильная хеш-функция для year_anchor сотрудника.
+	# Используем текущий символ, а не первый — иначе starter_1 и starter_2
+	# (отличаются последним символом) ловят одинаковый anchor.
 	var h: int = 0
 	for c in s:
-		h = (h * 31 + s.unicode_at(0)) % 0x7FFFFFFF
-		h = (h + c.unicode_at(0)) % 0x7FFFFFFF
+		h = (h * 31 + c.unicode_at(0)) % 0x7FFFFFFF
 	return h

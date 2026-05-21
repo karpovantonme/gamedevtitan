@@ -1,12 +1,18 @@
 extends Node
 
-# Smoke-тест полного цикла Фазы 0.
+# Smoke-тест полного цикла Фазы 1 рубежа 1.
 # Запуск: Godot --headless --path . -- --test  (см. main.gd).
-# Проверяет контракт: 3 цикла «проект → симуляция → релиз → найм» проходят,
-# в конце есть ≥3 релиза, GameState консистентен. exit code 0 = успех, 1 = провал.
+#
+# Покрывает:
+#   - все 7 атомов (атом 7 «найм» — отдельным блоком до циклов);
+#   - фокус-модель: разный фокус → разные quality;
+#   - подписку DevelopmentSim на TimeManager.tick через GameState;
+#   - payroll-снимок «по факту» (списывается еженедельно);
+#   - закрытие техдолга Фазы 0.
 
 const CYCLES: int = 3
 const STAGES: Array[String] = ["design", "code", "art", "sound"]
+const TICK_CAP: int = 500
 
 var _failures: Array[String] = []
 
@@ -27,11 +33,13 @@ func _run() -> void:
 	_assert(GameState.team.size() == 2, "стартовая команда — 2 сотрудника")
 
 	_cover_hiring_atom()
+	_cover_focus_model()
+	_cover_payroll_per_tick()
 
 	var choices: Array = [
-		{"genre": "rpg",      "theme": "fantasy",  "console": "home_pc"},
-		{"genre": "shooter",  "theme": "sci_fi",   "console": "home_console_b"},
-		{"genre": "strategy", "theme": "military", "console": "advanced_pc"},
+		{"genre": "rpg",      "theme": "fantasy",  "console": "home_pc",        "focus": {"design": 0.4, "code": 0.3, "art": 0.2, "sound": 0.1}},
+		{"genre": "shooter",  "theme": "sci_fi",   "console": "home_console_b", "focus": {"design": 0.2, "code": 0.4, "art": 0.3, "sound": 0.1}},
+		{"genre": "strategy", "theme": "military", "console": "advanced_pc",    "focus": {"design": 0.45, "code": 0.3, "art": 0.15, "sound": 0.1}},
 	]
 	for i in CYCLES:
 		_run_cycle(i, choices[i])
@@ -40,11 +48,14 @@ func _run() -> void:
 	_assert(GameState.current_project == null, "после релиза current_project должен быть null")
 	for rg in GameState.released_games:
 		_assert(rg.rating >= 0 and rg.rating <= 100, "рейтинг вне [0..100]: %d" % rg.rating)
+		_assert(rg.revenue >= 0.0, "revenue релиза должен быть >= 0 (payroll списан отдельно)")
+		_assert(rg.genre_id != "" and rg.theme_id != "", "ReleasedGame должен сохранять genre_id и theme_id")
 
 	if _failures.is_empty():
 		print("[test_loop] OK — %d циклов прошли" % CYCLES)
-		print("[test_loop] деньги=%.0f релизов=%d команда=%d" % [
-			GameState.money, GameState.released_games.size(), GameState.team.size()
+		print("[test_loop] деньги=%.0f релизов=%d команда=%d неделя=%d" % [
+			GameState.money, GameState.released_games.size(),
+			GameState.team.size(), TimeManager.current_week,
 		])
 		get_tree().quit(0)
 	else:
@@ -62,26 +73,14 @@ func _run_cycle(cycle_index: int, choice: Dictionary) -> void:
 	var project: Project = ProjectManager.start_project(
 		"Тест-проект-%d" % (cycle_index + 1),
 		choice.genre, choice.theme, choice.console,
+		choice.focus,
 	)
 	_assert(project != null, "start_project вернул null")
 	_assert(GameState.current_project == project, "GameState.current_project не выставлен")
+	_assert_focus_normalized(project)
 
-	var idx: int = 0
-	for emp in GameState.team:
-		var stage: String = STAGES[idx % STAGES.size()]
-		_assert(TeamManager.assign(project, emp.id, stage), "assign провалился")
-		idx += 1
-
-	var any_assigned: bool = false
-	for s in STAGES:
-		if not project.assignment.get(s, []).is_empty():
-			any_assigned = true
-			break
-	_assert(any_assigned, "нет ни одного назначения на стадии")
-
-	var ticks: int = DevelopmentSim.run_until_finished(project, GameState.team)
-	_assert(project.is_finished(), "проект не дошёл до финиша за %d тиков" % ticks)
-	TimeManager.advance(ticks)
+	_advance_until_finished(project)
+	_assert(project.is_finished(), "проект не дошёл до финиша за %d тиков" % TICK_CAP)
 
 	_assert(ReleaseManager.can_release(project), "проект не готов к релизу")
 	var released: ReleasedGame = ReleaseManager.release(project)
@@ -91,8 +90,7 @@ func _run_cycle(cycle_index: int, choice: Dictionary) -> void:
 
 
 # Атом 7 (найм) — гарантированное покрытие до первого проекта,
-# пока стартовых денег точно хватает. Best-effort найма между циклами
-# тут нет умышленно: при минусовом балансе он не сработал бы и пропал бы из проверки.
+# пока стартовых денег точно хватает.
 func _cover_hiring_atom() -> void:
 	var candidates: Array = HiringManager.candidates()
 	_assert(candidates.size() > 0, "должен быть хотя бы один кандидат")
@@ -113,6 +111,50 @@ func _cover_hiring_atom() -> void:
 	_assert(is_equal_approx(GameState.money, money_before - cost), "после найма деньги должны упасть на стоимость найма")
 	_assert(HiringManager.is_already_hired(candidate_id), "после найма is_already_hired должен быть true")
 	_assert(not HiringManager.can_hire(first), "повторный найм того же кандидата должен быть запрещён")
+
+
+# Фокус-модель: для одного проекта проверяем, что 1 тик с разными фокусами
+# даёт разные quality breakdowns. Покрывает: focus_weights влияет на результат,
+# tick_breakdown отдаёт прозрачную раскладку.
+func _cover_focus_model() -> void:
+	var p_design := Project.new("focus-design", "rpg", "fantasy", "home_pc", 0, {"design": 1.0, "code": 0.0, "art": 0.0, "sound": 0.0})
+	var p_code := Project.new("focus-code", "rpg", "fantasy", "home_pc", 0, {"design": 0.0, "code": 1.0, "art": 0.0, "sound": 0.0})
+	DevelopmentSim.tick_project(p_design, GameState.team)
+	DevelopmentSim.tick_project(p_code, GameState.team)
+	_assert(p_design.progress["design"] > p_design.progress["code"], "при фокусе на дизайн прогресс design должен опережать code")
+	_assert(p_code.progress["code"] > p_code.progress["design"], "при фокусе на код прогресс code должен опережать design")
+	_assert(p_design.quality["design"] > p_design.quality["code"], "при фокусе на дизайн quality design должен опережать code")
+	_assert(p_design.progress["sound"] > 0.0, "стадия с фокусом 0 всё равно должна двигаться (MIN_FOCUS_FRACTION)")
+	var bd: Dictionary = DevelopmentSim.tick_breakdown(p_design, GameState.team)
+	_assert(bd.has("design") and bd.has("code"), "tick_breakdown должен включать все стадии")
+	_assert(float(bd["design"]["focus_share"]) > float(bd["code"]["focus_share"]), "focus_share design > code при фокусе 1:0")
+
+
+# Payroll списывается еженедельно: один тик TimeManager.advance — одно списание.
+func _cover_payroll_per_tick() -> void:
+	var weekly: float = TeamManager.weekly_payroll(GameState.team)
+	_assert(weekly > 0.0, "payroll команды должен быть > 0")
+	var money_before: float = GameState.money
+	TimeManager.advance(1)
+	_assert(is_equal_approx(GameState.money, money_before - weekly),
+		"после tick должны списаться зарплаты ровно за одну неделю (%.2f), факт дельта=%.2f" % [weekly, money_before - GameState.money])
+
+
+# Прокрутка времени до завершения проекта. Цикл tick идёт через GameState
+# (он подписан на TimeManager.tick) — DevelopmentSim не вызывается напрямую.
+func _advance_until_finished(project: Project) -> void:
+	var ticks: int = 0
+	while not project.is_finished() and ticks < TICK_CAP:
+		TimeManager.advance(1)
+		ticks += 1
+	_assert(ticks < TICK_CAP, "проект не закрылся за %d тиков" % TICK_CAP)
+
+
+func _assert_focus_normalized(project: Project) -> void:
+	var sum: float = 0.0
+	for stage in STAGES:
+		sum += float(project.focus_weights.get(stage, 0.0))
+	_assert(is_equal_approx(sum, 1.0), "сумма focus_weights должна быть 1.0, факт %.4f" % sum)
 
 
 func _assert(cond: bool, msg: String) -> void:

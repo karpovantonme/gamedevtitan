@@ -2,12 +2,16 @@ extends Node
 
 # GameState — состояние партии (autoload).
 # Хранит деньги, команду, текущий проект, историю релизов.
-# Логика создания/найма/симуляции живёт в менеджерах, не здесь.
+# В фокус-модели (рубеж 1 Фазы 1) GameState — координатор тика:
+# подписан на TimeManager.tick, каждую неделю списывает payroll и двигает
+# симуляцию активного проекта через DevelopmentSim.
 
 signal money_changed(new_value: float)
 signal project_started(project)
+signal project_progressed(project)
 signal project_released(released_game)
 signal team_changed()
+signal payroll_charged(amount: float, week: int)
 
 const STARTING_MONEY: float = 50000.0
 
@@ -20,6 +24,9 @@ var released_games: Array[ReleasedGame] = []
 
 func _ready() -> void:
 	reset()
+	# Подписка на сигнал TimeManager делается после _ready autoload-ов:
+	# к этому моменту TimeManager._ready уже выполнен.
+	TimeManager.tick.connect(_on_week_tick)
 
 
 func reset() -> void:
@@ -38,8 +45,8 @@ func add_money(amount: float) -> void:
 
 
 func spend_money(amount: float) -> bool:
-	if amount > money:
-		return false
+	# В Фазе 1 рубеж 1 «банкротства» нет: деньги могут уходить в минус.
+	# Это сознательно — экономика балансится отдельным блоком.
 	money -= amount
 	money_changed.emit(money)
 	return true
@@ -70,3 +77,20 @@ func record_release(released_game: ReleasedGame) -> void:
 
 func has_active_project() -> bool:
 	return current_project != null and not current_project.is_released
+
+
+# --- координация тика ---
+
+func _on_week_tick(week: int) -> void:
+	_charge_payroll(week)
+	if has_active_project() and not current_project.is_finished():
+		DevelopmentSim.tick_project(current_project, team)
+		project_progressed.emit(current_project)
+
+
+func _charge_payroll(week: int) -> void:
+	var payroll: float = TeamManager.weekly_payroll(team)
+	if payroll <= 0.0:
+		return
+	spend_money(payroll)
+	payroll_charged.emit(payroll, week)

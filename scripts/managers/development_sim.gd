@@ -1,49 +1,71 @@
 class_name DevelopmentSim
 extends RefCounted
 
-# Атом 3 карты механик: «Симуляция разработки».
-# Вход: проект, команда, время (тики TimeManager).
-# Выход: прогресс проекта по стадиям + накопленное качество стадий.
+# Атом 3 карты механик: «Симуляция разработки» (фокус-модель Фазы 1 рубежа 1).
+# Вход: проект (с focus_weights), команда, время (тик TimeManager).
+# Выход: одновременный прогресс по всем 4 стадиям + накопленное качество.
+#
+# Принцип фокус-модели: команда работает над проектом целиком; распределение
+# усилий по стадиям задаётся фокусом игрока. Простоев нет: стадия с нулевым
+# фокусом всё равно продвигается по MIN_FOCUS_FRACTION (см. константу).
 #
 # Формула (прозрачная — требование «прозрачности связей» из CLAUDE.md):
-#   contribution = sum(skill_for_stage)
-#   progress_per_tick = BASE_RATE + contribution * RATE_PER_SKILL
-#                       (минимум MIN_RATE, чтобы стадия не вставала намертво)
-#   quality_per_tick  = contribution * QUALITY_PER_SKILL * stage_weight(genre)
-# Когда progress[stage] >= 1.0 — стадия закрывается, current_stage_index++.
-# Когда все 4 стадии закрыты — is_finished() = true → готов к релизу.
+#   focus_share        = max(MIN_FOCUS_FRACTION, focus_weights[stage] * STAGES_COUNT)
+#                        (при равных весах 0.25 для 4 стадий → focus_share = 1.0)
+#   team_skill         = sum( emp.skill_for(stage) for emp in team )
+#   effective          = team_skill * focus_share
+#   progress_per_tick  = BASE_RATE + effective * RATE_PER_SKILL
+#   quality_per_tick   = effective * QUALITY_PER_SKILL * stage_weight_genre
+#
+# is_finished когда progress[stage] >= 1.0 на всех 4 стадиях.
+# Время двигает TimeManager; GameState подписан на TimeManager.tick и зовёт сюда.
 
-const BASE_RATE: float = 0.06
-const MIN_RATE: float = 0.05
+const STAGES: Array[String] = ["design", "code", "art", "sound"]
+const STAGES_COUNT: int = 4
+
+const BASE_RATE: float = 0.04
 const RATE_PER_SKILL: float = 0.05
 const QUALITY_PER_SKILL: float = 9.0
+const MIN_FOCUS_FRACTION: float = 0.2  # доля усилий на «забытую» фокусом стадию
 
 
 # Один тик симуляции для активного проекта.
 static func tick_project(project: Project, team: Array[Employee]) -> void:
 	if project == null or project.is_released or project.is_finished():
 		return
-	var stage: String = project.current_stage()
-	if stage == "":
-		return
-	var contribution: float = TeamManager.skill_sum_for_stage(project, team, stage)
-	var rate: float = max(MIN_RATE, BASE_RATE + contribution * RATE_PER_SKILL)
-	project.progress[stage] = min(1.0, float(project.progress.get(stage, 0.0)) + rate)
-	var stage_weight: float = _stage_weight_for_genre(project.genre_id, stage)
-	project.quality[stage] = float(project.quality.get(stage, 0.0)) + contribution * QUALITY_PER_SKILL * stage_weight
-	if project.progress[stage] >= 1.0:
-		project.current_stage_index += 1
+	for stage in STAGES:
+		var focus_share: float = _focus_share(project, stage)
+		var team_skill: float = TeamManager.team_skill_sum(team, stage)
+		var effective: float = team_skill * focus_share
+		var stage_weight: float = _stage_weight_for_genre(project.genre_id, stage)
+
+		var rate: float = BASE_RATE + effective * RATE_PER_SKILL
+		project.progress[stage] = min(1.0, float(project.progress.get(stage, 0.0)) + rate)
+		project.quality[stage] = float(project.quality.get(stage, 0.0)) + effective * QUALITY_PER_SKILL * stage_weight
 
 
-# Прогон симуляции до завершения проекта или до cap-а тиков (страховка от
-# бесконечного цикла, если игрок никого не назначил и BASE_RATE мала).
-# Возвращает количество прошедших тиков.
-static func run_until_finished(project: Project, team: Array[Employee], tick_cap: int = 500) -> int:
-	var ticks: int = 0
-	while not project.is_finished() and ticks < tick_cap:
-		tick_project(project, team)
-		ticks += 1
-	return ticks
+# Раскладка для UI/логов: видно, как фокус и команда определяют движение.
+static func tick_breakdown(project: Project, team: Array[Employee]) -> Dictionary:
+	var out: Dictionary = {}
+	for stage in STAGES:
+		var focus_share: float = _focus_share(project, stage)
+		var team_skill: float = TeamManager.team_skill_sum(team, stage)
+		var effective: float = team_skill * focus_share
+		out[stage] = {
+			"focus_weight": float(project.focus_weights.get(stage, 0.25)),
+			"focus_share": focus_share,
+			"team_skill": team_skill,
+			"effective": effective,
+			"stage_weight_genre": _stage_weight_for_genre(project.genre_id, stage),
+			"rate_per_tick": BASE_RATE + effective * RATE_PER_SKILL,
+			"quality_per_tick": effective * QUALITY_PER_SKILL * _stage_weight_for_genre(project.genre_id, stage),
+		}
+	return out
+
+
+static func _focus_share(project: Project, stage: String) -> float:
+	var weight: float = float(project.focus_weights.get(stage, 1.0 / float(STAGES_COUNT)))
+	return max(MIN_FOCUS_FRACTION, weight * float(STAGES_COUNT))
 
 
 static func _stage_weight_for_genre(genre_id: String, stage: String) -> float:

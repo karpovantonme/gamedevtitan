@@ -1,8 +1,15 @@
 extends Control
 
-# UI-заглушка Фазы 0. Прямоугольники, подписи, минимум сцен.
-# Весь интерфейс собирается программно — сцена .tscn просто Control + этот скрипт.
-# Принцип: не «красиво», а «руками пройти полный цикл», чтобы видеть, что 7 атомов сцеплены.
+# UI-заглушка Фазы 1 рубежа 1. Прямоугольники, подписи, минимум сцен.
+# Весь интерфейс собирается программно.
+#
+# Что показывает:
+#   - выбор жанра/темы/консоли + ползунки фокуса;
+#   - параллельный прогресс 4 стадий и их quality;
+#   - кнопка «следующая неделя» (двигает TimeManager — GameState сам тикает
+#     симуляцию и списывает payroll);
+#   - кандидаты на найм с понятным эффектом;
+#   - журнал с breakdown'ами рейтинга и продаж, и историей релизов.
 
 const STAGES: Array[String] = ["design", "code", "art", "sound"]
 const STAGE_LABEL: Dictionary = {
@@ -19,16 +26,16 @@ var _dev_panel: VBoxContainer
 var _genre_pick: OptionButton
 var _theme_pick: OptionButton
 var _console_pick: OptionButton
+var _focus_sliders: Dictionary = {}      # stage -> HSlider
+var _focus_value_labels: Dictionary = {} # stage -> Label
 var _start_button: Button
 var _hire_list: VBoxContainer
 var _stage_grid: GridContainer
-var _assignment_grid: GridContainer
+var _stage_bars: Dictionary = {}             # stage -> ProgressBar
+var _stage_quality_labels: Dictionary = {}   # stage -> Label
+var _project_info_label: Label
 var _next_week_button: Button
 var _release_button: Button
-
-var _stage_bars: Dictionary = {}            # stage -> ProgressBar
-var _stage_quality_labels: Dictionary = {}  # stage -> Label
-var _assignment_picks: Dictionary = {}      # employee_id -> OptionButton
 
 
 func _ready() -> void:
@@ -38,8 +45,10 @@ func _ready() -> void:
 
 	GameState.money_changed.connect(_on_money_changed)
 	GameState.project_started.connect(_on_project_started)
+	GameState.project_progressed.connect(_on_project_progressed)
 	GameState.project_released.connect(_on_project_released)
 	GameState.team_changed.connect(_on_team_changed)
+	GameState.payroll_charged.connect(_on_payroll_charged)
 
 	_start_button.pressed.connect(_on_start_pressed)
 	_next_week_button.pressed.connect(_on_next_week_pressed)
@@ -48,7 +57,7 @@ func _ready() -> void:
 	_rebuild_hire_list()
 	_show_setup_panel()
 	_update_status()
-	_log("Старт. Команда: %s" % _team_names())
+	_log("Старт. Команда: %s. Недельный payroll: %.0f$" % [_team_names(), TeamManager.weekly_payroll(GameState.team)])
 
 
 # --- сборка layout ---
@@ -93,26 +102,42 @@ func _make_panel(title: String) -> VBoxContainer:
 	var title_label := Label.new()
 	title_label.text = title
 	panel.add_child(title_label)
-	var sep := HSeparator.new()
-	panel.add_child(sep)
+	panel.add_child(HSeparator.new())
 	return panel
 
 
 func _build_setup_panel(panel: VBoxContainer) -> void:
 	var choices := HBoxContainer.new()
 	panel.add_child(choices)
+	_genre_pick = _add_labeled_picker(choices, "Жанр:")
+	_theme_pick = _add_labeled_picker(choices, "Тема:")
+	_console_pick = _add_labeled_picker(choices, "Консоль:")
 
-	_genre_pick = OptionButton.new()
-	_theme_pick = OptionButton.new()
-	_console_pick = OptionButton.new()
-	for label_text in ["Жанр:", "Тема:", "Консоль:"]:
-		var l := Label.new()
-		l.text = label_text
-		choices.add_child(l)
-		match label_text:
-			"Жанр:":  choices.add_child(_genre_pick)
-			"Тема:":  choices.add_child(_theme_pick)
-			"Консоль:":  choices.add_child(_console_pick)
+	var focus_title := Label.new()
+	focus_title.text = "Фокус разработки (сумма нормируется):"
+	panel.add_child(focus_title)
+	var focus_grid := GridContainer.new()
+	focus_grid.columns = 3
+	panel.add_child(focus_grid)
+	for stage in STAGES:
+		var name_label := Label.new()
+		name_label.text = STAGE_LABEL.get(stage, stage)
+		name_label.custom_minimum_size = Vector2(100, 0)
+		focus_grid.add_child(name_label)
+		var slider := HSlider.new()
+		slider.min_value = 0.0
+		slider.max_value = 1.0
+		slider.step = 0.05
+		slider.value = 0.25
+		slider.custom_minimum_size = Vector2(280, 0)
+		focus_grid.add_child(slider)
+		_focus_sliders[stage] = slider
+		var value_label := Label.new()
+		value_label.text = "0.25"
+		value_label.custom_minimum_size = Vector2(60, 0)
+		focus_grid.add_child(value_label)
+		_focus_value_labels[stage] = value_label
+		slider.value_changed.connect(_on_focus_changed.bind(stage))
 
 	_start_button = Button.new()
 	_start_button.text = "Начать проект"
@@ -125,17 +150,30 @@ func _build_setup_panel(panel: VBoxContainer) -> void:
 	panel.add_child(_hire_list)
 
 
+func _add_labeled_picker(parent: Container, text: String) -> OptionButton:
+	var lbl := Label.new()
+	lbl.text = text
+	parent.add_child(lbl)
+	var picker := OptionButton.new()
+	parent.add_child(picker)
+	return picker
+
+
 func _build_dev_panel(panel: VBoxContainer) -> void:
+	_project_info_label = Label.new()
+	_project_info_label.text = ""
+	panel.add_child(_project_info_label)
+
 	var stage_title := Label.new()
-	stage_title.text = "Стадии разработки:"
+	stage_title.text = "Прогресс по стадиям (параллельно):"
 	panel.add_child(stage_title)
 	_stage_grid = GridContainer.new()
-	_stage_grid.columns = 3
+	_stage_grid.columns = 4  # name | bar | quality | focus_share
 	panel.add_child(_stage_grid)
 	for stage in STAGES:
 		var name_label := Label.new()
 		name_label.text = STAGE_LABEL.get(stage, stage)
-		name_label.custom_minimum_size = Vector2(120, 0)
+		name_label.custom_minimum_size = Vector2(100, 0)
 		_stage_grid.add_child(name_label)
 		var bar := ProgressBar.new()
 		bar.min_value = 0.0
@@ -149,13 +187,11 @@ func _build_dev_panel(panel: VBoxContainer) -> void:
 		quality_label.custom_minimum_size = Vector2(80, 0)
 		_stage_grid.add_child(quality_label)
 		_stage_quality_labels[stage] = quality_label
-
-	var asg_title := Label.new()
-	asg_title.text = "Назначения команды:"
-	panel.add_child(asg_title)
-	_assignment_grid = GridContainer.new()
-	_assignment_grid.columns = 2
-	panel.add_child(_assignment_grid)
+		var focus_label := Label.new()
+		focus_label.text = ""
+		focus_label.custom_minimum_size = Vector2(110, 0)
+		_stage_grid.add_child(focus_label)
+		# focus_label не нужен по signal-ам — обновляется в _refresh_stage_bars
 
 	var buttons := HBoxContainer.new()
 	panel.add_child(buttons)
@@ -191,13 +227,25 @@ func _show_setup_panel() -> void:
 func _show_dev_panel() -> void:
 	_setup_panel.visible = false
 	_dev_panel.visible = true
-	_rebuild_assignment_grid()
 	_refresh_stage_bars()
 	_release_button.disabled = true
 	_next_week_button.disabled = false
 
 
 # --- старт проекта ---
+
+func _on_focus_changed(_value: float, stage: String) -> void:
+	var label: Label = _focus_value_labels.get(stage)
+	if label != null:
+		label.text = "%.2f" % _focus_sliders[stage].value
+
+
+func _collect_focus_weights() -> Dictionary:
+	var out: Dictionary = {}
+	for stage in STAGES:
+		out[stage] = _focus_sliders[stage].value
+	return out
+
 
 func _on_start_pressed() -> void:
 	var genre_id: String = _selected_id(_genre_pick, ContentLoader.genre_ids())
@@ -206,8 +254,9 @@ func _on_start_pressed() -> void:
 	if genre_id == "" or theme_id == "" or console_id == "":
 		_log("Выбор не полный")
 		return
+	var focus: Dictionary = _collect_focus_weights()
 	var title: String = "Проект #%d" % (GameState.released_games.size() + 1)
-	var project: Project = ProjectManager.start_project(title, genre_id, theme_id, console_id)
+	var project: Project = ProjectManager.start_project(title, genre_id, theme_id, console_id, focus)
 	if project == null:
 		_log("Не удалось начать проект (%s/%s/%s)" % [genre_id, theme_id, console_id])
 		return
@@ -217,19 +266,15 @@ func _on_start_pressed() -> void:
 		ContentLoader.get_theme(theme_id).get("name", theme_id),
 		ContentLoader.get_console(console_id).get("name", console_id),
 	])
+	_log("Фокус: %s" % _format_focus(project.focus_weights))
 
 
 # --- разработка ---
 
 func _on_next_week_pressed() -> void:
-	var project: Project = GameState.current_project
-	if project == null:
-		return
+	# Время двигаем — GameState сам тикает симуляцию и списывает payroll.
 	TimeManager.advance(1)
-	DevelopmentSim.tick_project(project, GameState.team)
-	_refresh_stage_bars()
-	_update_status()
-	if project.is_finished():
+	if GameState.has_active_project() and GameState.current_project.is_finished():
 		_log("Все стадии закрыты — можно релизить.")
 		_release_button.disabled = false
 		_next_week_button.disabled = true
@@ -247,17 +292,22 @@ func _on_release_pressed() -> void:
 		_log("Релиз провалился")
 		return
 	var sales: Dictionary = SalesManager.breakdown(project, released.rating)
-	_log("Релиз «%s»: rating=%d (raw_q=%.1f × тема %.2f × консоль %.2f × power %.2f)" % [
-		released.title, released.rating,
+	_log("Релиз «%s» (%s/%s/%s): rating=%d (raw_q=%.1f, тема×%.2f, консоль×%.2f, power×%.2f)" % [
+		released.title,
+		ContentLoader.get_genre(released.genre_id).get("name", released.genre_id),
+		ContentLoader.get_theme(released.theme_id).get("name", released.theme_id),
+		ContentLoader.get_console(released.console_id).get("name", released.console_id),
+		released.rating,
 		rating_breakdown.get("raw_quality", 0.0),
 		rating_breakdown.get("theme_genre_mult", 1.0),
 		rating_breakdown.get("console_genre_mult", 1.0),
 		rating_breakdown.get("power_mult", 1.0),
 	])
-	_log("Доход: gross=%.0f − payroll=%.0f = net=%.0f (за %d недель)" % [
-		sales.get("gross_revenue", 0.0),
-		sales.get("payroll_cost", 0.0),
-		sales.get("net_revenue", 0.0),
+	_log("Доход: %.0f$ (audience=%.0f × rating_f=%.2f × bias=%.2f). %d недель в разработке." % [
+		sales.get("revenue", 0.0),
+		sales.get("audience", 0.0),
+		sales.get("rating_factor", 0.0),
+		sales.get("genre_bias_mult", 1.0),
 		sales.get("weeks_in_dev", 0),
 	])
 	_show_setup_panel()
@@ -304,58 +354,36 @@ func _rebuild_hire_list() -> void:
 		_hire_list.add_child(row)
 
 
-# --- назначения ---
-
-func _rebuild_assignment_grid() -> void:
-	for child in _assignment_grid.get_children():
-		child.queue_free()
-	_assignment_picks.clear()
-	for emp in GameState.team:
-		var name_label := Label.new()
-		name_label.text = "%s (d=%.2f c=%.2f a=%.2f s=%.2f)" % [
-			emp.employee_name,
-			emp.skill_for("design"), emp.skill_for("code"),
-			emp.skill_for("art"), emp.skill_for("sound"),
-		]
-		name_label.custom_minimum_size = Vector2(360, 0)
-		_assignment_grid.add_child(name_label)
-		var pick := OptionButton.new()
-		pick.add_item("— нет —", -1)
-		for i in STAGES.size():
-			pick.add_item(STAGE_LABEL.get(STAGES[i], STAGES[i]), i)
-		pick.item_selected.connect(_on_assignment_changed.bind(emp.id))
-		_assignment_grid.add_child(pick)
-		_assignment_picks[emp.id] = pick
-
-
-func _on_assignment_changed(_index: int, employee_id: String) -> void:
-	var project: Project = GameState.current_project
-	if project == null:
-		return
-	var pick: OptionButton = _assignment_picks.get(employee_id, null)
-	if pick == null:
-		return
-	var stage_idx: int = pick.get_selected_id()
-	for s in STAGES:
-		var arr: Array = project.assignment.get(s, [])
-		if employee_id in arr:
-			arr.erase(employee_id)
-			project.assignment[s] = arr
-	if stage_idx >= 0 and stage_idx < STAGES.size():
-		TeamManager.assign(project, employee_id, STAGES[stage_idx])
-
+# --- обновление прогресса ---
 
 func _refresh_stage_bars() -> void:
 	var project: Project = GameState.current_project
 	if project == null:
 		return
-	for stage in STAGES:
+	_project_info_label.text = "Проект: «%s» — %s / %s / %s | Фокус: %s" % [
+		project.title,
+		ContentLoader.get_genre(project.genre_id).get("name", project.genre_id),
+		ContentLoader.get_theme(project.theme_id).get("name", project.theme_id),
+		ContentLoader.get_console(project.console_id).get("name", project.console_id),
+		_format_focus(project.focus_weights),
+	]
+	# Перебираем строки grid: 4 виджета на стадию.
+	var children: Array = _stage_grid.get_children()
+	var bd: Dictionary = DevelopmentSim.tick_breakdown(project, GameState.team)
+	for i in STAGES.size():
+		var stage: String = STAGES[i]
 		var bar: ProgressBar = _stage_bars.get(stage)
 		if bar != null:
 			bar.value = float(project.progress.get(stage, 0.0))
 		var ql: Label = _stage_quality_labels.get(stage)
 		if ql != null:
 			ql.text = "q=%.0f" % float(project.quality.get(stage, 0.0))
+		# 4-й виджет в ряду — focus_share-ярлык
+		var focus_widget_index: int = i * 4 + 3
+		if focus_widget_index < children.size():
+			var focus_label: Label = children[focus_widget_index]
+			var bd_stage: Dictionary = bd.get(stage, {})
+			focus_label.text = "share=%.2f" % float(bd_stage.get("focus_share", 1.0))
 
 
 # --- signals ---
@@ -370,12 +398,23 @@ func _on_project_started(_project: Project) -> void:
 	_show_dev_panel()
 
 
+func _on_project_progressed(_project: Project) -> void:
+	_refresh_stage_bars()
+	_update_status()
+
+
 func _on_project_released(_rg: ReleasedGame) -> void:
 	_update_status()
 
 
 func _on_team_changed() -> void:
 	_update_status()
+	if _dev_panel.visible:
+		_refresh_stage_bars()
+
+
+func _on_payroll_charged(amount: float, week: int) -> void:
+	_log("Неделя %d: payroll −%.0f$" % [week, amount])
 
 
 # --- helpers ---
@@ -395,6 +434,13 @@ func _team_names() -> String:
 	for emp in GameState.team:
 		names.append(emp.employee_name)
 	return ", ".join(names)
+
+
+func _format_focus(focus: Dictionary) -> String:
+	var parts: Array[String] = []
+	for stage in STAGES:
+		parts.append("%s=%.2f" % [STAGE_LABEL.get(stage, stage), float(focus.get(stage, 0.0))])
+	return ", ".join(parts)
 
 
 func _fill_option_button(btn: OptionButton, ids: Array, name_fn: Callable) -> void:

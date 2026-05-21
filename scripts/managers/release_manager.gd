@@ -4,7 +4,9 @@ extends RefCounted
 # Атом 4 карты механик: «Релиз».
 # Вход: готовая игра, выбор платформы (уже сделан в Project), тайминг (Фаза 1+).
 # Выход: запись ReleasedGame с рейтингом и доходом; событие GameState.project_released.
-# В Фазе 0 нет анонсов/предзаказов: релиз — это «отправить в прессу и в продажу».
+#
+# В фокус-модели Фазы 1 рубеж 1: payroll уже списан еженедельно в GameState,
+# поэтому доход релиза = gross revenue от SalesManager (без вычетов).
 
 
 static func can_release(project: Project) -> bool:
@@ -15,8 +17,6 @@ static func can_release(project: Project) -> bool:
 	return project.is_finished()
 
 
-# Релизит проект: считает рейтинг, считает доход, регистрирует ReleasedGame.
-# Доход считает SalesManager — Атомы 5 и 6 связаны через рейтинг.
 static func release(project: Project) -> ReleasedGame:
 	if not can_release(project):
 		push_error("ReleaseManager.release: project не готов к релизу")

@@ -41,6 +41,9 @@ var _tech_button: Button
 var _tech_label: Label
 var _unlocks_list: VBoxContainer
 var _training_list: VBoxContainer
+var _events_panel: VBoxContainer
+var _events_list: VBoxContainer
+var _relationships_label: Label
 
 
 func _ready() -> void:
@@ -56,6 +59,10 @@ func _ready() -> void:
 	GameState.payroll_charged.connect(_on_payroll_charged)
 	GameState.tech_level_changed.connect(_on_tech_level_changed)
 	GameState.unlock_acquired.connect(_on_unlock_acquired)
+	GameState.morale_changed.connect(_on_morale_changed)
+	GameState.life_event_pending.connect(_on_life_event_pending)
+	GameState.life_event_resolved.connect(_on_life_event_resolved)
+	GameState.employee_left.connect(_on_employee_left)
 	TimeManager.tick.connect(_on_week_tick)
 
 	_start_button.pressed.connect(_on_start_pressed)
@@ -64,6 +71,7 @@ func _ready() -> void:
 
 	_rebuild_hire_list()
 	_rebuild_upgrades()
+	_rebuild_events_panel()
 	_show_setup_panel()
 	_update_status()
 	_log("Старт. Команда: %s. Недельный payroll: %.0f$" % [_team_names(), TeamManager.weekly_payroll(GameState.team)])
@@ -85,6 +93,11 @@ func _build_layout() -> void:
 	_status_label = Label.new()
 	_status_label.text = "..."
 	root.add_child(_status_label)
+
+	_events_panel = _make_panel("СОБЫТИЯ")
+	root.add_child(_events_panel)
+	_events_list = VBoxContainer.new()
+	_events_panel.add_child(_events_list)
 
 	_setup_panel = _make_panel("СТАРТ ПРОЕКТА / НАЙМ")
 	root.add_child(_setup_panel)
@@ -192,14 +205,20 @@ func _build_upgrades_panel(panel: VBoxContainer) -> void:
 	_unlocks_list = VBoxContainer.new()
 	panel.add_child(_unlocks_list)
 
-	# Тренировки
+	# Тренировки и мораль
 	var training_title := Label.new()
-	training_title.text = "Тренировки сотрудников (%.0f$/шаг, +%.2f к скиллу, кэп %.2f):" % [
-		UpgradesManager.TRAIN_COST, UpgradesManager.TRAIN_SKILL_STEP, UpgradesManager.TRAIN_SKILL_CAP,
+	training_title.text = "Сотрудники — мораль, тренировки (%.0f$/шаг, +%.2f к скиллу):" % [
+		UpgradesManager.TRAIN_COST, UpgradesManager.TRAIN_SKILL_STEP,
 	]
 	panel.add_child(training_title)
 	_training_list = VBoxContainer.new()
 	panel.add_child(_training_list)
+
+	# Отношения (компактно)
+	_relationships_label = Label.new()
+	_relationships_label.text = ""
+	_relationships_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	panel.add_child(_relationships_label)
 
 
 func _build_dev_panel(panel: VBoxContainer) -> void:
@@ -476,6 +495,65 @@ func _on_payroll_charged(amount: float, week: int) -> void:
 	_log("Неделя %d: payroll −%.0f$" % [week, amount])
 
 
+func _on_morale_changed(employee: Employee, delta: float, reason: String) -> void:
+	if absf(delta) >= 1.0:
+		_log("Мораль %s: %+.1f (%s) → %.0f" % [employee.employee_name, delta, reason, employee.morale])
+	# При смене морали обновляем строки сотрудников.
+	if _upgrades_panel != null and _upgrades_panel.visible:
+		_rebuild_upgrades()
+
+
+func _on_life_event_pending(event: Dictionary) -> void:
+	_log("СОБЫТИЕ: %s" % event.get("summary", ""))
+	_rebuild_events_panel()
+
+
+func _on_life_event_resolved(event: Dictionary, choice_key: String) -> void:
+	_log("Решение [%s/%s]: %s" % [event.get("type", ""), choice_key, _resolved_summary(event, choice_key)])
+	_rebuild_events_panel()
+
+
+func _on_employee_left(employee: Employee, reason: String) -> void:
+	_log("Уход: %s (%s)" % [employee.employee_name, reason])
+
+
+func _resolved_summary(event: Dictionary, choice_key: String) -> String:
+	for opt in event.get("options", []):
+		if String(opt.get("key", "")) == choice_key:
+			return String(opt.get("summary", ""))
+	return choice_key
+
+
+func _on_event_choice_pressed(event_id: int, choice_key: String) -> void:
+	EventsManager.resolve(event_id, choice_key)
+
+
+func _rebuild_events_panel() -> void:
+	if _events_list == null:
+		return
+	for child in _events_list.get_children():
+		child.queue_free()
+	if GameState.pending_events.is_empty():
+		var empty := Label.new()
+		empty.text = "(нет ожидающих решений)"
+		_events_list.add_child(empty)
+		return
+	for ev in GameState.pending_events:
+		var row := VBoxContainer.new()
+		var title := Label.new()
+		title.text = "[#%d] %s" % [ev.get("id", 0), ev.get("summary", "")]
+		row.add_child(title)
+		var buttons := HBoxContainer.new()
+		for opt in ev.get("options", []):
+			var btn := Button.new()
+			btn.text = String(opt.get("label", opt.get("key", "?")))
+			btn.pressed.connect(_on_event_choice_pressed.bind(int(ev.id), String(opt.get("key", ""))))
+			buttons.add_child(btn)
+		row.add_child(buttons)
+		_events_list.add_child(row)
+		_events_list.add_child(HSeparator.new())
+
+
 func _on_tech_level_changed(new_level: float) -> void:
 	_log("Tech level: %.2f" % new_level)
 	_rebuild_upgrades()
@@ -537,12 +615,13 @@ func _rebuild_upgrades() -> void:
 	for emp in GameState.team:
 		var row := HBoxContainer.new()
 		var lbl := Label.new()
-		lbl.text = "%s: d=%.2f c=%.2f a=%.2f s=%.2f" % [
-			emp.employee_name,
+		var availability: String = "доступен" if emp.is_available() else "вне работы до недели %d" % emp.unavailable_until_week
+		lbl.text = "%s (мораль %.0f, %s): d=%.2f c=%.2f a=%.2f s=%.2f" % [
+			emp.employee_name, emp.morale, availability,
 			emp.skill_for("design"), emp.skill_for("code"),
 			emp.skill_for("art"), emp.skill_for("sound"),
 		]
-		lbl.custom_minimum_size = Vector2(360, 0)
+		lbl.custom_minimum_size = Vector2(440, 0)
 		row.add_child(lbl)
 		for stage in STAGES:
 			var btn := Button.new()
@@ -551,6 +630,21 @@ func _rebuild_upgrades() -> void:
 			btn.pressed.connect(_on_train_pressed.bind(emp.id, stage))
 			row.add_child(btn)
 		_training_list.add_child(row)
+	_refresh_relationships_label()
+
+
+func _refresh_relationships_label() -> void:
+	if _relationships_label == null:
+		return
+	var pairs: Array = RelationshipsManager.breakdown(GameState.team)
+	if pairs.is_empty():
+		_relationships_label.text = "Отношения: команда из одного — пар нет."
+		return
+	var parts: Array[String] = []
+	for p in pairs:
+		var marker: String = " ⚠конфликт" if bool(p.get("conflict", false)) else ""
+		parts.append("%s↔%s = %+.0f%s" % [p.get("a", "?"), p.get("b", "?"), float(p.get("score", 0.0)), marker])
+	_relationships_label.text = "Отношения: " + ", ".join(parts)
 
 
 # --- helpers ---

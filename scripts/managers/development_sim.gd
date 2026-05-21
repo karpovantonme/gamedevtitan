@@ -16,8 +16,10 @@ extends RefCounted
 #   effective          = team_skill * focus_share
 #   tech_speed         = GameState.tech_level (блок 3 рубежа 1, кэп = эпоха)
 #   unlock_q_mult      = произведение mult'ов разблокировок, бьющих по стадии
+#   morale_mult        = средний morale_mult команды (рубеж 2 Фазы 1) — только на quality
 #   progress_per_tick  = (BASE_RATE + effective * RATE_PER_SKILL) * tech_speed
-#   quality_per_tick   = effective * QUALITY_PER_SKILL * stage_weight_genre * unlock_q_mult
+#   quality_per_tick   = effective * QUALITY_PER_SKILL * stage_weight_genre
+#                        * unlock_q_mult * morale_mult
 #
 # is_finished когда progress[stage] >= 1.0 на всех 4 стадиях.
 # Время двигает TimeManager; GameState подписан на TimeManager.tick и зовёт сюда.
@@ -36,6 +38,7 @@ static func tick_project(project: Project, team: Array[Employee]) -> void:
 	if project == null or project.is_released or project.is_finished():
 		return
 	var tech_speed: float = UpgradesManager.tech_speed_mult()
+	var morale_mult: float = MoraleManager.team_morale_mult(team)
 	for stage in STAGES:
 		var focus_share: float = _focus_share(project, stage)
 		var team_skill: float = TeamManager.team_skill_sum(team, stage)
@@ -45,13 +48,14 @@ static func tick_project(project: Project, team: Array[Employee]) -> void:
 
 		var rate: float = (BASE_RATE + effective * RATE_PER_SKILL) * tech_speed
 		project.progress[stage] = min(1.0, float(project.progress.get(stage, 0.0)) + rate)
-		project.quality[stage] = float(project.quality.get(stage, 0.0)) + effective * QUALITY_PER_SKILL * stage_weight * unlock_q_mult
+		project.quality[stage] = float(project.quality.get(stage, 0.0)) + effective * QUALITY_PER_SKILL * stage_weight * unlock_q_mult * morale_mult
 
 
-# Раскладка для UI/логов: видно, как фокус, команда и апгрейды определяют движение.
+# Раскладка для UI/логов: видно, как фокус, команда, апгрейды и мораль формируют движение.
 static func tick_breakdown(project: Project, team: Array[Employee]) -> Dictionary:
 	var out: Dictionary = {}
 	var tech_speed: float = UpgradesManager.tech_speed_mult()
+	var morale_mult: float = MoraleManager.team_morale_mult(team)
 	for stage in STAGES:
 		var focus_share: float = _focus_share(project, stage)
 		var team_skill: float = TeamManager.team_skill_sum(team, stage)
@@ -66,8 +70,9 @@ static func tick_breakdown(project: Project, team: Array[Employee]) -> Dictionar
 			"stage_weight_genre": stage_weight,
 			"tech_speed_mult": tech_speed,
 			"unlock_quality_mult": unlock_q_mult,
+			"team_morale_mult": morale_mult,
 			"rate_per_tick": (BASE_RATE + effective * RATE_PER_SKILL) * tech_speed,
-			"quality_per_tick": effective * QUALITY_PER_SKILL * stage_weight * unlock_q_mult,
+			"quality_per_tick": effective * QUALITY_PER_SKILL * stage_weight * unlock_q_mult * morale_mult,
 		}
 	return out
 

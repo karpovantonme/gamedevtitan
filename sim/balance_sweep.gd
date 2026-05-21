@@ -39,6 +39,7 @@ func _run_one(seed_value: int) -> Dictionary:
 	GameState.reset()
 	TimeManager.reset()
 	_rng.seed = seed_value
+	GameState.events_rng.seed = seed_value ^ 0xACE1ACE1  # отдельный seed для жизненных событий
 	_project_counter = 0
 	for emp in TeamManager.create_starting_team():
 		GameState.add_employee(emp)
@@ -67,11 +68,28 @@ func _run_one(seed_value: int) -> Dictionary:
 
 
 func _player_turn() -> void:
+	_resolve_pending_events()
 	if GameState.has_active_project() and GameState.current_project.is_finished():
 		ReleaseManager.release(GameState.current_project)
 		_player_invest_between()
 	if not GameState.has_active_project():
 		_start_new_project()
+
+
+func _resolve_pending_events() -> void:
+	var queue: Array = GameState.pending_events.duplicate()
+	for ev in queue:
+		var choice: String = ""
+		match String(ev.get("type", "")):
+			"burnout":
+				choice = "rest" if GameState.money > EventsManager.COST_BURNOUT_REST * 3 else "talk"
+			"parental_leave":
+				choice = "full_pay" if GameState.money > EventsManager.COST_PARENTAL_FULL_PAY * 2 else "minimum"
+			"quit_offer":
+				choice = "retain" if GameState.money > EventsManager.QUIT_RETENTION_BONUS * 2 else "let_go"
+			_:
+				choice = String(ev.get("default", ""))
+		EventsManager.resolve(int(ev.get("id", -1)), choice)
 
 
 func _start_new_project() -> void:

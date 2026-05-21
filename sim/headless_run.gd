@@ -35,6 +35,7 @@ var _last_logged_year: int = 0
 
 func _ready() -> void:
 	_rng.seed = 0xBADCAFE
+	GameState.events_rng.seed = 0xBADCAFE ^ 0xACE1ACE1
 	_run.call_deferred()
 
 
@@ -64,17 +65,37 @@ func _run() -> void:
 	_log_year_snapshots()
 	_log_rating_distribution()
 	_log_release_table()
+	_log_life_events_summary()
 	get_tree().quit(0)
 
 
 # --- ход игрока ---
 
 func _player_turn() -> void:
+	_resolve_pending_events()  # сначала закрываем «человеческие» события
 	if GameState.has_active_project() and GameState.current_project.is_finished():
 		_release_current_project()
 		_player_invest_between()
 	if not GameState.has_active_project():
 		_start_new_project()
+
+
+# Эвристика «среднего игрока» для жизненных событий: выбирает дорогой,
+# но щадящий вариант, если денег хватает; иначе минимальный.
+func _resolve_pending_events() -> void:
+	var queue: Array = GameState.pending_events.duplicate()
+	for ev in queue:
+		var choice: String = ""
+		match String(ev.get("type", "")):
+			"burnout":
+				choice = "rest" if GameState.money > EventsManager.COST_BURNOUT_REST * 3 else "talk"
+			"parental_leave":
+				choice = "full_pay" if GameState.money > EventsManager.COST_PARENTAL_FULL_PAY * 2 else "minimum"
+			"quit_offer":
+				choice = "retain" if GameState.money > EventsManager.QUIT_RETENTION_BONUS * 2 else "let_go"
+			_:
+				choice = String(ev.get("default", ""))
+		EventsManager.resolve(int(ev.get("id", -1)), choice)
 
 
 func _start_new_project() -> void:
@@ -247,6 +268,29 @@ func _log_release_table() -> void:
 			TimeManager.START_YEAR + rg.week_released / TimeManager.WEEKS_PER_YEAR,
 			rg.title, rg.genre_id, rg.theme_id, rg.console_id, rg.rating, rg.revenue,
 		])
+
+
+func _log_life_events_summary() -> void:
+	var burnouts: int = 0
+	var parental: int = 0
+	var quits_let: int = 0
+	var quits_retained: int = 0
+	var departures: int = 0
+	for entry in GameState.event_log:
+		var type_value: String = String(entry.get("type", ""))
+		var ev_type: String = String(entry.get("event_type", ""))
+		if type_value == "event_resolved":
+			match ev_type:
+				"burnout": burnouts += 1
+				"parental_leave": parental += 1
+				"quit_offer":
+					if String(entry.get("choice", "")) == "retain": quits_retained += 1
+					else: quits_let += 1
+		elif type_value == "employee_left":
+			departures += 1
+	_log("\nЖизненные события: burnout=%d, parental=%d, quit(let_go)=%d, quit(retained)=%d, departures=%d" % [
+		burnouts, parental, quits_let, quits_retained, departures,
+	])
 
 
 func _log(msg: String) -> void:

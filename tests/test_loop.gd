@@ -37,6 +37,11 @@ func _run() -> void:
 	_cover_payroll_per_tick()
 	_cover_era_layer()
 	_cover_upgrades()
+	_cover_morale_system()
+	_cover_relationships()
+	_cover_life_events()
+	_cover_release_human_effects()
+	_cover_departure_shock()
 
 	# 3 цикла — каждый в своей эпохе, чтобы покрыть весь путь временной линии.
 	# Между циклами двигаем время до старта нужной эпохи: payroll списывается,
@@ -212,6 +217,298 @@ func _cover_upgrades() -> void:
 	_assert(emp.skill_for("code") > skill_before, "после тренировки skill_for(code) должен вырасти")
 	_assert(is_equal_approx(emp.skill_for("code"), min(UpgradesManager.TRAIN_SKILL_CAP, skill_before + UpgradesManager.TRAIN_SKILL_STEP)),
 		"шаг тренировки должен быть %.2f с кэпом %.2f" % [UpgradesManager.TRAIN_SKILL_STEP, UpgradesManager.TRAIN_SKILL_CAP])
+
+
+# Блок 1 рубежа 2: мораль как система.
+# Покрывает: старт 70, drift к 50, perимуществ от высокой/низкой морали в quality,
+# перегрузка фокуса (max(focus) > 0.5) → −1 морали всем в неделю проекта,
+# event_log получает записи с причинами.
+func _cover_morale_system() -> void:
+	var emp: Employee = GameState.team[0]
+	# 1) Старт — 70 (или близко после _cover_payroll_per_tick двинул время).
+	_assert(emp.morale > 0.0 and emp.morale <= Employee.STARTING_MORALE,
+		"стартовая мораль должна быть в (0, 70], факт %.1f" % emp.morale)
+
+	# 2) apply_change: толкаем в плюс — пишется в журнал.
+	var morale_before_change: float = emp.morale
+	var log_size_before: int = GameState.event_log.size()
+	MoraleManager.apply_change(emp, 15.0, "тестовый плюс")
+	_assert(is_equal_approx(emp.morale, min(Employee.MORALE_MAX, morale_before_change + 15.0)),
+		"после +15 мораль должна вырасти на 15 (с клампом 100)")
+	_assert(GameState.event_log.size() == log_size_before + 1, "event_log должен получить запись")
+	var last_entry: Dictionary = GameState.event_log[GameState.event_log.size() - 1]
+	_assert(String(last_entry.get("type", "")) == "morale_change", "тип записи должен быть morale_change")
+	_assert(String(last_entry.get("reason", "")) == "тестовый плюс", "причина должна сохраняться")
+
+	# 3) Drift к 50: если мораль выше 50, weekly_drift двигает её к 50.
+	var morale_before_drift: float = emp.morale
+	MoraleManager.weekly_drift(emp)
+	_assert(emp.morale < morale_before_drift, "drift должен двигать мораль к 50")
+	_assert(emp.morale >= 50.0, "drift не должен пересечь target=50 за один шаг")
+
+	# 4) Влияние на quality: тот же проект, один тик при morale=100 даёт quality выше, чем при morale=0.
+	var prev_morale: float = emp.morale
+	emp.morale = 100.0
+	var p_high := Project.new("morale-high", "rpg", "fantasy", "home_pc", 0, {"design": 0.4, "code": 0.3, "art": 0.2, "sound": 0.1})
+	DevelopmentSim.tick_project(p_high, GameState.team)
+	var q_high: float = float(p_high.quality.get("design", 0.0))
+	emp.morale = 0.0
+	var p_low := Project.new("morale-low", "rpg", "fantasy", "home_pc", 0, {"design": 0.4, "code": 0.3, "art": 0.2, "sound": 0.1})
+	DevelopmentSim.tick_project(p_low, GameState.team)
+	var q_low: float = float(p_low.quality.get("design", 0.0))
+	_assert(q_high > q_low, "при высокой морали quality за тик должен быть выше: %.2f vs %.2f" % [q_high, q_low])
+	emp.morale = prev_morale
+
+	# 5) Перегрузка фокуса: один проект, focus с перекосом → −1 морали всем после tick.
+	var overloaded := Project.new("overload", "rpg", "fantasy", "home_pc", 0, {"design": 0.8, "code": 0.1, "art": 0.05, "sound": 0.05})
+	_assert(MoraleManager.is_focus_overloaded(overloaded), "проект с фокусом 0.8 должен считаться перегруженным")
+	var balanced := Project.new("balanced", "rpg", "fantasy", "home_pc", 0, {"design": 0.4, "code": 0.3, "art": 0.2, "sound": 0.1})
+	_assert(not MoraleManager.is_focus_overloaded(balanced), "сбалансированный проект не должен считаться перегруженным")
+
+	# 6) Полный путь: завести проект с перекосом, tick → каждый сотрудник теряет 1 морали.
+	GameState.set_current_project(overloaded)
+	var morales_before: Dictionary = {}
+	for e in GameState.team:
+		morales_before[e.id] = e.morale
+	TimeManager.advance(1)  # GameState сам обработает morale-pass с overload penalty
+	for e in GameState.team:
+		var lost: float = float(morales_before[e.id]) - e.morale
+		# Учитываем drift (если мораль была выше 50 — может уменьшиться на DRIFT_PER_WEEK + штраф).
+		# Минимум — должна упасть хотя бы на FOCUS_OVERLOAD_PENALTY.
+		_assert(lost >= MoraleManager.FOCUS_OVERLOAD_PENALTY - 0.0001,
+			"перегрузка должна снизить мораль %s хотя бы на %.1f, факт %.2f" % [e.employee_name, MoraleManager.FOCUS_OVERLOAD_PENALTY, lost])
+	# Прибрать project — иначе мешает дальнейшим циклам теста.
+	GameState.current_project = null
+
+
+# Блок 2 рубежа 2: отношения между сотрудниками.
+# Покрывает: канонический pair_key (порядок неважен), старт 0, apply_change
+# двигает + пишет в журнал, drift очень слабый (к 0), конфликт < −50 даёт
+# −2 морали обоим участникам.
+func _cover_relationships() -> void:
+	_assert(GameState.team.size() >= 2, "тест требует команду из 2+ сотрудников")
+	var a: Employee = GameState.team[0]
+	var b: Employee = GameState.team[1]
+
+	# 1) Старт = 0 (lazy: нет ключа → DEFAULT_SCORE).
+	_assert(is_equal_approx(RelationshipsManager.get_score(a.id, b.id), 0.0), "стартовое отношение — 0")
+	# Порядок неважен:
+	_assert(is_equal_approx(RelationshipsManager.get_score(b.id, a.id), 0.0), "ключ симметричен")
+
+	# 2) apply_change двигает + пишет в журнал.
+	var log_before: int = GameState.event_log.size()
+	RelationshipsManager.apply_change(a.id, b.id, -60.0, "тест-конфликт")
+	_assert(is_equal_approx(RelationshipsManager.get_score(a.id, b.id), -60.0), "после −60 score должен быть −60")
+	_assert(GameState.event_log.size() == log_before + 1, "event_log должен получить запись")
+
+	# 3) Конфликт < −50 → −2 морали обоим за один tick.
+	var morale_a_before: float = a.morale
+	var morale_b_before: float = b.morale
+	var penalty: float = RelationshipsManager.CONFLICT_MORALE_PENALTY
+	# Прямой вызов, чтобы не мешать другие weekly-эффекты (drift и фокус-перегрузка отдельно).
+	var affected: int = RelationshipsManager.apply_conflict_morale_penalty(GameState.team)
+	_assert(affected == 2, "конфликт должен затронуть ровно 2 сотрудника, факт %d" % affected)
+	_assert(is_equal_approx(a.morale, morale_a_before - penalty), "сотрудник A должен потерять %.1f морали" % penalty)
+	_assert(is_equal_approx(b.morale, morale_b_before - penalty), "сотрудник B должен потерять %.1f морали" % penalty)
+
+	# 4) Drift к 0 очень слабый — за 1 шаг score должен сдвинуться к 0 на WEEKLY_DRIFT_TO_ZERO.
+	var score_before_drift: float = RelationshipsManager.get_score(a.id, b.id)
+	RelationshipsManager.weekly_drift(GameState.team)
+	var score_after_drift: float = RelationshipsManager.get_score(a.id, b.id)
+	# Был −60, drift к 0 → должен вырасти на ≤ WEEKLY_DRIFT_TO_ZERO.
+	_assert(score_after_drift > score_before_drift, "drift должен сближать к 0")
+	_assert(is_equal_approx(score_after_drift - score_before_drift, RelationshipsManager.WEEKLY_DRIFT_TO_ZERO),
+		"шаг drift должен быть %.3f, факт %.3f" % [RelationshipsManager.WEEKLY_DRIFT_TO_ZERO, score_after_drift - score_before_drift])
+
+	# 5) Уберём конфликт, чтобы не мешать остальным тестам.
+	RelationshipsManager.apply_change(a.id, b.id, 100.0, "тестовое восстановление")
+	_assert(RelationshipsManager.get_score(a.id, b.id) >= 0.0, "после восстановления отношение неотрицательное")
+	_assert(RelationshipsManager.active_conflicts(GameState.team).is_empty(), "конфликтов больше нет")
+
+
+# Блок 3 рубежа 2: жизненные события (выгорание, уход, default outcome).
+# Покрывает: триггер burnout (мораль<20 на 4 недели), resolve с разными choices,
+# default outcome для просроченного события, ручной уход с remove_employee.
+func _cover_life_events() -> void:
+	_assert(GameState.team.size() >= 2, "тест требует команду из 2+ сотрудников")
+	var target: Employee = GameState.team[GameState.team.size() - 1]  # последний — стартовый Алекс/Бора может быть в других тестах
+
+	# --- 1) Burnout-триггер ---
+	target.morale = 10.0
+	target.low_morale_streak = EventsManager.BURNOUT_LOW_STREAK_THRESHOLD - 1  # на следующем check_triggers сработает
+	# Уберём все pending для чистоты
+	GameState.pending_events.clear()
+	var spawned: Array = EventsManager.check_triggers(GameState.team)
+	var burnout_evt: Dictionary = _find_event_by_type(spawned, "burnout")
+	_assert(not burnout_evt.is_empty(), "после 4-й недели низкой морали должен сработать burnout")
+	_assert(int(burnout_evt.get("employee_id", -1)) != -1 or String(burnout_evt.get("employee_id", "")) == target.id,
+		"burnout должен относиться к целевому сотруднику")
+	_assert(burnout_evt.get("options", []).size() >= 2, "burnout должен иметь несколько вариантов решения")
+
+	# --- 2) Resolve burnout как "rest" ---
+	var money_before_rest: float = GameState.money
+	var ok_resolve: bool = EventsManager.resolve(int(burnout_evt.id), "rest")
+	_assert(ok_resolve, "resolve('rest') должен сработать")
+	_assert(is_equal_approx(GameState.money, money_before_rest - EventsManager.COST_BURNOUT_REST),
+		"за отпуск должны списаться %.0f$" % EventsManager.COST_BURNOUT_REST)
+	_assert(target.unavailable_until_week > TimeManager.current_week,
+		"после отпуска сотрудник должен быть недоступен до конца текущей недели")
+	_assert(not _has_pending_event_id(int(burnout_evt.id)), "событие должно исчезнуть из pending")
+
+	# --- 3) Default outcome для просроченного события ---
+	# Создадим искусственное burnout-событие с просроченным deadline.
+	target.morale = 100.0  # чтобы apply_default не накатил негатив на ничего не связанное
+	target.unavailable_until_week = 0  # сделаем снова доступным
+	var fake_evt: Dictionary = {
+		"id": 999999,
+		"type": "burnout",
+		"employee_id": target.id,
+		"employee_name": target.employee_name,
+		"created_week": TimeManager.current_week - 10,
+		"deadline_week": TimeManager.current_week - 1,
+		"options": [
+			{"key": "ignore", "summary": "выгорел полностью"},
+		],
+		"default": "ignore",
+	}
+	GameState.pending_events.append(fake_evt)
+	EventsManager.apply_default_outcomes()
+	_assert(not _has_pending_event_id(999999), "просроченное событие должно быть resolved через default")
+	_assert(target.unavailable_until_week >= TimeManager.current_week + EventsManager.BURNOUT_LEAVE_MIN_WEEKS,
+		"после ignore сотрудник должен выпасть минимум на %d недель" % EventsManager.BURNOUT_LEAVE_MIN_WEEKS)
+
+	# --- 4) Уход (let_go) уменьшает команду ---
+	# Берём другого сотрудника, чтобы не сломать target.
+	var quitter: Employee = GameState.team[0]
+	var team_size_before: int = GameState.team.size()
+	var fake_quit: Dictionary = {
+		"id": 999998,
+		"type": "quit_offer",
+		"employee_id": quitter.id,
+		"employee_name": quitter.employee_name,
+		"created_week": TimeManager.current_week,
+		"deadline_week": TimeManager.current_week + 2,
+		"options": [
+			{"key": "retain", "summary": "удержан"},
+			{"key": "let_go", "summary": "ушёл"},
+		],
+		"default": "let_go",
+	}
+	GameState.pending_events.append(fake_quit)
+	EventsManager.resolve(999998, "let_go")
+	_assert(GameState.team.size() == team_size_before - 1, "после let_go команда должна уменьшиться на 1")
+	_assert(GameState.find_employee(quitter.id) == null, "ушедший не должен находиться в команде")
+
+
+func _find_event_by_type(events: Array, type_name: String) -> Dictionary:
+	for e in events:
+		if String(e.get("type", "")) == type_name:
+			return e
+	return {}
+
+
+func _has_pending_event_id(event_id: int) -> bool:
+	for e in GameState.pending_events:
+		if int(e.get("id", -1)) == event_id:
+			return true
+	return false
+
+
+# Блок 4 рубежа 2: релиз влияет на мораль и отношения команды.
+# Покрывает: успех (rating >= 70) → +5 морали и +5 в отношениях всем;
+# провал (rating <= 40) → −5 морали и −5 в отношениях.
+func _cover_release_human_effects() -> void:
+	_assert(GameState.team.size() >= 2, "тест требует команду из 2+ сотрудников")
+	# Прибираем pending events, чтобы не мешать.
+	GameState.pending_events.clear()
+
+	# Подготовим стартовые значения чтобы видеть дельту.
+	for emp in GameState.team:
+		emp.morale = 50.0
+		emp.unavailable_until_week = 0
+	# Чтобы отношения были сравнимы, поставим все пары в 0.
+	GameState.relationships.clear()
+
+	# Прямой вызов внутреннего метода через release недопустим, но мы можем
+	# проверить эффект через искусственный «успешный» релиз: создаём проект,
+	# вручную помечаем готовым, потом вызываем release с подкрученным quality.
+	var p_success := Project.new("release-test-success", "rpg", "fantasy", "home_pc", TimeManager.current_week, {"design": 0.4, "code": 0.3, "art": 0.2, "sound": 0.1})
+	# Подкрутим quality так, чтобы PressRating дал rating >= 70.
+	for stage in Project.STAGES:
+		p_success.progress[stage] = 1.0
+		p_success.quality[stage] = 200.0  # сумма ≈ 200, normalized ≈ 33, после темы×1.2×консоль×1.1×power≈0.97 → ~43
+	# Не уверены в финальном rating'е — проверяем через _apply_human_layer_effects напрямую.
+	# Доступ к приватной _apply_human_layer_effects через class_name невозможен, поэтому
+	# тестируем поведение release с двумя кейсами через подобранные quality.
+
+	# Кейс 1: гарантированный успех — quality большое.
+	for stage in Project.STAGES:
+		p_success.quality[stage] = 1500.0  # чтобы normalized = 100 даже с множителями
+	GameState.set_current_project(p_success)
+	var morales_before_success: Dictionary = {}
+	for emp in GameState.team:
+		morales_before_success[emp.id] = emp.morale
+	var released_success: ReleasedGame = ReleaseManager.release(p_success)
+	_assert(released_success != null and released_success.rating >= ReleaseManager.SUCCESS_RATING_THRESHOLD,
+		"тестовый проект должен дать rating >= %d, факт %d" % [ReleaseManager.SUCCESS_RATING_THRESHOLD, released_success.rating if released_success != null else -1])
+	for emp in GameState.team:
+		var delta: float = emp.morale - float(morales_before_success[emp.id])
+		_assert(delta >= ReleaseManager.SUCCESS_MORALE_BOOST - 0.0001,
+			"после успеха мораль %s должна вырасти на %.1f, факт %.2f" % [emp.employee_name, ReleaseManager.SUCCESS_MORALE_BOOST, delta])
+
+	# Кейс 2: гарантированный провал — quality маленькое.
+	var p_fail := Project.new("release-test-fail", "rpg", "fantasy", "home_pc", TimeManager.current_week, {"design": 1.0, "code": 0.0, "art": 0.0, "sound": 0.0})
+	for stage in Project.STAGES:
+		p_fail.progress[stage] = 1.0
+	# Подавим quality всех стадий вручную, чтобы rating <= 40.
+	for stage in Project.STAGES:
+		p_fail.quality[stage] = 50.0  # очень мало → normalized ≈ 3
+	GameState.set_current_project(p_fail)
+	var morales_before_fail: Dictionary = {}
+	for emp in GameState.team:
+		morales_before_fail[emp.id] = emp.morale
+	var released_fail: ReleasedGame = ReleaseManager.release(p_fail)
+	_assert(released_fail != null and released_fail.rating <= ReleaseManager.FAILURE_RATING_THRESHOLD,
+		"тестовый провал должен дать rating <= %d, факт %d" % [ReleaseManager.FAILURE_RATING_THRESHOLD, released_fail.rating if released_fail != null else -1])
+	for emp in GameState.team:
+		var delta: float = float(morales_before_fail[emp.id]) - emp.morale
+		_assert(delta >= ReleaseManager.FAILURE_MORALE_PENALTY - 0.0001,
+			"после провала мораль %s должна упасть на %.1f, факт %.2f" % [emp.employee_name, ReleaseManager.FAILURE_MORALE_PENALTY, delta])
+
+
+# Уход сотрудника во время активного проекта проседает прогресс всех стадий
+# и снижает мораль оставшихся.
+func _cover_departure_shock() -> void:
+	# Нужны 2+ сотрудника и активный проект.
+	if GameState.team.size() < 2:
+		return
+	var p := Project.new("departure-shock", "rpg", "fantasy", "home_pc", TimeManager.current_week, {"design": 0.4, "code": 0.3, "art": 0.2, "sound": 0.1})
+	for stage in Project.STAGES:
+		p.progress[stage] = 0.5  # на середине
+	GameState.set_current_project(p)
+	var leaving: Employee = GameState.team[0]
+	var stayers: Array[Employee] = []
+	for i in range(1, GameState.team.size()):
+		stayers.append(GameState.team[i])
+	var morales_before: Dictionary = {}
+	for emp in stayers:
+		morales_before[emp.id] = emp.morale
+	var progress_before: Dictionary = p.progress.duplicate()
+
+	GameState.remove_employee(leaving.id, "тест-уход")
+
+	# Прогресс должен просесть.
+	for stage in Project.STAGES:
+		var delta: float = float(progress_before[stage]) - float(p.progress[stage])
+		_assert(delta >= GameState.DEPARTURE_PROJECT_PROGRESS_LOSS - 0.0001,
+			"уход во время проекта должен снизить progress[%s] на %.2f, факт %.2f" % [stage, GameState.DEPARTURE_PROJECT_PROGRESS_LOSS, delta])
+	# Мораль оставшихся должна снизиться.
+	for emp in stayers:
+		var lost: float = float(morales_before[emp.id]) - emp.morale
+		_assert(lost >= GameState.DEPARTURE_TEAM_MORALE_PENALTY - 0.0001,
+			"после ухода мораль %s должна упасть на %.1f, факт %.2f" % [emp.employee_name, GameState.DEPARTURE_TEAM_MORALE_PENALTY, lost])
+
+	GameState.current_project = null
 
 
 # Payroll списывается еженедельно: один тик TimeManager.advance — одно списание.

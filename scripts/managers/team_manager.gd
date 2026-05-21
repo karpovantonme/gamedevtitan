@@ -43,11 +43,13 @@ static func _make_employee(spec: Dictionary) -> Employee:
 	)
 
 
-# Сумма скиллов всей команды по конкретной стадии.
-# В фокус-модели вклад на стадию = sum_team_skill × focus_factor (см. DevelopmentSim).
+# Сумма скиллов всей команды по конкретной стадии — учитываются только доступные
+# (не на больничном/в декрете). В фокус-модели вклад на стадию = sum × focus_factor.
 static func team_skill_sum(team: Array[Employee], stage: String) -> float:
 	var total: float = 0.0
 	for emp in team:
+		if not emp.is_available():
+			continue
 		total += emp.skill_for(stage)
 	return total
 

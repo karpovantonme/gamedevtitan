@@ -14,6 +14,11 @@ signal team_changed()
 signal payroll_charged(amount: float, week: int)
 signal tech_level_changed(new_level: float)
 signal unlock_acquired(unlock_id: String)
+signal morale_changed(employee: Employee, delta: float, reason: String)
+signal relationship_changed(id_a: String, id_b: String, delta: float, reason: String)
+signal life_event_pending(event: Dictionary)
+signal life_event_resolved(event: Dictionary, choice_key: String)
+signal employee_left(employee: Employee, reason: String)
 
 const STARTING_MONEY: float = 50000.0
 const STARTING_TECH_LEVEL: float = 1.0
@@ -24,7 +29,12 @@ var current_project: Project = null
 var team: Array[Employee] = []
 var released_games: Array[ReleasedGame] = []
 var tech_level: float = STARTING_TECH_LEVEL
-var unlocks: Dictionary = {}  # unlock_id -> bool
+var unlocks: Dictionary = {}        # unlock_id -> bool
+var relationships: Dictionary = {}  # pair_key -> float (RelationshipsManager.SCORE_MIN..MAX)
+var event_log: Array = []           # хроника событий рубежа 2: морали, отношений, жизни
+var pending_events: Array = []      # жизненные события, ожидающие решения игрока
+var events_rng: RandomNumberGenerator = RandomNumberGenerator.new()
+var _events_counter: int = 0        # монотонный id событий
 
 
 func _ready() -> void:
@@ -43,6 +53,11 @@ func reset() -> void:
 	released_games.clear()
 	tech_level = STARTING_TECH_LEVEL
 	unlocks.clear()
+	relationships.clear()
+	event_log.clear()
+	pending_events.clear()
+	_events_counter = 0
+	events_rng.seed = 0  # детерминизм; sweep/sim перетирают своим seed-ом отдельно
 	money_changed.emit(money)
 	team_changed.emit()
 	tech_level_changed.emit(tech_level)
@@ -65,6 +80,49 @@ func spend_money(amount: float) -> void:
 func add_employee(employee: Employee) -> void:
 	team.append(employee)
 	team_changed.emit()
+
+
+const DEPARTURE_PROJECT_PROGRESS_LOSS: float = 0.15
+const DEPARTURE_TEAM_MORALE_PENALTY: float = 10.0
+
+
+func remove_employee(employee_id: String, reason: String) -> Employee:
+	for i in team.size():
+		if team[i].id == employee_id:
+			var emp: Employee = team[i]
+			team.remove_at(i)
+			event_log.append({
+				"week": TimeManager.current_week,
+				"type": "employee_left",
+				"employee_id": emp.id,
+				"employee_name": emp.employee_name,
+				"reason": reason,
+			})
+			employee_left.emit(emp, reason)
+			team_changed.emit()
+			_apply_departure_shock(emp, reason)
+			return emp
+	return null
+
+
+# Удар по студии при потере сотрудника:
+#  - если идёт проект, его прогресс по всем стадиям проседает (команда отвлекается);
+#  - оставшиеся теряют мораль («потеряли коллегу»).
+func _apply_departure_shock(left: Employee, reason: String) -> void:
+	if has_active_project() and not current_project.is_finished():
+		for stage in Project.STAGES:
+			var p: float = float(current_project.progress.get(stage, 0.0))
+			current_project.progress[stage] = max(0.0, p - DEPARTURE_PROJECT_PROGRESS_LOSS)
+		event_log.append({
+			"week": TimeManager.current_week,
+			"type": "project_setback",
+			"project_title": current_project.title,
+			"trigger_employee_id": left.id,
+			"reason": "уход %s" % left.employee_name,
+			"progress_loss": DEPARTURE_PROJECT_PROGRESS_LOSS,
+		})
+	for other in team:
+		MoraleManager.apply_change(other, -DEPARTURE_TEAM_MORALE_PENALTY, "потеря коллеги (%s, %s)" % [left.employee_name, reason])
 
 
 func find_employee(id: String) -> Employee:
@@ -93,9 +151,27 @@ func has_active_project() -> bool:
 
 func _on_week_tick(week: int) -> void:
 	_charge_payroll(week)
+	_weekly_morale_pass()
 	if has_active_project() and not current_project.is_finished():
 		DevelopmentSim.tick_project(current_project, team)
 		project_progressed.emit(current_project)
+
+
+# Еженедельный «слой людей»:
+#   1. Drift морали к 50 у всех сотрудников.
+#   2. Перегрузка фокуса активного проекта (>50% на любую стадию) — −1 морали всем.
+#   3. Слабый drift отношений к 0 + штраф морали участникам активных конфликтов.
+#   4. Жизненные события: проверка триггеров + применение default outcome просроченным.
+func _weekly_morale_pass() -> void:
+	for emp in team:
+		MoraleManager.weekly_drift(emp)
+	if has_active_project() and MoraleManager.is_focus_overloaded(current_project):
+		for emp in team:
+			MoraleManager.apply_change(emp, -MoraleManager.FOCUS_OVERLOAD_PENALTY, "перегрузка фокуса")
+	RelationshipsManager.weekly_drift(team)
+	RelationshipsManager.apply_conflict_morale_penalty(team)
+	EventsManager.apply_default_outcomes()
+	EventsManager.check_triggers(team)
 
 
 func _charge_payroll(week: int) -> void:

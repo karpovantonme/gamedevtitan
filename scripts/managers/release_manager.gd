@@ -7,6 +7,15 @@ extends RefCounted
 #
 # В фокус-модели Фазы 1 рубеж 1: payroll уже списан еженедельно в GameState,
 # поэтому доход релиза = gross revenue от SalesManager (без вычетов).
+# Рубеж 2: успех/провал релиза бьёт по морали и отношениям команды
+# (карта механик: «Мораль. Входы: ... успех/провал»).
+
+const SUCCESS_RATING_THRESHOLD: int = 70
+const FAILURE_RATING_THRESHOLD: int = 40
+const SUCCESS_MORALE_BOOST: float = 5.0
+const FAILURE_MORALE_PENALTY: float = 5.0
+const SUCCESS_RELATIONSHIP_BOOST: float = 5.0
+const FAILURE_RELATIONSHIP_PENALTY: float = 5.0
 
 
 static func can_release(project: Project) -> bool:
@@ -37,6 +46,25 @@ static func release(project: Project) -> ReleasedGame:
 	)
 	GameState.record_release(released)
 	GameState.add_money(revenue)
+	_apply_human_layer_effects(rating)
 	# Текущий проект «закрывается» — игрок может начать новый.
 	GameState.current_project = null
 	return released
+
+
+# Эффект релиза на слой людей (рубеж 2):
+# успех (rating >= 70) — мораль и отношения растут; провал (≤ 40) — падают.
+# В диапазоне 41-69 ничего не делаем — нейтральный итог.
+static func _apply_human_layer_effects(rating: int) -> void:
+	if rating >= SUCCESS_RATING_THRESHOLD:
+		_apply_team_delta(SUCCESS_MORALE_BOOST, SUCCESS_RELATIONSHIP_BOOST, "успешный релиз")
+	elif rating <= FAILURE_RATING_THRESHOLD:
+		_apply_team_delta(-FAILURE_MORALE_PENALTY, -FAILURE_RELATIONSHIP_PENALTY, "провал релиза")
+
+
+static func _apply_team_delta(morale_delta: float, relationship_delta: float, reason: String) -> void:
+	for emp in GameState.team:
+		MoraleManager.apply_change(emp, morale_delta, reason)
+	for i in GameState.team.size():
+		for j in range(i + 1, GameState.team.size()):
+			RelationshipsManager.apply_change(GameState.team[i].id, GameState.team[j].id, relationship_delta, reason)

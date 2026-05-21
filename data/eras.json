@@ -6,21 +6,21 @@
       "name": "Заря",
       "start_year": 1972,
       "end_year": 1982,
-      "tech_baseline": 1.0
+      "tech_baseline": 1.2
     },
     {
       "id": "era_8bit",
       "name": "8-бит",
       "start_year": 1983,
       "end_year": 1988,
-      "tech_baseline": 1.3
+      "tech_baseline": 1.6
     },
     {
       "id": "era_16bit",
       "name": "16-бит",
       "start_year": 1989,
       "end_year": 1995,
-      "tech_baseline": 1.7
+      "tech_baseline": 2.2
     }
   ]
 }

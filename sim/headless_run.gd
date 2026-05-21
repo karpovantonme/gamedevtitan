@@ -98,6 +98,7 @@ func _run_one_cycle(cycle_index: int) -> void:
 	_log("Деньги после релиза: %.0f" % GameState.money)
 
 	_try_hire_after_cycle(cycle_index)
+	_try_upgrades_after_cycle(cycle_index)
 
 
 func _plan_for_cycle(cycle_index: int) -> Dictionary:
@@ -159,6 +160,26 @@ func _try_hire_after_cycle(cycle_index: int) -> void:
 				])
 			return
 	_log("Найм пропущен: денег не хватает или все кандидаты уже в команде.")
+
+
+# Демо апгрейдов: после каждого цикла, если можем, прокачиваем tech_level
+# и покупаем первую доступную разблокировку — чтобы было видно их эффект.
+func _try_upgrades_after_cycle(cycle_index: int) -> void:
+	if cycle_index >= CYCLES - 1:
+		return
+	if UpgradesManager.can_upgrade_tech():
+		if UpgradesManager.upgrade_tech():
+			_log("Прокачали tech_level: %.2f (потолок эпохи: %.2f). Деньги: %.0f" % [
+				GameState.tech_level, UpgradesManager.tech_level_cap(), GameState.money,
+			])
+	for unlock_id in UpgradesManager.unlocks_list():
+		if UpgradesManager.can_buy_unlock(String(unlock_id)):
+			var spec: Dictionary = UpgradesManager.get_unlock(String(unlock_id))
+			if UpgradesManager.buy_unlock(String(unlock_id)):
+				_log("Купили разблокировку «%s» (%s). Деньги: %.0f" % [
+					spec.get("name", unlock_id), spec.get("description", ""), GameState.money,
+				])
+			break
 
 
 func _team_names() -> String:

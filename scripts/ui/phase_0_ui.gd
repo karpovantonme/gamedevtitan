@@ -36,6 +36,11 @@ var _stage_quality_labels: Dictionary = {}   # stage -> Label
 var _project_info_label: Label
 var _next_week_button: Button
 var _release_button: Button
+var _upgrades_panel: VBoxContainer
+var _tech_button: Button
+var _tech_label: Label
+var _unlocks_list: VBoxContainer
+var _training_list: VBoxContainer
 
 
 func _ready() -> void:
@@ -49,6 +54,8 @@ func _ready() -> void:
 	GameState.project_released.connect(_on_project_released)
 	GameState.team_changed.connect(_on_team_changed)
 	GameState.payroll_charged.connect(_on_payroll_charged)
+	GameState.tech_level_changed.connect(_on_tech_level_changed)
+	GameState.unlock_acquired.connect(_on_unlock_acquired)
 	TimeManager.tick.connect(_on_week_tick)
 
 	_start_button.pressed.connect(_on_start_pressed)
@@ -56,6 +63,7 @@ func _ready() -> void:
 	_release_button.pressed.connect(_on_release_pressed)
 
 	_rebuild_hire_list()
+	_rebuild_upgrades()
 	_show_setup_panel()
 	_update_status()
 	_log("Старт. Команда: %s. Недельный payroll: %.0f$" % [_team_names(), TeamManager.weekly_payroll(GameState.team)])
@@ -81,6 +89,10 @@ func _build_layout() -> void:
 	_setup_panel = _make_panel("СТАРТ ПРОЕКТА / НАЙМ")
 	root.add_child(_setup_panel)
 	_build_setup_panel(_setup_panel)
+
+	_upgrades_panel = _make_panel("РАЗВИТИЕ СТУДИИ")
+	root.add_child(_upgrades_panel)
+	_build_upgrades_panel(_upgrades_panel)
 
 	_dev_panel = _make_panel("В РАЗРАБОТКЕ")
 	root.add_child(_dev_panel)
@@ -160,6 +172,36 @@ func _add_labeled_picker(parent: Container, text: String) -> OptionButton:
 	return picker
 
 
+func _build_upgrades_panel(panel: VBoxContainer) -> void:
+	# Tech level
+	var tech_row := HBoxContainer.new()
+	panel.add_child(tech_row)
+	_tech_label = Label.new()
+	_tech_label.text = ""
+	_tech_label.custom_minimum_size = Vector2(360, 0)
+	tech_row.add_child(_tech_label)
+	_tech_button = Button.new()
+	_tech_button.text = "Прокачать tech_level (+%.2f)" % UpgradesManager.TECH_LEVEL_STEP
+	_tech_button.pressed.connect(_on_tech_upgrade_pressed)
+	tech_row.add_child(_tech_button)
+
+	# Разблокировки
+	var unlocks_title := Label.new()
+	unlocks_title.text = "Разблокировки:"
+	panel.add_child(unlocks_title)
+	_unlocks_list = VBoxContainer.new()
+	panel.add_child(_unlocks_list)
+
+	# Тренировки
+	var training_title := Label.new()
+	training_title.text = "Тренировки сотрудников (%.0f$/шаг, +%.2f к скиллу, кэп %.2f):" % [
+		UpgradesManager.TRAIN_COST, UpgradesManager.TRAIN_SKILL_STEP, UpgradesManager.TRAIN_SKILL_CAP,
+	]
+	panel.add_child(training_title)
+	_training_list = VBoxContainer.new()
+	panel.add_child(_training_list)
+
+
 func _build_dev_panel(panel: VBoxContainer) -> void:
 	_project_info_label = Label.new()
 	_project_info_label.text = ""
@@ -229,13 +271,16 @@ func _seed_team_if_empty() -> void:
 
 func _show_setup_panel() -> void:
 	_setup_panel.visible = true
+	_upgrades_panel.visible = true
 	_dev_panel.visible = false
 	_refill_consoles()
 	_rebuild_hire_list()
+	_rebuild_upgrades()
 
 
 func _show_dev_panel() -> void:
 	_setup_panel.visible = false
+	_upgrades_panel.visible = false
 	_dev_panel.visible = true
 	_refresh_stage_bars()
 	_release_button.disabled = true
@@ -403,6 +448,7 @@ func _on_money_changed(_value: float) -> void:
 	_update_status()
 	if _setup_panel.visible:
 		_rebuild_hire_list()
+		_rebuild_upgrades()
 
 
 func _on_project_started(_project: Project) -> void:
@@ -422,10 +468,89 @@ func _on_team_changed() -> void:
 	_update_status()
 	if _dev_panel.visible:
 		_refresh_stage_bars()
+	if _upgrades_panel != null and _upgrades_panel.visible:
+		_rebuild_upgrades()
 
 
 func _on_payroll_charged(amount: float, week: int) -> void:
 	_log("Неделя %d: payroll −%.0f$" % [week, amount])
+
+
+func _on_tech_level_changed(new_level: float) -> void:
+	_log("Tech level: %.2f" % new_level)
+	_rebuild_upgrades()
+
+
+func _on_unlock_acquired(unlock_id: String) -> void:
+	var spec: Dictionary = UpgradesManager.get_unlock(unlock_id)
+	_log("Куплена разблокировка: «%s» (%s)" % [spec.get("name", unlock_id), spec.get("description", "")])
+	_rebuild_upgrades()
+
+
+func _on_tech_upgrade_pressed() -> void:
+	if not UpgradesManager.upgrade_tech():
+		_log("Не удалось прокачать tech_level (нет денег или упёрлись в потолок эпохи)")
+
+
+func _on_unlock_pressed(unlock_id: String) -> void:
+	if not UpgradesManager.buy_unlock(unlock_id):
+		_log("Не удалось купить разблокировку %s" % unlock_id)
+
+
+func _on_train_pressed(employee_id: String, stage: String) -> void:
+	if not UpgradesManager.train(employee_id, stage):
+		_log("Не удалось тренировать %s по %s" % [employee_id, stage])
+
+
+func _rebuild_upgrades() -> void:
+	if _tech_label == null:
+		return
+	_tech_label.text = "Tech level: %.2f / потолок эпохи: %.2f (стоимость: %.0f$)" % [
+		GameState.tech_level, UpgradesManager.tech_level_cap(), UpgradesManager.TECH_LEVEL_COST,
+	]
+	_tech_button.disabled = not UpgradesManager.can_upgrade_tech()
+
+	for child in _unlocks_list.get_children():
+		child.queue_free()
+	for unlock_id in UpgradesManager.unlocks_list():
+		var spec: Dictionary = UpgradesManager.get_unlock(String(unlock_id))
+		var row := HBoxContainer.new()
+		var lbl := Label.new()
+		var owned: bool = UpgradesManager.is_unlocked(String(unlock_id))
+		lbl.text = "%s%s — %s" % [
+			"✓ " if owned else "",
+			spec.get("name", unlock_id),
+			spec.get("description", ""),
+		]
+		lbl.custom_minimum_size = Vector2(420, 0)
+		row.add_child(lbl)
+		var btn := Button.new()
+		btn.text = "Куплено" if owned else "Купить (%.0f$)" % float(spec.get("cost", 0.0))
+		btn.disabled = owned or not UpgradesManager.can_buy_unlock(String(unlock_id))
+		if not owned:
+			btn.pressed.connect(_on_unlock_pressed.bind(String(unlock_id)))
+		row.add_child(btn)
+		_unlocks_list.add_child(row)
+
+	for child in _training_list.get_children():
+		child.queue_free()
+	for emp in GameState.team:
+		var row := HBoxContainer.new()
+		var lbl := Label.new()
+		lbl.text = "%s: d=%.2f c=%.2f a=%.2f s=%.2f" % [
+			emp.employee_name,
+			emp.skill_for("design"), emp.skill_for("code"),
+			emp.skill_for("art"), emp.skill_for("sound"),
+		]
+		lbl.custom_minimum_size = Vector2(360, 0)
+		row.add_child(lbl)
+		for stage in STAGES:
+			var btn := Button.new()
+			btn.text = "+%s" % STAGE_LABEL.get(stage, stage)
+			btn.disabled = not UpgradesManager.can_train(emp.id, stage)
+			btn.pressed.connect(_on_train_pressed.bind(emp.id, stage))
+			row.add_child(btn)
+		_training_list.add_child(row)
 
 
 # --- helpers ---

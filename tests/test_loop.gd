@@ -36,6 +36,7 @@ func _run() -> void:
 	_cover_focus_model()
 	_cover_payroll_per_tick()
 	_cover_era_layer()
+	_cover_upgrades()
 
 	# 3 цикла — каждый в своей эпохе, чтобы покрыть весь путь временной линии.
 	# Между циклами двигаем время до старта нужной эпохи: payroll списывается,
@@ -160,6 +161,57 @@ func _cover_era_layer() -> void:
 		"ProjectManager.can_start должен запрещать home_console_b в стартовом году")
 	_assert(ProjectManager.can_start("rpg", "fantasy", "home_pc"),
 		"ProjectManager.can_start должен разрешать home_pc в стартовом году")
+
+
+# Блок 3: tech_level (скорость), разблокировки (quality), тренировки (skill).
+# Каждый инструмент даёт понятный измеримый эффект.
+func _cover_upgrades() -> void:
+	# --- tech_level ---
+	_assert(is_equal_approx(GameState.tech_level, GameState.STARTING_TECH_LEVEL),
+		"стартовый tech_level должен быть %.2f" % GameState.STARTING_TECH_LEVEL)
+	_assert(UpgradesManager.can_upgrade_tech(), "после стартовых денег апгрейд tech_level должен быть возможен")
+	var tech_before: float = GameState.tech_level
+	var money_before: float = GameState.money
+	_assert(UpgradesManager.upgrade_tech(), "upgrade_tech должен сработать")
+	_assert(is_equal_approx(GameState.tech_level, tech_before + UpgradesManager.TECH_LEVEL_STEP),
+		"tech_level должен вырасти на %.2f" % UpgradesManager.TECH_LEVEL_STEP)
+	_assert(is_equal_approx(GameState.money, money_before - UpgradesManager.TECH_LEVEL_COST),
+		"деньги должны упасть на стоимость апгрейда tech_level")
+
+	# Tech speed реально влияет на progress_per_tick через DevelopmentSim.
+	var p_base := Project.new("speed-base", "rpg", "fantasy", "home_pc", 0, {"design": 0.4, "code": 0.3, "art": 0.2, "sound": 0.1})
+	var saved_tech: float = GameState.tech_level
+	GameState.tech_level = 1.0
+	var bd_slow: Dictionary = DevelopmentSim.tick_breakdown(p_base, GameState.team)
+	GameState.tech_level = 2.0
+	var bd_fast: Dictionary = DevelopmentSim.tick_breakdown(p_base, GameState.team)
+	_assert(float(bd_fast["design"]["rate_per_tick"]) > float(bd_slow["design"]["rate_per_tick"]),
+		"при tech_level 2.0 rate_per_tick должен быть выше, чем при 1.0")
+	GameState.tech_level = saved_tech
+
+	# --- разблокировки ---
+	var any_unlock_id: String = String(UpgradesManager.unlocks_list()[0])
+	_assert(not UpgradesManager.is_unlocked(any_unlock_id), "разблокировка не должна быть активна сразу")
+	# Эффект на quality_mult — до и после.
+	var spec: Dictionary = UpgradesManager.get_unlock(any_unlock_id)
+	var stage: String = String(spec.get("stage", ""))
+	var mult_before: float = UpgradesManager.unlock_quality_mult(stage)
+	_assert(UpgradesManager.can_buy_unlock(any_unlock_id), "стартовых денег должно хватать на хотя бы одну разблокировку")
+	_assert(UpgradesManager.buy_unlock(any_unlock_id), "buy_unlock должен сработать")
+	_assert(UpgradesManager.is_unlocked(any_unlock_id), "после покупки is_unlocked должен быть true")
+	var mult_after: float = UpgradesManager.unlock_quality_mult(stage)
+	_assert(mult_after > mult_before, "unlock_quality_mult должен вырасти после покупки")
+	_assert(not UpgradesManager.can_buy_unlock(any_unlock_id), "повторная покупка той же разблокировки должна быть запрещена")
+
+	# --- тренировки ---
+	var emp_id: String = String(GameState.team[0].id)
+	var emp: Employee = GameState.find_employee(emp_id)
+	var skill_before: float = emp.skill_for("code")
+	_assert(UpgradesManager.can_train(emp_id, "code"), "тренировка стартового сотрудника должна быть возможна")
+	_assert(UpgradesManager.train(emp_id, "code"), "train должен сработать")
+	_assert(emp.skill_for("code") > skill_before, "после тренировки skill_for(code) должен вырасти")
+	_assert(is_equal_approx(emp.skill_for("code"), min(UpgradesManager.TRAIN_SKILL_CAP, skill_before + UpgradesManager.TRAIN_SKILL_STEP)),
+		"шаг тренировки должен быть %.2f с кэпом %.2f" % [UpgradesManager.TRAIN_SKILL_STEP, UpgradesManager.TRAIN_SKILL_CAP])
 
 
 # Payroll списывается еженедельно: один тик TimeManager.advance — одно списание.

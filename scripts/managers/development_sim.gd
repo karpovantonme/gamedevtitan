@@ -14,8 +14,10 @@ extends RefCounted
 #                        (при равных весах 0.25 для 4 стадий → focus_share = 1.0)
 #   team_skill         = sum( emp.skill_for(stage) for emp in team )
 #   effective          = team_skill * focus_share
-#   progress_per_tick  = BASE_RATE + effective * RATE_PER_SKILL
-#   quality_per_tick   = effective * QUALITY_PER_SKILL * stage_weight_genre
+#   tech_speed         = GameState.tech_level (блок 3 рубежа 1, кэп = эпоха)
+#   unlock_q_mult      = произведение mult'ов разблокировок, бьющих по стадии
+#   progress_per_tick  = (BASE_RATE + effective * RATE_PER_SKILL) * tech_speed
+#   quality_per_tick   = effective * QUALITY_PER_SKILL * stage_weight_genre * unlock_q_mult
 #
 # is_finished когда progress[stage] >= 1.0 на всех 4 стадиях.
 # Время двигает TimeManager; GameState подписан на TimeManager.tick и зовёт сюда.
@@ -33,32 +35,39 @@ const MIN_FOCUS_FRACTION: float = 0.2  # доля усилий на «забыт
 static func tick_project(project: Project, team: Array[Employee]) -> void:
 	if project == null or project.is_released or project.is_finished():
 		return
+	var tech_speed: float = UpgradesManager.tech_speed_mult()
 	for stage in STAGES:
 		var focus_share: float = _focus_share(project, stage)
 		var team_skill: float = TeamManager.team_skill_sum(team, stage)
 		var effective: float = team_skill * focus_share
 		var stage_weight: float = _stage_weight_for_genre(project.genre_id, stage)
+		var unlock_q_mult: float = UpgradesManager.unlock_quality_mult(stage)
 
-		var rate: float = BASE_RATE + effective * RATE_PER_SKILL
+		var rate: float = (BASE_RATE + effective * RATE_PER_SKILL) * tech_speed
 		project.progress[stage] = min(1.0, float(project.progress.get(stage, 0.0)) + rate)
-		project.quality[stage] = float(project.quality.get(stage, 0.0)) + effective * QUALITY_PER_SKILL * stage_weight
+		project.quality[stage] = float(project.quality.get(stage, 0.0)) + effective * QUALITY_PER_SKILL * stage_weight * unlock_q_mult
 
 
-# Раскладка для UI/логов: видно, как фокус и команда определяют движение.
+# Раскладка для UI/логов: видно, как фокус, команда и апгрейды определяют движение.
 static func tick_breakdown(project: Project, team: Array[Employee]) -> Dictionary:
 	var out: Dictionary = {}
+	var tech_speed: float = UpgradesManager.tech_speed_mult()
 	for stage in STAGES:
 		var focus_share: float = _focus_share(project, stage)
 		var team_skill: float = TeamManager.team_skill_sum(team, stage)
 		var effective: float = team_skill * focus_share
+		var stage_weight: float = _stage_weight_for_genre(project.genre_id, stage)
+		var unlock_q_mult: float = UpgradesManager.unlock_quality_mult(stage)
 		out[stage] = {
 			"focus_weight": float(project.focus_weights.get(stage, 0.25)),
 			"focus_share": focus_share,
 			"team_skill": team_skill,
 			"effective": effective,
-			"stage_weight_genre": _stage_weight_for_genre(project.genre_id, stage),
-			"rate_per_tick": BASE_RATE + effective * RATE_PER_SKILL,
-			"quality_per_tick": effective * QUALITY_PER_SKILL * _stage_weight_for_genre(project.genre_id, stage),
+			"stage_weight_genre": stage_weight,
+			"tech_speed_mult": tech_speed,
+			"unlock_quality_mult": unlock_q_mult,
+			"rate_per_tick": (BASE_RATE + effective * RATE_PER_SKILL) * tech_speed,
+			"quality_per_tick": effective * QUALITY_PER_SKILL * stage_weight * unlock_q_mult,
 		}
 	return out
 

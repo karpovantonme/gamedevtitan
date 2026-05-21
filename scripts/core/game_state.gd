@@ -12,14 +12,19 @@ signal project_progressed(project)
 signal project_released(released_game)
 signal team_changed()
 signal payroll_charged(amount: float, week: int)
+signal tech_level_changed(new_level: float)
+signal unlock_acquired(unlock_id: String)
 
 const STARTING_MONEY: float = 50000.0
+const STARTING_TECH_LEVEL: float = 1.0
 
 var studio_name: String = "Студия игрока"
 var money: float = 0.0
 var current_project: Project = null
 var team: Array[Employee] = []
 var released_games: Array[ReleasedGame] = []
+var tech_level: float = STARTING_TECH_LEVEL
+var unlocks: Dictionary = {}  # unlock_id -> bool
 
 
 func _ready() -> void:
@@ -35,8 +40,11 @@ func reset() -> void:
 	current_project = null
 	team.clear()
 	released_games.clear()
+	tech_level = STARTING_TECH_LEVEL
+	unlocks.clear()
 	money_changed.emit(money)
 	team_changed.emit()
+	tech_level_changed.emit(tech_level)
 
 
 func add_money(amount: float) -> void:

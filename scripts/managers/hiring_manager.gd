@@ -12,35 +12,63 @@ extends RefCounted
 const HIRE_COST_WEEKS: int = 4
 
 const CANDIDATES_POOL: Array = [
+	# Юниоры — дешёвые, но слабые. Запас под раннюю студию с минимумом денег.
+	{
+		"id": "hire_junior_a",
+		"name": "Зиновий (джуниор)",
+		"skills": {"design": 0.30, "code": 0.30, "art": 0.30, "sound": 0.30},
+		"salary": 500.0,
+	},
+	{
+		"id": "hire_junior_b",
+		"name": "Ия (джуниор)",
+		"skills": {"design": 0.25, "code": 0.40, "art": 0.30, "sound": 0.25},
+		"salary": 520.0,
+	},
+	# Профильные специалисты — сильны в одной стадии.
 	{
 		"id": "hire_designer_a",
-		"name": "Влад",
+		"name": "Влад (дизайнер)",
 		"skills": {"design": 0.70, "code": 0.30, "art": 0.40, "sound": 0.20},
 		"salary": 950.0,
 	},
 	{
 		"id": "hire_coder_a",
-		"name": "Гена",
+		"name": "Гена (программист)",
 		"skills": {"design": 0.30, "code": 0.75, "art": 0.20, "sound": 0.30},
 		"salary": 1000.0,
 	},
 	{
 		"id": "hire_artist_a",
-		"name": "Дина",
+		"name": "Дина (художница)",
 		"skills": {"design": 0.40, "code": 0.20, "art": 0.75, "sound": 0.45},
 		"salary": 900.0,
 	},
 	{
 		"id": "hire_sound_a",
-		"name": "Ева",
+		"name": "Ева (звукорежиссёр)",
 		"skills": {"design": 0.30, "code": 0.30, "art": 0.45, "sound": 0.80},
 		"salary": 850.0,
 	},
+	# Универсал — крепкий середняк.
 	{
 		"id": "hire_generalist_a",
-		"name": "Жора",
+		"name": "Жора (универсал)",
 		"skills": {"design": 0.50, "code": 0.50, "art": 0.50, "sound": 0.50},
 		"salary": 1100.0,
+	},
+	# Сеньоры — дорого, но мастер своей стадии. Доступ для зрелой студии.
+	{
+		"id": "hire_senior_design",
+		"name": "Кира (ведущий дизайнер)",
+		"skills": {"design": 0.90, "code": 0.40, "art": 0.50, "sound": 0.30},
+		"salary": 1800.0,
+	},
+	{
+		"id": "hire_senior_code",
+		"name": "Лев (тимлид-программист)",
+		"skills": {"design": 0.40, "code": 0.90, "art": 0.30, "sound": 0.40},
+		"salary": 1900.0,
 	},
 ]
 

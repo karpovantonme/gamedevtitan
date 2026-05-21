@@ -35,14 +35,19 @@ func _run() -> void:
 	_cover_hiring_atom()
 	_cover_focus_model()
 	_cover_payroll_per_tick()
+	_cover_era_layer()
 
-	var choices: Array = [
-		{"genre": "rpg",      "theme": "fantasy",  "console": "home_pc",        "focus": {"design": 0.4, "code": 0.3, "art": 0.2, "sound": 0.1}},
-		{"genre": "shooter",  "theme": "sci_fi",   "console": "home_console_b", "focus": {"design": 0.2, "code": 0.4, "art": 0.3, "sound": 0.1}},
-		{"genre": "strategy", "theme": "military", "console": "advanced_pc",    "focus": {"design": 0.45, "code": 0.3, "art": 0.15, "sound": 0.1}},
+	# 3 цикла — каждый в своей эпохе, чтобы покрыть весь путь временной линии.
+	# Между циклами двигаем время до старта нужной эпохи: payroll списывается,
+	# фильтр консолей меняется, ContentLoader на это правильно реагирует.
+	var era_plans: Array = [
+		{"target_year": 1977, "console": "home_pc",        "genre": "rpg",      "theme": "fantasy",  "focus": {"design": 0.4, "code": 0.3, "art": 0.2, "sound": 0.1}},
+		{"target_year": 1985, "console": "home_console_a", "genre": "platformer","theme": "fairytale","focus": {"design": 0.3, "code": 0.3, "art": 0.3, "sound": 0.1}},
+		{"target_year": 1992, "console": "advanced_pc",    "genre": "strategy", "theme": "military", "focus": {"design": 0.45, "code": 0.3, "art": 0.15, "sound": 0.1}},
 	]
 	for i in CYCLES:
-		_run_cycle(i, choices[i])
+		_advance_to_year(int(era_plans[i].target_year))
+		_run_cycle(i, era_plans[i])
 
 	_assert(GameState.released_games.size() >= CYCLES, "ожидаем >= %d релизов" % CYCLES)
 	_assert(GameState.current_project == null, "после релиза current_project должен быть null")
@@ -130,6 +135,33 @@ func _cover_focus_model() -> void:
 	_assert(float(bd["design"]["focus_share"]) > float(bd["code"]["focus_share"]), "focus_share design > code при фокусе 1:0")
 
 
+# Слой мира: эпохи и доступность консолей по году.
+# Покрывает: ContentLoader подхватил eras, EraManager.era_at_year выбирает правильную,
+# is_console_available учитывает release_year/obsolete_year, available_console_ids
+# отсекает несуществующие/устаревшие. Проверка ProjectManager.can_start.
+func _cover_era_layer() -> void:
+	_assert(ContentLoader.eras.size() >= 3, "ожидаем >= 3 эпохи, факт %d" % ContentLoader.eras.size())
+
+	var dawn: Dictionary = EraManager.era_at_year(1977)
+	_assert(String(dawn.get("id", "")) == "era_dawn", "1977 должен быть в era_dawn, факт %s" % dawn.get("id", "?"))
+	var era_8: Dictionary = EraManager.era_at_year(1985)
+	_assert(String(era_8.get("id", "")) == "era_8bit", "1985 должен быть в era_8bit, факт %s" % era_8.get("id", "?"))
+	var era_16: Dictionary = EraManager.era_at_year(1992)
+	_assert(String(era_16.get("id", "")) == "era_16bit", "1992 должен быть в era_16bit, факт %s" % era_16.get("id", "?"))
+
+	# home_console_b релиз 1989 — в 1977 недоступен, в 1992 доступен.
+	_assert(not EraManager.is_console_available("home_console_b", 1977), "home_console_b не должен быть доступен в 1977")
+	_assert(EraManager.is_console_available("home_console_b", 1992), "home_console_b должен быть доступен в 1992")
+	# arcade_box релиз 1975 — в 1977 доступен.
+	_assert(EraManager.is_console_available("arcade_box", 1977), "arcade_box должен быть доступен в 1977")
+
+	# ProjectManager.can_start должен отсекать недоступную консоль.
+	_assert(not ProjectManager.can_start("rpg", "fantasy", "home_console_b"),
+		"ProjectManager.can_start должен запрещать home_console_b в стартовом году")
+	_assert(ProjectManager.can_start("rpg", "fantasy", "home_pc"),
+		"ProjectManager.can_start должен разрешать home_pc в стартовом году")
+
+
 # Payroll списывается еженедельно: один тик TimeManager.advance — одно списание.
 func _cover_payroll_per_tick() -> void:
 	var weekly: float = TeamManager.weekly_payroll(GameState.team)
@@ -138,6 +170,12 @@ func _cover_payroll_per_tick() -> void:
 	TimeManager.advance(1)
 	_assert(is_equal_approx(GameState.money, money_before - weekly),
 		"после tick должны списаться зарплаты ровно за одну неделю (%.2f), факт дельта=%.2f" % [weekly, money_before - GameState.money])
+
+
+# Прокрутка времени до целевого года (для смены эпохи между циклами).
+func _advance_to_year(target_year: int) -> void:
+	while TimeManager.get_year() < target_year:
+		TimeManager.advance(1)
 
 
 # Прокрутка времени до завершения проекта. Цикл tick идёт через GameState

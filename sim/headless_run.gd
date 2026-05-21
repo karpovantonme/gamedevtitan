@@ -27,6 +27,7 @@ func _run() -> void:
 
 	_seed_starting_team()
 	_log("Команда: %s (недельный payroll=%.0f)" % [_team_names(), TeamManager.weekly_payroll(GameState.team)])
+	_log("Стартовый год: %d (%s)" % [TimeManager.get_year(), EraManager.current_era().get("name", "?")])
 
 	for cycle in CYCLES:
 		_log("\n--- Цикл %d ---" % (cycle + 1))
@@ -52,16 +53,18 @@ func _seed_starting_team() -> void:
 
 func _run_one_cycle(cycle_index: int) -> void:
 	var plan: Dictionary = _plan_for_cycle(cycle_index)
+	_advance_to_year(int(plan.target_year))
 	var project: Project = ProjectManager.start_project(
 		"Проект-%d" % (cycle_index + 1),
 		plan.genre, plan.theme, plan.console,
 		plan.focus,
 	)
 	if project == null:
-		_log("ОШИБКА: не удалось начать проект")
+		_log("ОШИБКА: не удалось начать проект (консоль доступна? %s)" % str(EraManager.is_console_available(plan.console, TimeManager.get_year())))
 		return
-	_log("Старт: %s / %s / %s (неделя %d)" % [
-		plan.genre, plan.theme, plan.console, TimeManager.current_week
+	_log("Старт: %s / %s / %s (%d г., %s)" % [
+		plan.genre, plan.theme, plan.console,
+		TimeManager.get_year(), EraManager.current_era().get("name", "?"),
 	])
 	_log("Фокус: %s" % _format_focus(project.focus_weights))
 
@@ -98,22 +101,40 @@ func _run_one_cycle(cycle_index: int) -> void:
 
 
 func _plan_for_cycle(cycle_index: int) -> Dictionary:
-	# Три прохода — разные жанры/темы и разные фокусы, чтобы видеть влияние фокуса.
+	# Три прохода — каждая своя эпоха, чтобы видеть как меняется фильтр консолей
+	# и как идёт время между релизами.
 	var plans: Array = [
 		{
+			"target_year": 1977,
 			"genre": "rpg", "theme": "fantasy", "console": "home_pc",
 			"focus": {"design": 0.4, "code": 0.3, "art": 0.2, "sound": 0.1},
 		},
 		{
-			"genre": "shooter", "theme": "sci_fi", "console": "home_console_b",
-			"focus": {"design": 0.2, "code": 0.4, "art": 0.3, "sound": 0.1},
+			"target_year": 1985,
+			"genre": "platformer", "theme": "fairytale", "console": "home_console_a",
+			"focus": {"design": 0.3, "code": 0.3, "art": 0.3, "sound": 0.1},
 		},
 		{
+			"target_year": 1992,
 			"genre": "strategy", "theme": "military", "console": "advanced_pc",
 			"focus": {"design": 0.45, "code": 0.3, "art": 0.15, "sound": 0.1},
 		},
 	]
 	return plans[cycle_index % plans.size()]
+
+
+# Двигаем время до целевого года (между циклами — payroll списывается, эпоха меняется).
+func _advance_to_year(target_year: int) -> void:
+	if TimeManager.get_year() >= target_year:
+		return
+	_log("…проматываем время до %d (с %d)" % [target_year, TimeManager.get_year()])
+	while TimeManager.get_year() < target_year:
+		TimeManager.advance(1)
+	_log("…на дворе %d г., эпоха «%s», деньги: %.0f$" % [
+		TimeManager.get_year(),
+		EraManager.current_era().get("name", "?"),
+		GameState.money,
+	])
 
 
 func _advance_until_finished(project: Project) -> void:

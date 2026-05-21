@@ -1,11 +1,14 @@
 {
-  "_comment": "Консоли-заглушки Фазы 0. audience — оценка размера аудитории (условные единицы). power — мощность платформы (0..2, 1 = средняя). genre_bias — мягкий множитель рейтинга по жанрам, 1.0 = нейтрально.",
+  "_comment": "Консоли-заглушки. audience — оценка размера аудитории (условные единицы). power — мощность платформы (0..2, 1 = средняя). genre_bias — мягкий множитель рейтинга по жанрам, 1.0 = нейтрально. era_id — эпоха, к которой относится консоль. release_year — год выхода (платформа доступна с этого года). obsolete_year — год снятия с производства (после этого года платформа недоступна для новых проектов).",
   "consoles": [
     {
       "id": "home_pc",
       "name": "Домашний ПК",
       "audience": 300,
       "power": 0.8,
+      "era_id": "era_dawn",
+      "release_year": 1977,
+      "obsolete_year": 1984,
       "genre_bias": { "strategy": 1.15, "rpg": 1.1, "simulation": 1.1 }
     },
     {
@@ -13,6 +16,9 @@
       "name": "Аркадный автомат",
       "audience": 250,
       "power": 0.6,
+      "era_id": "era_dawn",
+      "release_year": 1975,
+      "obsolete_year": 1989,
       "genre_bias": { "action": 1.2, "racing": 1.15, "shooter": 1.15 }
     },
     {
@@ -20,6 +26,9 @@
       "name": "Карманная консоль А",
       "audience": 400,
       "power": 0.5,
+      "era_id": "era_dawn",
+      "release_year": 1980,
+      "obsolete_year": 1986,
       "genre_bias": { "puzzle": 1.2, "platformer": 1.15 }
     },
     {
@@ -27,13 +36,29 @@
       "name": "Домашняя консоль А",
       "audience": 600,
       "power": 1.0,
+      "era_id": "era_8bit",
+      "release_year": 1983,
+      "obsolete_year": 1990,
       "genre_bias": { "platformer": 1.1, "action": 1.1, "sports": 1.1 }
+    },
+    {
+      "id": "handheld_b",
+      "name": "Карманная консоль Б",
+      "audience": 550,
+      "power": 0.7,
+      "era_id": "era_8bit",
+      "release_year": 1986,
+      "obsolete_year": 1993,
+      "genre_bias": { "puzzle": 1.15, "adventure": 1.1, "platformer": 1.1 }
     },
     {
       "id": "home_console_b",
       "name": "Домашняя консоль Б",
       "audience": 700,
       "power": 1.2,
+      "era_id": "era_16bit",
+      "release_year": 1989,
+      "obsolete_year": 1996,
       "genre_bias": { "shooter": 1.15, "racing": 1.1, "sports": 1.1 }
     },
     {
@@ -41,14 +66,10 @@
       "name": "Продвинутый ПК",
       "audience": 500,
       "power": 1.5,
+      "era_id": "era_16bit",
+      "release_year": 1991,
+      "obsolete_year": 1998,
       "genre_bias": { "strategy": 1.2, "rpg": 1.2, "simulation": 1.15, "shooter": 1.1 }
-    },
-    {
-      "id": "handheld_b",
-      "name": "Карманная консоль Б",
-      "audience": 550,
-      "power": 0.7,
-      "genre_bias": { "puzzle": 1.15, "adventure": 1.1, "platformer": 1.1 }
     }
   ]
 }

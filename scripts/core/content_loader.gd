@@ -6,10 +6,12 @@ extends Node
 const PATH_CONSOLES: String = "res://data/consoles.json"
 const PATH_GENRES: String = "res://data/genres.json"
 const PATH_THEMES: String = "res://data/themes.json"
+const PATH_ERAS: String = "res://data/eras.json"
 
-var consoles: Dictionary = {}  # id -> {name, audience, power, genre_bias}
+var consoles: Dictionary = {}  # id -> {name, audience, power, era_id, release_year, obsolete_year, genre_bias}
 var genres: Dictionary = {}    # id -> {name, stage_weights}
 var themes: Dictionary = {}    # id -> {name, genre_fit}
+var eras: Dictionary = {}      # id -> {name, start_year, end_year, tech_baseline}
 
 var _loaded: bool = false
 
@@ -22,8 +24,9 @@ func load_all() -> void:
 	consoles = _load_collection(PATH_CONSOLES, "consoles")
 	genres = _load_collection(PATH_GENRES, "genres")
 	themes = _load_collection(PATH_THEMES, "themes")
+	eras = _load_collection(PATH_ERAS, "eras")
 	_loaded = true
-	print("[ContentLoader] consoles=%d genres=%d themes=%d" % [consoles.size(), genres.size(), themes.size()])
+	print("[ContentLoader] consoles=%d genres=%d themes=%d eras=%d" % [consoles.size(), genres.size(), themes.size(), eras.size()])
 
 
 func is_loaded() -> bool:
@@ -42,6 +45,10 @@ func theme_ids() -> Array:
 	return themes.keys()
 
 
+func era_ids() -> Array:
+	return eras.keys()
+
+
 func get_console(id: String) -> Dictionary:
 	return consoles.get(id, {})
 
@@ -52,6 +59,10 @@ func get_genre(id: String) -> Dictionary:
 
 func get_theme(id: String) -> Dictionary:
 	return themes.get(id, {})
+
+
+func get_era(id: String) -> Dictionary:
+	return eras.get(id, {})
 
 
 # --- internals ---

@@ -2,9 +2,13 @@ extends Node
 
 # TimeManager — игровое время (autoload).
 # Единица времени Фазы 0 — неделя. Один tick = одна неделя.
+# 52 недели = 1 игровой год.
 # Графический режим: тикает по таймеру/нажатию. Headless: тикает вручную через advance().
 
 signal tick(week: int)
+
+const WEEKS_PER_YEAR: int = 52
+const START_YEAR: int = 1977  # начало «Зари», home_pc уже на рынке
 
 var current_week: int = 0
 var weeks_per_second: float = 0.0  # 0 = ручной режим (по умолчанию)
@@ -38,6 +42,11 @@ func set_speed(weeks_per_sec: float) -> void:
 
 func pause() -> void:
 	weeks_per_second = 0.0
+
+
+# Текущий игровой год. Округление вниз: первые 52 недели — START_YEAR.
+func get_year() -> int:
+	return START_YEAR + int(current_week / WEEKS_PER_YEAR)
 
 
 func _advance_one() -> void:

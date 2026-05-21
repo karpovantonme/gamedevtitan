@@ -10,9 +10,10 @@ extends RefCounted
 static func can_start(genre_id: String, theme_id: String, console_id: String) -> bool:
 	if not ContentLoader.is_loaded():
 		return false
-	return ContentLoader.genres.has(genre_id) \
-		and ContentLoader.themes.has(theme_id) \
-		and ContentLoader.consoles.has(console_id)
+	if not (ContentLoader.genres.has(genre_id) and ContentLoader.themes.has(theme_id) and ContentLoader.consoles.has(console_id)):
+		return false
+	# Платформа должна быть доступна в текущем году (release_year ≤ now ≤ obsolete_year).
+	return EraManager.is_console_available(console_id, TimeManager.get_year())
 
 
 # focus_weights — словарь stage -> вес. Сырые (не нормированные) значения,
@@ -28,9 +29,10 @@ static func start_project(title: String, genre_id: String, theme_id: String, con
 
 
 # Утилита для UI и headless: дать списки выборов для меню.
+# Консоли отфильтрованы по текущему году — нельзя выбрать ещё не вышедшую или устаревшую.
 static func available_choices() -> Dictionary:
 	return {
 		"genres": ContentLoader.genre_ids(),
 		"themes": ContentLoader.theme_ids(),
-		"consoles": ContentLoader.console_ids()
+		"consoles": EraManager.available_console_ids(TimeManager.get_year()),
 	}

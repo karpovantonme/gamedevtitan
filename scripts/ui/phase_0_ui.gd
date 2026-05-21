@@ -49,6 +49,7 @@ func _ready() -> void:
 	GameState.project_released.connect(_on_project_released)
 	GameState.team_changed.connect(_on_team_changed)
 	GameState.payroll_charged.connect(_on_payroll_charged)
+	TimeManager.tick.connect(_on_week_tick)
 
 	_start_button.pressed.connect(_on_start_pressed)
 	_next_week_button.pressed.connect(_on_next_week_pressed)
@@ -204,10 +205,18 @@ func _build_dev_panel(panel: VBoxContainer) -> void:
 	buttons.add_child(_release_button)
 
 
+var _last_era_id: String = ""
+
+
 func _fill_choices() -> void:
 	_fill_option_button(_genre_pick, ContentLoader.genre_ids(), func(id): return ContentLoader.get_genre(id).get("name", id))
 	_fill_option_button(_theme_pick, ContentLoader.theme_ids(), func(id): return ContentLoader.get_theme(id).get("name", id))
-	_fill_option_button(_console_pick, ContentLoader.console_ids(), func(id): return ContentLoader.get_console(id).get("name", id))
+	_refill_consoles()
+
+
+func _refill_consoles() -> void:
+	var available: Array[String] = EraManager.available_console_ids(TimeManager.get_year())
+	_fill_option_button(_console_pick, available, func(id): return ContentLoader.get_console(id).get("name", id))
 
 
 func _seed_team_if_empty() -> void:
@@ -221,6 +230,7 @@ func _seed_team_if_empty() -> void:
 func _show_setup_panel() -> void:
 	_setup_panel.visible = true
 	_dev_panel.visible = false
+	_refill_consoles()
 	_rebuild_hire_list()
 
 
@@ -250,7 +260,8 @@ func _collect_focus_weights() -> Dictionary:
 func _on_start_pressed() -> void:
 	var genre_id: String = _selected_id(_genre_pick, ContentLoader.genre_ids())
 	var theme_id: String = _selected_id(_theme_pick, ContentLoader.theme_ids())
-	var console_id: String = _selected_id(_console_pick, ContentLoader.console_ids())
+	var available_consoles: Array[String] = EraManager.available_console_ids(TimeManager.get_year())
+	var console_id: String = _selected_id(_console_pick, available_consoles)
 	if genre_id == "" or theme_id == "" or console_id == "":
 		_log("Выбор не полный")
 		return
@@ -420,13 +431,31 @@ func _on_payroll_charged(amount: float, week: int) -> void:
 # --- helpers ---
 
 func _update_status() -> void:
-	_status_label.text = "Студия: %s | Деньги: %.0f$ | Неделя: %d | Команда: %d | Релизов: %d" % [
+	var era: Dictionary = EraManager.current_era()
+	_status_label.text = "Студия: %s | Деньги: %.0f$ | %d г. (%s) | Неделя: %d | Команда: %d | Релизов: %d" % [
 		GameState.studio_name,
 		GameState.money,
+		TimeManager.get_year(),
+		era.get("name", "?"),
 		TimeManager.current_week,
 		GameState.team.size(),
 		GameState.released_games.size(),
 	]
+
+
+func _on_week_tick(_week: int) -> void:
+	var era: Dictionary = EraManager.current_era()
+	var era_id: String = String(era.get("id", ""))
+	if _last_era_id != "" and era_id != _last_era_id:
+		_log("Эпоха сменилась: %s → %s. Год %d." % [
+			ContentLoader.get_era(_last_era_id).get("name", _last_era_id),
+			era.get("name", era_id),
+			TimeManager.get_year(),
+		])
+		if _setup_panel.visible:
+			_refill_consoles()
+	_last_era_id = era_id
+	_update_status()
 
 
 func _team_names() -> String:

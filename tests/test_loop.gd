@@ -44,6 +44,7 @@ func _run() -> void:
 	_cover_departure_shock()
 	_cover_reception_layer()
 	_cover_legacy_layer()
+	_cover_director()
 
 	# 3 цикла — каждый в своей эпохе, чтобы покрыть весь путь временной линии.
 	# Между циклами двигаем время до старта нужной эпохи: payroll списывается,
@@ -741,6 +742,108 @@ func _cover_legacy_layer() -> void:
 	GameState.hype = saved_hype
 	GameState.fanbase = saved_fanbase
 	GameState.pending_events.clear()
+
+
+# Рубеж 5: режиссёр темпа.
+# Покрывает: чтение tension_score с категоризацией (coasting / in_order /
+# in_trouble), escalation_level по году, выбор типа события по состоянию,
+# применение дирижёрских событий через EventsManager.resolve.
+func _cover_director() -> void:
+	# Save/restore state — тест мутирует деньги, релизы, week.
+	var saved_week: int = TimeManager.current_week
+	var saved_money: float = GameState.money
+	var saved_releases: Array = GameState.released_games.duplicate()
+	var saved_team_size: int = GameState.team.size()
+	var saved_unlocks: Dictionary = GameState.unlocks.duplicate()
+	var saved_tech: float = GameState.tech_level
+	var saved_history: Array = GameState.money_history.duplicate()
+	var saved_pending: Array = GameState.pending_events.duplicate()
+	var saved_last_director: int = GameState.last_director_event_week
+	var saved_reputation: float = GameState.reputation
+	var saved_hype: float = GameState.hype
+
+	GameState.pending_events.clear()
+
+	# --- 1) tension reading: коастящий → low ---
+	# Имитируем «всё хорошо»: деньги растут, рейтинги высокие, все unlocks, потолок tech.
+	GameState.money_history = [100000.0, 110000.0, 120000.0, 130000.0, 140000.0, 150000.0, 160000.0, 170000.0]
+	GameState.released_games = []
+	for r in [82, 85, 88]:
+		var rg := ReleasedGame.new("hit", "rpg", "fantasy", "home_pc", r, 100000.0, TimeManager.current_week)
+		GameState.released_games.append(rg)
+	GameState.tech_level = EraManager.tech_baseline_now()
+	for u in UpgradesManager.unlocks_list():
+		GameState.unlocks[String(u)] = true
+	var state_calm: Dictionary = DirectorManager.read_state()
+	_assert(state_calm.category == "coasting" or float(state_calm.tension) < DirectorManager.TENSION_TENSE_THRESHOLD,
+		"при росте денег + высоких рейтингах tension должна быть низкой, факт %.1f / %s" % [state_calm.tension, state_calm.category])
+
+	# --- 2) tension reading: тонущий → high ---
+	GameState.money_history = [50000.0, 30000.0, 0.0, -30000.0, -60000.0, -90000.0, -120000.0, -150000.0]
+	GameState.released_games = []
+	for r in [30, 35, 40]:
+		var rg := ReleasedGame.new("flop", "rpg", "fantasy", "home_pc", r, 5000.0, TimeManager.current_week)
+		GameState.released_games.append(rg)
+	GameState.unlocks.clear()
+	GameState.tech_level = 1.0
+	var state_trouble: Dictionary = DirectorManager.read_state()
+	_assert(float(state_trouble.tension) > float(state_calm.tension),
+		"тонущий должен иметь tension выше коастящего: %.1f vs %.1f" % [state_trouble.tension, state_calm.tension])
+	_assert(state_trouble.category == "in_trouble" or float(state_trouble.tension) > DirectorManager.TENSION_CALM_THRESHOLD,
+		"тонущий состояние должно быть in_trouble или хотя бы в_order, факт %s tension=%.1f" % [state_trouble.category, state_trouble.tension])
+
+	# --- 3) escalation level растёт от года ---
+	var saved_current_week: int = TimeManager.current_week
+	TimeManager.current_week = 0
+	_assert(DirectorManager.escalation_level() == 0, "год START — escalation 0")
+	TimeManager.current_week = TimeManager.WEEKS_PER_YEAR * 8
+	_assert(DirectorManager.escalation_level() >= 2, "после 8 лет escalation должен быть ≥ 2")
+	TimeManager.current_week = TimeManager.WEEKS_PER_YEAR * 15
+	_assert(DirectorManager.escalation_level() == 3, "после 15+ лет escalation = 3 (late-game)")
+	TimeManager.current_week = saved_current_week
+
+	# --- 4) Спавн дирижёрского события — проверка структуры ---
+	GameState.pending_events.clear()
+	GameState.team = TeamManager.create_starting_team()  # для talent_poach нужны сотрудники
+	DirectorEvents.spawn("angel_investor", 0)
+	_assert(GameState.pending_events.size() == 1, "после spawn pending должен вырасти на 1")
+	var ev: Dictionary = GameState.pending_events[0]
+	_assert(String(ev.get("type", "")) == "angel_investor", "тип события совпадает")
+	_assert(bool(ev.get("director", false)), "событие помечено как director")
+	_assert(ev.get("options", []).size() >= 2, "у дирижёрского события есть варианты")
+
+	# --- 5) Resolve через EventsManager: angel принимает большой → деньги растут, репутация падает ---
+	var money_before: float = GameState.money
+	var rep_before: float = GameState.reputation
+	EventsManager.resolve(int(ev.id), "accept_big")
+	_assert(GameState.money > money_before, "после accept_big деньги должны вырасти")
+	_assert(GameState.reputation < rep_before, "после accept_big репутация должна упасть")
+	_assert(GameState.pending_events.is_empty(), "событие должно уйти из pending")
+
+	# --- 6) genre_hype_wave: ride при отсутствии активного проекта → +репутации ---
+	GameState.pending_events.clear()
+	DirectorEvents.spawn("genre_hype_wave", 0)
+	_assert(GameState.pending_events.size() == 1, "genre_hype_wave создан")
+	var ev2: Dictionary = GameState.pending_events[0]
+	GameState.current_project = null
+	rep_before = GameState.reputation
+	EventsManager.resolve(int(ev2.id), "ride")
+	_assert(GameState.reputation > rep_before, "без активного проекта ride должен дать +репутации")
+
+	# Восстановление state — последующие тесты не должны страдать.
+	TimeManager.current_week = saved_week
+	GameState.money = saved_money
+	GameState.released_games = saved_releases
+	# team сохраним отдельно: его trim'ить нельзя без событий, но _cover тесты этого ожидают
+	while GameState.team.size() > saved_team_size:
+		GameState.team.pop_back()
+	GameState.unlocks = saved_unlocks
+	GameState.tech_level = saved_tech
+	GameState.money_history = saved_history
+	GameState.pending_events = saved_pending
+	GameState.last_director_event_week = saved_last_director
+	GameState.reputation = saved_reputation
+	GameState.hype = saved_hype
 
 
 # Payroll списывается еженедельно: один тик TimeManager.advance — одно списание.

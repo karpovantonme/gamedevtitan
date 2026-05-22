@@ -80,23 +80,41 @@ func _player_turn() -> void:
 		_start_new_project()
 
 
-# Эвристика «среднего игрока» для жизненных и ретро-событий.
+# Эвристика «среднего игрока» для жизненных, ретро- и дирижёрских событий.
 func _resolve_pending_events() -> void:
 	var queue: Array = GameState.pending_events.duplicate()
 	for ev in queue:
-		var choice: String = ""
-		match String(ev.get("type", "")):
-			"burnout":
-				choice = "rest" if GameState.money > EventsManager.COST_BURNOUT_REST * 3 else "talk"
-			"parental_leave":
-				choice = "full_pay" if GameState.money > EventsManager.COST_PARENTAL_FULL_PAY * 2 else "minimum"
-			"quit_offer":
-				choice = "retain" if GameState.money > EventsManager.QUIT_RETENTION_BONUS * 2 else "let_go"
-			"retro_boom":
-				choice = "remaster" if GameState.money > RetroManager.REMASTER_COST * 3 else "rerelease"
-			_:
-				choice = String(ev.get("default", ""))
+		var choice: String = _resolve_choice(ev)
 		EventsManager.resolve(int(ev.get("id", -1)), choice)
+
+
+func _resolve_choice(ev: Dictionary) -> String:
+	match String(ev.get("type", "")):
+		"burnout":
+			return "rest" if GameState.money > EventsManager.COST_BURNOUT_REST * 3 else "talk"
+		"parental_leave":
+			return "full_pay" if GameState.money > EventsManager.COST_PARENTAL_FULL_PAY * 2 else "minimum"
+		"quit_offer":
+			return "retain" if GameState.money > EventsManager.QUIT_RETENTION_BONUS * 2 else "let_go"
+		"retro_boom":
+			return "remaster" if GameState.money > RetroManager.REMASTER_COST * 3 else "rerelease"
+		"market_downturn":
+			return "invest_marketing" if GameState.money > 50000.0 else "adapt"
+		"lawsuit":
+			return "settle" if GameState.money > 30000.0 else "fight"
+		"talent_poach":
+			return "retain" if GameState.money > 50000.0 else "let_go"
+		"angel_investor":
+			if GameState.money < 0.0:
+				return "accept_big"
+			elif GameState.money < 20000.0:
+				return "small_loan"
+			return "decline"
+		"genre_hype_wave":
+			return "ride"
+		"expo_opportunity":
+			return "accept" if GameState.has_active_project() and GameState.money > 10000.0 else "skip"
+	return String(ev.get("default", ""))
 
 
 func _start_new_project() -> void:
@@ -300,6 +318,12 @@ func _log_life_events_summary() -> void:
 	var quits_let: int = 0
 	var quits_retained: int = 0
 	var departures: int = 0
+	var director_events: Dictionary = {
+		"market_downturn": 0, "lawsuit": 0, "talent_poach": 0,
+		"angel_investor": 0, "genre_hype_wave": 0, "expo_opportunity": 0,
+	}
+	var director_ticks: int = 0
+	var retro_events: Dictionary = {"remaster": 0, "rerelease": 0, "ignored": 0}
 	for entry in GameState.event_log:
 		var type_value: String = String(entry.get("type", ""))
 		var ev_type: String = String(entry.get("event_type", ""))
@@ -310,11 +334,23 @@ func _log_life_events_summary() -> void:
 				"quit_offer":
 					if String(entry.get("choice", "")) == "retain": quits_retained += 1
 					else: quits_let += 1
+				_:
+					if ev_type in director_events:
+						director_events[ev_type] += 1
 		elif type_value == "employee_left":
 			departures += 1
+		elif type_value == "director_tick":
+			director_ticks += 1
+		elif type_value == "retro_release":
+			var kind: String = String(entry.get("kind", ""))
+			if kind in retro_events: retro_events[kind] += 1
+		elif type_value == "retro_ignored":
+			retro_events["ignored"] += 1
 	_log("\nЖизненные события: burnout=%d, parental=%d, quit(let_go)=%d, quit(retained)=%d, departures=%d" % [
 		burnouts, parental, quits_let, quits_retained, departures,
 	])
+	_log("Дирижёр (тиков=%d): %s" % [director_ticks, str(director_events)])
+	_log("Ретро: %s" % str(retro_events))
 
 
 func _log(msg: String) -> void:

@@ -79,19 +79,37 @@ func _player_turn() -> void:
 func _resolve_pending_events() -> void:
 	var queue: Array = GameState.pending_events.duplicate()
 	for ev in queue:
-		var choice: String = ""
-		match String(ev.get("type", "")):
-			"burnout":
-				choice = "rest" if GameState.money > EventsManager.COST_BURNOUT_REST * 3 else "talk"
-			"parental_leave":
-				choice = "full_pay" if GameState.money > EventsManager.COST_PARENTAL_FULL_PAY * 2 else "minimum"
-			"quit_offer":
-				choice = "retain" if GameState.money > EventsManager.QUIT_RETENTION_BONUS * 2 else "let_go"
-			"retro_boom":
-				choice = "remaster" if GameState.money > RetroManager.REMASTER_COST * 3 else "rerelease"
-			_:
-				choice = String(ev.get("default", ""))
+		var choice: String = _resolve_choice(ev)
 		EventsManager.resolve(int(ev.get("id", -1)), choice)
+
+
+func _resolve_choice(ev: Dictionary) -> String:
+	match String(ev.get("type", "")):
+		"burnout":
+			return "rest" if GameState.money > EventsManager.COST_BURNOUT_REST * 3 else "talk"
+		"parental_leave":
+			return "full_pay" if GameState.money > EventsManager.COST_PARENTAL_FULL_PAY * 2 else "minimum"
+		"quit_offer":
+			return "retain" if GameState.money > EventsManager.QUIT_RETENTION_BONUS * 2 else "let_go"
+		"retro_boom":
+			return "remaster" if GameState.money > RetroManager.REMASTER_COST * 3 else "rerelease"
+		"market_downturn":
+			return "invest_marketing" if GameState.money > 50000.0 else "adapt"
+		"lawsuit":
+			return "settle" if GameState.money > 30000.0 else "fight"
+		"talent_poach":
+			return "retain" if GameState.money > 50000.0 else "let_go"
+		"angel_investor":
+			if GameState.money < 0.0:
+				return "accept_big"
+			elif GameState.money < 20000.0:
+				return "small_loan"
+			return "decline"
+		"genre_hype_wave":
+			return "ride"
+		"expo_opportunity":
+			return "accept" if GameState.has_active_project() and GameState.money > 10000.0 else "skip"
+	return String(ev.get("default", ""))
 
 
 func _start_new_project() -> void:

@@ -44,6 +44,9 @@ var fanbase: float = 0.0            # лояльные покупатели (ц�
 var critics: Array = []             # 4 «обезличенных» критика (CriticsManager создаёт)
 var franchises: Dictionary = {}     # id → record (FranchiseManager.create_for_release)
 var _franchise_counter: int = 0     # монотонный id для новых франшиз
+var money_history: Array[float] = []  # rolling buffer для дирижёра, последние недели
+var last_director_tick_week: int = 0  # когда DirectorManager в последний раз тикал
+var last_director_event_week: int = 0  # последний впрыск — для кулдауна
 
 
 func _ready() -> void:
@@ -73,6 +76,9 @@ func reset() -> void:
 	critics.clear()
 	franchises.clear()
 	_franchise_counter = 0
+	money_history.clear()
+	last_director_tick_week = 0
+	last_director_event_week = 0
 	money_changed.emit(money)
 	team_changed.emit()
 	tech_level_changed.emit(tech_level)
@@ -178,6 +184,15 @@ func _on_week_tick(week: int) -> void:
 	if week % TimeManager.WEEKS_PER_YEAR == 0 and week > 0:
 		CriticsManager.annual_mood_drift()
 		RetroManager.annual_check()
+	# Дирижёр темпа: трекинг money_history + квартальный тик.
+	_track_money_history()
+	DirectorManager.maybe_tick()
+
+
+func _track_money_history() -> void:
+	money_history.append(money)
+	if money_history.size() > DirectorManager.MONEY_HISTORY_SIZE:
+		money_history.pop_front()
 
 
 # Еженедельный «слой людей»:

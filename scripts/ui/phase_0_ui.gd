@@ -51,6 +51,15 @@ var _marketing_status_label: Label
 var _endgame_panel: VBoxContainer
 var _endgame_status_label: Label
 var _endgame_goals_label: Label
+var _prologue_panel: VBoxContainer
+var _prologue_title_label: Label
+var _prologue_prompt_label: Label
+var _prologue_options_list: VBoxContainer
+var _finale_panel: VBoxContainer
+var _finale_title_label: Label
+var _finale_prompt_label: Label
+var _finale_options_list: VBoxContainer
+var _finale_request_button: Button
 
 
 func _ready() -> void:
@@ -75,6 +84,10 @@ func _ready() -> void:
 	GameState.fanbase_changed.connect(_on_fanbase_changed)
 	GameState.endgame_started.connect(_on_endgame_started)
 	GameState.endgame_goal_completed.connect(_on_endgame_goal_completed)
+	GameState.prologue_scene_progressed.connect(_on_prologue_scene_progressed)
+	GameState.prologue_completed.connect(_on_prologue_completed)
+	GameState.finale_triggered.connect(_on_finale_triggered)
+	GameState.finale_completed.connect(_on_finale_completed)
 	TimeManager.tick.connect(_on_week_tick)
 
 	_start_button.pressed.connect(_on_start_pressed)
@@ -84,9 +97,106 @@ func _ready() -> void:
 	_rebuild_hire_list()
 	_rebuild_upgrades()
 	_rebuild_events_panel()
-	_show_setup_panel()
+	_refresh_modes()
 	_update_status()
 	_log("Старт. Команда: %s. Недельный payroll: %.0f$" % [_team_names(), TeamManager.weekly_payroll(GameState.team)])
+
+
+# Эксклюзивные панели «ПРОЛОГ» / «ФИНАЛ» — пока in_progress, основная игра скрыта.
+func _refresh_modes() -> void:
+	if GameState.prologue_state == "in_progress":
+		_show_prologue_mode()
+		return
+	if GameState.finale_state == "in_progress":
+		_show_finale_mode()
+		return
+	_show_setup_panel()
+
+
+func _show_prologue_mode() -> void:
+	_setup_panel.visible = false
+	_upgrades_panel.visible = false
+	_dev_panel.visible = false
+	_endgame_panel.visible = false
+	_finale_panel.visible = false
+	_prologue_panel.visible = true
+	_rebuild_prologue_options()
+
+
+func _show_finale_mode() -> void:
+	_setup_panel.visible = false
+	_upgrades_panel.visible = false
+	_dev_panel.visible = false
+	_endgame_panel.visible = false
+	_prologue_panel.visible = false
+	_finale_panel.visible = true
+	_rebuild_finale_options()
+
+
+func _rebuild_prologue_options() -> void:
+	var scene: Dictionary = PrologueManager.current_scene()
+	if scene.is_empty():
+		return
+	_prologue_title_label.text = String(scene.get("title", "?"))
+	_prologue_prompt_label.text = String(scene.get("prompt", ""))
+	for child in _prologue_options_list.get_children():
+		child.queue_free()
+	for opt in scene.get("options", []):
+		var btn := Button.new()
+		btn.text = String(opt.get("label", opt.get("key", "?")))
+		btn.pressed.connect(_on_prologue_choice_pressed.bind(String(opt.get("key", ""))))
+		_prologue_options_list.add_child(btn)
+
+
+func _rebuild_finale_options() -> void:
+	var level: Dictionary = FinaleManager.current_level()
+	if level.is_empty():
+		return
+	_finale_title_label.text = String(level.get("title", "?"))
+	_finale_prompt_label.text = String(level.get("prompt", ""))
+	for child in _finale_options_list.get_children():
+		child.queue_free()
+	for opt in level.get("options", []):
+		var btn := Button.new()
+		btn.text = String(opt.get("label", opt.get("key", "?")))
+		btn.pressed.connect(_on_finale_choice_pressed.bind(String(opt.get("key", ""))))
+		_finale_options_list.add_child(btn)
+
+
+func _on_prologue_choice_pressed(option_key: String) -> void:
+	if PrologueManager.choose(option_key):
+		_refresh_modes()
+
+
+func _on_finale_choice_pressed(option_key: String) -> void:
+	if FinaleManager.choose(option_key):
+		_refresh_modes()
+
+
+func _on_prologue_scene_progressed(_scene: Dictionary) -> void:
+	_rebuild_prologue_options()
+
+
+func _on_prologue_completed(choices: Dictionary) -> void:
+	_log("=== ПРОЛОГ ЗАВЕРШЁН ===")
+	_log("Выборы: %s" % str(choices))
+	_refresh_modes()
+
+
+func _on_finale_triggered(branch: String) -> void:
+	_log("=== МЕТА-ФИНАЛ === ветка: %s (greed_score=%d)" % [branch, GameState.greed_score])
+	_refresh_modes()
+
+
+func _on_finale_completed(branch: String) -> void:
+	_log("=== ФИНАЛ ЗАВЕРШЁН ===")
+	_log("Ветка: %s. Greed score: %d. Партия завершена." % [branch, GameState.greed_score])
+	_refresh_modes()
+
+
+func _on_finale_request_pressed() -> void:
+	if not FinaleManager.request_finale():
+		_log("Финал уже предложен или эндгейм неактивен")
 
 
 # --- сборка layout ---
@@ -132,7 +242,35 @@ func _build_layout() -> void:
 	_endgame_goals_label.text = ""
 	_endgame_goals_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_endgame_panel.add_child(_endgame_goals_label)
+	_finale_request_button = Button.new()
+	_finale_request_button.text = "Закончить партию (войти в финал)"
+	_finale_request_button.pressed.connect(_on_finale_request_pressed)
+	_endgame_panel.add_child(_finale_request_button)
 	_endgame_panel.visible = false  # видна только в эндгейм-режиме
+
+	# Пролог — эксклюзивная панель, остальные скрыты пока in_progress.
+	_prologue_panel = _make_panel("ПРОЛОГ")
+	root.add_child(_prologue_panel)
+	_prologue_title_label = Label.new()
+	_prologue_panel.add_child(_prologue_title_label)
+	_prologue_prompt_label = Label.new()
+	_prologue_prompt_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_prologue_panel.add_child(_prologue_prompt_label)
+	_prologue_options_list = VBoxContainer.new()
+	_prologue_panel.add_child(_prologue_options_list)
+	_prologue_panel.visible = false
+
+	# Мета-финал — эксклюзивная панель, остальные скрыты пока in_progress.
+	_finale_panel = _make_panel("ФИНАЛ")
+	root.add_child(_finale_panel)
+	_finale_title_label = Label.new()
+	_finale_panel.add_child(_finale_title_label)
+	_finale_prompt_label = Label.new()
+	_finale_prompt_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_finale_panel.add_child(_finale_prompt_label)
+	_finale_options_list = VBoxContainer.new()
+	_finale_panel.add_child(_finale_options_list)
+	_finale_panel.visible = false
 
 	var log_label := Label.new()
 	log_label.text = "Журнал:"
@@ -390,6 +528,8 @@ func _seed_team_if_empty() -> void:
 # --- панели ---
 
 func _show_setup_panel() -> void:
+	if _prologue_panel != null: _prologue_panel.visible = false
+	if _finale_panel != null: _finale_panel.visible = false
 	_setup_panel.visible = true
 	_upgrades_panel.visible = true
 	_dev_panel.visible = false

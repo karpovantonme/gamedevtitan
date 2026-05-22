@@ -10,6 +10,12 @@ extends RefCounted
 static func can_start(genre_id: String, theme_id: String, console_id: String) -> bool:
 	if not ContentLoader.is_loaded():
 		return false
+	# Пролог (рубеж 7) должен быть завершён, иначе студия ещё не основана.
+	if GameState.prologue_state == "in_progress":
+		return false
+	# Финал не разрешает новые проекты — игра идёт по своему руслу.
+	if GameState.finale_state == "in_progress":
+		return false
 	if not (ContentLoader.genres.has(genre_id) and ContentLoader.themes.has(theme_id) and ContentLoader.consoles.has(console_id)):
 		return false
 	# Платформа должна быть доступна в текущем году (release_year ≤ now ≤ obsolete_year).

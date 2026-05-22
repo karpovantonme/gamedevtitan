@@ -16,6 +16,7 @@ const SEEDS: Array[int] = [
 var _rng := RandomNumberGenerator.new()
 var _project_counter: int = 0
 var _results: Array = []
+var _started: bool = false
 
 
 func _ready() -> void:
@@ -23,6 +24,9 @@ func _ready() -> void:
 
 
 func _run() -> void:
+	if _started:
+		return
+	_started = true
 	print("=== Balance sweep: %d прогонов до %d г. ===" % [SEEDS.size(), END_YEAR])
 	for seed_value in SEEDS:
 		var summary: Dictionary = _run_one(seed_value)
@@ -43,13 +47,22 @@ func _run_one(seed_value: int) -> Dictionary:
 	_rng.seed = seed_value
 	GameState.events_rng.seed = seed_value ^ 0xACE1ACE1  # отдельный seed для жизненных событий
 	_project_counter = 0
+	_complete_prologue_safely()
 	for emp in TeamManager.create_starting_team():
 		GameState.add_employee(emp)
 	var ticks: int = 0
-	while TimeManager.get_year() <= END_YEAR and ticks < TICK_CAP:
+	while TimeManager.get_year() <= END_YEAR and ticks < TICK_CAP and GameState.finale_state != "completed":
 		_player_turn()
 		TimeManager.advance(1)
 		ticks += 1
+	while GameState.finale_state == "in_progress":
+		var lvl: Dictionary = FinaleManager.current_level()
+		if lvl.is_empty():
+			break
+		var opts: Array = lvl.get("options", [])
+		if opts.is_empty():
+			break
+		FinaleManager.choose(String(opts[0].get("key", "")))
 	# Финализируем недоделанный проект — игнорируем (как «не успели»).
 	var rating_sum: int = 0
 	var rating_max: int = 0
@@ -84,6 +97,10 @@ func _player_turn() -> void:
 		_player_invest_between()
 	if not GameState.has_active_project():
 		_start_new_project()
+	if GameState.endgame_active and not GameState.finale_offered:
+		var consoles: Array[String] = EraManager.available_console_ids(TimeManager.get_year())
+		if consoles.is_empty():
+			FinaleManager.request_finale()
 
 
 func _resolve_pending_events() -> void:
@@ -94,6 +111,10 @@ func _resolve_pending_events() -> void:
 
 
 func _resolve_choice(ev: Dictionary) -> String:
+	if String(ev.get("type", "")) == "meta_finale_started":
+		return "enter"
+	if String(ev.get("type", "")) == "campaign_complete":
+		return "begin"
 	match String(ev.get("type", "")):
 		"burnout":
 			return "rest" if GameState.money > EventsManager.COST_BURNOUT_REST * 3 else "talk"
@@ -120,6 +141,15 @@ func _resolve_choice(ev: Dictionary) -> String:
 		"expo_opportunity":
 			return "accept" if GameState.has_active_project() and GameState.money > 10000.0 else "skip"
 	return String(ev.get("default", ""))
+
+
+func _complete_prologue_safely() -> void:
+	var safe: Dictionary = {"morning": "observe", "idea": "soft", "witness": "deliver", "departure": "clean"}
+	while GameState.prologue_state == "in_progress":
+		var scene: Dictionary = PrologueManager.current_scene()
+		if scene.is_empty():
+			break
+		PrologueManager.choose(String(safe.get(scene.id, "observe")))
 
 
 func _start_new_project() -> void:

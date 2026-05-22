@@ -15,6 +15,7 @@ const STAGES: Array[String] = ["design", "code", "art", "sound"]
 const TICK_CAP: int = 500
 
 var _failures: Array[String] = []
+var _started: bool = false
 
 
 func _ready() -> void:
@@ -22,12 +23,32 @@ func _ready() -> void:
 
 
 func _run() -> void:
+	if _started:
+		return
+	_started = true
+	# Пролог стартует автоматически в GameState.reset() (рубеж 7).
+	# Для основных циклов тестов нужно завершить его «совестливым путём» —
+	# чтобы greed_score не вырос и пролог-эхо не сдвинуло старт.
+	_complete_prologue_for_tests()
+
 	_assert(ContentLoader.is_loaded(), "ContentLoader не загрузился")
 	_assert(ContentLoader.consoles.size() >= 6, "ожидаем >= 6 консолей, факт %d" % ContentLoader.consoles.size())
 	_assert(ContentLoader.genres.size() >= 8, "ожидаем >= 8 жанров, факт %d" % ContentLoader.genres.size())
 	_assert(ContentLoader.themes.size() >= 8, "ожидаем >= 8 тем, факт %d" % ContentLoader.themes.size())
 	_assert(is_equal_approx(GameState.money, GameState.STARTING_MONEY), "стартовые деньги должны быть %.0f" % GameState.STARTING_MONEY)
+	_run_main_body()
 
+
+func _complete_prologue_for_tests() -> void:
+	var safe: Dictionary = {"morning": "observe", "idea": "silent", "witness": "deliver", "departure": "clean"}
+	while GameState.prologue_state == "in_progress":
+		var scene: Dictionary = PrologueManager.current_scene()
+		if scene.is_empty():
+			break
+		PrologueManager.choose(String(safe.get(scene.id, "observe")))
+
+
+func _run_main_body() -> void:
 	for emp in TeamManager.create_starting_team():
 		GameState.add_employee(emp)
 	_assert(GameState.team.size() == 2, "стартовая команда — 2 сотрудника")
@@ -46,6 +67,7 @@ func _run() -> void:
 	_cover_legacy_layer()
 	_cover_director()
 	_cover_endgame()
+	_cover_prologue_and_finale()
 
 	# 3 цикла — каждый в своей эпохе, чтобы покрыть весь путь временной линии.
 	# Между циклами двигаем время до старта нужной эпохи: payroll списывается,
@@ -1001,6 +1023,129 @@ func _cover_endgame() -> void:
 	GameState.reputation = saved_reputation
 	GameState.fanbase = saved_fanbase
 	GameState.released_games = saved_releases
+
+
+# Рубеж 7: пролог + мета-финал + MoralityTracker.
+# Покрывает: 4 сцены пролога с выборами, накопление greed_score, ProjectManager
+# блокирует пока пролог in_progress, FinaleManager триггерится по году,
+# 4 уровня лабиринта проходятся, выбор ветки по greed_score.
+func _cover_prologue_and_finale() -> void:
+	# Save/restore полный — этот тест переключает много state.
+	var saved_week: int = TimeManager.current_week
+	var saved_money: float = GameState.money
+	var saved_team_size: int = GameState.team.size()
+	var saved_releases: Array = GameState.released_games.duplicate()
+	var saved_pending: Array = GameState.pending_events.duplicate()
+	var saved_pro_state: String = GameState.prologue_state
+	var saved_pro_index: int = GameState.prologue_scene_index
+	var saved_pro_choices: Dictionary = GameState.prologue_choices.duplicate()
+	var saved_greed: int = GameState.greed_score
+	var saved_endgame_active: bool = GameState.endgame_active
+	var saved_endgame_offered: bool = GameState.endgame_offered
+	var saved_finale_state: String = GameState.finale_state
+	var saved_finale_level: int = GameState.finale_level
+	var saved_finale_branch: String = GameState.finale_branch
+	var saved_finale_offered: bool = GameState.finale_offered
+
+	# --- 1) Старт пролога ---
+	GameState.prologue_state = "not_started"
+	GameState.prologue_choices.clear()
+	GameState.greed_score = 0
+	PrologueManager.start()
+	_assert(GameState.prologue_state == "in_progress", "после start пролог в in_progress")
+	_assert(GameState.prologue_scene_index == 0, "стартовая сцена — индекс 0")
+
+	# --- 2) ProjectManager блокирует пока пролог in_progress ---
+	_assert(not ProjectManager.can_start("rpg", "fantasy", "home_pc"),
+		"ProjectManager должен блокировать старт пока пролог идёт")
+
+	# --- 3) Прогон 4 сцен «совестливым путём» — greed_score не растёт ---
+	var safe: Dictionary = {"morning": "observe", "idea": "silent", "witness": "deliver", "departure": "clean"}
+	while GameState.prologue_state == "in_progress":
+		var scene: Dictionary = PrologueManager.current_scene()
+		if scene.is_empty():
+			break
+		PrologueManager.choose(String(safe.get(scene.id, "observe")))
+	_assert(GameState.prologue_state == "completed", "после 4 выборов пролог завершён")
+	_assert(GameState.greed_score == 0, "совестливый путь не должен увеличивать greed_score, факт %d" % GameState.greed_score)
+
+	# --- 4) Жадные выборы накапливают greed_score ---
+	GameState.greed_score = 0
+	GameState.prologue_state = "not_started"
+	GameState.prologue_choices.clear()
+	PrologueManager.start()
+	var ruthless: Dictionary = {"morning": "exit_thoughts", "idea": "push", "witness": "cut_corners", "departure": "with_prototype"}
+	while GameState.prologue_state == "in_progress":
+		var scene2: Dictionary = PrologueManager.current_scene()
+		if scene2.is_empty():
+			break
+		PrologueManager.choose(String(ruthless.get(scene2.id, "observe")))
+	# push (+3) + cut_corners (+5) + with_prototype (+10) = 18
+	_assert(GameState.greed_score == 18, "жадный путь должен дать 18 greed_score, факт %d" % GameState.greed_score)
+
+	# --- 5) FinaleManager триггерится по году ≥ 2010 в эндгейме ---
+	GameState.endgame_active = true
+	GameState.finale_offered = false
+	GameState.finale_state = "not_started"
+	GameState.pending_events.clear()
+	TimeManager.current_week = TimeManager.WEEKS_PER_YEAR * 30  # 2007 — до триггера
+	FinaleManager.maybe_trigger_finale()
+	_assert(not GameState.finale_offered, "до 2010 финал не триггерится без целей")
+
+	TimeManager.current_week = TimeManager.WEEKS_PER_YEAR * 33  # 2010
+	FinaleManager.maybe_trigger_finale()
+	_assert(GameState.finale_offered, "в 2010 финал должен предложиться")
+	_assert(GameState.pending_events.size() == 1, "одно событие meta_finale_started в pending")
+
+	# --- 6) Принятие финала через EventsManager.resolve ---
+	# Greed_score 18 < 50 — обычная ветка.
+	GameState.greed_score = 18
+	EventsManager.resolve(int(GameState.pending_events[0].id), "enter")
+	_assert(GameState.finale_state == "in_progress", "после resolve финал в in_progress")
+	_assert(GameState.finale_branch == "default", "при greed_score 18 — обычная ветка")
+
+	# --- 7) Прохождение 4 уровней лабиринта ---
+	for i in 4:
+		var lvl: Dictionary = FinaleManager.current_level()
+		_assert(not lvl.is_empty(), "уровень %d должен существовать" % i)
+		var opts: Array = lvl.get("options", [])
+		_assert(opts.size() >= 1, "у уровня %d есть варианты" % i)
+		FinaleManager.choose(String(opts[0].get("key", "")))
+	_assert(GameState.finale_state == "completed", "после 4 уровней финал завершён")
+
+	# --- 8) ProjectManager блокирует пока финал in_progress ---
+	GameState.finale_state = "in_progress"
+	_assert(not ProjectManager.can_start("rpg", "fantasy", "home_pc"),
+		"ProjectManager должен блокировать новый проект пока финал идёт")
+	GameState.finale_state = "completed"
+
+	# --- 9) Негативная ветка при greed_score ≥ 50 ---
+	GameState.greed_score = 60
+	GameState.finale_state = "not_started"
+	GameState.finale_offered = false
+	GameState.pending_events.clear()
+	FinaleManager.maybe_trigger_finale()
+	if GameState.pending_events.size() > 0:
+		EventsManager.resolve(int(GameState.pending_events[0].id), "enter")
+		_assert(GameState.finale_branch == "negative", "при greed_score 60 — негативная ветка")
+
+	# Restore.
+	TimeManager.current_week = saved_week
+	GameState.money = saved_money
+	GameState.released_games = saved_releases
+	GameState.pending_events = saved_pending
+	GameState.prologue_state = saved_pro_state
+	GameState.prologue_scene_index = saved_pro_index
+	GameState.prologue_choices = saved_pro_choices
+	GameState.greed_score = saved_greed
+	GameState.endgame_active = saved_endgame_active
+	GameState.endgame_offered = saved_endgame_offered
+	GameState.finale_state = saved_finale_state
+	GameState.finale_level = saved_finale_level
+	GameState.finale_branch = saved_finale_branch
+	GameState.finale_offered = saved_finale_offered
+	while GameState.team.size() > saved_team_size:
+		GameState.team.pop_back()
 
 
 # Payroll списывается еженедельно: один тик TimeManager.advance — одно списание.

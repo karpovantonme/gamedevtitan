@@ -24,6 +24,10 @@ signal hype_changed(new_value: float, delta: float, reason: String)
 signal fanbase_changed(new_value: float, delta: float, reason: String)
 signal endgame_started(initial_pressure: int)
 signal endgame_goal_completed(goal_id: String, summary: String)
+signal prologue_scene_progressed(scene: Dictionary)
+signal prologue_completed(choices: Dictionary)
+signal finale_triggered(branch: String)
+signal finale_completed(branch: String)
 
 const STARTING_MONEY: float = 50000.0
 const STARTING_TECH_LEVEL: float = 1.0
@@ -56,6 +60,15 @@ var endgame_pressure: int = 0              # 0..4, ось богатство →
 var endgame_last_pressure_check_week: int = 0  # для пересчёта раз в 26 недель
 var prestige_points: int = 0               # счётчик прогресса эндгейма
 var endgame_goals: Dictionary = {}         # goal_id → bool (5 целей, см. EndgameManager)
+# Рубеж 7: пролог, мета-финал, трекинг «жадности».
+var prologue_state: String = "not_started"  # not_started / in_progress / completed
+var prologue_scene_index: int = 0
+var prologue_choices: Dictionary = {}      # scene_id → choice_key
+var greed_score: int = 0                   # MoralityTracker накапливает
+var finale_state: String = "not_started"   # not_started / in_progress / completed
+var finale_level: int = 0
+var finale_branch: String = ""             # default / negative
+var finale_offered: bool = false
 
 
 func _ready() -> void:
@@ -95,6 +108,16 @@ func reset() -> void:
 	endgame_last_pressure_check_week = 0
 	prestige_points = 0
 	endgame_goals.clear()
+	prologue_state = "not_started"
+	prologue_scene_index = 0
+	prologue_choices.clear()
+	greed_score = 0
+	finale_state = "not_started"
+	finale_level = 0
+	finale_branch = ""
+	finale_offered = false
+	# Пролог стартует автоматически при новой партии (рубеж 7, C).
+	PrologueManager.start()
 	money_changed.emit(money)
 	team_changed.emit()
 	tech_level_changed.emit(tech_level)
@@ -208,6 +231,8 @@ func _on_week_tick(week: int) -> void:
 	if endgame_active:
 		EndgameManager.maybe_recheck_pressure()
 		EndgameManager.check_goals()
+		# Мета-финал (рубеж 7): триггер если выполнены условия.
+		FinaleManager.maybe_trigger_finale()
 
 
 func _track_money_history() -> void:

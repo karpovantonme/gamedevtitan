@@ -80,6 +80,7 @@ static func _apply_reception_effects(project: Project, rating: int, was_bubble: 
 			"actual_rating": rating,
 			"reason": "хайп %.0f обогнал рейтинг %d более чем на %d" % [GameState.hype, rating, HypeManager.BUBBLE_DELTA],
 		})
+		MoralityTracker.record(MoralityTracker.WEIGHT_HYPE_BUBBLE, "хайп-пузырь: %s" % project.title)
 	HypeManager.reset_after_release()
 
 

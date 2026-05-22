@@ -11,7 +11,7 @@ extends Node
 #   - играет до END_YEAR.
 # Цель — увидеть кривую экономики и калибровать константы (блок 4 рубежа 1).
 
-const END_YEAR: int = 2005  # 10 лет эндгейма после конца кампании (рубеж 6, H)
+const END_YEAR: int = 2005  # 10 лет эндгейма; финал триггерится игроком через request_finale
 const TICK_CAP: int = 10000
 
 const TITLES_BY_GENRE: Dictionary = {
@@ -31,6 +31,7 @@ var _rng := RandomNumberGenerator.new()
 var _project_counter: int = 0
 var _yearly_snapshots: Array = []
 var _last_logged_year: int = 0
+var _started: bool = false
 
 
 func _ready() -> void:
@@ -40,7 +41,11 @@ func _ready() -> void:
 
 
 func _run() -> void:
+	if _started:
+		return
+	_started = true
 	_log("=== GameDevTitan headless-прогон, реалистичная партия ===")
+	_complete_prologue_safely()
 	_seed_starting_team()
 	_log("Старт: %d г. (%s). Деньги: %.0f. Команда payroll/нед: %.0f" % [
 		TimeManager.get_year(), EraManager.current_era().get("name", "?"),
@@ -50,13 +55,22 @@ func _run() -> void:
 	_last_logged_year = TimeManager.get_year()
 
 	var ticks: int = 0
-	while TimeManager.get_year() <= END_YEAR and ticks < TICK_CAP:
+	while TimeManager.get_year() <= END_YEAR and ticks < TICK_CAP and GameState.finale_state != "completed":
 		_player_turn()
 		TimeManager.advance(1)
 		ticks += 1
 		if TimeManager.get_year() != _last_logged_year:
 			_record_year_snapshot()
 			_last_logged_year = TimeManager.get_year()
+	# Если финал начат, но не завершён — пройти его до конца.
+	while GameState.finale_state == "in_progress":
+		var lvl: Dictionary = FinaleManager.current_level()
+		if lvl.is_empty():
+			break
+		var opts: Array = lvl.get("options", [])
+		if opts.is_empty():
+			break
+		FinaleManager.choose(String(opts[0].get("key", "")))
 
 	_log("\n=== Конец партии (%d г.) ===" % TimeManager.get_year())
 	_log("Релизов: %d, тиков: %d, деньги: %.0f, команда: %d" % [
@@ -69,6 +83,23 @@ func _run() -> void:
 	get_tree().quit(0)
 
 
+# Совестливый путь по умолчанию — минимум +greed_score (решение «исследования»
+# headless должны идти по обычной ветке, чтобы балансик отражал нормальную игру).
+func _complete_prologue_safely() -> void:
+	var safe_choices: Dictionary = {
+		"morning": "observe",
+		"idea": "soft",
+		"witness": "deliver",
+		"departure": "clean",
+	}
+	while GameState.prologue_state == "in_progress":
+		var scene: Dictionary = PrologueManager.current_scene()
+		if scene.is_empty():
+			break
+		var scene_id: String = String(scene.get("id", ""))
+		PrologueManager.choose(String(safe_choices.get(scene_id, "observe")))
+
+
 # --- ход игрока ---
 
 func _player_turn() -> void:
@@ -78,6 +109,11 @@ func _player_turn() -> void:
 		_player_invest_between()
 	if not GameState.has_active_project():
 		_start_new_project()
+	# Если в эндгейме нет доступных консолей (эпохи кончились) — попросить финал.
+	if GameState.endgame_active and not GameState.finale_offered:
+		var consoles: Array[String] = EraManager.available_console_ids(TimeManager.get_year())
+		if consoles.is_empty():
+			FinaleManager.request_finale()
 
 
 # Эвристика «среднего игрока» для жизненных, ретро- и дирижёрских событий.
@@ -89,6 +125,11 @@ func _resolve_pending_events() -> void:
 
 
 func _resolve_choice(ev: Dictionary) -> String:
+	# Мета-финал — единственный выбор «войти».
+	if String(ev.get("type", "")) == "meta_finale_started":
+		return "enter"
+	if String(ev.get("type", "")) == "campaign_complete":
+		return "begin"
 	match String(ev.get("type", "")):
 		"burnout":
 			return "rest" if GameState.money > EventsManager.COST_BURNOUT_REST * 3 else "talk"

@@ -249,6 +249,7 @@ static func _apply_talent_poach(ev: Dictionary, choice: String) -> void:
 		MoraleManager.apply_change(emp, TALENT_POACH_RETAIN_MORALE, "удержан против переманивания")
 	else:  # let_go
 		GameState.remove_employee(employee_id, "переманён конкурентом")
+		MoralityTracker.record(MoralityTracker.WEIGHT_LET_GO, "talent_poach let_go: %s" % emp.employee_name)
 
 
 static func _apply_angel_investor(ev: Dictionary, choice: String) -> void:
@@ -257,6 +258,7 @@ static func _apply_angel_investor(ev: Dictionary, choice: String) -> void:
 		"accept_big":
 			GameState.add_money(ANGEL_BIG_MONEY * mult)
 			ReputationManager.apply_change(ANGEL_BIG_REPUTATION_PENALTY, "ангел получил долю")
+			MoralityTracker.record(MoralityTracker.WEIGHT_ACCEPT_BIG, "ангел-инвестор: отдал долю студии")
 		"small_loan":
 			GameState.add_money(ANGEL_SMALL_LOAN * mult)
 		"decline":

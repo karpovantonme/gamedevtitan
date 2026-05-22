@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 240" fill="none">
+  
+  <defs>
+    <radialGradient id="pr-glow" cx="0.5" cy="0.55" r="0.45">
+      <stop offset="0" stop-color="#C97A3E" stop-opacity="0.6"></stop>
+      <stop offset="0.6" stop-color="#9C5320" stop-opacity="0.2"></stop>
+      <stop offset="1" stop-color="#14110D" stop-opacity="0"></stop>
+    </radialGradient>
+  </defs>
+  <rect width="400" height="240" fill="#14110D"></rect>
+  <ellipse cx="200" cy="140" rx="180" ry="120" fill="url(#pr-glow)"></ellipse>
+  
+  <rect y="180" width="400" height="60" fill="#2A2622"></rect>
+  
+  <g stroke="#2A2622" stroke-width="1" opacity="0.4">
+    <line x1="0" y1="40" x2="400" y2="40"></line>
+    <line x1="0" y1="80" x2="400" y2="80"></line>
+    <line x1="0" y1="120" x2="400" y2="120"></line>
+    <line x1="60" y1="0" x2="60" y2="180"></line>
+    <line x1="160" y1="0" x2="160" y2="180"></line>
+    <line x1="260" y1="0" x2="260" y2="180"></line>
+    <line x1="340" y1="0" x2="340" y2="180"></line>
+  </g>
+  
+  <g transform="rotate(-2 200 195)">
+    <rect x="140" y="180" width="120" height="40" fill="#C9B89A" opacity="0.85"></rect>
+    <line x1="148" y1="190" x2="252" y2="190" stroke="#14110D" stroke-width="0.6" opacity="0.6"></line>
+    <line x1="148" y1="196" x2="244" y2="196" stroke="#14110D" stroke-width="0.6" opacity="0.6"></line>
+    <line x1="148" y1="202" x2="248" y2="202" stroke="#14110D" stroke-width="0.6" opacity="0.6"></line>
+    <line x1="148" y1="208" x2="232" y2="208" stroke="#14110D" stroke-width="0.6" opacity="0.6"></line>
+  </g>
+  
+  <line x1="280" y1="180" x2="300" y2="120" stroke="#2A2622" stroke-width="3"></line>
+  <polygon points="276,110 326,110 314,134 288,134" fill="#9C5320" stroke="#14110D" stroke-width="2"></polygon>
+  <circle cx="301" cy="134" r="5" fill="#C97A3E"></circle>
+  
+  <rect x="100" y="195" width="22" height="22" rx="2" fill="#2A2622" stroke="#4A3F33" stroke-width="1.5"></rect>
+  <ellipse cx="111" cy="196" rx="9" ry="2" fill="#14110D"></ellipse>
+</svg>

@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 240" fill="none">
+  
+  <defs>
+    <linearGradient id="cr-bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2A2622"></stop>
+      <stop offset="1" stop-color="#14110D"></stop>
+    </linearGradient>
+    <radialGradient id="lamp-glow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#FBEDCC" stop-opacity="0.85"></stop>
+      <stop offset="1" stop-color="#FBEDCC" stop-opacity="0"></stop>
+    </radialGradient>
+  </defs>
+
+  <rect width="400" height="240" fill="url(#cr-bg)"></rect>
+  
+  <ellipse cx="170" cy="130" rx="160" ry="100" fill="url(#lamp-glow)"></ellipse>
+  
+  <rect y="180" width="400" height="60" fill="#5C3A24"></rect>
+  <rect y="178" width="400" height="4" fill="#3D2516"></rect>
+  
+  <g transform="translate(80,116)">
+    <rect x="0" y="20" width="120" height="44" rx="4" fill="#1B1410" stroke="#000" stroke-width="2"></rect>
+    <rect x="8" y="28" width="104" height="22" fill="#2A2018"></rect>
+    
+    <g fill="#3D2B1F" stroke="#1B1410" stroke-width="0.8">
+      <circle cx="20" cy="40" r="2.5"></circle>
+      <circle cx="30" cy="40" r="2.5"></circle>
+      <circle cx="40" cy="40" r="2.5"></circle>
+      <circle cx="50" cy="40" r="2.5"></circle>
+      <circle cx="60" cy="40" r="2.5"></circle>
+      <circle cx="70" cy="40" r="2.5"></circle>
+      <circle cx="80" cy="40" r="2.5"></circle>
+      <circle cx="90" cy="40" r="2.5"></circle>
+      <circle cx="100" cy="40" r="2.5"></circle>
+    </g>
+    
+    <rect x="40" y="-4" width="40" height="32" fill="#FFF5E1" stroke="#1B1410" stroke-width="1.5"></rect>
+    <line x1="44" y1="6" x2="76" y2="6" stroke="#1B1410" stroke-width="0.6"></line>
+    <line x1="44" y1="11" x2="72" y2="11" stroke="#1B1410" stroke-width="0.6"></line>
+    <line x1="44" y1="16" x2="74" y2="16" stroke="#1B1410" stroke-width="0.6"></line>
+    <line x1="44" y1="21" x2="68" y2="21" stroke="#1B1410" stroke-width="0.6"></line>
+  </g>
+  
+  <g transform="translate(240,150)">
+    <rect x="0" y="0" width="34" height="40" rx="3" fill="#E5A93B" stroke="#1B1410" stroke-width="2"></rect>
+    <path d="M34 8 Q44 8 44 20 Q44 30 34 30" fill="none" stroke="#1B1410" stroke-width="2"></path>
+    <ellipse cx="17" cy="2" rx="14" ry="3" fill="#5C3A24" stroke="#1B1410" stroke-width="1.5"></ellipse>
+    
+    <path d="M10 -4 Q12 -10 8 -16" stroke="#C9B89A" stroke-width="1.5" fill="none" opacity="0.6"></path>
+    <path d="M20 -4 Q22 -10 18 -16" stroke="#C9B89A" stroke-width="1.5" fill="none" opacity="0.6"></path>
+  </g>
+  
+  <line x1="270" y1="180" x2="290" y2="100" stroke="#1B1410" stroke-width="3"></line>
+  <polygon points="265,90 315,90 305,110 275,110" fill="#E5A93B" stroke="#1B1410" stroke-width="2.5"></polygon>
+  <circle cx="290" cy="110" r="6" fill="#FBEDCC"></circle>
+  
+  <g transform="rotate(-6 60 50)">
+    <rect x="30" y="34" width="80" height="32" rx="4" fill="#E53D7E" stroke="#1B1410" stroke-width="2.5"></rect>
+    <text x="44" y="56" font-family="Unbounded" font-weight="800" font-size="14" fill="#FFF5E1">RATING 42</text>
+  </g>
+</svg>

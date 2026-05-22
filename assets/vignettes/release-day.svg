@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 240" fill="none">
+  
+  <defs>
+    <linearGradient id="rl-sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#E53D7E"></stop>
+      <stop offset="1" stop-color="#E5A93B"></stop>
+    </linearGradient>
+  </defs>
+  <rect width="400" height="240" fill="url(#rl-sky)"></rect>
+  
+  <rect y="100" width="60" height="120" fill="#1B1410"></rect>
+  <rect x="50" y="80" width="80" height="140" fill="#2A2018"></rect>
+  <rect x="120" y="120" width="60" height="100" fill="#1B1410"></rect>
+  <rect x="170" y="60" width="90" height="160" fill="#2A2018"></rect>
+  <rect x="250" y="100" width="80" height="120" fill="#1B1410"></rect>
+  <rect x="320" y="80" width="80" height="140" fill="#2A2018"></rect>
+  
+  <g fill="#E5A93B">
+    <rect x="58" y="100" width="8" height="8"></rect>
+    <rect x="72" y="120" width="8" height="8"></rect>
+    <rect x="92" y="140" width="8" height="8"></rect>
+    <rect x="180" y="90" width="8" height="8"></rect>
+    <rect x="200" y="120" width="8" height="8"></rect>
+    <rect x="220" y="150" width="8" height="8"></rect>
+    <rect x="330" y="100" width="8" height="8"></rect>
+    <rect x="350" y="130" width="8" height="8"></rect>
+  </g>
+  
+  <g transform="translate(80,140) rotate(-2)">
+    <rect x="0" y="0" width="240" height="50" fill="#FFF5E1" stroke="#1B1410" stroke-width="3"></rect>
+    <text x="20" y="32" font-family="Unbounded" font-weight="800" font-size="22" fill="#1B1410">SOLD OUT</text>
+    <text x="150" y="32" font-family="Unbounded" font-weight="800" font-size="18" fill="#E53D7E">★★★★☆</text>
+  </g>
+  
+  <g fill="#1B1410" stroke="#1B1410">
+    <circle cx="40" cy="200" r="10"></circle><rect x="32" y="208" width="16" height="32"></rect>
+    <circle cx="70" cy="205" r="9"></circle><rect x="63" y="212" width="14" height="28"></rect>
+    <circle cx="100" cy="200" r="10"></circle><rect x="92" y="208" width="16" height="32"></rect>
+    <circle cx="160" cy="208" r="9"></circle><rect x="153" y="215" width="14" height="25"></rect>
+    <circle cx="220" cy="200" r="10"></circle><rect x="212" y="208" width="16" height="32"></rect>
+    <circle cx="260" cy="208" r="9"></circle><rect x="253" y="215" width="14" height="25"></rect>
+    <circle cx="310" cy="200" r="10"></circle><rect x="302" y="208" width="16" height="32"></rect>
+    <circle cx="350" cy="205" r="9"></circle><rect x="343" y="212" width="14" height="28"></rect>
+  </g>
+  
+  <g transform="translate(150,30)">
+    <rect x="0" y="0" width="80" height="28" rx="8" fill="#FFF5E1" stroke="#1B1410" stroke-width="2"></rect>
+    <polygon points="20,28 16,36 30,28" fill="#FFF5E1" stroke="#1B1410" stroke-width="2"></polygon>
+    <text x="10" y="20" font-family="Onest" font-weight="700" font-size="12" fill="#1B1410">ШЕДЕВР!</text>
+  </g>
+</svg>

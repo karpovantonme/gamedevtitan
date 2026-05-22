@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 240" fill="none">
+  
+  <defs>
+    <linearGradient id="cat-room" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FBEDCC"></stop>
+      <stop offset="1" stop-color="#E5A93B" stop-opacity="0.3"></stop>
+    </linearGradient>
+    <linearGradient id="cat-floor" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#C9874A"></stop>
+      <stop offset="1" stop-color="#8E5C2E"></stop>
+    </linearGradient>
+  </defs>
+
+  
+  <rect width="400" height="240" fill="url(#cat-room)"></rect>
+  
+  <rect y="170" width="400" height="70" fill="url(#cat-floor)"></rect>
+  
+  <polygon points="40,30 130,30 110,150 60,150" fill="#FFF5E1" opacity="0.45"></polygon>
+
+  
+  <g transform="rotate(-3 290 60)">
+    <rect x="270" y="40" width="60" height="40" fill="#E53D7E" stroke="#1B1410" stroke-width="2"></rect>
+    <text x="278" y="64" font-family="Unbounded" font-weight="700" font-size="10" fill="#FFF5E1">GAME</text>
+    <text x="278" y="76" font-family="Unbounded" font-weight="700" font-size="10" fill="#FFF5E1">JAM</text>
+  </g>
+
+  
+  <rect x="40" y="140" width="180" height="60" fill="#8E5C2E" stroke="#1B1410" stroke-width="2.5"></rect>
+  <rect x="60" y="120" width="100" height="30" fill="#2A2018" stroke="#1B1410" stroke-width="2.5"></rect>
+  <rect x="68" y="126" width="84" height="18" fill="#2A6FDB"></rect>
+  <text x="76" y="139" font-family="JetBrains Mono" font-size="8" fill="#BCD942">█▌▐ code.gd</text>
+
+  
+  <g transform="translate(120,108)">
+    
+    <ellipse cx="30" cy="36" rx="26" ry="18" fill="#1B1410" stroke="#1B1410" stroke-width="2"></ellipse>
+    
+    <circle cx="30" cy="20" r="13" fill="#1B1410" stroke="#1B1410" stroke-width="2"></circle>
+    
+    <polygon points="20,10 22,2 28,12" fill="#1B1410" stroke="#1B1410" stroke-width="2"></polygon>
+    <polygon points="40,10 38,2 32,12" fill="#1B1410" stroke="#1B1410" stroke-width="2"></polygon>
+    <polygon points="22,9 23,4 27,11" fill="#E5A98B"></polygon>
+    <polygon points="38,9 37,4 33,11" fill="#E5A98B"></polygon>
+    
+    <ellipse cx="25" cy="20" rx="2" ry="3" fill="#BCD942"></ellipse>
+    <ellipse cx="35" cy="20" rx="2" ry="3" fill="#BCD942"></ellipse>
+    <circle cx="25" cy="21" r="0.8" fill="#1B1410"></circle>
+    <circle cx="35" cy="21" r="0.8" fill="#1B1410"></circle>
+    
+    <polygon points="29,23 31,23 30,25" fill="#E5A98B"></polygon>
+    
+    <line x1="15" y1="24" x2="22" y2="24" stroke="#FFF5E1" stroke-width="0.6"></line>
+    <line x1="15" y1="26" x2="22" y2="25" stroke="#FFF5E1" stroke-width="0.6"></line>
+    <line x1="38" y1="24" x2="45" y2="24" stroke="#FFF5E1" stroke-width="0.6"></line>
+    <line x1="38" y1="25" x2="45" y2="26" stroke="#FFF5E1" stroke-width="0.6"></line>
+    
+    <path d="M55 36 Q70 30 72 18" stroke="#1B1410" stroke-width="5" fill="none" stroke-linecap="round"></path>
+  </g>
+
+  
+  <g transform="translate(190,90)">
+    <rect x="0" y="0" width="44" height="22" rx="8" fill="#FFF5E1" stroke="#1B1410" stroke-width="2"></rect>
+    <polygon points="6,22 4,30 14,22" fill="#FFF5E1" stroke="#1B1410" stroke-width="2"></polygon>
+    <text x="10" y="16" font-family="Onest" font-weight="700" font-size="12" fill="#1B1410">мяу</text>
+  </g>
+
+  
+  <g transform="rotate(8 340 200)">
+    <rect x="316" y="186" width="58" height="28" rx="4" fill="#BCD942" stroke="#1B1410" stroke-width="2.5"></rect>
+    <text x="324" y="206" font-family="Unbounded" font-weight="800" font-size="14" fill="#1B1410">+5 ❤</text>
+  </g>
+
+  
+  <rect width="400" height="240" fill="url(#noise)" opacity="0.08"></rect>
+</svg>

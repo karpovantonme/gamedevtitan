@@ -1,0 +1,225 @@
+class_name EmployeeModal
+extends Control
+
+# Модал сотрудника (HANDOFF §9.4): аватар, имя, скиллы, мораль, отношения,
+# последние тики, кнопки. Реализован как layout-вариация EventModal'а
+# (та же сетка scrim + paper card + pop-in).
+
+signal dismissed()
+signal train_pressed(employee_id: String, stage: String)
+signal fire_pressed(employee_id: String)
+
+const MODAL_MAX_WIDTH: int = 560
+
+var _scrim: ColorRect
+var _card: PanelContainer
+var _employee_id: String = ""
+
+
+func _ready() -> void:
+	set_anchors_preset(Control.PRESET_FULL_RECT)
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	if theme == null and get_parent() is Control:
+		theme = (get_parent() as Control).theme
+	_build_layout()
+
+
+func _build_layout() -> void:
+	_scrim = ColorRect.new()
+	_scrim.color = Color(Colors.INK.r, Colors.INK.g, Colors.INK.b, 0.4)
+	_scrim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_scrim.mouse_filter = Control.MOUSE_FILTER_STOP
+	# Клик по scrim — закрыть.
+	var dismiss_btn := Button.new()
+	dismiss_btn.flat = true
+	dismiss_btn.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dismiss_btn.pressed.connect(_disappear)
+	_scrim.add_child(dismiss_btn)
+	add_child(_scrim)
+	_card = PanelContainer.new()
+	_card.theme_type_variation = "CardLg"
+	_card.custom_minimum_size = Vector2(MODAL_MAX_WIDTH, 0)
+	_card.set_anchors_preset(Control.PRESET_CENTER)
+	_card.position = -Vector2(MODAL_MAX_WIDTH / 2.0, 0)
+	add_child(_card)
+
+
+func populate(emp: Employee) -> void:
+	_employee_id = emp.id
+	# Удаляем старый контент карточки (если populate вызвали повторно).
+	for child in _card.get_children():
+		child.queue_free()
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", Spacing.SPACE_3)
+	_card.add_child(box)
+	# Заголовок: аватар + имя.
+	var header := HBoxContainer.new()
+	header.add_theme_constant_override("separation", Spacing.SPACE_3)
+	header.add_child(_make_avatar(emp))
+	var name_box := VBoxContainer.new()
+	var name_lbl := Label.new()
+	name_lbl.text = emp.employee_name
+	name_lbl.theme_type_variation = "h2"
+	name_box.add_child(name_lbl)
+	var status_lbl := Label.new()
+	status_lbl.text = "доступен" if emp.is_available() else "вне работы до недели %d" % emp.unavailable_until_week
+	status_lbl.theme_type_variation = "small"
+	name_box.add_child(status_lbl)
+	header.add_child(name_box)
+	box.add_child(header)
+	box.add_child(HSeparator.new())
+	# Скиллы — 4 progress-bar по стадиям.
+	var skills_label := Label.new()
+	skills_label.text = "Скиллы"
+	skills_label.theme_type_variation = "caps"
+	box.add_child(skills_label)
+	for stage in ["design", "code", "art", "sound"]:
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", Spacing.SPACE_3)
+		var stage_lbl := Label.new()
+		stage_lbl.text = ({"design":"Дизайн","code":"Код","art":"Арт","sound":"Звук"}).get(stage, stage)
+		stage_lbl.custom_minimum_size = Vector2(80, 0)
+		row.add_child(stage_lbl)
+		var bar := ProgressBar.new()
+		bar.min_value = 0.0
+		bar.max_value = 1.0
+		bar.value = emp.skill_for(stage)
+		bar.show_percentage = false
+		bar.custom_minimum_size = Vector2(280, 14)
+		bar.add_theme_stylebox_override("fill", UIThemeBuilder.stage_fill(stage))
+		row.add_child(bar)
+		var val_lbl := Label.new()
+		val_lbl.theme_type_variation = "mono"
+		val_lbl.text = "%.2f" % emp.skill_for(stage)
+		row.add_child(val_lbl)
+		box.add_child(row)
+	# Мораль — отдельная полоса.
+	var morale_row := HBoxContainer.new()
+	morale_row.add_theme_constant_override("separation", Spacing.SPACE_3)
+	var morale_lbl := Label.new()
+	morale_lbl.text = "Мораль"
+	morale_lbl.custom_minimum_size = Vector2(80, 0)
+	morale_row.add_child(morale_lbl)
+	var morale_bar := ProgressBar.new()
+	morale_bar.min_value = 0.0
+	morale_bar.max_value = 100.0
+	morale_bar.value = emp.morale
+	morale_bar.show_percentage = false
+	morale_bar.custom_minimum_size = Vector2(280, 14)
+	# Цвет — lime/mustard/magenta в зависимости от значения.
+	var morale_color: Color = Colors.LIME
+	if emp.morale < 30.0:
+		morale_color = Colors.MAGENTA
+	elif emp.morale < 60.0:
+		morale_color = Colors.MUSTARD
+	var fill_sb := StyleBoxFlat.new()
+	fill_sb.bg_color = morale_color
+	fill_sb.corner_radius_top_left = Spacing.R_SM - 1
+	fill_sb.corner_radius_top_right = Spacing.R_SM - 1
+	fill_sb.corner_radius_bottom_left = Spacing.R_SM - 1
+	fill_sb.corner_radius_bottom_right = Spacing.R_SM - 1
+	morale_bar.add_theme_stylebox_override("fill", fill_sb)
+	morale_row.add_child(morale_bar)
+	var morale_val := Label.new()
+	morale_val.theme_type_variation = "mono"
+	morale_val.text = "%.0f" % emp.morale
+	morale_row.add_child(morale_val)
+	box.add_child(morale_row)
+	# Отношения.
+	var rel_label := Label.new()
+	rel_label.theme_type_variation = "caps"
+	rel_label.text = "Отношения"
+	box.add_child(rel_label)
+	var rels_text: Array[String] = []
+	for other in GameState.team:
+		if other.id == emp.id:
+			continue
+		var score: float = RelationshipsManager.get_score(emp.id, other.id)
+		rels_text.append("%s = %+.0f" % [other.employee_name, score])
+	var rels_value := Label.new()
+	rels_value.theme_type_variation = "small"
+	rels_value.text = ", ".join(rels_text) if rels_text.size() > 0 else "—"
+	box.add_child(rels_value)
+	# Кнопки: тренировки и увольнение.
+	box.add_child(HSeparator.new())
+	var btns_box := VBoxContainer.new()
+	btns_box.add_theme_constant_override("separation", Spacing.SPACE_2)
+	var train_label := Label.new()
+	train_label.theme_type_variation = "caps"
+	train_label.text = "Тренировать (%.0f$)" % UpgradesManager.TRAIN_COST
+	btns_box.add_child(train_label)
+	var train_row := HBoxContainer.new()
+	train_row.add_theme_constant_override("separation", Spacing.SPACE_2)
+	for stage in ["design", "code", "art", "sound"]:
+		var btn := Button.new()
+		btn.text = "+%s" % ({"design":"Дизайн","code":"Код","art":"Арт","sound":"Звук"}).get(stage, stage)
+		btn.disabled = not UpgradesManager.can_train(emp.id, stage)
+		btn.pressed.connect(_on_train_button.bind(stage))
+		train_row.add_child(btn)
+	btns_box.add_child(train_row)
+	var close_btn := Button.new()
+	close_btn.text = "Закрыть"
+	close_btn.pressed.connect(_disappear)
+	btns_box.add_child(close_btn)
+	box.add_child(btns_box)
+
+
+func _make_avatar(emp: Employee) -> Control:
+	var size_px: int = 96
+	var wrap := Control.new()
+	wrap.custom_minimum_size = Vector2(size_px, size_px)
+	var bg := ColorRect.new()
+	bg.color = Colors.PAPER_3
+	bg.size = Vector2(size_px, size_px)
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	wrap.add_child(bg)
+	var svg_path: String = _avatar_svg_for(emp.id)
+	if ResourceLoader.exists(svg_path):
+		var tex := TextureRect.new()
+		tex.texture = load(svg_path)
+		tex.expand_mode = TextureRect.EXPAND_FIT_WIDTH_PROPORTIONAL
+		tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		tex.set_anchors_preset(Control.PRESET_FULL_RECT)
+		wrap.add_child(tex)
+	return wrap
+
+
+func _avatar_svg_for(employee_id: String) -> String:
+	const PATHS: Array[String] = [
+		"res://assets/characters/alisa.svg",
+		"res://assets/characters/anya.svg",
+		"res://assets/characters/dima.svg",
+		"res://assets/characters/igor.svg",
+	]
+	var h: int = 0
+	for c in employee_id:
+		h = (h * 31 + c.unicode_at(0)) % 0x7FFFFFFF
+	return PATHS[h % PATHS.size()]
+
+
+func _on_train_button(stage: String) -> void:
+	train_pressed.emit(_employee_id, stage)
+	# Перерисуем — навыки обновились.
+	var emp: Employee = GameState.find_employee(_employee_id)
+	if emp != null:
+		populate(emp)
+
+
+func appear() -> void:
+	_card.modulate.a = 0.0
+	_card.scale = Vector2(0.92, 0.92)
+	_card.pivot_offset = _card.size / 2.0
+	var tw := create_tween().set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(_card, "modulate:a", 1.0, Spacing.MOTION_BASE)
+	tw.parallel().tween_property(_card, "scale", Vector2.ONE, Spacing.MOTION_BASE)
+	_scrim.modulate.a = 0.0
+	var tw2 := create_tween().set_trans(Tween.TRANS_LINEAR)
+	tw2.tween_property(_scrim, "modulate:a", 1.0, Spacing.MOTION_BASE * 0.7)
+
+
+func _disappear() -> void:
+	var tw := create_tween().set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_IN)
+	tw.tween_property(self, "modulate:a", 0.0, Spacing.MOTION_FAST)
+	tw.tween_callback(func():
+		dismissed.emit()
+		queue_free())

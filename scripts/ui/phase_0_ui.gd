@@ -21,8 +21,12 @@ const STAGE_LABEL: Dictionary = {
 
 var _status_label: Label
 var _log_text: TextEdit
+# Content containers — VBoxContainer внутри PanelContainer-обёртки.
 var _setup_panel: VBoxContainer
 var _dev_panel: VBoxContainer
+# Card обёртки — для visible.
+var _setup_panel_card: PanelContainer
+var _dev_panel_card: PanelContainer
 var _genre_pick: OptionButton
 var _theme_pick: OptionButton
 var _console_pick: OptionButton
@@ -39,27 +43,36 @@ var _project_info_label: Label
 var _next_week_button: Button
 var _release_button: Button
 var _upgrades_panel: VBoxContainer
+var _upgrades_panel_card: PanelContainer
 var _tech_button: Button
 var _tech_label: Label
 var _unlocks_list: VBoxContainer
 var _training_list: VBoxContainer
 var _events_panel: VBoxContainer
+var _events_panel_card: PanelContainer
 var _events_list: VBoxContainer
 var _relationships_label: Label
 var _marketing_button: Button
 var _marketing_status_label: Label
 var _endgame_panel: VBoxContainer
+var _endgame_panel_card: PanelContainer
 var _endgame_status_label: Label
 var _endgame_goals_label: Label
 var _prologue_panel: VBoxContainer
+var _prologue_panel_card: PanelContainer
 var _prologue_title_label: Label
 var _prologue_prompt_label: Label
 var _prologue_options_list: VBoxContainer
 var _finale_panel: VBoxContainer
+var _finale_panel_card: PanelContainer
 var _finale_title_label: Label
 var _finale_prompt_label: Label
 var _finale_options_list: VBoxContainer
 var _finale_request_button: Button
+# Era-bar (HUD): пилюля с цветной точкой + название эпохи.
+var _era_bar: PanelContainer
+var _era_dot: ColorRect
+var _era_label: Label
 
 
 func _ready() -> void:
@@ -114,22 +127,29 @@ func _refresh_modes() -> void:
 
 
 func _show_prologue_mode() -> void:
-	_setup_panel.visible = false
-	_upgrades_panel.visible = false
-	_dev_panel.visible = false
-	_endgame_panel.visible = false
-	_finale_panel.visible = false
-	_prologue_panel.visible = true
+	# Prologue theme + dark background (HANDOFF §7).
+	theme = _theme_prologue
+	_bg_rect.color = Colors.PRO_BG
+	_setup_panel_card.visible = false
+	_upgrades_panel_card.visible = false
+	_dev_panel_card.visible = false
+	_endgame_panel_card.visible = false
+	_finale_panel_card.visible = false
+	_events_panel_card.visible = false
+	if _studio_panel_card != null: _studio_panel_card.visible = false
+	_prologue_panel_card.visible = true
 	_rebuild_prologue_options()
 
 
 func _show_finale_mode() -> void:
-	_setup_panel.visible = false
-	_upgrades_panel.visible = false
-	_dev_panel.visible = false
-	_endgame_panel.visible = false
-	_prologue_panel.visible = false
-	_finale_panel.visible = true
+	_setup_panel_card.visible = false
+	_upgrades_panel_card.visible = false
+	_dev_panel_card.visible = false
+	_endgame_panel_card.visible = false
+	_events_panel_card.visible = false
+	if _studio_panel_card != null: _studio_panel_card.visible = false
+	_prologue_panel_card.visible = false
+	_finale_panel_card.visible = true
 	_rebuild_finale_options()
 
 
@@ -201,40 +221,83 @@ func _on_finale_request_pressed() -> void:
 
 # --- сборка layout ---
 
+var _bg_rect: ColorRect
+var _theme_main: Theme
+var _theme_prologue: Theme
+var _studio_panel: VBoxContainer
+var _studio_panel_card: PanelContainer
+var _studio_room: StudioRoom
+
+
 func _build_layout() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
+	# Применяем дизайн-систему: Theme собирается через UIThemeBuilder.
+	_theme_main = UIThemeBuilder.build_main()
+	_theme_prologue = UIThemeBuilder.build_prologue()
+	theme = _theme_main
+	# Paper-background — заполняет весь экран (HANDOFF §9 «Base reset»).
+	_bg_rect = ColorRect.new()
+	_bg_rect.color = Colors.PAPER
+	_bg_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_bg_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_bg_rect)
 	var root := VBoxContainer.new()
 	root.anchor_right = 1.0
 	root.anchor_bottom = 1.0
-	root.offset_left = 12.0
-	root.offset_top = 12.0
-	root.offset_right = -12.0
-	root.offset_bottom = -12.0
+	root.offset_left = float(Spacing.SPACE_4)
+	root.offset_top = float(Spacing.SPACE_4)
+	root.offset_right = -float(Spacing.SPACE_4)
+	root.offset_bottom = -float(Spacing.SPACE_4)
+	root.add_theme_constant_override("separation", Spacing.SPACE_3)
 	add_child(root)
 
+	# Status HUD — отдельная карточка вверху (HANDOFF §10b: paper card с sticker shadow).
+	var hud_card := PanelContainer.new()
+	hud_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var hud_inner := HBoxContainer.new()
+	hud_inner.add_theme_constant_override("separation", Spacing.SPACE_4)
+	_era_bar = _make_era_bar()
+	hud_inner.add_child(_era_bar)
 	_status_label = Label.new()
 	_status_label.text = "..."
-	root.add_child(_status_label)
+	_status_label.theme_type_variation = "mono"
+	hud_inner.add_child(_status_label)
+	hud_card.add_child(hud_inner)
+	root.add_child(hud_card)
 
 	_events_panel = _make_panel("СОБЫТИЯ")
-	root.add_child(_events_panel)
+	_events_panel_card = _card_of(_events_panel)
+	root.add_child(_events_panel_card)
 	_events_list = VBoxContainer.new()
+	_events_list.add_theme_constant_override("separation", Spacing.SPACE_2)
 	_events_panel.add_child(_events_list)
 
 	_setup_panel = _make_panel("СТАРТ ПРОЕКТА / НАЙМ")
-	root.add_child(_setup_panel)
+	_setup_panel_card = _card_of(_setup_panel)
+	root.add_child(_setup_panel_card)
 	_build_setup_panel(_setup_panel)
 
 	_upgrades_panel = _make_panel("РАЗВИТИЕ СТУДИИ")
-	root.add_child(_upgrades_panel)
+	_upgrades_panel_card = _card_of(_upgrades_panel)
+	root.add_child(_upgrades_panel_card)
 	_build_upgrades_panel(_upgrades_panel)
 
 	_dev_panel = _make_panel("В РАЗРАБОТКЕ")
-	root.add_child(_dev_panel)
+	_dev_panel_card = _card_of(_dev_panel)
+	root.add_child(_dev_panel_card)
 	_build_dev_panel(_dev_panel)
 
+	# Studio Room — изометрическая комната (D8 HANDOFF §9).
+	_studio_panel = _make_panel("СТУДИЯ")
+	_studio_panel_card = _card_of(_studio_panel)
+	root.add_child(_studio_panel_card)
+	_studio_room = StudioRoom.new()
+	_studio_room.employee_clicked.connect(_on_studio_employee_clicked)
+	_studio_panel.add_child(_studio_room)
+
 	_endgame_panel = _make_panel("ЭНДГЕЙМ")
-	root.add_child(_endgame_panel)
+	_endgame_panel_card = _card_of(_endgame_panel)
+	root.add_child(_endgame_panel_card)
 	_endgame_status_label = Label.new()
 	_endgame_status_label.text = ""
 	_endgame_panel.add_child(_endgame_status_label)
@@ -246,31 +309,39 @@ func _build_layout() -> void:
 	_finale_request_button.text = "Закончить партию (войти в финал)"
 	_finale_request_button.pressed.connect(_on_finale_request_pressed)
 	_endgame_panel.add_child(_finale_request_button)
-	_endgame_panel.visible = false  # видна только в эндгейм-режиме
+	_endgame_panel_card.visible = false  # видна только в эндгейм-режиме
 
-	# Пролог — эксклюзивная панель, остальные скрыты пока in_progress.
+	# Пролог — эксклюзивная панель.
 	_prologue_panel = _make_panel("ПРОЛОГ")
-	root.add_child(_prologue_panel)
+	_prologue_panel_card = _card_of(_prologue_panel)
+	root.add_child(_prologue_panel_card)
 	_prologue_title_label = Label.new()
+	_prologue_title_label.theme_type_variation = "h2"
 	_prologue_panel.add_child(_prologue_title_label)
 	_prologue_prompt_label = Label.new()
+	_prologue_prompt_label.theme_type_variation = "body"
 	_prologue_prompt_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_prologue_panel.add_child(_prologue_prompt_label)
 	_prologue_options_list = VBoxContainer.new()
+	_prologue_options_list.add_theme_constant_override("separation", Spacing.SPACE_2)
 	_prologue_panel.add_child(_prologue_options_list)
-	_prologue_panel.visible = false
+	_prologue_panel_card.visible = false
 
-	# Мета-финал — эксклюзивная панель, остальные скрыты пока in_progress.
+	# Мета-финал — эксклюзивная панель.
 	_finale_panel = _make_panel("ФИНАЛ")
-	root.add_child(_finale_panel)
+	_finale_panel_card = _card_of(_finale_panel)
+	root.add_child(_finale_panel_card)
 	_finale_title_label = Label.new()
+	_finale_title_label.theme_type_variation = "h2"
 	_finale_panel.add_child(_finale_title_label)
 	_finale_prompt_label = Label.new()
+	_finale_prompt_label.theme_type_variation = "body"
 	_finale_prompt_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_finale_panel.add_child(_finale_prompt_label)
 	_finale_options_list = VBoxContainer.new()
+	_finale_options_list.add_theme_constant_override("separation", Spacing.SPACE_2)
 	_finale_panel.add_child(_finale_options_list)
-	_finale_panel.visible = false
+	_finale_panel_card.visible = false
 
 	var log_label := Label.new()
 	log_label.text = "Журнал:"
@@ -283,14 +354,122 @@ func _build_layout() -> void:
 	root.add_child(_log_text)
 
 
+# Создаёт panel-card по дизайн-системе и возвращает VBoxContainer (контент).
+# PanelContainer-обёртка доступна через `.get_meta("card")`. Заголовок —
+# `theme_type_variation = "caps"` (ALL-CAPS, Unbounded-стиль).
 func _make_panel(title: String) -> VBoxContainer:
-	var panel := VBoxContainer.new()
-	panel.add_theme_constant_override("separation", 6)
+	var card := PanelContainer.new()
+	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var inner := VBoxContainer.new()
+	inner.add_theme_constant_override("separation", Spacing.SPACE_3)
 	var title_label := Label.new()
 	title_label.text = title
-	panel.add_child(title_label)
-	panel.add_child(HSeparator.new())
-	return panel
+	title_label.theme_type_variation = "caps"
+	inner.add_child(title_label)
+	card.add_child(inner)
+	inner.set_meta("card", card)
+	return inner
+
+
+# Получить card-обёртку для visible/positioning.
+func _card_of(content_panel: VBoxContainer) -> PanelContainer:
+	return content_panel.get_meta("card")
+
+
+# Аватар сотрудника: круглый портрет (TextureRect с PortraitSvg) + stage-точка.
+# Если SVG нет — fallback на цветной круг с первой буквой имени.
+const AVATAR_SVGS: Array[String] = [
+	"res://assets/characters/alisa.svg",
+	"res://assets/characters/anya.svg",
+	"res://assets/characters/dima.svg",
+	"res://assets/characters/igor.svg",
+]
+
+func _avatar_svg_for(employee_id: String) -> String:
+	# Стабильный выбор аватара по hash от id.
+	var h: int = 0
+	for c in employee_id:
+		h = (h * 31 + c.unicode_at(0)) % 0x7FFFFFFF
+	return AVATAR_SVGS[h % AVATAR_SVGS.size()]
+
+
+func _make_avatar(employee_id: String, employee_name: String, size: int = 48, stage_dot: String = "") -> Control:
+	var wrap := Control.new()
+	wrap.custom_minimum_size = Vector2(size, size)
+	# Подложка — paper-3 круг под аватаром.
+	var bg := ColorRect.new()
+	bg.color = Colors.PAPER_3
+	bg.size = Vector2(size, size)
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	wrap.add_child(bg)
+	# SVG-портрет (если есть). Иначе — буква имени.
+	var svg_path: String = _avatar_svg_for(employee_id)
+	if ResourceLoader.exists(svg_path):
+		var tex := TextureRect.new()
+		tex.texture = load(svg_path)
+		tex.expand_mode = TextureRect.EXPAND_FIT_WIDTH_PROPORTIONAL
+		tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		tex.size = Vector2(size, size)
+		tex.set_anchors_preset(Control.PRESET_FULL_RECT)
+		wrap.add_child(tex)
+	else:
+		var lbl := Label.new()
+		lbl.theme_type_variation = "h3"
+		lbl.text = employee_name.substr(0, 1).to_upper() if not employee_name.is_empty() else "?"
+		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		lbl.set_anchors_preset(Control.PRESET_FULL_RECT)
+		wrap.add_child(lbl)
+	# Ink border — обычный border через ColorRect не сделаешь, используем _draw в Control.
+	# Простой подход: PanelContainer с круглым стайлбоксом-обводкой.
+	# Для D4 достаточно SVG + paper подложка; обводку добавим в D8 как часть карточки.
+	# Stage-точка (правый нижний угол).
+	if stage_dot != "":
+		var dot_size: int = max(10, int(float(size) / 4.0))
+		var dot := ColorRect.new()
+		dot.color = Colors.for_stage(stage_dot)
+		dot.size = Vector2(dot_size, dot_size)
+		dot.position = Vector2(size - dot_size, size - dot_size)
+		wrap.add_child(dot)
+	return wrap
+
+
+# Era-bar (HUD): pill с цветной точкой + название эпохи.
+func _make_era_bar() -> PanelContainer:
+	var pill := PanelContainer.new()
+	var pill_box := HBoxContainer.new()
+	pill_box.add_theme_constant_override("separation", Spacing.SPACE_2)
+	# Цветная точка — ColorRect 10×10 с border'ом ink.
+	_era_dot = ColorRect.new()
+	_era_dot.custom_minimum_size = Vector2(10, 10)
+	_era_dot.color = Colors.MUSTARD
+	pill_box.add_child(_era_dot)
+	_era_label = Label.new()
+	_era_label.theme_type_variation = "caps"
+	_era_label.text = "—"
+	pill_box.add_child(_era_label)
+	pill.add_child(pill_box)
+	# Pill stylebox — отдельный для era-bar (паpper + pill радиус).
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Colors.PAPER_2
+	sb.border_color = Colors.INK
+	sb.border_width_left = Spacing.BORDER_W
+	sb.border_width_right = Spacing.BORDER_W
+	sb.border_width_top = Spacing.BORDER_W
+	sb.border_width_bottom = Spacing.BORDER_W
+	sb.corner_radius_top_left = Spacing.R_PILL
+	sb.corner_radius_top_right = Spacing.R_PILL
+	sb.corner_radius_bottom_left = Spacing.R_PILL
+	sb.corner_radius_bottom_right = Spacing.R_PILL
+	sb.shadow_color = Colors.INK
+	sb.shadow_size = 0
+	sb.shadow_offset = Spacing.SHADOW_OFFSET_SM
+	sb.content_margin_left = Spacing.SPACE_3
+	sb.content_margin_right = Spacing.SPACE_3
+	sb.content_margin_top = Spacing.SPACE_1
+	sb.content_margin_bottom = Spacing.SPACE_1
+	pill.add_theme_stylebox_override("panel", sb)
+	return pill
 
 
 func _build_setup_panel(panel: VBoxContainer) -> void:
@@ -428,7 +607,9 @@ func _build_dev_panel(panel: VBoxContainer) -> void:
 		bar.min_value = 0.0
 		bar.max_value = 1.0
 		bar.step = 0.01
-		bar.custom_minimum_size = Vector2(280, 0)
+		bar.custom_minimum_size = Vector2(280, 14)
+		# Per-stage fill — цветной stylebox по дизайн-системе (HANDOFF §3.3).
+		bar.add_theme_stylebox_override("fill", UIThemeBuilder.stage_fill(stage))
 		_stage_grid.add_child(bar)
 		_stage_bars[stage] = bar
 		var quality_label := Label.new()
@@ -528,11 +709,16 @@ func _seed_team_if_empty() -> void:
 # --- панели ---
 
 func _show_setup_panel() -> void:
-	if _prologue_panel != null: _prologue_panel.visible = false
-	if _finale_panel != null: _finale_panel.visible = false
-	_setup_panel.visible = true
-	_upgrades_panel.visible = true
-	_dev_panel.visible = false
+	# Возврат на главную тему (если приходим из пролога/финала).
+	theme = _theme_main
+	_bg_rect.color = Colors.PAPER
+	if _prologue_panel_card != null: _prologue_panel_card.visible = false
+	if _finale_panel_card != null: _finale_panel_card.visible = false
+	_events_panel_card.visible = true
+	_setup_panel_card.visible = true
+	_upgrades_panel_card.visible = true
+	_dev_panel_card.visible = false
+	if _studio_panel_card != null: _studio_panel_card.visible = true
 	_refill_consoles()
 	_refill_ip_choices()
 	_rebuild_hire_list()
@@ -540,9 +726,9 @@ func _show_setup_panel() -> void:
 
 
 func _show_dev_panel() -> void:
-	_setup_panel.visible = false
-	_upgrades_panel.visible = false
-	_dev_panel.visible = true
+	_setup_panel_card.visible = false
+	_upgrades_panel_card.visible = false
+	_dev_panel_card.visible = true
 	_refresh_stage_bars()
 	_release_button.disabled = true
 	_next_week_button.disabled = false
@@ -683,6 +869,10 @@ func _rebuild_hire_list() -> void:
 		if HiringManager.is_already_hired(id_value):
 			continue
 		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", Spacing.SPACE_3)
+		# Аватар-портрет.
+		var avatar := _make_avatar(id_value, String(candidate.get("name", "?")), 48, "")
+		row.add_child(avatar)
 		var label := Label.new()
 		var skills: Dictionary = candidate.get("skills", {})
 		label.text = "%s — d=%.2f c=%.2f a=%.2f s=%.2f (ЗП %.0f)" % [
@@ -693,7 +883,7 @@ func _rebuild_hire_list() -> void:
 			float(skills.get("sound", 0.0)),
 			candidate.get("salary", 0.0),
 		]
-		label.custom_minimum_size = Vector2(420, 0)
+		label.custom_minimum_size = Vector2(380, 0)
 		row.add_child(label)
 		var btn := Button.new()
 		btn.text = "Нанять (%.0f$)" % HiringManager.hire_cost(candidate)
@@ -739,7 +929,7 @@ func _refresh_stage_bars() -> void:
 
 func _on_money_changed(_value: float) -> void:
 	_update_status()
-	if _setup_panel.visible:
+	if _setup_panel_card.visible:
 		_rebuild_hire_list()
 		_rebuild_upgrades()
 
@@ -759,9 +949,9 @@ func _on_project_released(_rg: ReleasedGame) -> void:
 
 func _on_team_changed() -> void:
 	_update_status()
-	if _dev_panel.visible:
+	if _dev_panel_card.visible:
 		_refresh_stage_bars()
-	if _upgrades_panel != null and _upgrades_panel.visible:
+	if _upgrades_panel_card != null and _upgrades_panel_card.visible:
 		_rebuild_upgrades()
 
 
@@ -773,13 +963,50 @@ func _on_morale_changed(employee: Employee, delta: float, reason: String) -> voi
 	if absf(delta) >= 1.0:
 		_log("Мораль %s: %+.1f (%s) → %.0f" % [employee.employee_name, delta, reason, employee.morale])
 	# При смене морали обновляем строки сотрудников.
-	if _upgrades_panel != null and _upgrades_panel.visible:
+	if _upgrades_panel_card != null and _upgrades_panel_card.visible:
 		_rebuild_upgrades()
 
 
 func _on_life_event_pending(event: Dictionary) -> void:
 	_log("СОБЫТИЕ: %s" % event.get("summary", ""))
 	_rebuild_events_panel()
+	# Полноэкранный модал поверх UI (HANDOFF §5).
+	_show_event_modal(event)
+
+
+func _show_event_modal(event: Dictionary) -> void:
+	# Не дублируем модал — только один активный одновременно.
+	for child in get_children():
+		if child is EventModal:
+			return
+	var modal := EventModal.new()
+	add_child(modal)
+	modal.populate(event)
+	modal.choice_selected.connect(_on_modal_choice_selected)
+	modal.appear()
+
+
+func _on_modal_choice_selected(event_id: int, choice_key: String) -> void:
+	EventsManager.resolve(event_id, choice_key)
+
+
+func _on_studio_employee_clicked(employee_id: String) -> void:
+	var emp: Employee = GameState.find_employee(employee_id)
+	if emp == null:
+		return
+	# Не дублируем модал.
+	for child in get_children():
+		if child is EmployeeModal:
+			return
+	var modal := EmployeeModal.new()
+	add_child(modal)
+	modal.populate(emp)
+	modal.train_pressed.connect(_on_employee_modal_train)
+	modal.appear()
+
+
+func _on_employee_modal_train(employee_id: String, stage: String) -> void:
+	UpgradesManager.train(employee_id, stage)
 
 
 func _on_life_event_resolved(event: Dictionary, choice_key: String) -> void:
@@ -926,6 +1153,12 @@ func _rebuild_upgrades() -> void:
 		child.queue_free()
 	for emp in GameState.team:
 		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", Spacing.SPACE_3)
+		# Аватар (с stage-точкой если есть активный проект).
+		var stage_dot: String = ""
+		if GameState.has_active_project():
+			stage_dot = GameState.current_project.dominant_stage()
+		row.add_child(_make_avatar(emp.id, emp.employee_name, 48, stage_dot))
 		var lbl := Label.new()
 		var availability: String = "доступен" if emp.is_available() else "вне работы до недели %d" % emp.unavailable_until_week
 		lbl.text = "%s (мораль %.0f, %s): d=%.2f c=%.2f a=%.2f s=%.2f" % [
@@ -933,7 +1166,7 @@ func _rebuild_upgrades() -> void:
 			emp.skill_for("design"), emp.skill_for("code"),
 			emp.skill_for("art"), emp.skill_for("sound"),
 		]
-		lbl.custom_minimum_size = Vector2(440, 0)
+		lbl.custom_minimum_size = Vector2(400, 0)
 		row.add_child(lbl)
 		for stage in STAGES:
 			var btn := Button.new()
@@ -963,6 +1196,11 @@ func _refresh_relationships_label() -> void:
 
 func _update_status() -> void:
 	var era: Dictionary = EraManager.current_era()
+	# Era-bar — pill с цветной точкой эпохи + название caps.
+	if _era_label != null:
+		_era_label.text = String(era.get("name", "—"))
+	if _era_dot != null:
+		_era_dot.color = Colors.for_era(String(era.get("id", "")))
 	var hype_marker: String = ""
 	if GameState.has_active_project():
 		match HypeManager.risk_level(GameState.current_project):
@@ -971,11 +1209,9 @@ func _update_status() -> void:
 	var endgame_suffix: String = ""
 	if GameState.endgame_active:
 		endgame_suffix = " | ЭНДГЕЙМ | Prestige: %d | Давление: %d/4" % [GameState.prestige_points, GameState.endgame_pressure]
-	_status_label.text = "Студия: %s | %.0f$ | %d г. (%s) | Неделя: %d | Команда: %d | Релизов: %d | Реп: %.0f | Хайп: %.0f%s | Фанбаза: %.0f%s" % [
-		GameState.studio_name,
+	_status_label.text = "%.0f$ | %d г. | нед %d | Команда: %d | Релизов: %d | Реп: %.0f | Хайп: %.0f%s | Фан: %.0f%s" % [
 		GameState.money,
 		TimeManager.get_year(),
-		era.get("name", "?"),
 		TimeManager.current_week,
 		GameState.team.size(),
 		GameState.released_games.size(),
@@ -991,7 +1227,7 @@ func _update_status() -> void:
 func _refresh_endgame_panel() -> void:
 	if _endgame_panel == null:
 		return
-	_endgame_panel.visible = GameState.endgame_active
+	_endgame_panel_card.visible = GameState.endgame_active
 	if not GameState.endgame_active:
 		return
 	_endgame_status_label.text = "Prestige: %d | Давление: %d/4" % [GameState.prestige_points, GameState.endgame_pressure]
@@ -1023,10 +1259,20 @@ func _on_week_tick(_week: int) -> void:
 			era.get("name", era_id),
 			TimeManager.get_year(),
 		])
-		if _setup_panel.visible:
+		# Era-transition wash (HANDOFF §6.5 — единственное «большое» движение).
+		_play_era_wash(era_id)
+		if _setup_panel_card.visible:
 			_refill_consoles()
 	_last_era_id = era_id
 	_update_status()
+
+
+func _play_era_wash(era_id: String) -> void:
+	var wash: EraWash = EraWash.new()
+	add_child(wash)
+	wash.play(era_id)
+	wash.wash_midpoint.connect(_refill_consoles)
+	# CanvasLayer cleanup происходит автоматически когда wash.queue_free после анимации.
 
 
 func _team_names() -> String:

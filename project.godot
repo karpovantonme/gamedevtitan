@@ -20,6 +20,8 @@ config/features=PackedStringArray("4.6", "GL Compatibility")
 GameState="*res://scripts/core/game_state.gd"
 ContentLoader="*res://scripts/core/content_loader.gd"
 TimeManager="*res://scripts/core/time_manager.gd"
+Colors="*res://scripts/theme/colors.gd"
+Spacing="*res://scripts/theme/spacing.gd"
 
 [debug]
 

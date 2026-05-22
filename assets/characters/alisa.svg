@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" fill="none">
+  
+  <defs>
+    <radialGradient id="al-bg" cx="0.5" cy="0.3" r="0.8">
+      <stop offset="0" stop-color="#FBEDCC"></stop>
+      <stop offset="1" stop-color="#E4D6BD"></stop>
+    </radialGradient>
+  </defs>
+  <circle cx="48" cy="48" r="46" fill="url(#al-bg)" stroke="#1B1410" stroke-width="3"></circle>
+  
+  <path d="M10 90 Q10 64 26 60 L70 60 Q86 64 86 90 Z" fill="#E53D7E" stroke="#1B1410" stroke-width="2.5"></path>
+  <path d="M30 60 Q48 76 66 60" stroke="#1B1410" stroke-width="2" fill="none"></path>
+  
+  <rect x="42" y="52" width="14" height="10" fill="#F1C292" stroke="#1B1410" stroke-width="2"></rect>
+  
+  <ellipse cx="48" cy="40" rx="20" ry="22" fill="#F4D4AA" stroke="#1B1410" stroke-width="2.5"></ellipse>
+  
+  <path d="M26 36 Q26 16 48 16 Q70 16 70 36 L68 32 Q60 24 48 24 Q36 24 28 32 Z" fill="#1B1410"></path>
+  <path d="M64 38 Q68 38 70 42 L66 50 L60 44" fill="#E53D7E" stroke="#1B1410" stroke-width="1.5"></path>
+  
+  <polygon points="74,46 76,50 80,50 77,53 78,57 74,55 70,57 71,53 68,50 72,50" fill="#E5A93B" stroke="#1B1410" stroke-width="1.5"></polygon>
+  
+  <path d="M38 41 Q40 39 42 41" stroke="#1B1410" stroke-width="2" fill="none" stroke-linecap="round"></path>
+  <circle cx="56" cy="42" r="1.8" fill="#1B1410"></circle>
+  
+  <path d="M42 53 Q48 58 54 53" stroke="#1B1410" stroke-width="1.8" fill="none" stroke-linecap="round"></path>
+  
+  <circle cx="38" cy="49" r="2.5" fill="#E5A98B" opacity="0.5"></circle>
+  <circle cx="58" cy="49" r="2.5" fill="#E5A98B" opacity="0.5"></circle>
+</svg>

@@ -56,7 +56,11 @@ static func breakdown(project: Project, rating: int) -> Dictionary:
 
 static func _audience(console_id: String) -> float:
 	var console: Dictionary = ContentLoader.get_console(console_id)
-	return float(console.get("audience", 0.0))
+	var base: float = float(console.get("audience", 0.0))
+	# Рыночный спад от дирижёра (рубеж 5): audience × 0.7 пока market_downturn активен.
+	if TimeManager.current_week < GameState.market_downturn_end_week:
+		return base * 0.7
+	return base
 
 
 static func _console_genre_bias(console_id: String, genre_id: String) -> float:

@@ -47,6 +47,7 @@ var _franchise_counter: int = 0     # монотонный id для новых 
 var money_history: Array[float] = []  # rolling buffer для дирижёра, последние недели
 var last_director_tick_week: int = 0  # когда DirectorManager в последний раз тикал
 var last_director_event_week: int = 0  # последний впрыск — для кулдауна
+var market_downturn_end_week: int = 0  # пока current_week < этого, audience × 0.7 (рубеж 5 + шаг 0 рубежа 6)
 
 
 func _ready() -> void:
@@ -79,6 +80,7 @@ func reset() -> void:
 	money_history.clear()
 	last_director_tick_week = 0
 	last_director_event_week = 0
+	market_downturn_end_week = 0
 	money_changed.emit(money)
 	team_changed.emit()
 	tech_level_changed.emit(tech_level)

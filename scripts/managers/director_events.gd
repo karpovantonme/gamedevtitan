@@ -35,6 +35,13 @@ const EXPO_HYPE_BOOST: float = 15.0
 const DECISION_DEADLINE_WEEKS: int = 4
 
 
+# Множитель эффектов от escalation на момент спавна. Сохраняется в ev["escalation"]
+# и используется в apply — игрок видит на кнопке то же число, что списывается
+# при выборе (исправление из ревью рубежа 5).
+static func _escalation_mult(escalation: int) -> float:
+	return 1.0 + float(escalation) * 0.5
+
+
 # Спавн события заданного типа. Эффекты числами уже учитывают escalation.
 static func spawn(event_type: String, escalation: int) -> void:
 	var rng := RandomNumberGenerator.new()
@@ -43,10 +50,10 @@ static func spawn(event_type: String, escalation: int) -> void:
 	match event_type:
 		"market_downturn": ev = _spawn_market_downturn(escalation)
 		"lawsuit": ev = _spawn_lawsuit(escalation)
-		"talent_poach": ev = _spawn_talent_poach(rng)
+		"talent_poach": ev = _spawn_talent_poach(escalation)
 		"angel_investor": ev = _spawn_angel_investor(escalation)
-		"genre_hype_wave": ev = _spawn_genre_hype_wave(rng)
-		"expo_opportunity": ev = _spawn_expo_opportunity()
+		"genre_hype_wave": ev = _spawn_genre_hype_wave(rng, escalation)
+		"expo_opportunity": ev = _spawn_expo_opportunity(escalation)
 		_:
 			return
 	if ev.is_empty():
@@ -80,7 +87,7 @@ static func apply_choice(ev: Dictionary, choice_key: String) -> void:
 # --- спавны (создание Dictionary события) ---
 
 static func _spawn_market_downturn(escalation: int) -> Dictionary:
-	var cost: float = MARKET_DOWNTURN_INVEST_COST * DirectorManager.escalation_multiplier()
+	var cost: float = MARKET_DOWNTURN_INVEST_COST * _escalation_mult(escalation)
 	return {
 		"type": "market_downturn",
 		"escalation": escalation,
@@ -96,8 +103,8 @@ static func _spawn_market_downturn(escalation: int) -> Dictionary:
 
 
 static func _spawn_lawsuit(escalation: int) -> Dictionary:
-	var settle: float = LAWSUIT_SETTLE_COST * DirectorManager.escalation_multiplier()
-	var fight: float = LAWSUIT_FIGHT_COST * DirectorManager.escalation_multiplier()
+	var settle: float = LAWSUIT_SETTLE_COST * _escalation_mult(escalation)
+	var fight: float = LAWSUIT_FIGHT_COST * _escalation_mult(escalation)
 	return {
 		"type": "lawsuit",
 		"escalation": escalation,
@@ -112,7 +119,7 @@ static func _spawn_lawsuit(escalation: int) -> Dictionary:
 	}
 
 
-static func _spawn_talent_poach(rng: RandomNumberGenerator) -> Dictionary:
+static func _spawn_talent_poach(escalation: int) -> Dictionary:
 	# Выбираем самого «сильного» сотрудника (max skill).
 	if GameState.team.is_empty():
 		return {}
@@ -129,9 +136,10 @@ static func _spawn_talent_poach(rng: RandomNumberGenerator) -> Dictionary:
 			best = emp
 	if best == null:
 		return {}
-	var cost: float = TALENT_POACH_RETAIN_COST * DirectorManager.escalation_multiplier()
+	var cost: float = TALENT_POACH_RETAIN_COST * _escalation_mult(escalation)
 	return {
 		"type": "talent_poach",
+		"escalation": escalation,
 		"employee_id": best.id,
 		"employee_name": best.employee_name,
 		"created_week": TimeManager.current_week,
@@ -146,8 +154,8 @@ static func _spawn_talent_poach(rng: RandomNumberGenerator) -> Dictionary:
 
 
 static func _spawn_angel_investor(escalation: int) -> Dictionary:
-	var big: float = ANGEL_BIG_MONEY * DirectorManager.escalation_multiplier()
-	var small: float = ANGEL_SMALL_LOAN * DirectorManager.escalation_multiplier()
+	var big: float = ANGEL_BIG_MONEY * _escalation_mult(escalation)
+	var small: float = ANGEL_SMALL_LOAN * _escalation_mult(escalation)
 	return {
 		"type": "angel_investor",
 		"escalation": escalation,
@@ -163,7 +171,7 @@ static func _spawn_angel_investor(escalation: int) -> Dictionary:
 	}
 
 
-static func _spawn_genre_hype_wave(rng: RandomNumberGenerator) -> Dictionary:
+static func _spawn_genre_hype_wave(rng: RandomNumberGenerator, escalation: int) -> Dictionary:
 	# Случайный жанр.
 	var genres: Array = ContentLoader.genre_ids()
 	if genres.is_empty():
@@ -172,6 +180,7 @@ static func _spawn_genre_hype_wave(rng: RandomNumberGenerator) -> Dictionary:
 	var genre_name: String = String(ContentLoader.get_genre(hot_genre).get("name", hot_genre))
 	return {
 		"type": "genre_hype_wave",
+		"escalation": escalation,
 		"hot_genre": hot_genre,
 		"created_week": TimeManager.current_week,
 		"deadline_week": TimeManager.current_week + DECISION_DEADLINE_WEEKS,
@@ -184,10 +193,11 @@ static func _spawn_genre_hype_wave(rng: RandomNumberGenerator) -> Dictionary:
 	}
 
 
-static func _spawn_expo_opportunity() -> Dictionary:
-	var cost: float = EXPO_COST * DirectorManager.escalation_multiplier()
+static func _spawn_expo_opportunity(escalation: int) -> Dictionary:
+	var cost: float = EXPO_COST * _escalation_mult(escalation)
 	return {
 		"type": "expo_opportunity",
+		"escalation": escalation,
 		"created_week": TimeManager.current_week,
 		"deadline_week": TimeManager.current_week + DECISION_DEADLINE_WEEKS,
 		"summary": "Возможность представить проект на выставке.",
@@ -201,21 +211,31 @@ static func _spawn_expo_opportunity() -> Dictionary:
 
 # --- применение выборов ---
 
-static func _apply_market_downturn(_ev: Dictionary, choice: String) -> void:
+static func _apply_market_downturn(ev: Dictionary, choice: String) -> void:
+	var mult: float = _escalation_mult(int(ev.get("escalation", 0)))
+	# Спад действует ВСЕГДА (это про мир) — audience × 0.7 на 26 недель.
+	GameState.market_downturn_end_week = TimeManager.current_week + MARKET_DOWNTURN_DURATION_WEEKS
+	GameState.event_log.append({
+		"week": TimeManager.current_week,
+		"type": "market_downturn_started",
+		"end_week": GameState.market_downturn_end_week,
+		"audience_factor": MARKET_DOWNTURN_AUDIENCE_FACTOR,
+	})
 	if choice == "invest_marketing":
-		GameState.spend_money(MARKET_DOWNTURN_INVEST_COST * DirectorManager.escalation_multiplier())
+		GameState.spend_money(MARKET_DOWNTURN_INVEST_COST * mult)
 		if GameState.has_active_project():
 			HypeManager.apply_franchise_bonus(15.0, "маркетинг в спад", 0.0)
 	elif choice == "adapt":
 		ReputationManager.apply_change(-1.0, "рыночный спад (адаптация)")
 
 
-static func _apply_lawsuit(_ev: Dictionary, choice: String) -> void:
+static func _apply_lawsuit(ev: Dictionary, choice: String) -> void:
+	var mult: float = _escalation_mult(int(ev.get("escalation", 0)))
 	if choice == "settle":
-		GameState.spend_money(LAWSUIT_SETTLE_COST * DirectorManager.escalation_multiplier())
+		GameState.spend_money(LAWSUIT_SETTLE_COST * mult)
 		ReputationManager.apply_change(LAWSUIT_SETTLE_REPUTATION, "иск — урегулирование")
-	else:  # fight (или default settle, но default settle уже отработал)
-		GameState.spend_money(LAWSUIT_FIGHT_COST * DirectorManager.escalation_multiplier())
+	else:  # fight
+		GameState.spend_money(LAWSUIT_FIGHT_COST * mult)
 
 
 static func _apply_talent_poach(ev: Dictionary, choice: String) -> void:
@@ -223,20 +243,22 @@ static func _apply_talent_poach(ev: Dictionary, choice: String) -> void:
 	var emp: Employee = GameState.find_employee(employee_id)
 	if emp == null:
 		return
+	var mult: float = _escalation_mult(int(ev.get("escalation", 0)))
 	if choice == "retain":
-		GameState.spend_money(TALENT_POACH_RETAIN_COST * DirectorManager.escalation_multiplier())
+		GameState.spend_money(TALENT_POACH_RETAIN_COST * mult)
 		MoraleManager.apply_change(emp, TALENT_POACH_RETAIN_MORALE, "удержан против переманивания")
 	else:  # let_go
 		GameState.remove_employee(employee_id, "переманён конкурентом")
 
 
-static func _apply_angel_investor(_ev: Dictionary, choice: String) -> void:
+static func _apply_angel_investor(ev: Dictionary, choice: String) -> void:
+	var mult: float = _escalation_mult(int(ev.get("escalation", 0)))
 	match choice:
 		"accept_big":
-			GameState.add_money(ANGEL_BIG_MONEY * DirectorManager.escalation_multiplier())
+			GameState.add_money(ANGEL_BIG_MONEY * mult)
 			ReputationManager.apply_change(ANGEL_BIG_REPUTATION_PENALTY, "ангел получил долю")
 		"small_loan":
-			GameState.add_money(ANGEL_SMALL_LOAN * DirectorManager.escalation_multiplier())
+			GameState.add_money(ANGEL_SMALL_LOAN * mult)
 		"decline":
 			pass
 
@@ -251,10 +273,11 @@ static func _apply_genre_hype_wave(ev: Dictionary, choice: String) -> void:
 		ReputationManager.apply_change(HYPE_WAVE_REPUTATION_FALLBACK, "хайп-волна на %s (без активного проекта в жанре)" % hot_genre)
 
 
-static func _apply_expo_opportunity(_ev: Dictionary, choice: String) -> void:
+static func _apply_expo_opportunity(ev: Dictionary, choice: String) -> void:
 	if choice != "accept":
 		return
 	if not GameState.has_active_project():
 		return
-	GameState.spend_money(EXPO_COST * DirectorManager.escalation_multiplier())
+	var mult: float = _escalation_mult(int(ev.get("escalation", 0)))
+	GameState.spend_money(EXPO_COST * mult)
 	HypeManager.apply_franchise_bonus(EXPO_HYPE_BOOST, "выставка", 0.0)

@@ -953,6 +953,42 @@ func _cover_endgame() -> void:
 	EndgameManager.check_goals()
 	_assert(bool(GameState.endgame_goals.get("hall_of_fame", false)), "5 релизов rating≥90 даёт hall_of_fame")
 
+	# --- 9) Franchise grand — 5 частей и weight ≥ 80 ---
+	GameState.endgame_goals.clear()
+	GameState.released_games.clear()
+	GameState.franchises.clear()
+	GameState._franchise_counter = 0
+	# Создаём 5 высокорейтинговых релизов одной франшизы.
+	var first_grand := ReleasedGame.new("Гранд", "rpg", "fantasy", "home_pc", 88, 0.0, TimeManager.current_week)
+	GameState.released_games.append(first_grand)
+	var grand_fid: String = FranchiseManager.create_for_release(GameState.released_games.size() - 1)
+	for i in 4:
+		var seq := ReleasedGame.new("Гранд II+", "rpg", "fantasy", "home_pc", 90, 0.0, TimeManager.current_week)
+		GameState.released_games.append(seq)
+		FranchiseManager.add_release(grand_fid, GameState.released_games.size() - 1)
+	_assert(FranchiseManager.compute_weight(grand_fid) >= EndgameManager.GOAL_FRANCHISE_WEIGHT,
+		"вес гранд-франшизы должен достигать порога, факт %.2f" % FranchiseManager.compute_weight(grand_fid))
+	EndgameManager.check_goals()
+	_assert(bool(GameState.endgame_goals.get("franchise_grand", false)), "5 частей с весом ≥ 80 даёт franchise_grand")
+
+	# --- 10) Epochal remaster — ремастер игры с rating ≥ 90 (по released_index) ---
+	GameState.endgame_goals.clear()
+	GameState.released_games.clear()
+	var orig := ReleasedGame.new("Древняя легенда", "rpg", "fantasy", "home_pc", 95, 0.0, TimeManager.current_week)
+	GameState.released_games.append(orig)
+	# Симулируем уже-сработавший remaster в event_log (с released_index).
+	GameState.event_log.append({
+		"week": TimeManager.current_week,
+		"type": "retro_release",
+		"title": orig.title,
+		"kind": "remaster",
+		"revenue": 0.0,
+		"released_index": 0,
+	})
+	EndgameManager.check_goals()
+	_assert(bool(GameState.endgame_goals.get("epochal_remaster", false)),
+		"ремастер игры rating≥90 даёт epochal_remaster")
+
 	# Restore.
 	TimeManager.current_week = saved_week
 	GameState.endgame_active = saved_endgame_active

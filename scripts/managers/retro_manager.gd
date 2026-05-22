@@ -161,10 +161,14 @@ static func _spawn_event(released_index: int, rg: ReleasedGame) -> void:
 
 
 static func _log_event(rg: ReleasedGame, kind: String, revenue: float) -> void:
+	# released_index сохраняем явно — иначе _has_epochal_remaster по совпадению title
+	# может ложно сработать на двух играх с одинаковым названием.
+	var released_index: int = GameState.released_games.find(rg)
 	GameState.event_log.append({
 		"week": TimeManager.current_week,
 		"type": "retro_release",
 		"title": rg.title,
 		"kind": kind,
 		"revenue": revenue,
+		"released_index": released_index,
 	})

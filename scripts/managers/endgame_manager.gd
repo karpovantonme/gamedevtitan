@@ -164,8 +164,12 @@ static func on_remaster(rg: ReleasedGame) -> void:
 
 
 # Проверка целей — раз в неделю в эндгейме. Каждая цель срабатывает один раз.
+# Ранний выход, если все 5 закрыты — иначе холостые проходы по релизам/франшизам
+# каждый тик (правка из ревью рубежа 6).
 static func check_goals() -> void:
 	if not GameState.endgame_active:
+		return
+	if _all_goals_completed():
 		return
 	if not GameState.endgame_goals.get("hall_of_fame", false):
 		if _count_releases_with_rating(GOAL_HALL_OF_FAME_RATING) >= GOAL_HALL_OF_FAME_COUNT:
@@ -192,6 +196,13 @@ static func goals_summary() -> Array:
 			"completed": bool(GameState.endgame_goals.get(id, false)),
 		})
 	return out
+
+
+static func _all_goals_completed() -> bool:
+	for id in GOAL_IDS:
+		if not bool(GameState.endgame_goals.get(id, false)):
+			return false
+	return true
 
 
 # --- internals ---
@@ -228,14 +239,17 @@ static func _has_grand_franchise() -> bool:
 
 
 static func _has_epochal_remaster() -> bool:
-	# Проходим event_log в поисках retro_release типа remaster от игры с original rating ≥ 90.
+	# Проходим event_log в поисках retro_release типа remaster, проверяем
+	# rating оригинальной игры по released_index (надёжнее, чем по title —
+	# два релиза могут совпадать по имени, особенно после франшиз).
 	for entry in GameState.event_log:
 		if String(entry.get("type", "")) != "retro_release":
 			continue
 		if String(entry.get("kind", "")) != "remaster":
 			continue
-		# title в entry; rating — нужно найти ReleasedGame с тем title (упрощённо берём по title).
-		for rg in GameState.released_games:
-			if rg.title == String(entry.get("title", "")) and rg.rating >= GOAL_REMASTER_RATING:
-				return true
+		var idx: int = int(entry.get("released_index", -1))
+		if idx < 0 or idx >= GameState.released_games.size():
+			continue
+		if GameState.released_games[idx].rating >= GOAL_REMASTER_RATING:
+			return true
 	return false

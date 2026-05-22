@@ -55,6 +55,8 @@ static func release(project: Project) -> ReleasedGame:
 		FranchiseManager.create_for_release(released_index)
 	_apply_human_layer_effects(rating)
 	_apply_reception_effects(project, rating, was_bubble)
+	# Эндгейм (рубеж 6): prestige за качественные релизы, проверка целей.
+	EndgameManager.on_release(released_index)
 	# Текущий проект «закрывается» — игрок может начать новый.
 	GameState.current_project = null
 	return released

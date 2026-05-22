@@ -11,7 +11,7 @@ extends Node
 #   - играет до END_YEAR.
 # Цель — увидеть кривую экономики и калибровать константы (блок 4 рубежа 1).
 
-const END_YEAR: int = 1995  # конец 16-бит — конец партии Фазы 1
+const END_YEAR: int = 2005  # 10 лет эндгейма после конца кампании (рубеж 6, H)
 const TICK_CAP: int = 10000
 
 const TITLES_BY_GENRE: Dictionary = {
@@ -351,6 +351,27 @@ func _log_life_events_summary() -> void:
 	])
 	_log("Дирижёр (тиков=%d): %s" % [director_ticks, str(director_events)])
 	_log("Ретро: %s" % str(retro_events))
+	_log_endgame_summary()
+
+
+func _log_endgame_summary() -> void:
+	if not GameState.endgame_active and not GameState.endgame_offered:
+		_log("Эндгейм: не достигнут (кампания не доиграла).")
+		return
+	if not GameState.endgame_active:
+		_log("Эндгейм: предложен, но не принят.")
+		return
+	var goals_done: int = 0
+	for id in EndgameManager.GOAL_IDS:
+		if bool(GameState.endgame_goals.get(id, false)):
+			goals_done += 1
+	_log("Эндгейм: давление %d/4, prestige=%d, целей выполнено %d/%d" % [
+		GameState.endgame_pressure, GameState.prestige_points,
+		goals_done, EndgameManager.GOAL_IDS.size(),
+	])
+	for id in EndgameManager.GOAL_IDS:
+		var done: bool = bool(GameState.endgame_goals.get(id, false))
+		_log("  %s %s" % [("✓" if done else "·"), id])
 
 
 func _log(msg: String) -> void:

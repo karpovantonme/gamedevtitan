@@ -6,7 +6,7 @@ extends Node
 #
 # Запуск: Godot --headless --path . -- --sweep
 
-const END_YEAR: int = 1995
+const END_YEAR: int = 2005
 const TICK_CAP: int = 10000
 const SEEDS: Array[int] = [
 	0xBADCAFE, 0xC0FFEE, 0xDEADBEEF, 0xFEEDFACE, 0x1234567,
@@ -27,8 +27,10 @@ func _run() -> void:
 	for seed_value in SEEDS:
 		var summary: Dictionary = _run_one(seed_value)
 		_results.append(summary)
-		print("seed=0x%X | money=%d | releases=%d | team=%d | avg_rating=%.1f | rating_max=%d | tech=%.2f | unlocks=%d" % [
-			seed_value, summary.money, summary.releases, summary.team, summary.avg_rating, summary.max_rating, summary.tech_level, summary.unlocks,
+		print("seed=0x%X | money=%d | releases=%d | team=%d | avg=%.1f | reach_endgame=%s | press=%d | prestige=%d | goals=%d" % [
+			seed_value, summary.money, summary.releases, summary.team, summary.avg_rating,
+			"yes" if summary.endgame else "no",
+			summary.pressure, summary.prestige, summary.goals,
 		])
 	_print_aggregate()
 	get_tree().quit(0)
@@ -55,6 +57,10 @@ func _run_one(seed_value: int) -> Dictionary:
 		rating_sum += rg.rating
 		if rg.rating > rating_max: rating_max = rg.rating
 	var avg: float = 0.0 if GameState.released_games.is_empty() else float(rating_sum) / GameState.released_games.size()
+	var goals_done: int = 0
+	for id in EndgameManager.GOAL_IDS:
+		if bool(GameState.endgame_goals.get(id, false)):
+			goals_done += 1
 	return {
 		"seed": seed_value,
 		"money": int(GameState.money),
@@ -64,6 +70,10 @@ func _run_one(seed_value: int) -> Dictionary:
 		"max_rating": rating_max,
 		"tech_level": GameState.tech_level,
 		"unlocks": GameState.unlocks.size(),
+		"endgame": GameState.endgame_active,
+		"pressure": GameState.endgame_pressure,
+		"prestige": GameState.prestige_points,
+		"goals": goals_done,
 	}
 
 

@@ -45,6 +45,7 @@ func _run() -> void:
 	_cover_reception_layer()
 	_cover_legacy_layer()
 	_cover_director()
+	_cover_endgame()
 
 	# 3 цикла — каждый в своей эпохе, чтобы покрыть весь путь временной линии.
 	# Между циклами двигаем время до старта нужной эпохи: payroll списывается,
@@ -844,6 +845,126 @@ func _cover_director() -> void:
 	GameState.last_director_event_week = saved_last_director
 	GameState.reputation = saved_reputation
 	GameState.hype = saved_hype
+
+
+# Рубеж 6: эндгейм.
+# Покрывает: триггер перехода по году, compute_pressure по тиерам, эффект давления
+# на дирижёра (escalation, кулдаун), prestige за качественные релизы, проверка целей.
+func _cover_endgame() -> void:
+	# Save/restore state — тест мутирует week, флаги эндгейма.
+	var saved_week: int = TimeManager.current_week
+	var saved_endgame_active: bool = GameState.endgame_active
+	var saved_endgame_offered: bool = GameState.endgame_offered
+	var saved_endgame_pressure: int = GameState.endgame_pressure
+	var saved_prestige: int = GameState.prestige_points
+	var saved_goals: Dictionary = GameState.endgame_goals.duplicate()
+	var saved_pending: Array = GameState.pending_events.duplicate()
+	var saved_money: float = GameState.money
+	var saved_reputation: float = GameState.reputation
+	var saved_fanbase: float = GameState.fanbase
+	var saved_releases: Array = GameState.released_games.duplicate()
+
+	# --- 1) compute_pressure по тиерам ---
+	GameState.money = 100_000.0
+	GameState.reputation = 50.0
+	GameState.fanbase = 0.0
+	_assert(EndgameManager.compute_pressure() == 0, "бедная студия → pressure 0")
+	GameState.money = 600_000.0
+	_assert(EndgameManager.compute_pressure() == 1, "money ≥ 500k → pressure 1")
+	GameState.money = 2_500_000.0
+	GameState.reputation = 85.0
+	GameState.fanbase = 1500.0
+	_assert(EndgameManager.compute_pressure() == 4, "все тиры выполнены → pressure 4")
+
+	# --- 2) Триггер перехода: не активен до 1996, активен после ---
+	GameState.endgame_active = false
+	GameState.endgame_offered = false
+	GameState.pending_events.clear()
+	TimeManager.current_week = TimeManager.WEEKS_PER_YEAR * 5  # 1982 г.
+	EndgameManager.maybe_trigger_endgame()
+	_assert(GameState.pending_events.size() == 0, "до 1996 переход в эндгейм не предлагается")
+	_assert(not GameState.endgame_offered, "endgame_offered должен быть false")
+
+	TimeManager.current_week = TimeManager.WEEKS_PER_YEAR * 19  # 1996 г.
+	EndgameManager.maybe_trigger_endgame()
+	_assert(GameState.pending_events.size() == 1, "в 1996 должно быть предложение перейти")
+	_assert(GameState.endgame_offered, "endgame_offered должен быть true")
+	_assert(String(GameState.pending_events[0].get("type", "")) == "campaign_complete", "тип события — campaign_complete")
+
+	# Повторный вызов не должен дублировать событие.
+	EndgameManager.maybe_trigger_endgame()
+	_assert(GameState.pending_events.size() == 1, "повторный вызов не дублирует событие")
+
+	# --- 3) apply_campaign_complete активирует режим + считает давление ---
+	GameState.money = 700_000.0  # pressure tier 1
+	EventsManager.resolve(int(GameState.pending_events[0].id), "begin")
+	_assert(GameState.endgame_active, "после resolve(begin) эндгейм активен")
+	_assert(GameState.endgame_pressure >= 1, "pressure посчитан при входе")
+
+	# --- 4) DirectorManager в эндгейме: escalation +pressure, кулдаун короче ---
+	GameState.endgame_pressure = 2
+	var base_escalation_before: int = DirectorManager.escalation_level()
+	GameState.endgame_active = false
+	var base_escalation_no_endgame: int = DirectorManager.escalation_level()
+	GameState.endgame_active = true
+	_assert(base_escalation_before >= base_escalation_no_endgame,
+		"escalation в эндгейме не ниже обычного, факт %d vs %d" % [base_escalation_before, base_escalation_no_endgame])
+	_assert(DirectorManager.current_event_cooldown() == DirectorManager.EVENT_COOLDOWN_WEEKS_ENDGAME,
+		"кулдаун в эндгейме = %d" % DirectorManager.EVENT_COOLDOWN_WEEKS_ENDGAME)
+	GameState.endgame_active = false
+	_assert(DirectorManager.current_event_cooldown() == DirectorManager.EVENT_COOLDOWN_WEEKS,
+		"кулдаун вне эндгейма = %d" % DirectorManager.EVENT_COOLDOWN_WEEKS)
+	GameState.endgame_active = true
+
+	# --- 5) Prestige за релизы ---
+	GameState.prestige_points = 0
+	GameState.released_games.clear()
+	# Симулируем релиз с rating 95 → +10 prestige.
+	var rg_legendary := ReleasedGame.new("legend", "rpg", "fantasy", "home_pc", 95, 100000.0, TimeManager.current_week)
+	GameState.released_games.append(rg_legendary)
+	EndgameManager.on_release(GameState.released_games.size() - 1)
+	_assert(GameState.prestige_points >= EndgameManager.PRESTIGE_LEGENDARY_RELEASE,
+		"rating 95 даёт +%d prestige" % EndgameManager.PRESTIGE_LEGENDARY_RELEASE)
+	# Релиз rating 87 → +5 prestige.
+	var prestige_before: int = GameState.prestige_points
+	var rg_great := ReleasedGame.new("great", "rpg", "fantasy", "home_pc", 87, 100000.0, TimeManager.current_week)
+	GameState.released_games.append(rg_great)
+	EndgameManager.on_release(GameState.released_games.size() - 1)
+	_assert(GameState.prestige_points == prestige_before + EndgameManager.PRESTIGE_GREAT_RELEASE,
+		"rating 87 даёт +%d prestige" % EndgameManager.PRESTIGE_GREAT_RELEASE)
+
+	# --- 6) Goal: tycoon (money ≥ 5M) ---
+	GameState.endgame_goals.clear()
+	GameState.money = 6_000_000.0
+	EndgameManager.check_goals()
+	_assert(bool(GameState.endgame_goals.get("tycoon", false)), "цель tycoon выполнена при money ≥ 5M")
+
+	# --- 7) Goal: cult (fanbase ≥ 2000) ---
+	GameState.endgame_goals.clear()
+	GameState.fanbase = 2500.0
+	EndgameManager.check_goals()
+	_assert(bool(GameState.endgame_goals.get("cult", false)), "цель cult выполнена при fanbase ≥ 2000")
+
+	# --- 8) Hall of fame — 5 релизов rating ≥ 90 ---
+	GameState.endgame_goals.clear()
+	GameState.released_games.clear()
+	for i in 5:
+		GameState.released_games.append(ReleasedGame.new("hit", "rpg", "fantasy", "home_pc", 92, 0.0, TimeManager.current_week))
+	EndgameManager.check_goals()
+	_assert(bool(GameState.endgame_goals.get("hall_of_fame", false)), "5 релизов rating≥90 даёт hall_of_fame")
+
+	# Restore.
+	TimeManager.current_week = saved_week
+	GameState.endgame_active = saved_endgame_active
+	GameState.endgame_offered = saved_endgame_offered
+	GameState.endgame_pressure = saved_endgame_pressure
+	GameState.prestige_points = saved_prestige
+	GameState.endgame_goals = saved_goals
+	GameState.pending_events = saved_pending
+	GameState.money = saved_money
+	GameState.reputation = saved_reputation
+	GameState.fanbase = saved_fanbase
+	GameState.released_games = saved_releases
 
 
 # Payroll списывается еженедельно: один тик TimeManager.advance — одно списание.

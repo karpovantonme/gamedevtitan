@@ -77,6 +77,7 @@ static func apply_choice(ev: Dictionary, choice_key: String) -> void:
 			FanbaseManager.apply_remaster_gain(FANBASE_REMASTER_GAIN, "ремастер «%s»" % rg.title)
 			rg.remaster_released = true
 			_log_event(rg, "remaster", revenue)
+			EndgameManager.on_remaster(rg)
 		"rerelease":
 			GameState.spend_money(RERELEASE_COST)
 			var revenue: float = audience * float(rg.rating) / 100.0 * REVENUE_RERELEASE_FACTOR

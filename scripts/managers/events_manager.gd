@@ -232,6 +232,9 @@ static func _apply_choice(ev: Dictionary, choice: Dictionary) -> void:
 		# Дирижёрские события — рубеж 5.
 		"market_downturn", "lawsuit", "talent_poach", "angel_investor", "genre_hype_wave", "expo_opportunity":
 			DirectorEvents.apply_choice(ev, String(choice.get("key", "")))
+		# Эндгейм — рубеж 6.
+		"campaign_complete":
+			EndgameManager.apply_campaign_complete(String(choice.get("key", "")))
 
 
 static func _apply_burnout(_ev: Dictionary, choice: Dictionary, emp: Employee) -> void:

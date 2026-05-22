@@ -18,6 +18,7 @@ extends RefCounted
 
 const TICK_INTERVAL_WEEKS: int = 13
 const EVENT_COOLDOWN_WEEKS: int = 26
+const EVENT_COOLDOWN_WEEKS_ENDGAME: int = 13  # эндгейм: впрыски чаще (рубеж 6, D)
 const MONEY_HISTORY_SIZE: int = 8
 
 const TENSION_BASELINE: float = 50.0
@@ -93,19 +94,32 @@ static func categorize(tension: float) -> String:
 
 
 # Escalation level: 0..3 по году. Late-game поднимает ставки.
+# В эндгейме (рубеж 6, D) дополнительно прибавляется pressure_level, cap 3.
 static func escalation_level() -> int:
 	var year_offset: int = TimeManager.get_year() - TimeManager.START_YEAR
+	var base: int
 	if year_offset < 3:
-		return 0
-	if year_offset < 7:
-		return 1
-	if year_offset < 11:
-		return 2
-	return 3
+		base = 0
+	elif year_offset < 7:
+		base = 1
+	elif year_offset < 11:
+		base = 2
+	else:
+		base = 3
+	if GameState.endgame_active:
+		return clampi(base + GameState.endgame_pressure, 0, 3)
+	return base
 
 
 static func escalation_multiplier() -> float:
 	return 1.0 + float(escalation_level()) * 0.5
+
+
+# Кулдаун между впрысками — в эндгейме короче (события чаще, ставки выше).
+static func current_event_cooldown() -> int:
+	if GameState.endgame_active:
+		return EVENT_COOLDOWN_WEEKS_ENDGAME
+	return EVENT_COOLDOWN_WEEKS
 
 
 # --- внутренние компоненты tension ---
@@ -190,10 +204,10 @@ static func _perform_tick() -> void:
 		"escalation": state.escalation,
 		"components": state.components,
 	})
-	# Кулдаун между впрысками (решение C).
+	# Кулдаун между впрысками (решение C, в эндгейме сокращён — рубеж 6).
 	if GameState.last_director_event_week > 0:
 		var weeks_since_event: int = TimeManager.current_week - GameState.last_director_event_week
-		if weeks_since_event < EVENT_COOLDOWN_WEEKS:
+		if weeks_since_event < current_event_cooldown():
 			return
 	# Не впрыскивать, если уже куча pending (игрок не справляется).
 	if GameState.pending_events.size() >= 3:
@@ -208,23 +222,29 @@ static func _perform_tick() -> void:
 
 
 static func _choose_event_type(state: Dictionary) -> String:
-	# Коастящий — кризис. Тонущий — шанс. Средний — иногда нейтральное.
+	# Коастящий — кризис. Тонущий — шанс. Средний — обычно пропуск, иногда лёгкое.
+	# В эндгейме (рубеж 6, D) — чаще кризисы, реже пропуски: ставки повышены.
 	var category: String = String(state.category)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = GameState.events_rng.seed ^ 0xD1EC70 ^ TimeManager.current_week
+	var crises: Array[String] = ["market_downturn", "lawsuit", "talent_poach"]
+	var chances: Array[String] = ["angel_investor", "genre_hype_wave", "expo_opportunity"]
+	var mix: Array[String] = ["genre_hype_wave", "expo_opportunity"]
 	match category:
 		"coasting":
-			# Кризис — встряхнуть.
-			var crises: Array[String] = ["market_downturn", "lawsuit", "talent_poach"]
 			return crises[rng.randi() % crises.size()]
 		"in_trouble":
-			# Шанс — поддержать.
-			var chances: Array[String] = ["angel_investor", "genre_hype_wave", "expo_opportunity"]
 			return chances[rng.randi() % chances.size()]
 		"in_order":
-			# Изредка нейтрально — 30% шанс впрыснуть лёгкую возможность; иначе пропустить.
+			# В обычном режиме — 30% нейтральное; в эндгейме — 60% и из них половина кризисы.
+			if GameState.endgame_active:
+				var roll: float = rng.randf()
+				if roll < 0.3:
+					return crises[rng.randi() % crises.size()]
+				if roll < 0.6:
+					return mix[rng.randi() % mix.size()]
+				return ""
 			if rng.randf() < 0.3:
-				var mix: Array[String] = ["genre_hype_wave", "expo_opportunity"]
 				return mix[rng.randi() % mix.size()]
 			return ""
 	return ""

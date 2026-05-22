@@ -48,6 +48,9 @@ var _events_list: VBoxContainer
 var _relationships_label: Label
 var _marketing_button: Button
 var _marketing_status_label: Label
+var _endgame_panel: VBoxContainer
+var _endgame_status_label: Label
+var _endgame_goals_label: Label
 
 
 func _ready() -> void:
@@ -70,6 +73,8 @@ func _ready() -> void:
 	GameState.reputation_changed.connect(_on_reputation_changed)
 	GameState.hype_changed.connect(_on_hype_changed)
 	GameState.fanbase_changed.connect(_on_fanbase_changed)
+	GameState.endgame_started.connect(_on_endgame_started)
+	GameState.endgame_goal_completed.connect(_on_endgame_goal_completed)
 	TimeManager.tick.connect(_on_week_tick)
 
 	_start_button.pressed.connect(_on_start_pressed)
@@ -117,6 +122,17 @@ func _build_layout() -> void:
 	_dev_panel = _make_panel("В РАЗРАБОТКЕ")
 	root.add_child(_dev_panel)
 	_build_dev_panel(_dev_panel)
+
+	_endgame_panel = _make_panel("ЭНДГЕЙМ")
+	root.add_child(_endgame_panel)
+	_endgame_status_label = Label.new()
+	_endgame_status_label.text = ""
+	_endgame_panel.add_child(_endgame_status_label)
+	_endgame_goals_label = Label.new()
+	_endgame_goals_label.text = ""
+	_endgame_goals_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_endgame_panel.add_child(_endgame_goals_label)
+	_endgame_panel.visible = false  # видна только в эндгейм-режиме
 
 	var log_label := Label.new()
 	log_label.text = "Журнал:"
@@ -812,7 +828,10 @@ func _update_status() -> void:
 		match HypeManager.risk_level(GameState.current_project):
 			"bubble": hype_marker = " ⚠ПУЗЫРЬ"
 			"warning": hype_marker = " ⚠риск"
-	_status_label.text = "Студия: %s | %.0f$ | %d г. (%s) | Неделя: %d | Команда: %d | Релизов: %d | Реп: %.0f | Хайп: %.0f%s | Фанбаза: %.0f" % [
+	var endgame_suffix: String = ""
+	if GameState.endgame_active:
+		endgame_suffix = " | ЭНДГЕЙМ | Prestige: %d | Давление: %d/4" % [GameState.prestige_points, GameState.endgame_pressure]
+	_status_label.text = "Студия: %s | %.0f$ | %d г. (%s) | Неделя: %d | Команда: %d | Релизов: %d | Реп: %.0f | Хайп: %.0f%s | Фанбаза: %.0f%s" % [
 		GameState.studio_name,
 		GameState.money,
 		TimeManager.get_year(),
@@ -824,7 +843,35 @@ func _update_status() -> void:
 		GameState.hype,
 		hype_marker,
 		GameState.fanbase,
+		endgame_suffix,
 	]
+	_refresh_endgame_panel()
+
+
+func _refresh_endgame_panel() -> void:
+	if _endgame_panel == null:
+		return
+	_endgame_panel.visible = GameState.endgame_active
+	if not GameState.endgame_active:
+		return
+	_endgame_status_label.text = "Prestige: %d | Давление: %d/4" % [GameState.prestige_points, GameState.endgame_pressure]
+	var parts: Array[String] = []
+	for id in EndgameManager.GOAL_IDS:
+		var done: bool = bool(GameState.endgame_goals.get(id, false))
+		parts.append("%s %s" % [("✓" if done else "·"), id])
+	_endgame_goals_label.text = "Цели: " + " | ".join(parts)
+
+
+func _on_endgame_started(initial_pressure: int) -> void:
+	_log("=== РЕЖИМ ЭНДГЕЙМА ===")
+	_log("Начальное давление: %d/4. Студия вступает в пост-кампанийный режим повышенных ставок." % initial_pressure)
+	_refresh_endgame_panel()
+	_update_status()
+
+
+func _on_endgame_goal_completed(goal_id: String, summary: String) -> void:
+	_log("ЦЕЛЬ ЭНДГЕЙМА: %s — %s" % [goal_id, summary])
+	_refresh_endgame_panel()
 
 
 func _on_week_tick(_week: int) -> void:

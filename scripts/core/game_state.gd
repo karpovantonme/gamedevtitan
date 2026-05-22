@@ -22,6 +22,8 @@ signal employee_left(employee: Employee, reason: String)
 signal reputation_changed(new_value: float, delta: float, reason: String)
 signal hype_changed(new_value: float, delta: float, reason: String)
 signal fanbase_changed(new_value: float, delta: float, reason: String)
+signal endgame_started(initial_pressure: int)
+signal endgame_goal_completed(goal_id: String, summary: String)
 
 const STARTING_MONEY: float = 50000.0
 const STARTING_TECH_LEVEL: float = 1.0
@@ -48,6 +50,12 @@ var money_history: Array[float] = []  # rolling buffer для дирижёра, 
 var last_director_tick_week: int = 0  # когда DirectorManager в последний раз тикал
 var last_director_event_week: int = 0  # последний впрыск — для кулдауна
 var market_downturn_end_week: int = 0  # пока current_week < этого, audience × 0.7 (рубеж 5 + шаг 0 рубежа 6)
+var endgame_active: bool = false           # рубеж 6: игрок в эндгейм-режиме
+var endgame_offered: bool = false          # campaign_complete уже создан (не дублировать)
+var endgame_pressure: int = 0              # 0..4, ось богатство → давление
+var endgame_last_pressure_check_week: int = 0  # для пересчёта раз в 26 недель
+var prestige_points: int = 0               # счётчик прогресса эндгейма
+var endgame_goals: Dictionary = {}         # goal_id → bool (5 целей, см. EndgameManager)
 
 
 func _ready() -> void:
@@ -81,6 +89,12 @@ func reset() -> void:
 	last_director_tick_week = 0
 	last_director_event_week = 0
 	market_downturn_end_week = 0
+	endgame_active = false
+	endgame_offered = false
+	endgame_pressure = 0
+	endgame_last_pressure_check_week = 0
+	prestige_points = 0
+	endgame_goals.clear()
 	money_changed.emit(money)
 	team_changed.emit()
 	tech_level_changed.emit(tech_level)
@@ -189,6 +203,11 @@ func _on_week_tick(week: int) -> void:
 	# Дирижёр темпа: трекинг money_history + квартальный тик.
 	_track_money_history()
 	DirectorManager.maybe_tick()
+	# Эндгейм: переход (если пора), пересчёт давления, проверка целей.
+	EndgameManager.maybe_trigger_endgame()
+	if endgame_active:
+		EndgameManager.maybe_recheck_pressure()
+		EndgameManager.check_goals()
 
 
 func _track_money_history() -> void:

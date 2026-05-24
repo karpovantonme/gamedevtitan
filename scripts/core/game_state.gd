@@ -140,6 +140,10 @@ func reset() -> void:
 	reputation_changed.emit(reputation, 0.0, "reset")
 	hype_changed.emit(hype, 0.0, "reset")
 	fanbase_changed.emit(fanbase, 0.0, "reset")
+	# P6-ревью P1-4: greed_changed.emit(0, 0, "reset") — без этого после restart'а
+	# партии без re-enter prologue greed-chip оставался visible с прошлым значением
+	# (HUD-обработчик уйдёт в visible=false по new_value<=0).
+	greed_changed.emit(0, 0, "reset")
 
 
 func add_money(amount: float) -> void:

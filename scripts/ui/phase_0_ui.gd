@@ -97,6 +97,9 @@ var _prologue_options_list: VBoxContainer
 # во время ack-паузы и fade-переходов между сценами.
 var _prologue_busy: bool = false
 var _prologue_typewriter_tween: Tween
+# P6-ревью P0-1: для skip нужно kill'нуть и tw_buttons (delayed fade-in кнопок),
+# чтобы они появились мгновенно. Раньше tw_buttons была локальной — kill невозможен.
+var _prologue_buttons_tween: Tween
 var _prologue_in_summary: bool = false
 var _finale_panel: VBoxContainer
 var _finale_panel_card: PanelContainer
@@ -291,7 +294,35 @@ func _show_prologue_mode() -> void:
 	if _hud_greed_chip != null:
 		_hud_greed_chip.visible = false
 	_prologue_panel_wrap.visible = true
+	# P6-ревью P1-3 sequel: после прошлой партии card.modulate.a = 0 (был выфейжен в
+	# _on_prologue_summary_close_pressed). Возвращаем 1 чтобы новая партия видела card.
+	_prologue_panel_card.modulate.a = 1.0
+	# P6-ревью P0-3 sequel: если после прошлой партии _show_prologue_summary обнулил
+	# три member-refs (title/prompt/options_list) — пересоздаём их сейчас. Без этого
+	# _rebuild_prologue_options упадёт на null.text = ...
+	if _prologue_title_label == null or _prologue_prompt_label == null or _prologue_options_list == null:
+		_recreate_prologue_panel_children()
 	_animate_prologue_scene(false)
+
+
+# P6-ревью P0-3 sequel: пересоздаёт три член-Label/VBox внутри _prologue_panel
+# после того как _show_prologue_summary очистил panel и обнулил refs. Также чистит
+# panel от summary-children (recap/divider/start_btn), которые могли остаться.
+func _recreate_prologue_panel_children() -> void:
+	# Чистим panel от summary-content (recap/divider/etc.) — он был добавлен через
+	# _show_prologue_summary и больше не нужен.
+	for child in _prologue_panel.get_children():
+		child.queue_free()
+	_prologue_title_label = Label.new()
+	_prologue_title_label.theme_type_variation = "h2"
+	_prologue_panel.add_child(_prologue_title_label)
+	_prologue_prompt_label = Label.new()
+	_prologue_prompt_label.theme_type_variation = "body"
+	_prologue_prompt_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_prologue_panel.add_child(_prologue_prompt_label)
+	_prologue_options_list = VBoxContainer.new()
+	_prologue_options_list.add_theme_constant_override("separation", Spacing.SPACE_2)
+	_prologue_panel.add_child(_prologue_options_list)
 
 
 func _show_finale_mode() -> void:
@@ -330,6 +361,9 @@ func _rebuild_prologue_options() -> void:
 		child.queue_free()
 	for opt in scene.get("options", []):
 		var btn := Button.new()
+		# P6-ревью P1-2: focus_mode=NONE — после трансформации в ack-карточку
+		# disabled Button оставлял focus_rect-индикатор, ломая paper-эстетику.
+		btn.focus_mode = Control.FOCUS_NONE
 		btn.text = String(opt.get("label", opt.get("key", "?")))
 		btn.pressed.connect(_on_prologue_choice_pressed.bind(btn, String(opt.get("key", ""))))
 		_prologue_options_list.add_child(btn)
@@ -353,6 +387,11 @@ func _animate_prologue_scene(with_fade: bool) -> void:
 	if _prologue_typewriter_tween != null and _prologue_typewriter_tween.is_valid():
 		_prologue_typewriter_tween.kill()
 	_prologue_typewriter_tween = null
+	# P6-ревью P0-1: и прежний buttons tween — иначе при rapid скипе/перезапуске
+	# старый delayed-callback мог enable'нуть кнопки уже после нового rebuild'а.
+	if _prologue_buttons_tween != null and _prologue_buttons_tween.is_valid():
+		_prologue_buttons_tween.kill()
+	_prologue_buttons_tween = null
 	# Сначала ставим содержимое (используем старый rebuild — он чистый и проверенный).
 	_rebuild_prologue_options()
 	# При with_fade panel.modulate.a уже выставлен в 0 caller'ом (см. _on_prologue_scene_progressed).
@@ -374,18 +413,86 @@ func _animate_prologue_scene(with_fade: bool) -> void:
 	_prologue_typewriter_tween = create_tween()
 	_prologue_typewriter_tween.tween_property(_prologue_prompt_label, "visible_characters", char_count, typewriter_duration).set_trans(Tween.TRANS_LINEAR)
 	# После typewriter — задержка 0.4с, потом fade-in кнопок (+ enable).
-	var tw_buttons: Tween = create_tween()
-	tw_buttons.tween_interval(typewriter_duration + 0.4)
-	tw_buttons.tween_callback(_enable_prologue_buttons)
-	tw_buttons.tween_property(_prologue_options_list, "modulate:a", 1.0, Spacing.MOTION_BASE).set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_OUT)
+	# P6-ревью P0-1: сохраняем в member-переменную для kill при skip.
+	_prologue_buttons_tween = create_tween()
+	_prologue_buttons_tween.tween_interval(typewriter_duration + 0.4)
+	_prologue_buttons_tween.tween_callback(_enable_prologue_buttons)
+	_prologue_buttons_tween.tween_property(_prologue_options_list, "modulate:a", 1.0, Spacing.MOTION_BASE).set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_OUT)
 
 
 # Включает кнопки выбора (после конца typewriter + 0.4с задержки).
 # Отдельной функцией, чтобы tween_callback мог её вызвать без замыкания.
 func _enable_prologue_buttons() -> void:
+	if _prologue_options_list == null:
+		return
 	for child in _prologue_options_list.get_children():
 		if child is Button:
 			(child as Button).disabled = false
+
+
+# P6-ревью P0-1: skip-typewriter — ESC или клик ЛКМ во время typewriter.
+# Допускается ТОЛЬКО когда:
+#   - мы в prologue mode (panel_wrap.visible) и НЕ в summary,
+#   - typewriter tween всё ещё активен (is_valid).
+# После skip — content мгновенно показан полностью, buttons enabled.
+func _can_skip_prologue_typewriter() -> bool:
+	if _prologue_panel_wrap == null or not _prologue_panel_wrap.visible:
+		return false
+	if _prologue_in_summary:
+		return false
+	if _prologue_typewriter_tween == null or not _prologue_typewriter_tween.is_valid():
+		return false
+	return true
+
+
+func _skip_prologue_typewriter() -> void:
+	if not _can_skip_prologue_typewriter():
+		return
+	# Kill typewriter — иначе он продолжит инкрементить visible_characters до целевого.
+	_prologue_typewriter_tween.kill()
+	_prologue_typewriter_tween = null
+	# Мгновенно — полный текст.
+	if _prologue_prompt_label != null:
+		_prologue_prompt_label.visible_characters = _prologue_prompt_label.text.length()
+	# Kill buttons tween (delayed fade-in + enable callback) — заменяем мгновенным.
+	if _prologue_buttons_tween != null and _prologue_buttons_tween.is_valid():
+		_prologue_buttons_tween.kill()
+	_prologue_buttons_tween = null
+	if _prologue_options_list != null:
+		_prologue_options_list.modulate.a = 1.0
+		_enable_prologue_buttons()
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	# Skip typewriter on ESC/Space/Enter or LMB-click. Только в prologue + typewriter активен.
+	if not _can_skip_prologue_typewriter():
+		return
+	var should_skip: bool = false
+	if event is InputEventKey and event.pressed and not event.echo:
+		var key_event: InputEventKey = event
+		if key_event.keycode == KEY_ESCAPE or key_event.keycode == KEY_SPACE or key_event.keycode == KEY_ENTER:
+			should_skip = true
+	elif event is InputEventMouseButton and event.pressed:
+		var mb_event: InputEventMouseButton = event
+		if mb_event.button_index == MOUSE_BUTTON_LEFT:
+			should_skip = true
+	if should_skip:
+		_skip_prologue_typewriter()
+		get_viewport().set_input_as_handled()
+
+
+# P6-ревью P0-1: click по panel-card во время typewriter — skip. Disabled-buttons
+# consume'ят клик и до _unhandled_input он не доходит; gui_input на самой card
+# срабатывает раньше (event-propagation Godot 4: gui_input от target вверх к
+# parent'ам, потом _unhandled_input на корневом Control).
+func _on_prologue_panel_gui_input(event: InputEvent) -> void:
+	if not _can_skip_prologue_typewriter():
+		return
+	if event is InputEventMouseButton and event.pressed:
+		var mb_event: InputEventMouseButton = event
+		if mb_event.button_index == MOUSE_BUTTON_LEFT:
+			_skip_prologue_typewriter()
+			get_viewport().set_input_as_handled()
 
 
 func _rebuild_finale_options() -> void:
@@ -891,8 +998,9 @@ func _make_prologue_ack_stylebox() -> StyleBoxFlat:
 	sb.corner_radius_bottom_left = Spacing.R_LG
 	sb.corner_radius_bottom_right = Spacing.R_LG
 	# Лёгкий sticker-shadow — карточка «лежит на странице».
+	# P6-ревью P1-1: shadow_size возвращён к 2 (sticker-эстетика спеки Артдира).
 	sb.shadow_color = Colors.PRO_BG
-	sb.shadow_size = 0
+	sb.shadow_size = 2
 	sb.shadow_offset = Spacing.SHADOW_OFFSET_SM
 	sb.content_margin_left = Spacing.SPACE_4
 	sb.content_margin_right = Spacing.SPACE_4
@@ -1001,6 +1109,13 @@ func _show_prologue_summary(choices: Dictionary) -> void:
 	# Чистим panel.
 	for child in _prologue_panel.get_children():
 		child.queue_free()
+	# P6-ревью P0-3: после queue_free всех children — три member-Label'а становятся
+	# zombie references (title/prompt/options_list жили внутри panel'а). Обнуляем
+	# refs — если в будущем кто-то попробует их прочесть, упадёт на чистый null-check,
+	# а не на freed-pointer use-after-free.
+	_prologue_title_label = null
+	_prologue_prompt_label = null
+	_prologue_options_list = null
 	# Заголовок «ПРОЛОГ ЗАВЕРШЁН» (caps).
 	var title := Label.new()
 	title.theme_type_variation = "caps"
@@ -1135,6 +1250,10 @@ func _on_prologue_summary_close_pressed() -> void:
 	# Tween содержимого пролога — alpha 1→0 за MOTION_SLOW.
 	var tw_content: Tween = create_tween()
 	tw_content.tween_property(_prologue_panel, "modulate:a", 0.0, Spacing.MOTION_SLOW).set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_IN)
+	# P6-ревью P1-3: card-обёртку фейдим синхронно с bg за 0.8с — иначе игрок
+	# видит ~0.4с пустую card на полу-светлеющем фоне (bg-tween 0.8с > MOTION_SLOW).
+	var tw_card: Tween = create_tween()
+	tw_card.tween_property(_prologue_panel_card, "modulate:a", 0.0, 0.8).set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_IN_OUT)
 	# Параллельно — bg фейдится из PRO_BG в PAPER за 0.8с (занавес).
 	var tw_bg: Tween = create_tween()
 	tw_bg.tween_property(_bg_rect, "color", Colors.PAPER, 0.8).set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_IN_OUT)
@@ -1149,6 +1268,11 @@ func _finalize_prologue_to_main() -> void:
 	_prologue_in_summary = false
 	_prologue_busy = false
 	_refresh_modes()
+	# P6-ревью P0-4: deferred pop-in greed-chip. Во время пролога _on_greed_changed
+	# ранний return'ил при _root_vbox.visible == false — теперь, когда HUD виден,
+	# дёргаем pop-in вручную чтобы игрок увидел момент появления.
+	if GameState.greed_score > 0:
+		_on_greed_changed(GameState.greed_score, GameState.greed_score, "deferred_first_appearance")
 	# P5-ревью Редактора (P1-1): onboarding-toast про speed-control. Один раз.
 	if not _onboarding_speed_shown:
 		_onboarding_speed_shown = true
@@ -1174,6 +1298,12 @@ func _on_greed_changed(new_value: int, delta: int, _reason: String) -> void:
 		dot_color = Colors.MUSTARD  # 25-49 — yellow-warning в main theme
 	_hud_greed_dot.color = dot_color
 	_hud_greed_label.text = "Жадн %d" % new_value
+	# P6-ревью P0-4: guard pop-in во время пролога. _root_vbox скрыт когда мы в
+	# prologue-режиме — HUD-chip не виден, pop-in/pulse визуально теряются.
+	# Данные уже обновлены (label + dot color), а сам visual deferred до
+	# _finalize_prologue_to_main, который дёрнет _on_greed_changed повторно.
+	if not _root_vbox.visible:
+		return
 	# Первое появление (0 → 1+) — pop-in.
 	var first_appearance: bool = not _hud_greed_chip.visible
 	_hud_greed_chip.visible = true
@@ -1417,6 +1547,11 @@ func _build_layout() -> void:
 	_prologue_panel_card.custom_minimum_size = Vector2(640, 400)
 	_prologue_panel_card.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_prologue_panel_card.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	# P6-ревью P0-1: click по card во время typewriter — skip. Disabled-buttons
+	# consume'ят клик, но клик мимо них или по самой card-обёртке поднимется через
+	# gui_input. Альтернатива (только _unhandled_input через ESC/Space) — тоже
+	# работает, но UX-хуже: «как мне скипнуть мышью?» — теперь любым кликом.
+	_prologue_panel_card.gui_input.connect(_on_prologue_panel_gui_input)
 	_prologue_panel_wrap.add_child(_prologue_panel_card)
 	_prologue_title_label = Label.new()
 	_prologue_title_label.theme_type_variation = "h2"

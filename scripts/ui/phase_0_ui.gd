@@ -72,8 +72,21 @@ var _marketing_button: Button
 var _marketing_status_label: Label
 var _endgame_panel: VBoxContainer
 var _endgame_panel_card: PanelContainer
-var _endgame_status_label: Label
-var _endgame_goals_label: Label
+# P8 Задача 1 — переделанная endgame-card. Старые labels (status/goals) удалены,
+# вместо них — pressure-pill, prestige-row, greed-row (условная), 5 goal-rows.
+var _endgame_pressure_pill_segments: Array[ColorRect] = []  # 4 сегмента (1..4)
+var _endgame_pressure_value_label: Label                    # «2 / 4» подпись
+var _endgame_prestige_label: Label                          # число престижа
+var _endgame_prestige_icon: ColorRect                       # цветная точка
+var _endgame_prestige_row: HBoxContainer
+var _endgame_greed_row: HBoxContainer                       # visible если greed >= 25
+var _endgame_greed_icon: ColorRect
+var _endgame_greed_label: Label
+var _endgame_goal_rows: Array[Dictionary] = []              # [{row, checkbox, header, sub}, ...]
+# Last drawn pressure — для анимации смены сегмента в pulse.
+var _endgame_last_drawn_pressure: int = -1
+# Onboarding-toast после dismiss EndgameAnnouncementModal — single-shot.
+var _onboarding_endgame_shown: bool = false
 var _prologue_panel: VBoxContainer
 var _prologue_panel_card: PanelContainer
 var _prologue_panel_wrap: CenterContainer  # P6 Задача 5: max-width clamp via CenterContainer
@@ -282,10 +295,25 @@ func _show_prologue_mode() -> void:
 
 
 func _show_finale_mode() -> void:
+	# P8 Задача 2 — финал как театр. Темы переключаются мгновенно, bg-rect
+	# tween от текущего (PAPER в основной игре) к FIN_BG/FIN_NEG_BG за 1.2с.
+	# Card-stylebox уже в финал-палитре через theme; bg плавно смыкается с card.
+	var branch: String = GameState.finale_branch
+	theme = UIThemeBuilder.build_finale(branch)
+	var target_bg: Color = Colors.FIN_NEG_BG if branch == "negative" else Colors.FIN_BG
+	# Bg-tween — «занавес поднимается». 1.2с — Spacing.MOTION_ERA, special-case.
+	var tw_bg: Tween = create_tween()
+	tw_bg.tween_property(_bg_rect, "color", target_bg, Spacing.MOTION_ERA).set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_IN_OUT)
 	_root_vbox.visible = false
 	_prologue_panel_wrap.visible = false
 	_log_drawer.visible = false
 	_finale_panel_wrap.visible = true
+	# Сама card финала fade-in после bg-tween — но не блокирующе.
+	# Sequenced reveal на level 0 (stats screen) — внутри _render_finale_level_0.
+	_finale_panel_card.modulate.a = 0.0
+	var tw_card: Tween = create_tween()
+	tw_card.tween_interval(Spacing.MOTION_BASE)  # стартуем после bg начала движения
+	tw_card.tween_property(_finale_panel_card, "modulate:a", 1.0, Spacing.MOTION_SLOW)
 	_rebuild_finale_options()
 
 
@@ -364,15 +392,356 @@ func _rebuild_finale_options() -> void:
 	var level: Dictionary = FinaleManager.current_level()
 	if level.is_empty():
 		return
-	_finale_title_label.text = String(level.get("title", "?"))
-	_finale_prompt_label.text = String(level.get("prompt", ""))
+	# P8 Задача 2 — layout зависит от finale_level.
+	#   level 0 — stats screen «биография студии» (расширенный)
+	#   level 1-2 — простой театральный (vertical-stacked options)
+	#   level 3 — развязка (одна опция «Закрыть игру»)
+	# Полностью пересоздаём содержимое _finale_panel под нужный layout.
+	# Title и prompt label'ы из _build_layout УДАЛЯЮТСЯ (queue_free всего panel).
+	for child in _finale_panel.get_children():
+		child.queue_free()
+	# refs на старые labels больше не валидны — пересоздаём.
+	_finale_title_label = null
+	_finale_prompt_label = null
 	for child in _finale_options_list.get_children():
 		child.queue_free()
+	_finale_options_list = null
+	var level_idx: int = int(level.get("level", 0))
+	match level_idx:
+		0: _render_finale_level_0_stats(level)
+		3: _render_finale_level_3_outro(level)
+		_: _render_finale_simple_layout(level)
+
+
+# Общий helper — кнопка опции (vertical-stacked для финала).
+# Серифный шрифт берётся из theme автоматически (build_finale).
+func _make_finale_option_button(opt: Dictionary) -> Button:
+	var btn := Button.new()
+	btn.text = String(opt.get("label", opt.get("key", "?")))
+	btn.theme_type_variation = "h3"
+	btn.custom_minimum_size = Vector2(240, 0)
+	btn.pressed.connect(_on_finale_choice_pressed.bind(String(opt.get("key", ""))))
+	return btn
+
+
+# Divider для финал-card. 1px FIN_BG_3 / FIN_NEG_BG_3 — авто-выбор по branch.
+func _make_finale_divider() -> Control:
+	var branch: String = GameState.finale_branch
+	var line_color: Color = Colors.FIN_NEG_BG_3 if branch == "negative" else Colors.FIN_BG_3
+	var wrap := Control.new()
+	wrap.custom_minimum_size = Vector2(0, Spacing.SPACE_3)
+	var line := ColorRect.new()
+	line.color = line_color
+	line.custom_minimum_size = Vector2(0, 1)
+	line.set_anchors_preset(Control.PRESET_HCENTER_WIDE)
+	line.offset_top = float(Spacing.SPACE_2)
+	line.offset_bottom = line.offset_top + 1.0
+	wrap.add_child(line)
+	return wrap
+
+
+# Level 0 — stats screen «биография студии». P8 Задача 2.
+#   КОНЕЦ (title display)
+#   prompt-параграф из P7
+#   ──────
+#   СТУДИЯ В ЦИФРАХ — 6 строк биографии
+#   ──────
+#   ДОСТИЖЕНИЯ — 5 целей с ✓ / ·
+#   ──────
+#   outro prompt
+#   [Выйти] [Остаться] (vertical stacked)
+func _render_finale_level_0_stats(level: Dictionary) -> void:
+	var branch: String = GameState.finale_branch
+	# 1. Title.
+	var title := Label.new()
+	title.text = String(level.get("title", "Конец"))
+	title.theme_type_variation = "h1"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_finale_panel.add_child(title)
+	# 2. Prompt (P7 наполнил level_data).
+	var prompt := Label.new()
+	prompt.text = String(level.get("prompt", ""))
+	prompt.theme_type_variation = "body"
+	prompt.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	prompt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_finale_panel.add_child(prompt)
+	# 3. Divider.
+	_finale_panel.add_child(_make_finale_divider())
+	# 4. «СТУДИЯ В ЦИФРАХ» — биография.
+	var stats_header := Label.new()
+	stats_header.text = "СТУДИЯ В ЦИФРАХ"
+	stats_header.theme_type_variation = "caps"
+	stats_header.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_finale_panel.add_child(stats_header)
+	var bio: Dictionary = _collect_studio_biography()
+	var stats_grid := _make_finale_stats_grid(bio)
+	_finale_panel.add_child(stats_grid)
+	# 5. Divider.
+	_finale_panel.add_child(_make_finale_divider())
+	# 6. «ДОСТИЖЕНИЯ» — 5 целей с ✓/·.
+	var ach_header := Label.new()
+	ach_header.text = "ДОСТИЖЕНИЯ"
+	ach_header.theme_type_variation = "caps"
+	ach_header.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_finale_panel.add_child(ach_header)
+	var ach_rows: Array[Control] = []
+	for goal_id in EndgameManager.GOAL_IDS:
+		var ach_row: Control = _make_finale_achievement_row(goal_id, branch)
+		ach_row.modulate.a = 0.0  # sequenced reveal ниже
+		_finale_panel.add_child(ach_row)
+		ach_rows.append(ach_row)
+	# Greed line — итог морального счёта на финал.
+	var greed_lbl := Label.new()
+	greed_lbl.theme_type_variation = "body"
+	greed_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var greed_text: String = ""
+	var greed: int = GameState.greed_score
+	var threshold: int = MoralityTracker.TOTAL_NEGATIVE_THRESHOLD
+	if branch == "negative":
+		greed_text = "Жадность: %d / %d — порог пройден." % [greed, threshold]
+	else:
+		greed_text = "Жадность: %d / %d — совестливая партия." % [greed, threshold]
+	greed_lbl.text = greed_text
+	greed_lbl.modulate.a = 0.0
+	_finale_panel.add_child(greed_lbl)
+	# 7. Divider.
+	_finale_panel.add_child(_make_finale_divider())
+	# 8. Options — vertical-stacked.
+	var options_box := VBoxContainer.new()
+	options_box.alignment = BoxContainer.ALIGNMENT_CENTER
+	options_box.add_theme_constant_override("separation", Spacing.SPACE_3)
+	_finale_panel.add_child(options_box)
+	_finale_options_list = options_box
 	for opt in level.get("options", []):
-		var btn := Button.new()
-		btn.text = String(opt.get("label", opt.get("key", "?")))
-		btn.pressed.connect(_on_finale_choice_pressed.bind(String(opt.get("key", ""))))
-		_finale_options_list.add_child(btn)
+		var btn_row := HBoxContainer.new()
+		btn_row.alignment = BoxContainer.ALIGNMENT_CENTER
+		btn_row.add_child(_make_finale_option_button(opt))
+		options_box.add_child(btn_row)
+	# Sequenced reveal — фейдим достижения по одному.
+	# Negative ветка: stagger 0.5 (медленнее) + мигание у greed-line.
+	# Default: 0.3 на row.
+	_animate_finale_level_0_reveal(ach_rows, greed_lbl, branch)
+
+
+# Sequenced reveal для level 0 stats screen.
+# Default: 0.3с/row. Negative: 0.5с/row + greed_lbl мигает (0→1→0.7→1).
+func _animate_finale_level_0_reveal(ach_rows: Array[Control], greed_lbl: Label, branch: String) -> void:
+	var step: float = 0.5 if branch == "negative" else 0.3
+	var start_offset: float = Spacing.MOTION_SLOW
+	for i in ach_rows.size():
+		var row: Control = ach_rows[i]
+		var delay: float = start_offset + float(i) * step
+		var tw := create_tween()
+		tw.tween_interval(delay)
+		tw.tween_property(row, "modulate:a", 1.0, Spacing.MOTION_BASE)
+	# Greed-line — после последнего ach-row.
+	var greed_delay: float = start_offset + float(ach_rows.size()) * step
+	var tw_greed := create_tween()
+	tw_greed.tween_interval(greed_delay)
+	if branch == "negative":
+		# Negative: мигание 0 → 1 → 0.7 → 1.
+		tw_greed.tween_property(greed_lbl, "modulate:a", 1.0, Spacing.MOTION_BASE)
+		tw_greed.tween_property(greed_lbl, "modulate:a", 0.7, Spacing.MOTION_BASE * 0.4)
+		tw_greed.tween_property(greed_lbl, "modulate:a", 1.0, Spacing.MOTION_BASE * 0.4)
+	else:
+		tw_greed.tween_property(greed_lbl, "modulate:a", 1.0, Spacing.MOTION_BASE)
+
+
+# Biography stats — Dictionary с 6 полями.
+func _collect_studio_biography() -> Dictionary:
+	var years_active: int = max(0, int((TimeManager.current_week - 1) / TimeManager.WEEKS_PER_YEAR))
+	var releases: int = GameState.released_games.size()
+	# Сотрудников «через» — текущая команда + employee_left записи.
+	var ever_employed: int = GameState.team.size()
+	for entry in GameState.event_log:
+		if String(entry.get("type", "")) == "employee_left":
+			ever_employed += 1
+	# Лучший рейтинг.
+	var best_rating: int = 0
+	var total_revenue: float = 0.0
+	for rg in GameState.released_games:
+		if rg.rating > best_rating:
+			best_rating = rg.rating
+		total_revenue += rg.revenue
+	# Главная франшиза — макс по weight + parts.
+	var top_franchise_name: String = ""
+	var top_franchise_parts: int = 0
+	var top_weight: float = -1.0
+	for id in GameState.franchises.keys():
+		var record: Dictionary = GameState.franchises[id]
+		var w: float = FranchiseManager.compute_weight(String(id))
+		if w > top_weight:
+			top_weight = w
+			top_franchise_name = String(record.get("name", id))
+			top_franchise_parts = int(record.get("release_count", 0))
+	return {
+		"years_active": years_active,
+		"releases": releases,
+		"ever_employed": ever_employed,
+		"best_rating": best_rating,
+		"total_revenue": total_revenue,
+		"top_franchise_name": top_franchise_name,
+		"top_franchise_parts": top_franchise_parts,
+	}
+
+
+func _make_finale_stats_grid(bio: Dictionary) -> Control:
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", Spacing.SPACE_4)
+	grid.add_theme_constant_override("v_separation", Spacing.SPACE_1)
+	var rows: Array = [
+		["Лет работы:", str(int(bio.get("years_active", 0)))],
+		["Релизов:", str(int(bio.get("releases", 0)))],
+		["Сотрудников через:", str(int(bio.get("ever_employed", 0)))],
+		["Лучшая оценка:", str(int(bio.get("best_rating", 0)))],
+		["Всего заработано:", "$ %s" % _format_money(float(bio.get("total_revenue", 0.0)))],
+	]
+	var fr_name: String = String(bio.get("top_franchise_name", ""))
+	if not fr_name.is_empty():
+		rows.append(["Главная франшиза:", "«%s» (%d част.)" % [fr_name, int(bio.get("top_franchise_parts", 0))]])
+	else:
+		rows.append(["Главная франшиза:", "—"])
+	for r in rows:
+		var key_lbl := Label.new()
+		key_lbl.text = String(r[0])
+		key_lbl.theme_type_variation = "body"
+		key_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		grid.add_child(key_lbl)
+		var val_lbl := Label.new()
+		val_lbl.text = String(r[1])
+		val_lbl.theme_type_variation = "body"
+		grid.add_child(val_lbl)
+	# Обёртка через HBox для центрирования.
+	var wrap := HBoxContainer.new()
+	wrap.alignment = BoxContainer.ALIGNMENT_CENTER
+	wrap.add_child(grid)
+	return wrap
+
+
+# Достижение-row для финального level 0 — ✓ Зал славы / · Знамение эпохи —
+# не достигнуто. Использует короткие имена из _endgame_goal_short_label.
+func _make_finale_achievement_row(goal_id: String, branch: String) -> Control:
+	var completed: bool = bool(GameState.endgame_goals.get(goal_id, false))
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", Spacing.SPACE_3)
+	# Marker — ✓ или ·.
+	var marker := Label.new()
+	marker.text = "✓" if completed else "·"
+	marker.theme_type_variation = "h3"
+	if completed:
+		marker.add_theme_color_override(
+			"font_color",
+			Colors.FIN_NEG_ACCENT if branch == "negative" else Colors.FIN_ACCENT,
+		)
+	else:
+		marker.add_theme_color_override(
+			"font_color",
+			Colors.FIN_NEG_INK_2 if branch == "negative" else Colors.FIN_INK_2,
+		)
+	row.add_child(marker)
+	var lbl := Label.new()
+	var label_text: String = _endgame_goal_short_label(goal_id)
+	if not completed:
+		label_text = "%s — не достигнуто" % label_text.split(" — ")[0]
+	lbl.text = label_text
+	lbl.theme_type_variation = "body"
+	if completed:
+		lbl.add_theme_color_override(
+			"font_color",
+			Colors.FIN_NEG_ACCENT if branch == "negative" else Colors.FIN_ACCENT,
+		)
+	else:
+		lbl.add_theme_color_override(
+			"font_color",
+			Colors.FIN_NEG_INK_2 if branch == "negative" else Colors.FIN_INK_2,
+		)
+	row.add_child(lbl)
+	return row
+
+
+# Level 1-2 — простой театральный layout. Title + prompt + vertical-stacked options.
+func _render_finale_simple_layout(level: Dictionary) -> void:
+	var title := Label.new()
+	title.text = String(level.get("title", "?"))
+	title.theme_type_variation = "h2"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_finale_panel.add_child(title)
+	# Spacer.
+	var spacer1 := Control.new()
+	spacer1.custom_minimum_size = Vector2(0, Spacing.SPACE_3)
+	_finale_panel.add_child(spacer1)
+	var prompt := Label.new()
+	prompt.text = String(level.get("prompt", ""))
+	prompt.theme_type_variation = "body"
+	prompt.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	prompt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_finale_panel.add_child(prompt)
+	# Spacer перед опциями.
+	var spacer2 := Control.new()
+	spacer2.custom_minimum_size = Vector2(0, Spacing.SPACE_5)
+	_finale_panel.add_child(spacer2)
+	# Options — vertical stack.
+	var options_box := VBoxContainer.new()
+	options_box.alignment = BoxContainer.ALIGNMENT_CENTER
+	options_box.add_theme_constant_override("separation", Spacing.SPACE_3)
+	_finale_panel.add_child(options_box)
+	_finale_options_list = options_box
+	for opt in level.get("options", []):
+		var btn_row := HBoxContainer.new()
+		btn_row.alignment = BoxContainer.ALIGNMENT_CENTER
+		btn_row.add_child(_make_finale_option_button(opt))
+		options_box.add_child(btn_row)
+
+
+# Level 3 — развязка. Title + prompt + outro stats + одна кнопка.
+func _render_finale_level_3_outro(level: Dictionary) -> void:
+	var title := Label.new()
+	title.text = String(level.get("title", "?"))
+	title.theme_type_variation = "h2"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_finale_panel.add_child(title)
+	var spacer1 := Control.new()
+	spacer1.custom_minimum_size = Vector2(0, Spacing.SPACE_3)
+	_finale_panel.add_child(spacer1)
+	var prompt := Label.new()
+	prompt.text = String(level.get("prompt", ""))
+	prompt.theme_type_variation = "body"
+	prompt.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	prompt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_finale_panel.add_child(prompt)
+	_finale_panel.add_child(_make_finale_divider())
+	# Outro stats — 1-2 финальные строки.
+	var bio: Dictionary = _collect_studio_biography()
+	var outro_lbl := Label.new()
+	outro_lbl.text = "Закончена партия за %d лет." % int(bio.get("years_active", 0))
+	outro_lbl.theme_type_variation = "body"
+	outro_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_finale_panel.add_child(outro_lbl)
+	var outro2 := Label.new()
+	outro2.text = "%d релизов, $ %s дохода." % [
+		int(bio.get("releases", 0)),
+		_format_money(float(bio.get("total_revenue", 0.0))),
+	]
+	outro2.theme_type_variation = "body"
+	outro2.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_finale_panel.add_child(outro2)
+	# Spacer.
+	var spacer2 := Control.new()
+	spacer2.custom_minimum_size = Vector2(0, Spacing.SPACE_5)
+	_finale_panel.add_child(spacer2)
+	# Опция «Закрыть игру» — vertical.
+	var options_box := VBoxContainer.new()
+	options_box.alignment = BoxContainer.ALIGNMENT_CENTER
+	options_box.add_theme_constant_override("separation", Spacing.SPACE_3)
+	_finale_panel.add_child(options_box)
+	_finale_options_list = options_box
+	for opt in level.get("options", []):
+		var btn_row := HBoxContainer.new()
+		btn_row.alignment = BoxContainer.ALIGNMENT_CENTER
+		btn_row.add_child(_make_finale_option_button(opt))
+		options_box.add_child(btn_row)
 
 
 # P6 Задача 1: ack-карточка вместо кнопки + пауза 1.6с до следующей сцены.
@@ -565,8 +934,17 @@ func _prologue_scene_title(scene_id: String) -> String:
 
 
 func _on_finale_choice_pressed(option_key: String) -> void:
+	# Запоминаем уровень ДО choose — он инкрементнётся.
+	var level_before: int = GameState.finale_level
 	if FinaleManager.choose(option_key):
 		_refresh_modes()
+		# P8 рекомендация Артдира: на level 3 «Закрыть игру» — реальный exit.
+		# Headless-compat: тесты дёргают FinaleManager.choose напрямую, минуя UI.
+		# Здесь — только UI-обработка.
+		if level_before == FinaleManager.FINALE_LEVELS - 1 and option_key == "close":
+			# Небольшая пауза чтобы _finale_completed signal обработался.
+			get_tree().create_timer(0.4).timeout.connect(func():
+				get_tree().quit())
 
 
 # P6 Задача 3: fade-out + swap + fade-in между сценами.
@@ -979,17 +1357,7 @@ func _build_layout() -> void:
 	_endgame_panel_card = _card_of(_endgame_panel)
 	_endgame_panel_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_right_column_vbox.add_child(_endgame_panel_card)
-	_endgame_status_label = Label.new()
-	_endgame_status_label.text = ""
-	_endgame_panel.add_child(_endgame_status_label)
-	_endgame_goals_label = Label.new()
-	_endgame_goals_label.text = ""
-	_endgame_goals_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_endgame_panel.add_child(_endgame_goals_label)
-	_finale_request_button = Button.new()
-	_finale_request_button.text = "Закончить партию (войти в финал)"
-	_finale_request_button.pressed.connect(_on_finale_request_pressed)
-	_endgame_panel.add_child(_finale_request_button)
+	_build_endgame_panel_contents(_endgame_panel)
 	_endgame_panel_card.visible = false  # видна только в эндгейме
 
 	_events_panel = _make_panel("СОБЫТИЯ")
@@ -2279,9 +2647,19 @@ func _on_life_event_pending(event: Dictionary) -> void:
 
 func _show_event_modal(event: Dictionary) -> void:
 	# Не дублируем модал — только один активный одновременно.
+	# P8: эндгейм-вход и pre-финал — отдельные специализированные модалы.
+	# campaign_complete → EndgameAnnouncementModal («звон эпохи», ~5с).
+	# meta_finale_started → FinaleCurtainModal (театральный занавес).
 	for child in get_children():
-		if child is EventModal:
+		if child is EventModal or child is EndgameAnnouncementModal or child is FinaleCurtainModal:
 			return
+	var event_type: String = String(event.get("type", ""))
+	if event_type == "campaign_complete":
+		_show_endgame_announcement(event)
+		return
+	if event_type == "meta_finale_started":
+		_show_finale_curtain(event)
+		return
 	var modal := EventModal.new()
 	add_child(modal)
 	modal.populate(event)
@@ -2292,8 +2670,58 @@ func _show_event_modal(event: Dictionary) -> void:
 	modal.appear()
 
 
+# P8 Задача 1 — «звон эпохи». EndgameAnnouncementModal сам управляет
+# modal-pause через TimeManager.push/pop. На choice_selected — resolve через
+# EventsManager (тот же pipeline что у обычного event_modal); endgame_started
+# signal придёт из EndgameManager.apply_campaign_complete.
+func _show_endgame_announcement(event: Dictionary) -> void:
+	var modal := EndgameAnnouncementModal.new()
+	add_child(modal)
+	# Берём короткие имена целей из таблицы UI (P7 в EndgameManager хранит длинный
+	# нарратив через _complete_goal summary — не подходит для preview-list).
+	var goal_labels: Array = []
+	for goal_id in EndgameManager.GOAL_IDS:
+		goal_labels.append(_endgame_goal_short_label(goal_id))
+	modal.populate(event, goal_labels)
+	modal.choice_selected.connect(_on_modal_choice_selected)
+	modal.dismissed.connect(_on_endgame_announcement_dismissed)
+	modal.appear()
+
+
+# P8 Задача 2 — «занавес перед финалом». FinaleCurtainModal — промежуточный
+# момент перед entry в финал. Card в paper-2 (ещё в основной игре), bg-tween
+# на финал-палитру случится в _show_finale_mode после resolve.
+func _show_finale_curtain(event: Dictionary) -> void:
+	var modal := FinaleCurtainModal.new()
+	add_child(modal)
+	modal.populate(event)
+	modal.choice_selected.connect(_on_modal_choice_selected)
+	modal.dismissed.connect(_on_finale_curtain_dismissed)
+	modal.appear()
+
+
 func _on_event_modal_dismissed() -> void:
 	TimeManager.pop_modal_pause()
+
+
+# Onboarding-toast после dismiss EndgameAnnouncementModal. Single-shot.
+# Через 1с после dismiss — first toast, через 4с — second (опционально).
+func _on_endgame_announcement_dismissed() -> void:
+	if _onboarding_endgame_shown:
+		return
+	_onboarding_endgame_shown = true
+	get_tree().create_timer(1.0).timeout.connect(func():
+		_show_toast("Эндгейм — финал кампании. Цели сами выполнятся со временем; следи за прогрессом справа.", "info"))
+	get_tree().create_timer(4.0).timeout.connect(func():
+		_show_toast("Можно завершить партию досрочно через кнопку внизу карточки эндгейма.", "info"))
+
+
+# После curtain — модал dismissed, EventsManager.resolve дёрнут choice_selected
+# (uses _on_modal_choice_selected), FinaleManager.apply_choice выставит state и
+# эмитнет finale_triggered → _on_finale_triggered → _show_finale_mode.
+# Здесь чисто placeholder — pause/pop уже выполняет сам модал.
+func _on_finale_curtain_dismissed() -> void:
+	pass
 
 
 func _on_modal_choice_selected(event_id: int, choice_key: String) -> void:
@@ -3103,18 +3531,454 @@ func _format_money(amount: float) -> String:
 	return sign_prefix + out
 
 
+# P8 Задача 1 — переделанная endgame-card.
+# Структура контейнера (paper-визуализация):
+#   ┌ ЭНДГЕЙМ ───────────────────────────┐  ← caps title (в _make_panel)
+#   │  Давление: [▓▓··] 2/4              │  ← 4-сегментная пилюля + подпись
+#   │  Престиж:  ⓟ 12                   │
+#   │  Жадность: ⓖ 47/50 (порог ...)    │  ← visible если greed >= 25
+#   │  ──────────────────────────────    │
+#   │  ВЕРШИНЫ ЭНДГЕЙМА:                 │
+#   │  ✓ Зал славы — 5 игр выше 90       │
+#   │    Пять релизов от студии. ...     │
+#   │  □ Серия как имя — франшиза ...    │
+#   │    Сейчас: 3/5 частей, вес 65/80   │
+#   │  ... (всего 5 goal-rows)           │
+#   │  ────────────                      │
+#   │  [ Закончить партию ]              │
+#   └────────────────────────────────────┘
+# Тексты целей берутся из GOAL_LABELS_HEADER ниже (русские, не латинские IDs).
+# Прогресс-строки — _endgame_goal_progress() по каждому ID, читает GameState.
+func _build_endgame_panel_contents(panel: VBoxContainer) -> void:
+	# Pressure row — Label «Давление:» + сегментированная пилюля + «N/4».
+	var pressure_row := HBoxContainer.new()
+	pressure_row.add_theme_constant_override("separation", Spacing.SPACE_2)
+	pressure_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	panel.add_child(pressure_row)
+	var pressure_caption := Label.new()
+	pressure_caption.text = "Давление:"
+	pressure_caption.theme_type_variation = "small"
+	pressure_caption.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	pressure_row.add_child(pressure_caption)
+	var pressure_pill_wrap := PanelContainer.new()
+	pressure_pill_wrap.theme_type_variation = "ChipHUD"
+	var pill_box := HBoxContainer.new()
+	pill_box.add_theme_constant_override("separation", 2)
+	pressure_pill_wrap.add_child(pill_box)
+	_endgame_pressure_pill_segments.clear()
+	for i in 4:
+		var seg := ColorRect.new()
+		seg.color = Colors.PAPER_3
+		seg.custom_minimum_size = Vector2(20, 12)
+		pill_box.add_child(seg)
+		_endgame_pressure_pill_segments.append(seg)
+	pressure_row.add_child(pressure_pill_wrap)
+	_endgame_pressure_value_label = Label.new()
+	_endgame_pressure_value_label.text = "0 / 4"
+	_endgame_pressure_value_label.theme_type_variation = "body"
+	_endgame_pressure_value_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	pressure_row.add_child(_endgame_pressure_value_label)
+	# Prestige row — paper-копилка с иконкой + число.
+	_endgame_prestige_row = HBoxContainer.new()
+	_endgame_prestige_row.add_theme_constant_override("separation", Spacing.SPACE_2)
+	panel.add_child(_endgame_prestige_row)
+	var prestige_caption := Label.new()
+	prestige_caption.text = "Престиж:"
+	prestige_caption.theme_type_variation = "small"
+	prestige_caption.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_endgame_prestige_row.add_child(prestige_caption)
+	_endgame_prestige_icon = ColorRect.new()
+	_endgame_prestige_icon.color = Colors.MUSTARD
+	_endgame_prestige_icon.custom_minimum_size = Vector2(14, 14)
+	_endgame_prestige_icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_endgame_prestige_row.add_child(_endgame_prestige_icon)
+	_endgame_prestige_label = Label.new()
+	_endgame_prestige_label.text = "0"
+	_endgame_prestige_label.theme_type_variation = "h3"
+	_endgame_prestige_label.add_theme_color_override("font_color", Colors.MUSTARD_2)
+	_endgame_prestige_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_endgame_prestige_row.add_child(_endgame_prestige_label)
+	# Greed row — скрытый по умолчанию.
+	_endgame_greed_row = HBoxContainer.new()
+	_endgame_greed_row.add_theme_constant_override("separation", Spacing.SPACE_2)
+	_endgame_greed_row.visible = false
+	panel.add_child(_endgame_greed_row)
+	var greed_caption := Label.new()
+	greed_caption.text = "Жадность:"
+	greed_caption.theme_type_variation = "small"
+	greed_caption.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_endgame_greed_row.add_child(greed_caption)
+	_endgame_greed_icon = ColorRect.new()
+	_endgame_greed_icon.color = Colors.PRO_ACCENT
+	_endgame_greed_icon.custom_minimum_size = Vector2(12, 12)
+	_endgame_greed_icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_endgame_greed_row.add_child(_endgame_greed_icon)
+	_endgame_greed_label = Label.new()
+	_endgame_greed_label.text = ""
+	_endgame_greed_label.theme_type_variation = "body"
+	_endgame_greed_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_endgame_greed_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_endgame_greed_label.tooltip_text = "При жадности 50+ финал партии пройдёт по тёмной ветке."
+	_endgame_greed_row.add_child(_endgame_greed_label)
+	# Divider.
+	panel.add_child(_make_endgame_divider())
+	# Goals subtitle.
+	var goals_subtitle := Label.new()
+	goals_subtitle.text = "ВЕРШИНЫ ЭНДГЕЙМА:"
+	goals_subtitle.theme_type_variation = "caps"
+	panel.add_child(goals_subtitle)
+	# 5 goal rows — по EndgameManager.GOAL_IDS.
+	_endgame_goal_rows.clear()
+	for goal_id in EndgameManager.GOAL_IDS:
+		var row_data: Dictionary = _make_endgame_goal_row(goal_id)
+		panel.add_child(row_data["row"])
+		_endgame_goal_rows.append(row_data)
+	# Divider.
+	panel.add_child(_make_endgame_divider())
+	# Кнопка «Закончить партию».
+	_finale_request_button = Button.new()
+	_finale_request_button.text = "Закончить партию (войти в финал)"
+	_finale_request_button.pressed.connect(_on_finale_request_pressed)
+	panel.add_child(_finale_request_button)
+
+
+# Divider 1px INK_SOFT с padding — для endgame-card.
+func _make_endgame_divider() -> Control:
+	var wrap := Control.new()
+	wrap.custom_minimum_size = Vector2(0, Spacing.SPACE_2)
+	var line := ColorRect.new()
+	line.color = Colors.INK_SOFT
+	line.custom_minimum_size = Vector2(0, 1)
+	line.set_anchors_preset(Control.PRESET_HCENTER_WIDE)
+	line.offset_top = float(Spacing.SPACE_1)
+	line.offset_bottom = line.offset_top + 1.0
+	wrap.add_child(line)
+	return wrap
+
+
+# Goal row для endgame-card. Возвращает {row, checkbox, header, sub} — храним
+# refs, чтобы обновлять прогресс и анимировать «✓» при complete.
+# Header — короткое имя (P7 в EndgameManager.summary это длинная нарратив-строка,
+# здесь используем короткое имя через GOAL_LABELS_HEADER ниже).
+func _make_endgame_goal_row(goal_id: String) -> Dictionary:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", Spacing.SPACE_2)
+	# Checkbox 14×14 — нарисуем через 4 ColorRect-полоски (border).
+	var checkbox := Control.new()
+	checkbox.custom_minimum_size = Vector2(14, 14)
+	checkbox.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	checkbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	for edge in ["top", "bottom", "left", "right"]:
+		var bar := ColorRect.new()
+		bar.color = Colors.INK_SOFT  # empty state — soft border
+		bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		match edge:
+			"top":
+				bar.size = Vector2(14, 2); bar.position = Vector2.ZERO
+			"bottom":
+				bar.size = Vector2(14, 2); bar.position = Vector2(0, 12)
+			"left":
+				bar.size = Vector2(2, 14); bar.position = Vector2.ZERO
+			"right":
+				bar.size = Vector2(2, 14); bar.position = Vector2(12, 0)
+		checkbox.add_child(bar)
+	# Tick layer внутри checkbox — рисуем 2 линии диагональной галки.
+	var tick_layer := Control.new()
+	tick_layer.size = Vector2(14, 14)
+	tick_layer.position = Vector2.ZERO
+	tick_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tick_layer.visible = false
+	# Линия 1: (3,7) → (6,10)
+	var t1 := ColorRect.new()
+	t1.color = Colors.LIME_2
+	t1.size = Vector2(2, 5)
+	t1.position = Vector2(4, 6)
+	t1.rotation = deg_to_rad(-45.0)
+	t1.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tick_layer.add_child(t1)
+	# Линия 2: (6,10) → (11,4)
+	var t2 := ColorRect.new()
+	t2.color = Colors.LIME_2
+	t2.size = Vector2(2, 8)
+	t2.position = Vector2(9, 1)
+	t2.rotation = deg_to_rad(45.0)
+	t2.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tick_layer.add_child(t2)
+	checkbox.add_child(tick_layer)
+	row.add_child(checkbox)
+	# Text VBox: header + sub.
+	var text_col := VBoxContainer.new()
+	text_col.add_theme_constant_override("separation", 2)
+	text_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(text_col)
+	var header_lbl := Label.new()
+	header_lbl.text = _endgame_goal_short_label(goal_id)
+	header_lbl.theme_type_variation = "body"
+	header_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	text_col.add_child(header_lbl)
+	var sub_lbl := Label.new()
+	sub_lbl.text = ""
+	sub_lbl.theme_type_variation = "small"
+	sub_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	text_col.add_child(sub_lbl)
+	return {
+		"goal_id": goal_id,
+		"row": row,
+		"checkbox": checkbox,
+		"tick_layer": tick_layer,
+		"header": header_lbl,
+		"sub": sub_lbl,
+	}
+
+
+# Короткое имя цели для header'а row'а (НЕ debug ID).
+# P7 в EndgameManager._complete_goal даёт длинный нарратив через summary —
+# не подходит как header. Это таблица коротких имён, согласованная с спекой
+# Артдира P8 §«5 paper-чек-боксов с прогрессом».
+func _endgame_goal_short_label(goal_id: String) -> String:
+	match goal_id:
+		"hall_of_fame":     return "Зал славы — 5 игр выше 90"
+		"franchise_grand":  return "Серия как имя — франшиза из 5 частей"
+		"tycoon":           return "Магнат — 5 миллионов в кассе"
+		"cult":             return "Культ — 2000 фанатов"
+		"epochal_remaster": return "Знамение эпохи — ремастер ≥ 90"
+	return goal_id
+
+
+# Прогресс-строка для каждой цели. После complete показывает финальную фразу
+# (P7-наполнение из EndgameManager._complete_goal через event_log summary, если
+# доступно; иначе короткий fallback).
+func _endgame_goal_progress(goal_id: String, completed: bool) -> String:
+	if completed:
+		return _endgame_goal_completed_text(goal_id)
+	match goal_id:
+		"hall_of_fame":
+			var n_hits: int = _count_releases_rating_ge(EndgameManager.GOAL_HALL_OF_FAME_RATING)
+			return "Сейчас: %d/%d игр выше %d" % [n_hits, EndgameManager.GOAL_HALL_OF_FAME_COUNT, EndgameManager.GOAL_HALL_OF_FAME_RATING]
+		"franchise_grand":
+			var best: Dictionary = _best_franchise_progress()
+			if best.is_empty():
+				return "У вас пока нет франшиз."
+			return "Сейчас: %d/%d частей, вес %d / %d" % [
+				int(best.get("parts", 0)),
+				EndgameManager.GOAL_FRANCHISE_PARTS,
+				int(best.get("weight", 0)),
+				int(EndgameManager.GOAL_FRANCHISE_WEIGHT),
+			]
+		"tycoon":
+			var money_pct: int = int(clampf(GameState.money / EndgameManager.GOAL_TYCOON_MONEY * 100.0, 0.0, 100.0))
+			return "Сейчас: $ %s / $ %s  (%d%%)" % [
+				_format_money(GameState.money),
+				_format_money(EndgameManager.GOAL_TYCOON_MONEY),
+				money_pct,
+			]
+		"cult":
+			var fan_pct: int = int(clampf(GameState.fanbase / EndgameManager.GOAL_CULT_FANBASE * 100.0, 0.0, 100.0))
+			return "Сейчас: %d / %d  (%d%%)" % [
+				int(GameState.fanbase),
+				int(EndgameManager.GOAL_CULT_FANBASE),
+				fan_pct,
+			]
+		"epochal_remaster":
+			var best_rating: int = _best_remaster_rating()
+			if best_rating < 0:
+				return "Пока ни один ремастер не выпущен."
+			return "Лучший ремастер: %d / %d" % [best_rating, EndgameManager.GOAL_REMASTER_RATING]
+	return ""
+
+
+# Короткий «после complete» текст для sub-строки. Не дублирует header.
+# Зеркалит тон P7 (EndgameManager._complete_goal summary), но короче.
+func _endgame_goal_completed_text(goal_id: String) -> String:
+	match goal_id:
+		"hall_of_fame":     return "Пять релизов от студии. Каждая выше девяноста."
+		"franchise_grand":  return "Серия как имя. Пять игр одного мира."
+		"tycoon":           return "Пять миллионов в кассе. Деньги работают сами."
+		"cult":             return "Две тысячи фанатов. Они правы."
+		"epochal_remaster": return "Старая игра вернулась — и оказалась лучше новых."
+	return ""
+
+
+# Helpers для прогресс-строк (не трогают managers).
+func _count_releases_rating_ge(threshold: int) -> int:
+	var n: int = 0
+	for rg in GameState.released_games:
+		if rg.rating >= threshold:
+			n += 1
+	return n
+
+
+func _best_franchise_progress() -> Dictionary:
+	# Возвращает {parts: int, weight: int} для франшизы с максимальным parts+weight.
+	# Если франшиз нет — {}.
+	var best_parts: int = 0
+	var best_weight: float = 0.0
+	var found: bool = false
+	for id in GameState.franchises.keys():
+		var record: Dictionary = GameState.franchises[id]
+		var parts: int = int(record.get("release_count", 0))
+		var weight: float = FranchiseManager.compute_weight(String(id))
+		# Приоритет — максимум parts, при равных частях — максимум weight.
+		if parts > best_parts or (parts == best_parts and weight > best_weight):
+			best_parts = parts
+			best_weight = weight
+			found = true
+	if not found:
+		return {}
+	return {"parts": best_parts, "weight": int(best_weight)}
+
+
+# Поиск лучшего ремастера. Возвращает rating или -1 если ремастеров нет.
+# Зеркалит логику EndgameManager._has_epochal_remaster, но возвращает значение.
+func _best_remaster_rating() -> int:
+	var best: int = -1
+	for entry in GameState.event_log:
+		if String(entry.get("type", "")) != "retro_release":
+			continue
+		if String(entry.get("kind", "")) != "remaster":
+			continue
+		var idx: int = int(entry.get("released_index", -1))
+		if idx < 0 or idx >= GameState.released_games.size():
+			continue
+		var r: int = GameState.released_games[idx].rating
+		if r > best:
+			best = r
+	return best
+
+
 func _refresh_endgame_panel() -> void:
 	if _endgame_panel == null:
 		return
 	_endgame_panel_card.visible = GameState.endgame_active
 	if not GameState.endgame_active:
 		return
-	_endgame_status_label.text = "Prestige: %d | Давление: %d/4" % [GameState.prestige_points, GameState.endgame_pressure]
-	var parts: Array[String] = []
-	for id in EndgameManager.GOAL_IDS:
-		var done: bool = bool(GameState.endgame_goals.get(id, false))
-		parts.append("%s %s" % [("✓" if done else "·"), id])
-	_endgame_goals_label.text = "Цели: " + " | ".join(parts)
+	# Pressure pill — 4 сегмента по endgame_pressure.
+	_refresh_pressure_pill(GameState.endgame_pressure)
+	# Prestige.
+	if _endgame_prestige_label != null:
+		_endgame_prestige_label.text = str(GameState.prestige_points)
+	# Greed row — visible если greed >= 25.
+	_refresh_endgame_greed_row()
+	# Goals — обновление header цвета + tick visible + sub-строка прогресса.
+	for row_data in _endgame_goal_rows:
+		_refresh_endgame_goal_row(row_data)
+
+
+func _refresh_pressure_pill(pressure: int) -> void:
+	var p: int = clampi(pressure, 0, 4)
+	# Цвета сегментов 1-4 — по спеке Артдира P8: lime → mustard → magenta → magenta_2.
+	var seg_colors: Array[Color] = [
+		Colors.LIME_2,
+		Colors.MUSTARD,
+		Colors.MAGENTA,
+		Colors.MAGENTA_2,
+	]
+	for i in _endgame_pressure_pill_segments.size():
+		var seg: ColorRect = _endgame_pressure_pill_segments[i]
+		if i < p:
+			seg.color = seg_colors[i]
+		else:
+			seg.color = Colors.PAPER_3
+	if _endgame_pressure_value_label != null:
+		_endgame_pressure_value_label.text = "%d / 4" % p
+	# Анимация смены — если pressure вырос, pulse последнего закрашенного сегмента.
+	if _endgame_last_drawn_pressure >= 0 and p > _endgame_last_drawn_pressure:
+		var new_seg_idx: int = p - 1
+		if new_seg_idx >= 0 and new_seg_idx < _endgame_pressure_pill_segments.size():
+			var seg: ColorRect = _endgame_pressure_pill_segments[new_seg_idx]
+			seg.modulate.a = 0.0
+			seg.scale = Vector2(0.7, 0.7)
+			seg.pivot_offset = seg.size / 2.0
+			var tw := create_tween().set_parallel(true).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+			tw.tween_property(seg, "modulate:a", 1.0, Spacing.MOTION_BASE)
+			tw.tween_property(seg, "scale", Vector2.ONE, Spacing.MOTION_BASE)
+	_endgame_last_drawn_pressure = p
+
+
+# Greed row — заменяет дебаг-вывод из старого _endgame_status_label.
+# Visible только в эндгейме и при greed >= 25. Цвет — PRO_ACCENT (25-49) или
+# MAGENTA_2 (≥50). Tooltip — «При жадности 50+ финал будет иным».
+func _refresh_endgame_greed_row() -> void:
+	if _endgame_greed_row == null or _endgame_greed_label == null or _endgame_greed_icon == null:
+		return
+	var greed: int = GameState.greed_score
+	if greed < 25:
+		_endgame_greed_row.visible = false
+		return
+	_endgame_greed_row.visible = true
+	var threshold: int = MoralityTracker.TOTAL_NEGATIVE_THRESHOLD
+	var hint: String = ""
+	if greed >= threshold:
+		_endgame_greed_icon.color = Colors.MAGENTA_2
+		hint = "  (порог пройден — финал темнеет)"
+	else:
+		_endgame_greed_icon.color = Colors.PRO_ACCENT
+		hint = "  (порог negative финала — близко)"
+	_endgame_greed_label.text = "%d / %d%s" % [greed, threshold, hint]
+	_endgame_greed_label.add_theme_color_override(
+		"font_color",
+		Colors.MAGENTA_2 if greed >= threshold else Colors.PRO_ACCENT_2,
+	)
+
+
+func _refresh_endgame_goal_row(row_data: Dictionary) -> void:
+	var goal_id: String = String(row_data.get("goal_id", ""))
+	var completed: bool = bool(GameState.endgame_goals.get(goal_id, false))
+	var header_lbl: Label = row_data.get("header")
+	var sub_lbl: Label = row_data.get("sub")
+	var tick_layer: Control = row_data.get("tick_layer")
+	if header_lbl != null:
+		header_lbl.add_theme_color_override(
+			"font_color",
+			Colors.LIME_2 if completed else Colors.INK,
+		)
+	if sub_lbl != null:
+		sub_lbl.text = _endgame_goal_progress(goal_id, completed)
+		sub_lbl.add_theme_color_override(
+			"font_color",
+			Colors.INK_SOFT if not completed else Colors.LIME_2,
+		)
+	if tick_layer != null:
+		tick_layer.visible = completed
+	# Update checkbox border color: INK (completed) vs INK_SOFT (empty).
+	var checkbox: Control = row_data.get("checkbox")
+	if checkbox != null:
+		var border_color: Color = Colors.INK if completed else Colors.INK_SOFT
+		for child in checkbox.get_children():
+			if child is ColorRect:
+				(child as ColorRect).color = border_color
+
+
+# Pulse конкретной goal-row после endgame_goal_completed. Tick fade-in +
+# scale-pulse на checkbox.
+func _pulse_endgame_goal_row(goal_id: String) -> void:
+	for row_data in _endgame_goal_rows:
+		if String(row_data.get("goal_id", "")) != goal_id:
+			continue
+		var checkbox: Control = row_data.get("checkbox")
+		var tick_layer: Control = row_data.get("tick_layer")
+		if tick_layer != null and is_instance_valid(tick_layer):
+			tick_layer.modulate.a = 0.0
+			var tw_tick := create_tween()
+			tw_tick.tween_property(tick_layer, "modulate:a", 1.0, Spacing.MOTION_BASE)
+		if checkbox != null and is_instance_valid(checkbox):
+			checkbox.pivot_offset = checkbox.size / 2.0
+			checkbox.scale = Vector2.ONE
+			var tw_scale := create_tween().set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+			tw_scale.tween_property(checkbox, "scale", Vector2(1.18, 1.18), Spacing.MOTION_BASE * 0.5)
+			tw_scale.tween_property(checkbox, "scale", Vector2.ONE, Spacing.MOTION_BASE * 0.5)
+		break
+
+
+# Pulse prestige number — scale 1.0→1.12→1.0. Зовётся из _on_endgame_goal_completed
+# (тогда у prestige +15) или _on_prestige_award (если был бы — пока зовём общий).
+func _pulse_endgame_prestige() -> void:
+	if _endgame_prestige_label == null or not is_instance_valid(_endgame_prestige_label):
+		return
+	_endgame_prestige_label.pivot_offset = _endgame_prestige_label.size / 2.0
+	var tw := create_tween().set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(_endgame_prestige_label, "scale", Vector2(1.12, 1.12), Spacing.MOTION_BASE * 0.5)
+	tw.tween_property(_endgame_prestige_label, "scale", Vector2.ONE, Spacing.MOTION_BASE * 0.5)
 
 
 func _on_endgame_started(initial_pressure: int) -> void:
@@ -3122,15 +3986,21 @@ func _on_endgame_started(initial_pressure: int) -> void:
 	_log("Начальное давление: %d/4. Студия вступает в пост-кампанийный режим повышенных ставок." % initial_pressure)
 	_refresh_endgame_panel()
 	_update_status()
-	# P2: крупный warning toast.
-	_show_toast("ЭНДГЕЙМ · давление %d/4" % initial_pressure, "warning")
+	# Endgame-card fade-in + flash — она только что появилась.
+	if _endgame_panel_card != null:
+		_endgame_panel_card.modulate.a = 0.0
+		var tw_in := create_tween().set_parallel(true).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		tw_in.tween_property(_endgame_panel_card, "modulate:a", 1.0, Spacing.MOTION_SLOW)
+	_flash_card(_endgame_panel_card, true)
+	# Warning-toast уже не нужен — EndgameAnnouncementModal сделал «момент эпохи».
 
 
 func _on_endgame_goal_completed(goal_id: String, summary: String) -> void:
 	_log("ЦЕЛЬ ЭНДГЕЙМА: %s — %s" % [goal_id, summary])
 	_refresh_endgame_panel()
+	_pulse_endgame_goal_row(goal_id)
+	_pulse_endgame_prestige()
 	# P3-долг (Артдир ревью P2): success toast «Престиж +1 · уровень 2/5».
-	# Уровень = число завершённых целей из 5 (GOAL_IDS), считаем после _refresh.
 	var completed: int = 0
 	for id in EndgameManager.GOAL_IDS:
 		if bool(GameState.endgame_goals.get(id, false)):

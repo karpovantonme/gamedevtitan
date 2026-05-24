@@ -55,6 +55,25 @@ const PRO_INK_2     := Color("#8E7C66")
 const PRO_ACCENT    := Color("#C97A3E")
 const PRO_ACCENT_2  := Color("#9C5320")
 
+# --- Finale palette — «сумерки эпохи», фиолетово-серый ----------------------
+# Default (партия по совестливому пути): лавандово-белый ink, фиолетовый акцент.
+# Пролог = «гараж 1982», финал = «студия 30 лет спустя», холоднее и серее.
+# Использовать ТОЛЬКО через UIThemeBuilder.build_finale(branch) — не inline.
+const FIN_BG        := Color("#1F1D2B")  # тёмно-фиолетово-серый (сумерки) — bg-rect
+const FIN_BG_2      := Color("#36344A")  # paper card в финале
+const FIN_BG_3      := Color("#56546E")  # heavy borders
+const FIN_INK       := Color("#D6D2E4")  # лавандово-белый текст
+const FIN_INK_2     := Color("#9C9AB0")  # soft текст
+const FIN_ACCENT    := Color("#A37BC2")  # фиолетовый акцент (default ветка)
+
+# Negative ветка — холодный синий-серый сдвиг, ещё темнее. P8 §«Задача 3».
+const FIN_NEG_BG    := Color("#1A1C26")  # ещё темнее, синий уклон
+const FIN_NEG_BG_2  := Color("#2E3140")
+const FIN_NEG_BG_3  := Color("#4E5266")
+const FIN_NEG_INK   := Color("#B8C2D0")  # холоднее кремового
+const FIN_NEG_INK_2 := Color("#8E94A6")
+const FIN_NEG_ACCENT := Color("#5E7BA8") # стальной синий (вместо фиолетового)
+
 # --- Era tints — wash на era-transition + точка на era-bar ---
 # Расширяй по мере добавления эпох (сейчас 3, в дизайне до 15).
 const ERA_TINTS := {

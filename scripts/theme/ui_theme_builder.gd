@@ -13,6 +13,9 @@ extends RefCounted
 # заменить _load_font() ниже. Сейчас SystemFont fallback с Кириллицей.
 
 const PRO_MODE := "prologue"
+const FIN_MODE := "finale"
+const FIN_BRANCH_DEFAULT := "default"
+const FIN_BRANCH_NEGATIVE := "negative"
 
 
 static func build_main() -> Theme:
@@ -38,6 +41,27 @@ static func build_prologue() -> Theme:
 	_apply_slider_styleboxes(theme, true)
 	_apply_label_colors(theme, true)
 	_apply_optionbutton_styleboxes(theme, true)
+	return theme
+
+
+# P8 Задача 2 — финал-тема. Серединная между прологом и main:
+#   - серифный шрифт (как в прологе) — оба «театральные» акта.
+#   - палитра — FIN_* (default) или FIN_NEG_* (negative): фиолетово-серая /
+#     синяя-стальная — выбор по ветке `MoralityTracker.is_negative_branch()`.
+#   - card stylebox со sticker-shadow (как в main), но в финал-цветах.
+# Темы переключаются мгновенно в `_show_finale_mode`; bg-tween (`_bg_rect.color
+# → FIN_BG`) делает «занавес». См. phase-1-p8-artdir-endgame-finale.md §«Задача 2».
+static func build_finale(branch: String = FIN_BRANCH_DEFAULT) -> Theme:
+	var negative: bool = branch == FIN_BRANCH_NEGATIVE
+	var theme := Theme.new()
+	_apply_fonts(theme, true)  # серифный шрифт = тот же что в прологе
+	_apply_finale_type_variations(theme, negative)
+	_apply_finale_panel_styleboxes(theme, negative)
+	_apply_finale_button_styleboxes(theme, negative)
+	_apply_progress_styleboxes(theme, true)
+	_apply_slider_styleboxes(theme, true)
+	_apply_finale_label_colors(theme, negative)
+	_apply_finale_optionbutton_styleboxes(theme, negative)
 	return theme
 
 
@@ -458,3 +482,186 @@ static func _make_popup_hover_stylebox(prologue: bool) -> StyleBoxFlat:
 	sb.corner_radius_bottom_left = Spacing.R_SM
 	sb.corner_radius_bottom_right = Spacing.R_SM
 	return sb
+
+
+# === P8 Финал-тема — отдельные применятели по веткам (default/negative) =====
+# Тут не передаём `prologue` булкой — вместо этого `negative` определяет
+# смещение палитры. Шрифты используем общие с прологом (серифный IM Fell).
+
+static func _finale_palette(negative: bool) -> Dictionary:
+	# Источник цветов для финал-темы. Возвращает Dictionary, чтобы не плодить
+	# дублирующие if'ы в каждом _apply_*.
+	if negative:
+		return {
+			"bg":      Colors.FIN_NEG_BG,
+			"bg_2":    Colors.FIN_NEG_BG_2,
+			"bg_3":    Colors.FIN_NEG_BG_3,
+			"ink":     Colors.FIN_NEG_INK,
+			"ink_2":   Colors.FIN_NEG_INK_2,
+			"accent":  Colors.FIN_NEG_ACCENT,
+		}
+	return {
+		"bg":      Colors.FIN_BG,
+		"bg_2":    Colors.FIN_BG_2,
+		"bg_3":    Colors.FIN_BG_3,
+		"ink":     Colors.FIN_INK,
+		"ink_2":   Colors.FIN_INK_2,
+		"accent":  Colors.FIN_ACCENT,
+	}
+
+
+static func _apply_finale_type_variations(theme: Theme, negative: bool) -> void:
+	var pal: Dictionary = _finale_palette(negative)
+	var display_font: Font = _load_display_font(true)
+	var body_font: Font = _load_body_font(true)
+	var mono_font: Font = _load_mono_font()
+	var text_color: Color = pal["ink"]
+	var soft_color: Color = pal["ink_2"]
+	var faint_color: Color = pal["ink_2"]
+	_set_label_variation(theme, "display", display_font, Spacing.FS_DISPLAY, text_color)
+	_set_label_variation(theme, "h1", display_font, Spacing.FS_H1, text_color)
+	_set_label_variation(theme, "h2", display_font, Spacing.FS_H2, text_color)
+	_set_label_variation(theme, "h3", body_font, Spacing.FS_H3, text_color)
+	_set_label_variation(theme, "body", body_font, Spacing.FS_BODY, text_color)
+	_set_label_variation(theme, "small", body_font, Spacing.FS_SM, soft_color)
+	_set_label_variation(theme, "xs", body_font, Spacing.FS_XS, faint_color)
+	_set_label_variation(theme, "mono", mono_font, Spacing.FS_MONO, text_color)
+	_set_label_variation(theme, "caps", display_font, Spacing.FS_H2, text_color)
+	_set_label_variation(theme, "money", mono_font, Spacing.FS_H3, pal["accent"])
+
+
+static func _apply_finale_panel_styleboxes(theme: Theme, negative: bool) -> void:
+	# Card stylebox: bg_2 + bg_3 border, R_LG, sticker-shadow на bg.darkened.
+	theme.set_stylebox("panel", "PanelContainer", _make_finale_card_stylebox(negative, false))
+	theme.set_type_variation("CardLg", "PanelContainer")
+	theme.set_stylebox("panel", "CardLg", _make_finale_card_stylebox(negative, true))
+
+
+static func _make_finale_card_stylebox(negative: bool, large: bool) -> StyleBoxFlat:
+	var pal: Dictionary = _finale_palette(negative)
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = pal["bg_2"]
+	sb.border_color = pal["bg_3"]
+	var bw: int = Spacing.BORDER_W
+	sb.border_width_left = bw
+	sb.border_width_right = bw
+	sb.border_width_top = bw
+	sb.border_width_bottom = bw
+	var radius: int = Spacing.R_XL if large else Spacing.R_LG
+	sb.corner_radius_top_left = radius
+	sb.corner_radius_top_right = radius
+	sb.corner_radius_bottom_left = radius
+	sb.corner_radius_bottom_right = radius
+	# Sticker-shadow по спеке: offset 4×4, цвет = bg.darkened(0.5), без blur.
+	sb.shadow_color = pal["bg"].darkened(0.5)
+	sb.shadow_size = 0
+	sb.shadow_offset = Spacing.SHADOW_OFFSET_LG if large else Spacing.SHADOW_OFFSET
+	var pad: int = Spacing.SPACE_6 if large else Spacing.SPACE_5
+	sb.content_margin_left = pad
+	sb.content_margin_right = pad
+	sb.content_margin_top = pad
+	sb.content_margin_bottom = pad
+	return sb
+
+
+static func _apply_finale_button_styleboxes(theme: Theme, negative: bool) -> void:
+	theme.set_stylebox("normal", "Button", _make_finale_button_stylebox(negative, "normal"))
+	theme.set_stylebox("hover", "Button", _make_finale_button_stylebox(negative, "hover"))
+	theme.set_stylebox("pressed", "Button", _make_finale_button_stylebox(negative, "pressed"))
+	theme.set_stylebox("disabled", "Button", _make_finale_button_stylebox(negative, "disabled"))
+	theme.set_stylebox("focus", "Button", _make_finale_button_focus_stylebox(negative))
+	var pal: Dictionary = _finale_palette(negative)
+	theme.set_font("font", "Button", _load_body_font(true))
+	theme.set_font_size("font_size", "Button", Spacing.FS_BODY)
+	theme.set_color("font_color", "Button", pal["ink"])
+	theme.set_color("font_hover_color", "Button", pal["ink"])
+	theme.set_color("font_pressed_color", "Button", pal["ink"])
+	theme.set_color("font_disabled_color", "Button", pal["ink_2"])
+
+
+static func _make_finale_button_stylebox(negative: bool, state: String) -> StyleBoxFlat:
+	var pal: Dictionary = _finale_palette(negative)
+	var sb := StyleBoxFlat.new()
+	sb.border_width_left = Spacing.BORDER_W
+	sb.border_width_right = Spacing.BORDER_W
+	sb.border_width_top = Spacing.BORDER_W
+	sb.border_width_bottom = Spacing.BORDER_W
+	sb.corner_radius_top_left = Spacing.R_MD
+	sb.corner_radius_top_right = Spacing.R_MD
+	sb.corner_radius_bottom_left = Spacing.R_MD
+	sb.corner_radius_bottom_right = Spacing.R_MD
+	sb.shadow_size = 0
+	sb.shadow_color = pal["bg"]
+	sb.content_margin_left = Spacing.SPACE_4
+	sb.content_margin_right = Spacing.SPACE_4
+	sb.content_margin_top = 10
+	sb.content_margin_bottom = 10
+	match state:
+		"normal":
+			sb.bg_color = pal["bg_2"]
+			sb.border_color = pal["bg_3"]
+			sb.shadow_offset = Spacing.SHADOW_OFFSET
+		"hover":
+			sb.bg_color = pal["bg_3"]
+			sb.border_color = pal["accent"]
+			sb.shadow_offset = Vector2(3, 3)
+		"pressed":
+			sb.bg_color = pal["bg"]
+			sb.border_color = pal["accent"]
+			sb.shadow_offset = Vector2(0, 0)
+			sb.expand_margin_left = -2
+			sb.expand_margin_top = -2
+		"disabled":
+			sb.bg_color = pal["bg_3"]
+			sb.border_color = pal["bg_3"]
+			sb.shadow_offset = Vector2(0, 0)
+	return sb
+
+
+static func _make_finale_button_focus_stylebox(negative: bool) -> StyleBoxFlat:
+	var pal: Dictionary = _finale_palette(negative)
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0, 0, 0, 0)
+	sb.border_color = pal["accent"]
+	sb.border_width_left = 2
+	sb.border_width_right = 2
+	sb.border_width_top = 2
+	sb.border_width_bottom = 2
+	sb.corner_radius_top_left = Spacing.R_MD + 3
+	sb.corner_radius_top_right = Spacing.R_MD + 3
+	sb.corner_radius_bottom_left = Spacing.R_MD + 3
+	sb.corner_radius_bottom_right = Spacing.R_MD + 3
+	sb.expand_margin_left = 3
+	sb.expand_margin_right = 3
+	sb.expand_margin_top = 3
+	sb.expand_margin_bottom = 3
+	return sb
+
+
+static func _apply_finale_label_colors(theme: Theme, negative: bool) -> void:
+	var pal: Dictionary = _finale_palette(negative)
+	theme.set_color("font_color", "Label", pal["ink"])
+
+
+static func _apply_finale_optionbutton_styleboxes(theme: Theme, negative: bool) -> void:
+	var pal: Dictionary = _finale_palette(negative)
+	theme.set_stylebox("normal", "OptionButton", _make_finale_button_stylebox(negative, "normal"))
+	theme.set_stylebox("hover", "OptionButton", _make_finale_button_stylebox(negative, "hover"))
+	theme.set_stylebox("pressed", "OptionButton", _make_finale_button_stylebox(negative, "pressed"))
+	theme.set_stylebox("disabled", "OptionButton", _make_finale_button_stylebox(negative, "disabled"))
+	theme.set_stylebox("focus", "OptionButton", _make_finale_button_focus_stylebox(negative))
+	theme.set_font("font", "OptionButton", _load_body_font(true))
+	theme.set_font_size("font_size", "OptionButton", Spacing.FS_BODY)
+	theme.set_color("font_color", "OptionButton", pal["ink"])
+	theme.set_stylebox("panel", "PopupMenu", _make_finale_card_stylebox(negative, false))
+	theme.set_font("font", "PopupMenu", _load_body_font(true))
+	theme.set_font_size("font_size", "PopupMenu", Spacing.FS_BODY)
+	theme.set_color("font_color", "PopupMenu", pal["ink"])
+	theme.set_color("font_hover_color", "PopupMenu", pal["bg"])
+	var sb_hover := StyleBoxFlat.new()
+	sb_hover.bg_color = pal["accent"]
+	sb_hover.corner_radius_top_left = Spacing.R_SM
+	sb_hover.corner_radius_top_right = Spacing.R_SM
+	sb_hover.corner_radius_bottom_left = Spacing.R_SM
+	sb_hover.corner_radius_bottom_right = Spacing.R_SM
+	theme.set_stylebox("hover", "PopupMenu", sb_hover)

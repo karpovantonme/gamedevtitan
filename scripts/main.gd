@@ -19,6 +19,11 @@ func _ready() -> void:
 	if "--sweep" in user_args:
 		_run_node("res://sim/balance_sweep.gd")
 		return
+	if "--p8-smoke" in user_args:
+		# UI-режим + инжекции endgame и finale. Smoke-тест P8.
+		_start_ui()
+		_run_node("res://tests/test_p8_ui_smoke.gd")
+		return
 	_start_ui()
 
 

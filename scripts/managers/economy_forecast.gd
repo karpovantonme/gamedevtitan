@@ -134,6 +134,57 @@ static func predict_remaining(project: Project, team: Array[Employee]) -> Dictio
 	}
 
 
+# P9 Задача 5a: грубый диапазон ожидаемого дохода от продажи будущей игры.
+# Используется в карточке БЮДЖЕТ в setup-режиме, чтобы игрок видел не только
+# расходы (payroll/forecast), но и потенциальную отдачу.
+# Формула:
+#   estimated ≈ audience(console) * 0.4 * PRICE_PER_COPY * genre_bias(console, genre)
+#   low  = int(estimated * 0.7)
+#   high = int(estimated * 1.3)
+# Округление к человеческим тысячам (см. _round_money_human ниже).
+# Если console/genre пусты — возвращает {} (UI рисует «—»).
+static func predict_revenue_range(console_id: String, genre_id: String) -> Dictionary:
+	if console_id == "" or genre_id == "":
+		return {}
+	var console: Dictionary = ContentLoader.get_console(console_id)
+	if console.is_empty():
+		return {}
+	var audience: float = float(console.get("audience", 0.0))
+	if audience <= 0.0:
+		return {}
+	var biases: Dictionary = console.get("genre_bias", {})
+	var bias: float = float(biases.get(genre_id, 1.0))
+	# Базовая средняя — rating_factor=0.4 (как если бы рейтинг получился ~58/100).
+	# Грубое предположение «средний релиз без хайпа/фанов».
+	var estimated: float = audience * 0.4 * SalesManager.PRICE_PER_COPY * bias
+	if estimated <= 0.0:
+		return {}
+	var low: int = _round_money_human(estimated * 0.7)
+	var high: int = _round_money_human(estimated * 1.3)
+	return {
+		"low": low,
+		"high": high,
+		"mid": _round_money_human(estimated),
+	}
+
+
+# Округление денежной суммы к «человеческим тысячам»:
+#  < 1k    → к 100
+#  < 10k   → к 500
+#  < 100k  → к 1000
+#  ≥ 100k  → к 10000
+static func _round_money_human(amount: float) -> int:
+	if amount <= 0.0:
+		return 0
+	if amount < 1000.0:
+		return int(round(amount / 100.0)) * 100
+	if amount < 10000.0:
+		return int(round(amount / 500.0)) * 500
+	if amount < 100000.0:
+		return int(round(amount / 1000.0)) * 1000
+	return int(round(amount / 10000.0)) * 10000
+
+
 # Прогноз эффекта найма — для tooltip кнопки «Нанять».
 # Возвращает Dictionary с payroll_before/after, словесной характеристикой роста
 # («небольшой» / «заметный» / «удвоит»), runway до/после.

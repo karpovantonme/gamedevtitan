@@ -38,6 +38,10 @@ var _studio_shelf_scroll: ScrollContainer
 # P5 Задача 6: onboarding-toast после первого релиза показывается один раз.
 var _onboarding_first_release_shown: bool = false
 var _onboarding_speed_shown: bool = false  # P5-ревью P1-1: показать «нажми ▶» раз после пролога
+# P9 Задача 4 — этапы 2/3/4 онбординга. Single-shot флаги.
+var _onboarding_setup_shown: bool = false                    # этап 2 — первое касание setup
+var _onboarding_hire_hover_shown: bool = false               # этап 3 — первый hover/click на кандидата
+var _onboarding_first_week_after_start_shown: bool = false   # этап 4 — первый week-tick после старта проекта
 # Content containers — VBoxContainer внутри PanelContainer-обёртки.
 var _setup_panel: VBoxContainer
 var _dev_panel: VBoxContainer
@@ -51,6 +55,14 @@ var _ip_choice_button: OptionButton
 var _ip_status_label: Label
 var _focus_sliders: Dictionary = {}      # stage -> HSlider
 var _focus_value_labels: Dictionary = {} # stage -> Label
+# P9 Задача 2: preset-кнопки фокуса (3 пресета) + collapsible «свой выбор».
+# Содержит сами слайдеры — раскрывается по toggle.
+var _focus_preset_buttons: Dictionary = {} # preset_id -> PanelContainer
+var _focus_preset_active: String = "balanced"  # текущий активный пресет; "" = свой выбор
+var _focus_custom_wrap: VBoxContainer    # обёртка-vbox со слайдерами и микро-подсказкой
+var _focus_custom_toggle_btn: Button     # «⌃ свой выбор ▾» / «▴ скрыть»
+var _focus_custom_visible: bool = false
+var _focus_preset_internal_change: bool = false  # guard от deselect при programmatic-изменении слайдеров
 var _start_button: Button
 var _hire_list: VBoxContainer
 var _stage_grid: GridContainer
@@ -149,6 +161,7 @@ var _budget_panel_card: PanelContainer
 var _budget_payroll_label: Label
 var _budget_cash_label: Label
 var _budget_forecast_label: Label
+var _budget_revenue_label: Label  # P9 Задача 5a: «Ожидаемый доход ~$ low – high»
 var _budget_start_cost_label: Label
 var _budget_status_label: Label
 var _budget_hint_label: Label
@@ -1615,6 +1628,8 @@ func _build_hud_bar() -> void:
 	_hud_bar.add_child(hud_inner)
 
 	_era_bar = _make_era_bar()
+	# P9 Задача 7: tooltip для era-pill — расшифровка «эпоха разработки».
+	_era_bar.tooltip_text = "Текущая эпоха разработки игр.\nЭпохи меняются автоматически с годами.\nКаждая эпоха открывает новые консоли и потолок tech-level."
 	hud_inner.add_child(_era_bar)
 
 	# Money chip (mustard mono). P2: сохраняем chip-обёртку для pulse.
@@ -1622,6 +1637,8 @@ func _build_hud_bar() -> void:
 	_hud_money_label.theme_type_variation = "money"
 	_hud_money_label.text = "$ 0"
 	_hud_money_chip = _make_chip(_hud_money_label)
+	# P9 Задача 7: tooltip на money chip.
+	_hud_money_chip.tooltip_text = "Деньги в кассе студии.\nСписываются каждую неделю: payroll команде.\nЗарабатываются на релизах игр.\n\nКогда касса упадёт ниже 5 недель работы —\nпоявится chip «До банкротства» рядом с этим."
 	hud_inner.add_child(_hud_money_chip)
 
 	# P4: Runway chip — между Money и Time. Видим только когда runway ≤ 4.
@@ -1642,31 +1659,42 @@ func _build_hud_bar() -> void:
 	_hud_runway_label.text = ""
 	runway_box.add_child(_hud_runway_label)
 	_hud_runway_chip.visible = false
+	# P9 Задача 7: tooltip на runway chip.
+	_hud_runway_chip.tooltip_text = "До банкротства — сколько недель кассы хватит при текущем payroll.\nКогда runway 0 — money < 0 — придёт КРИЗИС."
 	hud_inner.add_child(_hud_runway_chip)
 
 	# Time chip (caps small) — БЕЗ pulse: молчаливо обновляется по tick'у.
 	_hud_time_label = Label.new()
 	_hud_time_label.theme_type_variation = "small"
 	_hud_time_label.text = "нед — · — г."
-	hud_inner.add_child(_make_chip(_hud_time_label))
+	var time_chip: PanelContainer = _make_chip(_hud_time_label)
+	# P9 Задача 7: tooltip на time chip.
+	time_chip.tooltip_text = "Текущая неделя и год.\nВремя идёт автоматически — управляй скоростью ⏸▶▶▶▶ справа.\n1 год = 52 недели."
+	hud_inner.add_child(time_chip)
 
 	# Stats triplet: Реп / Хайп / Фан. P2: сохраняем chip-обёртки для pulse.
 	_hud_rep_label = Label.new()
 	_hud_rep_label.theme_type_variation = "h3"
 	_hud_rep_label.text = "Реп 0"
 	_hud_rep_chip = _make_chip(_hud_rep_label)
+	# P9 Задача 7: tooltip на Реп chip.
+	_hud_rep_chip.tooltip_text = "Репутация студии.\nРастёт от хороших релизов и решений в life-событиях.\nПадает от провалов, увольнений и кризисов.\n\nВлияет на: хайп новых проектов,\nкачество приходящих кандидатов."
 	hud_inner.add_child(_hud_rep_chip)
 
 	_hud_hype_label = Label.new()
 	_hud_hype_label.theme_type_variation = "h3"
 	_hud_hype_label.text = "Хайп 0"
 	_hud_hype_chip = _make_chip(_hud_hype_label)
+	# P9 Задача 7: tooltip на Хайп chip.
+	_hud_hype_chip.tooltip_text = "Ожидание игроков от твоего активного проекта.\nРастёт от маркетинговых кампаний и анонсов.\nСбрасывается до 0 после релиза.\n\nПерегретый хайп (выше ожидаемого рейтинга) →\n«хайп-пузырь» при релизе → удар по репутации."
 	hud_inner.add_child(_hud_hype_chip)
 
 	_hud_fan_label = Label.new()
 	_hud_fan_label.theme_type_variation = "h3"
 	_hud_fan_label.text = "Фан 0"
 	_hud_fan_chip = _make_chip(_hud_fan_label)
+	# P9 Задача 7: tooltip на Фан chip.
+	_hud_fan_chip.tooltip_text = "Фанбаза студии — лояльные игроки.\nНакапливается от хороших релизов.\nКаждые 1000 фанов = +1000 проданных копий следующей игры.\n\nПостоянная аудитория, которая верит в студию."
 	hud_inner.add_child(_hud_fan_chip)
 
 	# Warning slot (видим только при пузыре / mass_layoff / критическом балансе).
@@ -1685,6 +1713,8 @@ func _build_hud_bar() -> void:
 	_hud_endgame_label.text = ""
 	_hud_endgame_chip = _make_chip(_hud_endgame_label)
 	_hud_endgame_chip.visible = false
+	# P9 Задача 7: tooltip на endgame chip.
+	_hud_endgame_chip.tooltip_text = "Эндгейм-режим — пост-кампанийная фаза.\nДавление 0-4 показывает «жёсткость» эндгейма.\nPrestige накапливается от больших успехов.\n\n5 целей — путь к мета-финалу."
 	hud_inner.add_child(_hud_endgame_chip)
 
 	# P6 Задача 2: greed-chip — между endgame и spacer'ом. Скрыт пока greed == 0,
@@ -2020,12 +2050,46 @@ func _build_setup_panel(panel: VBoxContainer) -> void:
 	_theme_pick = _add_labeled_picker(choices, "Тема:")
 	_console_pick = _add_labeled_picker(choices, "Консоль:")
 
+	# P9 Задача 2: focus → 3 preset-карточки + collapsible «свой выбор».
+	# Замена 4 одинаковых слайдеров на язык игрока:
+	#  «Сбалансированно» / «Геймплей-фокус» / «Картинка и звук».
+	# Под пресет-карточками — toggle, открывающий старую форму со слайдерами
+	# (тонкий контроль для опытного игрока).
 	var focus_title := Label.new()
-	focus_title.text = "Фокус разработки (сумма нормируется):"
+	focus_title.text = "ФОКУС:"
+	focus_title.theme_type_variation = "caps"
 	panel.add_child(focus_title)
+	# 3 preset-кнопки.
+	var preset_row := HBoxContainer.new()
+	preset_row.add_theme_constant_override("separation", Spacing.SPACE_2)
+	panel.add_child(preset_row)
+	preset_row.add_child(_make_focus_preset_card(
+		"balanced", "Сбалансированно",
+		"Все стадии равномерно.\nУниверсальный выбор для первого проекта.",
+	))
+	preset_row.add_child(_make_focus_preset_card(
+		"gameplay", "Геймплей-фокус",
+		"Дизайн и код — приоритет.\nКартинка и звук получат минимум.",
+	))
+	preset_row.add_child(_make_focus_preset_card(
+		"art_sound", "Картинка и звук",
+		"Богатая презентация важнее механики.\nПодойдёт для трибьюта или ретро.",
+	))
+	# Toggle «свой выбор».
+	_focus_custom_toggle_btn = Button.new()
+	_focus_custom_toggle_btn.text = "⌃ свой выбор ▾"
+	_focus_custom_toggle_btn.flat = true
+	_focus_custom_toggle_btn.focus_mode = Control.FOCUS_NONE
+	_focus_custom_toggle_btn.pressed.connect(_on_focus_custom_toggle_pressed)
+	panel.add_child(_focus_custom_toggle_btn)
+	# Wrap со слайдерами — visible=false по умолчанию. Сами слайдеры — старая форма.
+	_focus_custom_wrap = VBoxContainer.new()
+	_focus_custom_wrap.add_theme_constant_override("separation", Spacing.SPACE_2)
+	_focus_custom_wrap.visible = false
+	panel.add_child(_focus_custom_wrap)
 	var focus_grid := GridContainer.new()
 	focus_grid.columns = 3
-	panel.add_child(focus_grid)
+	_focus_custom_wrap.add_child(focus_grid)
 	for stage in STAGES:
 		var name_label := Label.new()
 		name_label.text = STAGE_LABEL.get(stage, stage)
@@ -2045,6 +2109,8 @@ func _build_setup_panel(panel: VBoxContainer) -> void:
 		focus_grid.add_child(value_label)
 		_focus_value_labels[stage] = value_label
 		slider.value_changed.connect(_on_focus_changed.bind(stage))
+	# Стартовая подсветка пресета «balanced» — он по умолчанию активный.
+	_refresh_focus_preset_styles()
 
 	_start_button = Button.new()
 	_start_button.text = "Начать проект ($ %d)" % int(ProjectManager.PROJECT_START_COST)
@@ -2074,6 +2140,144 @@ func _add_labeled_picker(parent: Container, text: String) -> OptionButton:
 	var picker := OptionButton.new()
 	parent.add_child(picker)
 	return picker
+
+
+# =============================================================================
+# P9 Задача 2: preset-карточки фокуса (балансированно/геймплей-фокус/картинка и звук)
+# + collapsible «свой выбор» для тонкого контроля через слайдеры.
+# =============================================================================
+
+# Точные веса пресетов (нормированы — сумма 1.0).
+const _FOCUS_PRESETS: Dictionary = {
+	"balanced": {"design": 0.25, "code": 0.25, "art": 0.25, "sound": 0.25},
+	"gameplay": {"design": 0.40, "code": 0.40, "art": 0.10, "sound": 0.10},
+	"art_sound": {"design": 0.10, "code": 0.10, "art": 0.40, "sound": 0.40},
+}
+
+
+# PanelContainer-карточка пресета: title (caps) + subtitle (xs, INK_SOFT).
+# Активный = MUSTARD_TINT bg + MUSTARD_2 2px border (стиль speed-active).
+func _make_focus_preset_card(preset_id: String, title: String, subtitle: String) -> PanelContainer:
+	var card := PanelContainer.new()
+	card.custom_minimum_size = Vector2(160, 60)
+	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	card.add_theme_stylebox_override("panel", _make_focus_preset_normal_stylebox())
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 4)
+	vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	card.add_child(vbox)
+	var title_lbl := Label.new()
+	title_lbl.text = title
+	title_lbl.theme_type_variation = "caps"
+	title_lbl.add_theme_color_override("font_color", Colors.INK)
+	title_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vbox.add_child(title_lbl)
+	var sub_lbl := Label.new()
+	sub_lbl.text = subtitle
+	sub_lbl.theme_type_variation = "xs"
+	sub_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	sub_lbl.add_theme_color_override("font_color", Colors.INK_SOFT)
+	sub_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vbox.add_child(sub_lbl)
+	# Сам PanelContainer не ловит pressed; ставим прозрачную кнопку поверх.
+	var click_btn := Button.new()
+	click_btn.flat = true
+	click_btn.focus_mode = Control.FOCUS_NONE
+	click_btn.set_anchors_preset(Control.PRESET_FULL_RECT)
+	click_btn.mouse_filter = Control.MOUSE_FILTER_STOP
+	click_btn.pressed.connect(_on_focus_preset_pressed.bind(preset_id))
+	card.add_child(click_btn)
+	_focus_preset_buttons[preset_id] = card
+	return card
+
+
+func _make_focus_preset_normal_stylebox() -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Colors.PAPER_2
+	sb.border_color = Colors.INK
+	sb.border_width_left = 1
+	sb.border_width_right = 1
+	sb.border_width_top = 1
+	sb.border_width_bottom = 1
+	sb.corner_radius_top_left = Spacing.R_SM
+	sb.corner_radius_top_right = Spacing.R_SM
+	sb.corner_radius_bottom_left = Spacing.R_SM
+	sb.corner_radius_bottom_right = Spacing.R_SM
+	sb.content_margin_left = Spacing.SPACE_3
+	sb.content_margin_right = Spacing.SPACE_3
+	sb.content_margin_top = Spacing.SPACE_2
+	sb.content_margin_bottom = Spacing.SPACE_2
+	return sb
+
+
+func _make_focus_preset_active_stylebox() -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Colors.MUSTARD_TINT
+	sb.border_color = Colors.MUSTARD_2
+	sb.border_width_left = 2
+	sb.border_width_right = 2
+	sb.border_width_top = 2
+	sb.border_width_bottom = 2
+	sb.corner_radius_top_left = Spacing.R_SM
+	sb.corner_radius_top_right = Spacing.R_SM
+	sb.corner_radius_bottom_left = Spacing.R_SM
+	sb.corner_radius_bottom_right = Spacing.R_SM
+	sb.content_margin_left = Spacing.SPACE_3
+	sb.content_margin_right = Spacing.SPACE_3
+	sb.content_margin_top = Spacing.SPACE_2
+	sb.content_margin_bottom = Spacing.SPACE_2
+	return sb
+
+
+# Обновляет стайлбоксы 3-х preset-карточек. Активный — mustard, остальные — paper.
+# `_focus_preset_active == ""` означает «свой выбор» — все 3 в paper.
+func _refresh_focus_preset_styles() -> void:
+	for preset_id in _focus_preset_buttons.keys():
+		var card: PanelContainer = _focus_preset_buttons[preset_id]
+		if card == null:
+			continue
+		var sb: StyleBoxFlat
+		if preset_id == _focus_preset_active:
+			sb = _make_focus_preset_active_stylebox()
+		else:
+			sb = _make_focus_preset_normal_stylebox()
+		card.add_theme_stylebox_override("panel", sb)
+
+
+# Клик preset-карточки: применяет веса к слайдерам, помечает активным.
+func _on_focus_preset_pressed(preset_id: String) -> void:
+	if not _FOCUS_PRESETS.has(preset_id):
+		return
+	_focus_preset_active = preset_id
+	_apply_focus_preset(preset_id)
+	_refresh_focus_preset_styles()
+
+
+# Programmatic-применение весов к слайдерам. Использует guard
+# `_focus_preset_internal_change`, чтобы `_on_focus_changed` не сбросил подсветку.
+func _apply_focus_preset(preset_id: String) -> void:
+	var weights: Dictionary = _FOCUS_PRESETS.get(preset_id, {})
+	_focus_preset_internal_change = true
+	for stage in STAGES:
+		var slider: HSlider = _focus_sliders.get(stage)
+		if slider != null:
+			slider.value = float(weights.get(stage, 0.25))
+		var lbl: Label = _focus_value_labels.get(stage)
+		if lbl != null:
+			lbl.text = "%.2f" % float(weights.get(stage, 0.25))
+	_focus_preset_internal_change = false
+	# Бюджет-карточка должна пересчитать прогноз.
+	_mark_budget_dirty()
+
+
+# Toggle: показать/скрыть «свой выбор» (4 ползунка).
+func _on_focus_custom_toggle_pressed() -> void:
+	_focus_custom_visible = not _focus_custom_visible
+	_focus_custom_wrap.visible = _focus_custom_visible
+	if _focus_custom_visible:
+		_focus_custom_toggle_btn.text = "▴ скрыть"
+	else:
+		_focus_custom_toggle_btn.text = "⌃ свой выбор ▾"
 
 
 func _build_upgrades_panel(panel: VBoxContainer) -> void:
@@ -2138,7 +2342,7 @@ func _build_upgrades_panel(panel: VBoxContainer) -> void:
 	panel.add_child(_relationships_label)
 
 
-# P4: карточка БЮДЖЕТ. 4 строки фактов + статус + подсказка. Артдир P4 Задача 1.
+# P4: карточка БЮДЖЕТ. 5 строк фактов + статус + подсказка. Артдир P4/P9 §«Задача 1/5».
 func _build_budget_panel(panel: VBoxContainer) -> void:
 	# Строка «Payroll».
 	_budget_payroll_label = _make_budget_row(panel, Colors.MAGENTA_2, "Payroll", "$ 0/нед")
@@ -2146,6 +2350,8 @@ func _build_budget_panel(panel: VBoxContainer) -> void:
 	_budget_cash_label = _make_budget_row(panel, Colors.MUSTARD, "Сейчас в кассе", "$ 0")
 	# Строка «Прогноз стоимости».
 	_budget_forecast_label = _make_budget_row(panel, Colors.INK_SOFT, "Прогноз стоимости", "~ $ 0")
+	# P9 Задача 5a: строка «Ожидаемый доход» — позитивный баланс к расходам.
+	_budget_revenue_label = _make_budget_row(panel, Colors.LIME_2, "Ожидаемый доход", "—")
 	# Строка «Стартовый взнос».
 	_budget_start_cost_label = _make_budget_row(panel, Colors.INK_SOFT, "Стартовый взнос", "$ %d" % int(ProjectManager.PROJECT_START_COST))
 	# Divider.
@@ -2155,6 +2361,10 @@ func _build_budget_panel(panel: VBoxContainer) -> void:
 	_budget_status_label.theme_type_variation = "body"
 	_budget_status_label.text = ""
 	_budget_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	# P9 Задача 5b: tooltip-объяснение точности прогноза. Hover-only, не визибл.
+	_budget_status_label.tooltip_text = "Прогноз грубый — ±20%.\nУчтены: payroll, скиллы команды, фокус, tech-level.\nНе учтены: мораль команды, life-события, маркетинг.\n\nФактическая стоимость может вырасти,\nесли кто-то выгорит или потребует прибавки."
+	# Mouse filter — иначе Label не ловит hover для tooltip (Godot 4 default).
+	_budget_status_label.mouse_filter = Control.MOUSE_FILTER_STOP
 	panel.add_child(_budget_status_label)
 	# Подсказка — мелким.
 	_budget_hint_label = Label.new()
@@ -2326,6 +2536,14 @@ func _show_setup_panel() -> void:
 	_rebuild_hire_list()
 	_rebuild_upgrades()
 	_rebuild_team_panel()
+	# P9 Задача 4 этап 2: первое касание setup-формы после пролога — onboarding hint.
+	# Задержка 5с — после этапа 1 (`Нажми ▶ — время пойдёт`) даём пройти.
+	# Single-shot. Не показывается если игрок дошёл сюда не через пролог (но тогда
+	# и сам setup редко первый).
+	if not _onboarding_setup_shown and _root_vbox.visible:
+		_onboarding_setup_shown = true
+		get_tree().create_timer(5.0).timeout.connect(func():
+			_show_toast("Реп 30 в HUD — это память о прологе. Выбери жанр, тему, фокус — и Начни проект.", "info"))
 
 
 func _show_dev_panel() -> void:
@@ -2349,6 +2567,11 @@ func _on_focus_changed(_value: float, stage: String) -> void:
 	var label: Label = _focus_value_labels.get(stage)
 	if label != null:
 		label.text = "%.2f" % _focus_sliders[stage].value
+	# P9 Задача 2: ручное двигание слайдера → deselect активного пресета.
+	# Programmatic-изменения (через _apply_focus_preset) исключаем guard'ом.
+	if not _focus_preset_internal_change and _focus_preset_active != "":
+		_focus_preset_active = ""
+		_refresh_focus_preset_styles()
 	# P4: пересчёт прогноза БЮДЖЕТ — через debounce 200ms.
 	_mark_budget_dirty()
 
@@ -2463,6 +2686,10 @@ func _on_release_pressed() -> void:
 # --- найм ---
 
 func _on_hire_pressed(candidate_id: String) -> void:
+	# P9 Задача 4 этап 3 fallback: если игрок кликнул «Нанять» не наводя курсор,
+	# onboarding hint всё равно должен сработать — иначе он пропустится навсегда.
+	if not _onboarding_hire_hover_shown:
+		_on_hire_row_first_hover()
 	var hired: Employee = HiringManager.hire(candidate_id)
 	if hired == null:
 		_log("Найм %s не удался (нет денег или уже в команде)" % candidate_id)
@@ -2482,29 +2709,36 @@ func _rebuild_hire_list() -> void:
 			continue
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", Spacing.SPACE_3)
+		row.custom_minimum_size = Vector2(0, 56)
 		# Аватар-портрет.
 		var avatar := _make_avatar(id_value, String(candidate.get("name", "?")), 48, "")
 		row.add_child(avatar)
-		var label := Label.new()
+		# P9 Задача 1: вместо сырой формулы — VBox с именем+ролью и 4 полосками D/К/А/З.
 		var skills: Dictionary = candidate.get("skills", {})
-		label.text = "%s — d=%.2f c=%.2f a=%.2f s=%.2f (ЗП %.0f)" % [
-			candidate.get("name", "?"),
-			float(skills.get("design", 0.0)),
-			float(skills.get("code", 0.0)),
-			float(skills.get("art", 0.0)),
-			float(skills.get("sound", 0.0)),
-			candidate.get("salary", 0.0),
-		]
-		label.custom_minimum_size = Vector2(380, 0)
-		row.add_child(label)
+		var role_text: String = _role_hint_for_skills(skills)
+		var info_col := VBoxContainer.new()
+		info_col.add_theme_constant_override("separation", 4)
+		info_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		info_col.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		info_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var name_lbl := Label.new()
+		name_lbl.text = "%s · %s" % [String(candidate.get("name", "?")), role_text]
+		name_lbl.theme_type_variation = "body"
+		name_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		info_col.add_child(name_lbl)
+		info_col.add_child(_build_employee_skill_strip(skills))
+		row.add_child(info_col)
 		var btn := Button.new()
 		btn.text = "Нанять (%.0f$)" % HiringManager.hire_cost(candidate)
 		btn.disabled = not HiringManager.can_hire(candidate)
 		btn.pressed.connect(_on_hire_pressed.bind(id_value))
-		# P4: tooltip объясняет «4 недели ЗП авансом» + прогноз эффекта.
-		# Артдир P4 Задача 2: «найм $3400 = 4 недели ЗП авансом».
+		# P4/P9: tooltip — 3-абзацный (стоимость + payroll-эффект + skills/доминанта).
+		# Артдир P4 Задача 2 + P9 Задача 1 §«полный tooltip».
 		var effect: Dictionary = EconomyForecast.predict_hire_effect(candidate, GameState.team)
-		btn.tooltip_text = "Стоимость найма — %d недели ЗП авансом.\n$ %s/нед × %d нед = $ %s\n\nПосле найма payroll: $ %s/нед → $ %s/нед\n%s" % [
+		var dominant_stage: String = _dominant_stage_for_skills(skills)
+		var dominant_label: String = String(STAGE_LABEL.get(dominant_stage, dominant_stage))
+		var strength: String = _strength_phrase(skills, dominant_stage)
+		btn.tooltip_text = "Стоимость найма — %d недели ЗП авансом.\n$ %s/нед × %d нед = $ %s\n\nПосле найма payroll: $ %s/нед → $ %s/нед\n%s\n\n%s: %s\nДоминанта — %s. %s." % [
 			HiringManager.HIRE_COST_WEEKS,
 			_format_money(float(candidate.get("salary", 0))),
 			HiringManager.HIRE_COST_WEEKS,
@@ -2512,7 +2746,14 @@ func _rebuild_hire_list() -> void:
 			_format_money(float(effect.get("payroll_before", 0))),
 			_format_money(float(effect.get("payroll_after", 0))),
 			String(effect.get("growth_phrase", "")),
+			String(candidate.get("name", "?")),
+			_format_skills_inline(skills),
+			dominant_label,
+			strength,
 		]
+		# P9 Задача 4 (этап 3): первый hover на любую row → onboarding-toast.
+		if not _onboarding_hire_hover_shown:
+			row.mouse_entered.connect(_on_hire_row_first_hover)
 		# Метим row meta candidate_id чтобы потом обновлять кнопку без перестройки.
 		row.set_meta("candidate_id", id_value)
 		row.set_meta("hire_button", btn)
@@ -2533,6 +2774,17 @@ func _compute_hire_data_hash() -> int:
 			continue
 		sig += "%s|%.2f;" % [id_v, float(candidate.get("salary", 0.0))]
 	return hash(sig)
+
+
+# P9 Задача 4 этап 3: первый hover на любую row кандидата → onboarding-toast.
+# Single-shot: после показа _onboarding_hire_hover_shown=true и больше не дёргается.
+# Также вызывается при первом клике «Нанять» (через _on_hire_pressed), чтобы
+# fallback на игрока, который не hover'ил, а сразу кликнул.
+func _on_hire_row_first_hover() -> void:
+	if _onboarding_hire_hover_shown:
+		return
+	_onboarding_hire_hover_shown = true
+	_show_toast("4 кандидата — твоя стартовая команда. Полоски Д/К/А/З — навыки по стадиям.", "info")
 
 
 # P3-долг: лёгкий refresh кнопок «Нанять» — disabled-state по текущим деньгам,
@@ -2738,6 +2990,120 @@ func _role_hint_for_employee(emp: Employee) -> String:
 		"art":    return "художник"
 		"sound":  return "звуковик"
 	return "член команды"
+
+
+# =============================================================================
+# P9 Задача 1: визуальный паттерн D/К/А/З вместо сырых формул
+# `d=0.30 c=0.30 a=0.30 s=0.30 (ЗП 850)` в кандидатах и training-list.
+# =============================================================================
+
+# Возвращает доминирующую стадию по словарю skills (для роли + tooltip).
+func _dominant_stage_for_skills(skills: Dictionary) -> String:
+	var best_stage: String = "design"
+	var best_value: float = -1.0
+	for stage in STAGES:
+		var v: float = float(skills.get(stage, 0.0))
+		if v > best_value:
+			best_value = v
+			best_stage = stage
+	return best_stage
+
+
+# Словесная роль по словарю skills (универсал / дизайнер / программист / художник / звуковик).
+# Та же логика что у `_role_hint_for_employee`, но работает с Dictionary (для кандидатов).
+func _role_hint_for_skills(skills: Dictionary) -> String:
+	var best_stage: String = ""
+	var best_value: float = -1.0
+	for stage in STAGES:
+		var v: float = float(skills.get(stage, 0.0))
+		if v > best_value:
+			best_value = v
+			best_stage = stage
+	if best_value < 0.55:
+		return "универсал"
+	match best_stage:
+		"design": return "дизайнер"
+		"code":   return "программист"
+		"art":    return "художник"
+		"sound":  return "звуковик"
+	return "член команды"
+
+
+# Полоска D/К/А/З: 4 mini-bar (28×4 px каждая) + подпись-глиф под каждой.
+# Длина fill = skill × 28 пикс (округление к int), цвет fill = Colors.for_stage.
+# bg track — Colors.PAPER_3. Возвращает HBoxContainer для вставки в row.
+const _SKILL_BAR_WIDTH: int = 28
+const _SKILL_BAR_HEIGHT: int = 4
+const _STAGE_GLYPHS: Dictionary = {
+	"design": "Д",
+	"code":   "К",
+	"art":    "А",
+	"sound":  "З",
+}
+
+func _build_employee_skill_strip(skills: Dictionary) -> HBoxContainer:
+	var strip := HBoxContainer.new()
+	strip.add_theme_constant_override("separation", Spacing.SPACE_2)
+	strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	for stage in STAGES:
+		var pair := VBoxContainer.new()
+		pair.add_theme_constant_override("separation", 2)
+		pair.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		# Bar: фиксированный размер 28×4px. Track + fill (left-aligned).
+		var bar_wrap := Control.new()
+		bar_wrap.custom_minimum_size = Vector2(_SKILL_BAR_WIDTH, _SKILL_BAR_HEIGHT)
+		bar_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		# Track — серый фон полоски.
+		var track := ColorRect.new()
+		track.color = Colors.PAPER_3
+		track.size = Vector2(_SKILL_BAR_WIDTH, _SKILL_BAR_HEIGHT)
+		track.set_anchors_preset(Control.PRESET_FULL_RECT)
+		track.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		bar_wrap.add_child(track)
+		# Fill — цветной отрезок шириной skill × 28.
+		var skill_value: float = clampf(float(skills.get(stage, 0.0)), 0.0, 1.0)
+		var fill_width: int = int(round(skill_value * float(_SKILL_BAR_WIDTH)))
+		if skill_value > 0.0 and fill_width < 1:
+			fill_width = 1  # минимум 1px — микро-навык всё ещё виден
+		if fill_width > 0:
+			var fill := ColorRect.new()
+			fill.color = Colors.for_stage(stage)
+			fill.size = Vector2(fill_width, _SKILL_BAR_HEIGHT)
+			fill.position = Vector2.ZERO
+			fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			bar_wrap.add_child(fill)
+		pair.add_child(bar_wrap)
+		# Глиф «Д» / «К» / «А» / «З» под полоской.
+		var glyph := Label.new()
+		glyph.text = String(_STAGE_GLYPHS.get(stage, "?"))
+		glyph.theme_type_variation = "xs"
+		glyph.add_theme_color_override("font_color", Colors.INK_SOFT)
+		glyph.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		glyph.custom_minimum_size = Vector2(_SKILL_BAR_WIDTH, 0)
+		glyph.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		pair.add_child(glyph)
+		strip.add_child(pair)
+	return strip
+
+
+# Inline-форматирование скиллов для tooltip найма:
+# "дизайн 0.80 / код 0.40 / арт 0.30 / звук 0.20".
+func _format_skills_inline(skills: Dictionary) -> String:
+	var parts: Array[String] = []
+	for stage in STAGES:
+		var name_l: String = String(STAGE_LABEL.get(stage, stage)).to_lower()
+		parts.append("%s %.2f" % [name_l, float(skills.get(stage, 0.0))])
+	return " / ".join(parts)
+
+
+# Словесная характеристика силы кандидата по доминанте — для tooltip.
+func _strength_phrase(skills: Dictionary, dominant: String) -> String:
+	var v: float = float(skills.get(dominant, 0.0))
+	if v >= 0.75:
+		return "Сильная карта"
+	if v >= 0.55:
+		return "Средняя карта"
+	return "Универсал, но без явной сильной стороны"
 
 
 func _on_payroll_charged(amount: float, week: int) -> void:
@@ -3437,20 +3803,33 @@ func _rebuild_upgrades() -> void:
 	for emp in GameState.team:
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", Spacing.SPACE_3)
+		row.custom_minimum_size = Vector2(0, 56)
 		# Аватар (с stage-точкой если есть активный проект).
 		var stage_dot: String = ""
 		if GameState.has_active_project():
 			stage_dot = GameState.current_project.dominant_stage()
 		row.add_child(_make_avatar(emp.id, emp.employee_name, 48, stage_dot))
-		var lbl := Label.new()
+		# P9 Задача 1 + 3a: имя + ♥ морали + статус в первой строке, полоски D/К/А/З во второй.
+		var skills: Dictionary = {
+			"design": emp.skill_for("design"),
+			"code":   emp.skill_for("code"),
+			"art":    emp.skill_for("art"),
+			"sound":  emp.skill_for("sound"),
+		}
 		var availability: String = "доступен" if emp.is_available() else "вне работы до недели %d" % emp.unavailable_until_week
-		lbl.text = "%s (мораль %.0f, %s): d=%.2f c=%.2f a=%.2f s=%.2f" % [
-			emp.employee_name, emp.morale, availability,
-			emp.skill_for("design"), emp.skill_for("code"),
-			emp.skill_for("art"), emp.skill_for("sound"),
-		]
-		lbl.custom_minimum_size = Vector2(400, 0)
-		row.add_child(lbl)
+		var info_col := VBoxContainer.new()
+		info_col.add_theme_constant_override("separation", 4)
+		info_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		info_col.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		info_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var name_lbl := Label.new()
+		name_lbl.text = "%s · ♥ %d · %s" % [emp.employee_name, int(emp.morale), availability]
+		name_lbl.theme_type_variation = "body"
+		name_lbl.add_theme_color_override("font_color", _morale_color(emp.morale))
+		name_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		info_col.add_child(name_lbl)
+		info_col.add_child(_build_employee_skill_strip(skills))
+		row.add_child(info_col)
 		for stage in STAGES:
 			var btn := Button.new()
 			btn.text = "+%s" % STAGE_LABEL.get(stage, stage)
@@ -3562,9 +3941,9 @@ func _rebuild_team_panel() -> void:
 		name_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		name_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		hb.add_child(name_lbl)
-		# Морали chip — цвет по диапазону.
+		# Морали chip — цвет по диапазону. P9 Задача 3a: «♥ N» вместо голого числа.
 		var morale_lbl := Label.new()
-		morale_lbl.text = "%.0f" % emp.morale
+		morale_lbl.text = "♥ %d" % int(emp.morale)
 		morale_lbl.theme_type_variation = "small"
 		morale_lbl.add_theme_color_override("font_color", _morale_color(emp.morale))
 		morale_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -4147,6 +4526,13 @@ func _on_endgame_goal_completed(goal_id: String, summary: String) -> void:
 func _on_week_tick(_week: int) -> void:
 	# P4: weekly tick — еженедельный пересчёт runway/budget.
 	_refresh_economy_ui()
+	# P9 Задача 4 этап 4: первый week-tick после старта проекта — onboarding hint.
+	# Single-shot. Условие — есть активный проект, прогресс минимальный (<5%),
+	# флаг ещё не сработал. Цель — объяснить связь «время идёт → payroll списывается».
+	if not _onboarding_first_week_after_start_shown and GameState.has_active_project():
+		if _last_progress_milestone < 0.05:
+			_onboarding_first_week_after_start_shown = true
+			_show_toast("Каждая неделя — payroll списывается. БЮДЖЕТ слева показывает запас.", "info")
 	var era: Dictionary = EraManager.current_era()
 	var era_id: String = String(era.get("id", ""))
 	if _last_era_id != "" and era_id != _last_era_id:
@@ -4820,6 +5206,15 @@ func _refresh_budget_panel() -> void:
 		var total_cost_est: int = spent_so_far + int(rem.get("remaining_cost", 0)) + int(ProjectManager.PROJECT_START_COST)
 		_budget_forecast_label.text = "$ %s / ~ $ %s" % [_format_money(spent_so_far), _format_money(total_cost_est)]
 		_budget_start_cost_label.get_parent().visible = false
+		# P9 Задача 5a: revenue range — по текущему проекту.
+		var rev_range_dev: Dictionary = EconomyForecast.predict_revenue_range(
+			GameState.current_project.console_id, GameState.current_project.genre_id)
+		if rev_range_dev.is_empty():
+			_budget_revenue_label.text = "—"
+			_budget_revenue_label.get_parent().visible = false
+		else:
+			_budget_revenue_label.get_parent().visible = true
+			_budget_revenue_label.text = _format_revenue_range(rev_range_dev)
 		# Статус — runway.
 		var runway_weeks: int = _compute_runway_weeks()
 		if runway_weeks > 8:
@@ -4837,6 +5232,14 @@ func _refresh_budget_panel() -> void:
 		_budget_start_cost_label.get_parent().visible = true
 		var focus: Dictionary = _collect_focus_weights()
 		var genre_id: String = _selected_id(_genre_pick, ContentLoader.genre_ids())
+		# P9 Задача 5a: revenue range — нужны и genre и console.
+		var console_id_sel: String = _selected_id(_console_pick, ContentLoader.console_ids())
+		var rev_range: Dictionary = EconomyForecast.predict_revenue_range(console_id_sel, genre_id)
+		if rev_range.is_empty():
+			_budget_revenue_label.text = "—"
+		else:
+			_budget_revenue_label.text = _format_revenue_range(rev_range)
+		_budget_revenue_label.get_parent().visible = true
 		if genre_id == "" or GameState.team.is_empty():
 			# Нет данных для прогноза.
 			_budget_forecast_label.text = "~ выберите параметры"
@@ -4861,6 +5264,17 @@ func _refresh_budget_panel() -> void:
 				_budget_status_label.text = "✗ Не хватит — нужно ещё ~$ %s" % _format_money(missing)
 				_budget_status_label.add_theme_color_override("font_color", Colors.MAGENTA_2)
 		_budget_hint_label.text = "Проект ~%d нед — норма" % weeks
+
+
+# Форматирует диапазон дохода: «~$ 12k – 22k» или «~$ 15k» если low ≈ high.
+func _format_revenue_range(rev: Dictionary) -> String:
+	var low: int = int(rev.get("low", 0))
+	var high: int = int(rev.get("high", 0))
+	var mid: int = int(rev.get("mid", 0))
+	# «Узкий» диапазон — если low/high различаются < 15% от mid.
+	if mid > 0 and abs(high - low) <= int(0.15 * float(mid)):
+		return "~ $ %s" % _format_money(float(mid))
+	return "~ $ %s – %s" % [_format_money(float(low)), _format_money(float(high))]
 
 
 # P4: помечаем budget dirty, чтобы пересчёт пошёл через debounce.

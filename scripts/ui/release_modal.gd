@@ -509,8 +509,20 @@ func _make_effect_row(data: Dictionary) -> Control:
 
 
 func _build_close_button() -> void:
+	# P9 Задача 6: ESC-hint в левом углу row, кнопка «Дальше» — в правом.
+	# Хинт видим с момента pop-in модала (modulate.a = 0.7 — шёпот, не реклама).
+	# После ESC reveal обнулится, но hint остаётся — оба символа доступа сосуществуют.
 	var row := HBoxContainer.new()
-	row.alignment = BoxContainer.ALIGNMENT_END
+	var esc_hint := Label.new()
+	esc_hint.text = "ESC — пропустить анимацию"
+	esc_hint.theme_type_variation = "xs"
+	esc_hint.add_theme_color_override("font_color", Colors.INK_SOFT)
+	esc_hint.modulate.a = 0.7  # ненавязчивый — не отвлекает от рейтинга
+	row.add_child(esc_hint)
+	# Spacer — отталкивает кнопку «Дальше» вправо.
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(spacer)
 	_close_button = Button.new()
 	_close_button.text = "Дальше →"
 	_close_button.custom_minimum_size = Vector2(140, 0)

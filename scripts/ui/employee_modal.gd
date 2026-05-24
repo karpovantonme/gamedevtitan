@@ -93,12 +93,19 @@ func populate(emp: Employee) -> void:
 		val_lbl.text = "%.2f" % emp.skill_for(stage)
 		row.add_child(val_lbl)
 		box.add_child(row)
-	# Мораль — отдельная полоса.
+	# Мораль — отдельная полоса. P9 Задача 3a: «♥ N / 100» вместо «Мораль» + число отдельно.
 	var morale_row := HBoxContainer.new()
 	morale_row.add_theme_constant_override("separation", Spacing.SPACE_3)
+	# Цвет — lime/mustard/magenta в зависимости от значения.
+	var morale_color: Color = Colors.LIME
+	if emp.morale < 30.0:
+		morale_color = Colors.MAGENTA
+	elif emp.morale < 60.0:
+		morale_color = Colors.MUSTARD
 	var morale_lbl := Label.new()
-	morale_lbl.text = "Мораль"
-	morale_lbl.custom_minimum_size = Vector2(80, 0)
+	morale_lbl.text = "♥ %d / 100" % int(emp.morale)
+	morale_lbl.add_theme_color_override("font_color", morale_color)
+	morale_lbl.custom_minimum_size = Vector2(120, 0)
 	morale_row.add_child(morale_lbl)
 	var morale_bar := ProgressBar.new()
 	morale_bar.min_value = 0.0
@@ -106,12 +113,6 @@ func populate(emp: Employee) -> void:
 	morale_bar.value = emp.morale
 	morale_bar.show_percentage = false
 	morale_bar.custom_minimum_size = Vector2(280, 14)
-	# Цвет — lime/mustard/magenta в зависимости от значения.
-	var morale_color: Color = Colors.LIME
-	if emp.morale < 30.0:
-		morale_color = Colors.MAGENTA
-	elif emp.morale < 60.0:
-		morale_color = Colors.MUSTARD
 	var fill_sb := StyleBoxFlat.new()
 	fill_sb.bg_color = morale_color
 	fill_sb.corner_radius_top_left = Spacing.R_SM - 1
@@ -120,10 +121,6 @@ func populate(emp: Employee) -> void:
 	fill_sb.corner_radius_bottom_right = Spacing.R_SM - 1
 	morale_bar.add_theme_stylebox_override("fill", fill_sb)
 	morale_row.add_child(morale_bar)
-	var morale_val := Label.new()
-	morale_val.theme_type_variation = "mono"
-	morale_val.text = "%.0f" % emp.morale
-	morale_row.add_child(morale_val)
 	box.add_child(morale_row)
 	# Отношения.
 	var rel_label := Label.new()

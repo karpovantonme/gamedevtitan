@@ -50,7 +50,8 @@ static func maybe_trigger_endgame() -> void:
 		return
 	# Создаём campaign_complete событие.
 	GameState._events_counter += 1
-	var summary: String = "Кампания подошла к концу: %d г., %d релизов, репутация %.0f, фанбаза %.0f, %d франшиз, %.0f$." % [
+	# Тёплый итог кампании — не отчётность, а зарисовка.
+	var summary: String = "Кампания подошла к концу. %d г., %d релизов за плечами, репутация %.0f, фанбаза %.0f, %d франшиз, в кассе %.0f$. Это не конец — это переход в режим повышенных ставок: вас знают, и теперь индустрия будет проверять, что вы с этим сделаете." % [
 		TimeManager.get_year(),
 		GameState.released_games.size(),
 		GameState.reputation,
@@ -173,19 +174,19 @@ static func check_goals() -> void:
 		return
 	if not GameState.endgame_goals.get("hall_of_fame", false):
 		if _count_releases_with_rating(GOAL_HALL_OF_FAME_RATING) >= GOAL_HALL_OF_FAME_COUNT:
-			_complete_goal("hall_of_fame", "Зал славы: %d релизов rating ≥ %d" % [GOAL_HALL_OF_FAME_COUNT, GOAL_HALL_OF_FAME_RATING])
+			_complete_goal("hall_of_fame", "Зал славы. Пять игр от вашей студии, каждая — выше девяноста. Не каждый ремесленник доживает до этого.")
 	if not GameState.endgame_goals.get("franchise_grand", false):
 		if _has_grand_franchise():
-			_complete_goal("franchise_grand", "Серийный гранд: франшиза ≥%d частей, вес ≥%.0f" % [GOAL_FRANCHISE_PARTS, GOAL_FRANCHISE_WEIGHT])
+			_complete_goal("franchise_grand", "Серия как имя. Пять игр одного мира — больше не «проект», а легенда индустрии.")
 	if not GameState.endgame_goals.get("tycoon", false):
 		if GameState.money >= GOAL_TYCOON_MONEY:
-			_complete_goal("tycoon", "Магнат: деньги ≥ %.0f$" % GOAL_TYCOON_MONEY)
+			_complete_goal("tycoon", "Магнат. Пять миллионов в банке. Деньги уже работают сами на себя, вы можете не работать. Но почему-то всё ещё работаете.")
 	if not GameState.endgame_goals.get("cult", false):
 		if GameState.fanbase >= GOAL_CULT_FANBASE:
-			_complete_goal("cult", "Культ: фанбаза ≥ %.0f" % GOAL_CULT_FANBASE)
+			_complete_goal("cult", "Культ. Две тысячи человек по всему миру верят, что ваша студия — особенное. Они правы.")
 	if not GameState.endgame_goals.get("epochal_remaster", false):
 		if _has_epochal_remaster():
-			_complete_goal("epochal_remaster", "Знамение эпохи: ремастер с rating ≥ %d" % GOAL_REMASTER_RATING)
+			_complete_goal("epochal_remaster", "Знамение эпохи. Старая игра вернулась — и оказалась лучше новых. Это редкость и удача.")
 
 
 static func goals_summary() -> Array:

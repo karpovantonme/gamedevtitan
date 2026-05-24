@@ -88,29 +88,46 @@ static func _spawn_crisis_event() -> void:
 	var abs_money: int = int(absf(GameState.money))
 	var has_project: bool = GameState.has_active_project()
 	var has_team: bool = not GameState.team.is_empty()
+	# P7-нарратив: тёплый тон в кризисе (manifesto §6: «не удар по слабому»,
+	# а кризис — момент, когда игрок слабый). Текст и summary вариантов
+	# берутся из data/event_flavor.json с fallback на in-code default.
+	var summary: String = "КРИЗИС. Касса в минусе на $ %d. Это не конец — это узел. У вас есть выбор, и каждый из них — не катастрофа." % abs_money
+	var opt_layoff: String = "Уволили звезду команды — payroll упал, проект просел."
+	var opt_sell: String = "Проект продан за половину ожидаемой выручки."
+	var opt_investor: String = "Инвестор дал денег, но репутация упала."
+	var opt_endure: String = "Команда продолжит работать, но мораль падает каждую неделю."
+	var flavor_root: Dictionary = ContentLoader.get_event_flavor("crisis")
+	if not flavor_root.is_empty():
+		var raw_summary: String = String(flavor_root.get("summary", summary))
+		summary = raw_summary.replace("{abs_money}", str(abs_money))
+		var fopts: Dictionary = flavor_root.get("options", {})
+		opt_layoff = String(fopts.get("layoff", opt_layoff))
+		opt_sell = String(fopts.get("sell_project", opt_sell))
+		opt_investor = String(fopts.get("investor", opt_investor))
+		opt_endure = String(fopts.get("endure", opt_endure))
 	var options: Array = [
 		{
 			"key": "layoff",
 			"label": "Уволить сотрудника",
-			"summary": "Уволили звезду команды — payroll упал, проект просел.",
+			"summary": opt_layoff,
 			"enabled": has_team and GameState.team.size() >= 1,
 		},
 		{
 			"key": "sell_project",
 			"label": "Продать незавершённый проект",
-			"summary": "Проект продан за половину ожидаемой выручки.",
+			"summary": opt_sell,
 			"enabled": has_project,
 		},
 		{
 			"key": "investor",
 			"label": "Найти инвестора",
-			"summary": "Инвестор дал денег, но репутация упала.",
+			"summary": opt_investor,
 			"enabled": true,
 		},
 		{
 			"key": "endure",
 			"label": "Терпеть",
-			"summary": "Команда продолжит работать, но мораль падает каждую неделю.",
+			"summary": opt_endure,
 			"enabled": true,
 		},
 	]
@@ -119,7 +136,7 @@ static func _spawn_crisis_event() -> void:
 		"type": "crisis",
 		"created_week": TimeManager.current_week,
 		"deadline_week": TimeManager.current_week + CRISIS_DEADLINE_WEEKS,
-		"summary": "КРИЗИС: касса в минусе на $ %d. Студия на грани." % abs_money,
+		"summary": summary,
 		"options": options,
 		"default": "endure",
 		"abs_money": abs_money,

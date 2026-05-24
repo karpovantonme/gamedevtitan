@@ -16,7 +16,12 @@ extends RefCounted
 #   в его «любимом» жанре (rating ≥70 → +5, ≤40 → −5).
 
 const CRITICS_COUNT: int = 4
-const CRITIC_NAMES: Array[String] = ["Критик А", "Критик Б", "Критик В", "Критик Г"]
+# P7-нарратив: имена-аллюзии на 4 архетипа критиков-обозревателей 80-х индустрии.
+# Намеренно созвучны архетипам (грубый объективист / академический разборщик /
+# циничный молодой англичанин / ностальгик ретро), но НЕ копируют реальных людей
+# по имени. Fair-use оммаж стилю, не плагиат. TODO(PO Ловчий): подтвердить или
+# заменить, если сходство кажется чрезмерным. См. phase-1-p7-artdir-narrative.md.
+const CRITIC_NAMES: Array[String] = ["Хольгер Шмидт", "Грегор Касавин", "Найджел Браун", "Джерри Гертсман"]
 const CRITIC_IDS: Array[String] = ["critic_a", "critic_b", "critic_c", "critic_d"]
 
 const GENRE_BIAS_MIN: float = 0.85
@@ -73,19 +78,79 @@ static func final_score(project: Project) -> int:
 
 
 # Развёрнутая раскладка для UI/логов: список «Критик X: N».
+# P7-нарратив: каждой строке прикладывается quote/archetype/description из
+# data/critics.json. Если файла нет — поля пустые, UI пропустит.
 static func evaluate(project: Project) -> Array:
 	ensure_generated()
 	var baseline: float = PressRating.baseline_score(project)
 	var out: Array = []
 	for critic in GameState.critics:
+		var score: int = int(roundf(critic_score(critic, project, baseline)))
 		out.append({
 			"id": critic.id,
 			"name": critic.name,
-			"score": int(roundf(critic_score(critic, project, baseline))),
+			"score": score,
 			"genre_bias": float(critic.get("genre_bias", {}).get(project.genre_id, 1.0)),
 			"mood": float(critic.get("mood", STARTING_MOOD)),
 			"severity": float(critic.get("severity", 1.0)),
+			"quote": quote_for(String(critic.id), project, score),
+			"archetype": archetype_for(String(critic.id)),
 		})
+	return out
+
+
+# P7-нарратив: подобрать цитату критика по rating-bucket. Источник — data/critics.json
+# через ContentLoader. Если файла нет или критика нет — возвращаем пустую строку
+# (UI пропустит блок цитаты, ничего не сломается). Бонус: critic_d (ностальгик)
+# даёт remaster_quote если в студии есть хотя бы один remaster в анамнезе.
+# Плейсхолдеры подставляются: {genre}, {theme}, {title}.
+static func quote_for(critic_id: String, project: Project, score: int) -> String:
+	var critic_data: Dictionary = ContentLoader.get_critic(critic_id)
+	if critic_data.is_empty():
+		return ""
+	# Спец-цитата для ностальгика, если был хоть один remaster в студии.
+	if critic_id == "critic_d" and _studio_has_remaster() and critic_data.has("remaster_quote"):
+		return _fill_quote_placeholders(String(critic_data["remaster_quote"]), project)
+	var quotes: Dictionary = critic_data.get("quotes", {})
+	if quotes.is_empty():
+		return ""
+	var bucket: String = "low"
+	if score >= 80:
+		bucket = "high"
+	elif score >= 60:
+		bucket = "good"
+	elif score >= 40:
+		bucket = "medium"
+	var raw: String = String(quotes.get(bucket, ""))
+	if raw == "":
+		return ""
+	return _fill_quote_placeholders(raw, project)
+
+
+# P7-нарратив: архетип критика для tooltip / press cover (опциональное поле UI).
+static func archetype_for(critic_id: String) -> String:
+	var critic_data: Dictionary = ContentLoader.get_critic(critic_id)
+	if critic_data.is_empty():
+		return ""
+	return String(critic_data.get("archetype", ""))
+
+
+static func _studio_has_remaster() -> bool:
+	for rg in GameState.released_games:
+		if rg.remaster_released:
+			return true
+	return false
+
+
+static func _fill_quote_placeholders(template: String, project: Project) -> String:
+	if project == null:
+		return template
+	var out: String = template
+	var genre_name: String = String(ContentLoader.get_genre(project.genre_id).get("name", project.genre_id)).to_lower()
+	var theme_name: String = String(ContentLoader.get_theme(project.theme_id).get("name", project.theme_id)).to_lower()
+	out = out.replace("{genre}", genre_name)
+	out = out.replace("{theme}", theme_name)
+	out = out.replace("{title}", project.title)
 	return out
 
 

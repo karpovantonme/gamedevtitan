@@ -69,6 +69,7 @@ func _run_main_body() -> void:
 	_cover_endgame()
 	_cover_prologue_and_finale()
 	_cover_p4_economy()
+	_cover_p7_narrative()
 
 	# 3 цикла — каждый в своей эпохе, чтобы покрыть весь путь временной линии.
 	# Между циклами двигаем время до старта нужной эпохи: payroll списывается,
@@ -1378,6 +1379,107 @@ func _assert_focus_normalized(project: Project) -> void:
 	for stage in STAGES:
 		sum += float(project.focus_weights.get(stage, 0.0))
 	_assert(is_equal_approx(sum, 1.0), "сумма focus_weights должна быть 1.0, факт %.4f" % sum)
+
+
+# P7-нарратив: покрытие data-driven текстов.
+# Проверяем: критики имеют новые имена; quote_for возвращает непустую строку
+# при загруженных critics.json; event_flavor отрабатывает для burnout (вариация
+# применяется и содержит {name} → имя сотрудника); level 3 финала выбирает
+# правильную ветку по количеству выполненных целей; data файлы загрузились.
+func _cover_p7_narrative() -> void:
+	# --- 1) Critics имеют именованные архетипы (не «Критик А/Б/В/Г») ---
+	GameState.critics.clear()
+	CriticsManager.ensure_generated()
+	_assert(GameState.critics.size() == CriticsManager.CRITICS_COUNT, "должно быть 4 критика")
+	for critic in GameState.critics:
+		var nm: String = String(critic.get("name", ""))
+		_assert(nm != "" and not nm.begins_with("Критик "), "критик должен иметь именованный архетип, факт: '%s'" % nm)
+
+	# --- 2) ContentLoader загрузил P7 data файлы ---
+	_assert(ContentLoader.critics.size() >= 4, "data/critics.json должен иметь >= 4 записей")
+	_assert(ContentLoader.event_flavor.size() >= 5, "data/event_flavor.json должен иметь >= 5 типов")
+	_assert(ContentLoader.ui_strings.size() >= 1, "data/ui_strings.json должен загрузиться")
+
+	# --- 3) CriticsManager.quote_for возвращает непустую цитату ---
+	var fake_project: Project = Project.new("Тест", "action", "sci_fi", "home_pc")
+	fake_project.focus_weights = {"design": 0.25, "code": 0.25, "art": 0.25, "sound": 0.25}
+	var quote_a: String = CriticsManager.quote_for("critic_a", fake_project, 85)
+	_assert(quote_a != "", "critic_a должен дать цитату для score 85")
+	var quote_d_low: String = CriticsManager.quote_for("critic_d", fake_project, 25)
+	_assert(quote_d_low != "", "critic_d должен дать цитату для score 25")
+
+	# --- 4) Plаceholder {genre} в цитате critic_a low разворачивается ---
+	var quote_low: String = CriticsManager.quote_for("critic_b", fake_project, 50)  # bucket medium
+	# critic_b medium цитата содержит {genre} — должно подставиться «экшн»
+	if quote_low.contains("{"):
+		_assert(false, "плейсхолдер не подставился: '%s'" % quote_low)
+
+	# --- 5) event_flavor применяется к burnout summary (имя сотрудника подставлено) ---
+	_assert(GameState.team.size() >= 1, "тест требует >= 1 сотрудника")
+	var emp: Employee = GameState.team[0]
+	var saved_morale: float = emp.morale
+	var saved_streak: int = emp.low_morale_streak
+	var saved_pending: Array = GameState.pending_events.duplicate()
+	emp.morale = 10.0
+	emp.low_morale_streak = EventsManager.BURNOUT_LOW_STREAK_THRESHOLD - 1
+	GameState.pending_events.clear()
+	var spawned: Array = EventsManager.check_triggers(GameState.team)
+	var bo: Dictionary = _find_event_by_type(spawned, "burnout")
+	if not bo.is_empty():
+		var s: String = String(bo.get("summary", ""))
+		_assert(s.contains(emp.employee_name), "burnout summary должен содержать имя сотрудника, факт: '%s'" % s)
+		_assert(not s.contains("{name}"), "плейсхолдер {name} должен быть подставлен: '%s'" % s)
+	# Restore
+	emp.morale = saved_morale
+	emp.low_morale_streak = saved_streak
+	GameState.pending_events = saved_pending
+
+	# --- 6) Finale level 3 разные варианты по количеству целей ---
+	var saved_branch: String = GameState.finale_branch
+	var saved_state: String = GameState.finale_state
+	var saved_level: int = GameState.finale_level
+	var saved_goals: Dictionary = GameState.endgame_goals.duplicate()
+
+	GameState.finale_state = "in_progress"
+	GameState.finale_level = 3
+	GameState.finale_branch = "default"
+	# 0 целей → скромный финал.
+	GameState.endgame_goals.clear()
+	var lvl_modest: Dictionary = FinaleManager.current_level()
+	_assert(not lvl_modest.is_empty(), "level 3 должен возвращать данные при 0 целей")
+	# 3 цели → крепкий.
+	GameState.endgame_goals = {"hall_of_fame": true, "tycoon": true, "cult": true}
+	var lvl_decent: Dictionary = FinaleManager.current_level()
+	_assert(not lvl_decent.is_empty(), "level 3 с 3 целями должен возвращать данные")
+	# Тексты разные.
+	_assert(String(lvl_modest.get("prompt", "")) != String(lvl_decent.get("prompt", "")),
+		"тексты для 0 и 3 целей должны отличаться")
+	# 5 целей → легенда.
+	GameState.endgame_goals = {"hall_of_fame": true, "franchise_grand": true, "tycoon": true, "cult": true, "epochal_remaster": true}
+	var lvl_legend: Dictionary = FinaleManager.current_level()
+	_assert(not lvl_legend.is_empty(), "level 3 с 5 целями должен возвращать данные")
+	_assert(String(lvl_legend.get("prompt", "")) != String(lvl_decent.get("prompt", "")),
+		"тексты для 3 и 5 целей должны отличаться")
+	# negative ветка — отдельный финал.
+	GameState.finale_branch = "negative"
+	var lvl_neg: Dictionary = FinaleManager.current_level()
+	_assert(not lvl_neg.is_empty(), "level 3 negative должен возвращать данные")
+	# Bug-fix: текст НЕ должен содержать авторскую ремарку «Тон тёплый».
+	var neg_prompt: String = String(lvl_neg.get("prompt", ""))
+	_assert(not neg_prompt.contains("Тон тёплый"), "level 3 negative не должен содержать авторскую ремарку для игрока")
+	_assert(not neg_prompt.contains("ирония — не злая"), "level 3 negative не должен содержать авторскую ремарку для игрока")
+
+	# Restore
+	GameState.finale_branch = saved_branch
+	GameState.finale_state = saved_state
+	GameState.finale_level = saved_level
+	GameState.endgame_goals = saved_goals
+
+	# --- 7) eras.json имеет tagline для всех 3 эпох ---
+	for era_id in ContentLoader.era_ids():
+		var era: Dictionary = ContentLoader.get_era(String(era_id))
+		_assert(era.has("tagline"), "эпоха '%s' должна иметь tagline" % era_id)
+		_assert(String(era["tagline"]) != "", "tagline эпохи '%s' не должен быть пустым" % era_id)
 
 
 func _assert(cond: bool, msg: String) -> void:

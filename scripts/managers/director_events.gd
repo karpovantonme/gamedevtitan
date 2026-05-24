@@ -88,15 +88,25 @@ static func apply_choice(ev: Dictionary, choice_key: String) -> void:
 
 static func _spawn_market_downturn(escalation: int) -> Dictionary:
 	var cost: float = MARKET_DOWNTURN_INVEST_COST * _escalation_mult(escalation)
+	# P7-нарратив: flavor с fallback.
+	var summary: String = "Рыночный спад: аудитория консолей сжимается ~30%% на полгода."
+	var opt_invest: String = "Студия удержала видимость в спад."
+	var opt_adapt: String = "Спад прошёл по студии без амортизации."
+	var flavor: Dictionary = _pick_director_flavor("market_downturn")
+	if not flavor.is_empty():
+		summary = String(flavor.get("summary", summary))
+		var fopts: Dictionary = flavor.get("options", {})
+		opt_invest = String(fopts.get("invest_marketing", opt_invest))
+		opt_adapt = String(fopts.get("adapt", opt_adapt))
 	return {
 		"type": "market_downturn",
 		"escalation": escalation,
 		"created_week": TimeManager.current_week,
 		"deadline_week": TimeManager.current_week + DECISION_DEADLINE_WEEKS,
-		"summary": "Рыночный спад: аудитория консолей сжимается ~30%% на полгода.",
+		"summary": summary,
 		"options": [
-			{"key": "invest_marketing", "label": "Усилить маркетинг (%.0f$, держим хайп)" % cost, "summary": "Студия удержала видимость в спад."},
-			{"key": "adapt", "label": "Адаптироваться (бесплатно, переждать)", "summary": "Спад прошёл по студии без амортизации."},
+			{"key": "invest_marketing", "label": "Усилить маркетинг (%.0f$, держим хайп)" % cost, "summary": opt_invest},
+			{"key": "adapt", "label": "Адаптироваться (бесплатно, переждать)", "summary": opt_adapt},
 		],
 		"default": "adapt",
 	}
@@ -105,15 +115,26 @@ static func _spawn_market_downturn(escalation: int) -> Dictionary:
 static func _spawn_lawsuit(escalation: int) -> Dictionary:
 	var settle: float = LAWSUIT_SETTLE_COST * _escalation_mult(escalation)
 	var fight: float = LAWSUIT_FIGHT_COST * _escalation_mult(escalation)
+	# P7-нарратив: 3 вариации иска (плагиат / лицензия / личный). Выбор по hash
+	# текущей недели — детерминистично, не зависит от RNG.
+	var summary: String = "Иск к студии: требуют сатисфакции."
+	var opt_settle: String = "Студия откупилась — осадок остался."
+	var opt_fight: String = "Студия отбилась через адвокатов — дорого."
+	var flavor: Dictionary = _pick_director_flavor_indexed("lawsuit", TimeManager.current_week)
+	if not flavor.is_empty():
+		summary = String(flavor.get("summary", summary))
+		var fopts: Dictionary = flavor.get("options", {})
+		opt_settle = String(fopts.get("settle", opt_settle))
+		opt_fight = String(fopts.get("fight", opt_fight))
 	return {
 		"type": "lawsuit",
 		"escalation": escalation,
 		"created_week": TimeManager.current_week,
 		"deadline_week": TimeManager.current_week + DECISION_DEADLINE_WEEKS,
-		"summary": "Иск к студии: требуют сатисфакции.",
+		"summary": summary,
 		"options": [
-			{"key": "settle", "label": "Урегулировать (%.0f$, −5 репутации)" % settle, "summary": "Студия откупилась — осадок остался."},
-			{"key": "fight", "label": "Судиться (%.0f$, репутация цела)" % fight, "summary": "Студия отбилась через адвокатов — дорого."},
+			{"key": "settle", "label": "Урегулировать (%.0f$, −5 репутации)" % settle, "summary": opt_settle},
+			{"key": "fight", "label": "Судиться (%.0f$, репутация цела)" % fight, "summary": opt_fight},
 		],
 		"default": "settle",
 	}
@@ -137,6 +158,16 @@ static func _spawn_talent_poach(escalation: int) -> Dictionary:
 	if best == null:
 		return {}
 	var cost: float = TALENT_POACH_RETAIN_COST * _escalation_mult(escalation)
+	# P7-нарратив: 3 вариации, выбор по hash(employee_id).
+	var summary: String = "Конкурент переманивает %s (топ-сотрудник)." % best.employee_name
+	var opt_retain: String = "%s остался." % best.employee_name
+	var opt_let_go: String = "%s ушёл к конкурентам." % best.employee_name
+	var flavor: Dictionary = _pick_director_flavor_indexed("talent_poach", _hash_str(best.id))
+	if not flavor.is_empty():
+		summary = String(flavor.get("summary", summary)).replace("{name}", best.employee_name)
+		var fopts: Dictionary = flavor.get("options", {})
+		opt_retain = String(fopts.get("retain", opt_retain)).replace("{name}", best.employee_name)
+		opt_let_go = String(fopts.get("let_go", opt_let_go)).replace("{name}", best.employee_name)
 	return {
 		"type": "talent_poach",
 		"escalation": escalation,
@@ -144,10 +175,10 @@ static func _spawn_talent_poach(escalation: int) -> Dictionary:
 		"employee_name": best.employee_name,
 		"created_week": TimeManager.current_week,
 		"deadline_week": TimeManager.current_week + DECISION_DEADLINE_WEEKS,
-		"summary": "Конкурент переманивает %s (топ-сотрудник)." % best.employee_name,
+		"summary": summary,
 		"options": [
-			{"key": "retain", "label": "Удержать бонусом (%.0f$, +%.0f морали)" % [cost, TALENT_POACH_RETAIN_MORALE], "summary": "%s остался." % best.employee_name},
-			{"key": "let_go", "label": "Отпустить (минус сотрудник, удар по проекту)", "summary": "%s ушёл к конкурентам." % best.employee_name},
+			{"key": "retain", "label": "Удержать бонусом (%.0f$, +%.0f морали)" % [cost, TALENT_POACH_RETAIN_MORALE], "summary": opt_retain},
+			{"key": "let_go", "label": "Отпустить (минус сотрудник, удар по проекту)", "summary": opt_let_go},
 		],
 		"default": "let_go",
 	}
@@ -156,16 +187,28 @@ static func _spawn_talent_poach(escalation: int) -> Dictionary:
 static func _spawn_angel_investor(escalation: int) -> Dictionary:
 	var big: float = ANGEL_BIG_MONEY * _escalation_mult(escalation)
 	var small: float = ANGEL_SMALL_LOAN * _escalation_mult(escalation)
+	# P7-нарратив: 3 вариации, выбор по hash(текущей недели).
+	var summary: String = "Ангел-инвестор предлагает помощь."
+	var opt_big: String = "Инвестор взял долю в студии."
+	var opt_small: String = "Помощь без долгосрочных обязательств."
+	var opt_decline: String = "Студия осталась независимой."
+	var flavor: Dictionary = _pick_director_flavor_indexed("angel_investor", TimeManager.current_week)
+	if not flavor.is_empty():
+		summary = String(flavor.get("summary", summary))
+		var fopts: Dictionary = flavor.get("options", {})
+		opt_big = String(fopts.get("accept_big", opt_big))
+		opt_small = String(fopts.get("small_loan", opt_small))
+		opt_decline = String(fopts.get("decline", opt_decline))
 	return {
 		"type": "angel_investor",
 		"escalation": escalation,
 		"created_week": TimeManager.current_week,
 		"deadline_week": TimeManager.current_week + DECISION_DEADLINE_WEEKS,
-		"summary": "Ангел-инвестор предлагает помощь.",
+		"summary": summary,
 		"options": [
-			{"key": "accept_big", "label": "Принять долю (%.0f$, −5 репутации)" % big, "summary": "Инвестор взял долю в студии."},
-			{"key": "small_loan", "label": "Скромный заём (%.0f$, без штрафа)" % small, "summary": "Помощь без долгосрочных обязательств."},
-			{"key": "decline", "label": "Отказаться", "summary": "Студия осталась независимой."},
+			{"key": "accept_big", "label": "Принять долю (%.0f$, −5 репутации)" % big, "summary": opt_big},
+			{"key": "small_loan", "label": "Скромный заём (%.0f$, без штрафа)" % small, "summary": opt_small},
+			{"key": "decline", "label": "Отказаться", "summary": opt_decline},
 		],
 		"default": "small_loan",
 	}
@@ -178,13 +221,24 @@ static func _spawn_genre_hype_wave(rng: RandomNumberGenerator, escalation: int) 
 		return {}
 	var hot_genre: String = String(genres[rng.randi() % genres.size()])
 	var genre_name: String = String(ContentLoader.get_genre(hot_genre).get("name", hot_genre))
+	# P7-нарратив: по жанру выбираем конкретный текст из by_genre, либо default_template.
+	var summary: String = "Хайп-волна на жанр «%s»." % genre_name
+	var flavor_root: Dictionary = ContentLoader.get_event_flavor("genre_hype_wave")
+	if not flavor_root.is_empty():
+		var by_genre: Dictionary = flavor_root.get("by_genre", {})
+		if by_genre.has(hot_genre):
+			summary = String(by_genre[hot_genre])
+		else:
+			var tmpl: String = String(flavor_root.get("default_template", ""))
+			if tmpl != "":
+				summary = tmpl.replace("{genre}", genre_name)
 	return {
 		"type": "genre_hype_wave",
 		"escalation": escalation,
 		"hot_genre": hot_genre,
 		"created_week": TimeManager.current_week,
 		"deadline_week": TimeManager.current_week + DECISION_DEADLINE_WEEKS,
-		"summary": "Хайп-волна на жанр «%s»." % genre_name,
+		"summary": summary,
 		"options": [
 			{"key": "ride", "label": "Поймать волну (+25 хайпа, если проект в жанре; иначе +15 репутации)", "summary": "Студия оседлала волну."},
 			{"key": "skip", "label": "Пропустить", "summary": "Волна прошла мимо."},
@@ -195,15 +249,25 @@ static func _spawn_genre_hype_wave(rng: RandomNumberGenerator, escalation: int) 
 
 static func _spawn_expo_opportunity(escalation: int) -> Dictionary:
 	var cost: float = EXPO_COST * _escalation_mult(escalation)
+	# P7-нарратив: 2 вариации (Лас-Вегас / Европа), выбор по неделе.
+	var summary: String = "Возможность представить проект на выставке."
+	var opt_accept: String = "Выставка прошла удачно."
+	var opt_skip: String = "Студия пропустила выставку."
+	var flavor: Dictionary = _pick_director_flavor_indexed("expo_opportunity", TimeManager.current_week)
+	if not flavor.is_empty():
+		summary = String(flavor.get("summary", summary))
+		var fopts: Dictionary = flavor.get("options", {})
+		opt_accept = String(fopts.get("accept", opt_accept))
+		opt_skip = String(fopts.get("skip", opt_skip))
 	return {
 		"type": "expo_opportunity",
 		"escalation": escalation,
 		"created_week": TimeManager.current_week,
 		"deadline_week": TimeManager.current_week + DECISION_DEADLINE_WEEKS,
-		"summary": "Возможность представить проект на выставке.",
+		"summary": summary,
 		"options": [
-			{"key": "accept", "label": "Участвовать (%.0f$, +%.0f хайпа активному проекту)" % [cost, EXPO_HYPE_BOOST], "summary": "Выставка прошла удачно."},
-			{"key": "skip", "label": "Пропустить", "summary": "Студия пропустила выставку."},
+			{"key": "accept", "label": "Участвовать (%.0f$, +%.0f хайпа активному проекту)" % [cost, EXPO_HYPE_BOOST], "summary": opt_accept},
+			{"key": "skip", "label": "Пропустить", "summary": opt_skip},
 		],
 		"default": "skip",
 	}
@@ -283,3 +347,42 @@ static func _apply_expo_opportunity(ev: Dictionary, choice: String) -> void:
 	var mult: float = _escalation_mult(int(ev.get("escalation", 0)))
 	GameState.spend_money(EXPO_COST * mult)
 	HypeManager.apply_franchise_bonus(EXPO_HYPE_BOOST, "выставка", 0.0)
+
+
+# --- P7-нарратив: helpers для flavor-вариаций ---
+# market_downturn у нас одна вариация: берём первую без индексации.
+static func _pick_director_flavor(event_type: String) -> Dictionary:
+	var flavor_root: Dictionary = ContentLoader.get_event_flavor(event_type)
+	if flavor_root.is_empty():
+		return {}
+	var variations: Array = flavor_root.get("variations", [])
+	if variations.is_empty():
+		return {}
+	var picked: Variant = variations[0]
+	if typeof(picked) != TYPE_DICTIONARY:
+		return {}
+	return picked
+
+
+# Выбор вариации детерминистично по индексу-сидбейке. Для lawsuit/expo —
+# по неделе, для talent_poach — по hash(employee_id).
+static func _pick_director_flavor_indexed(event_type: String, seed_value: int) -> Dictionary:
+	var flavor_root: Dictionary = ContentLoader.get_event_flavor(event_type)
+	if flavor_root.is_empty():
+		return {}
+	var variations: Array = flavor_root.get("variations", [])
+	if variations.is_empty():
+		return {}
+	var idx: int = abs(seed_value) % variations.size()
+	var picked: Variant = variations[idx]
+	if typeof(picked) != TYPE_DICTIONARY:
+		return {}
+	return picked
+
+
+# Простая стабильная хеш-функция (как в EventsManager).
+static func _hash_str(s: String) -> int:
+	var h: int = 0
+	for c in s:
+		h = (h * 31 + c.unicode_at(0)) % 0x7FFFFFFF
+	return h

@@ -7,11 +7,20 @@ const PATH_CONSOLES: String = "res://data/consoles.json"
 const PATH_GENRES: String = "res://data/genres.json"
 const PATH_THEMES: String = "res://data/themes.json"
 const PATH_ERAS: String = "res://data/eras.json"
+# P7-нарратив: data-driven тексты.
+const PATH_CRITICS: String = "res://data/critics.json"
+const PATH_EVENT_FLAVOR: String = "res://data/event_flavor.json"
+const PATH_UI_STRINGS: String = "res://data/ui_strings.json"
 
 var consoles: Dictionary = {}  # id -> {name, audience, power, era_id, release_year, obsolete_year, genre_bias}
 var genres: Dictionary = {}    # id -> {name, stage_weights}
 var themes: Dictionary = {}    # id -> {name, genre_fit}
-var eras: Dictionary = {}      # id -> {name, start_year, end_year, tech_baseline}
+var eras: Dictionary = {}      # id -> {name, start_year, end_year, tech_baseline, [tagline]}
+# P7-нарратив: data-driven нарратив. Все три файла опциональны — managers имеют
+# in-code fallback на случай, если файл не найден или сломан.
+var critics: Dictionary = {}      # id -> {name, archetype, description, quotes:{high,good,medium,low}, [remaster_quote]}
+var event_flavor: Dictionary = {} # event_type -> {variations:[{summary, options_summary:{key:text}}], [by_genre/by_age]}
+var ui_strings: Dictionary = {}   # ключ-категория -> массив строк / dict
 
 var _loaded: bool = false
 
@@ -25,8 +34,16 @@ func load_all() -> void:
 	genres = _load_collection(PATH_GENRES, "genres")
 	themes = _load_collection(PATH_THEMES, "themes")
 	eras = _load_collection(PATH_ERAS, "eras")
+	# P7-нарратив: грузим опциональные data файлы. Отсутствие — не ошибка
+	# (тогда managers упадут на in-code fallback).
+	critics = _load_collection_optional(PATH_CRITICS, "critics")
+	event_flavor = _load_dict_optional(PATH_EVENT_FLAVOR)
+	ui_strings = _load_dict_optional(PATH_UI_STRINGS)
 	_loaded = true
-	print("[ContentLoader] consoles=%d genres=%d themes=%d eras=%d" % [consoles.size(), genres.size(), themes.size(), eras.size()])
+	print("[ContentLoader] consoles=%d genres=%d themes=%d eras=%d critics=%d event_flavor=%d ui_strings=%d" % [
+		consoles.size(), genres.size(), themes.size(), eras.size(),
+		critics.size(), event_flavor.size(), ui_strings.size(),
+	])
 
 
 func is_loaded() -> bool:
@@ -65,6 +82,22 @@ func get_era(id: String) -> Dictionary:
 	return eras.get(id, {})
 
 
+# P7-нарратив: доступ к критику по id. Возвращает пустой Dict, если data-файл
+# не загружен — managers сами решат через in-code fallback.
+func get_critic(id: String) -> Dictionary:
+	return critics.get(id, {})
+
+
+# P7-нарратив: доступ к flavor-вариациям событий. Возвращает {} если нет.
+func get_event_flavor(event_type: String) -> Dictionary:
+	return event_flavor.get(event_type, {})
+
+
+# P7-нарратив: доступ к UI-строкам.
+func get_ui_strings(category: String) -> Variant:
+	return ui_strings.get(category, null)
+
+
 # --- internals ---
 
 func _load_collection(path: String, key: String) -> Dictionary:
@@ -100,4 +133,59 @@ func _load_collection(path: String, key: String) -> Dictionary:
 		if result.has(id_value):
 			push_warning("ContentLoader: duplicate id '%s' in %s" % [id_value, path])
 		result[id_value] = item
+	return result
+
+
+# P7-нарратив: загрузить коллекцию из опционального data-файла. Отсутствие или
+# ошибка — НЕ push_error, только лог. Managers упадут на in-code fallback.
+func _load_collection_optional(path: String, key: String) -> Dictionary:
+	if not FileAccess.file_exists(path):
+		return {}
+	var file := FileAccess.open(path, FileAccess.READ)
+	if file == null:
+		push_warning("ContentLoader: cannot open optional %s (err=%d)" % [path, FileAccess.get_open_error()])
+		return {}
+	var text := file.get_as_text()
+	file.close()
+	var parsed: Variant = JSON.parse_string(text)
+	if typeof(parsed) != TYPE_DICTIONARY:
+		push_warning("ContentLoader: JSON root is not an object in %s" % path)
+		return {}
+	if not parsed.has(key):
+		push_warning("ContentLoader: missing key '%s' in optional %s" % [key, path])
+		return {}
+	var arr: Variant = parsed[key]
+	if typeof(arr) != TYPE_ARRAY:
+		push_warning("ContentLoader: '%s' must be array in %s" % [key, path])
+		return {}
+	var result: Dictionary = {}
+	for item in arr:
+		if typeof(item) != TYPE_DICTIONARY:
+			continue
+		if not item.has("id"):
+			continue
+		result[str(item["id"])] = item
+	return result
+
+
+# P7-нарратив: загрузить плоский Dictionary (event_flavor / ui_strings).
+# Корень JSON — Dictionary с произвольными ключами. Опционально: отсутствие OK.
+func _load_dict_optional(path: String) -> Dictionary:
+	if not FileAccess.file_exists(path):
+		return {}
+	var file := FileAccess.open(path, FileAccess.READ)
+	if file == null:
+		push_warning("ContentLoader: cannot open optional %s (err=%d)" % [path, FileAccess.get_open_error()])
+		return {}
+	var text := file.get_as_text()
+	file.close()
+	var parsed: Variant = JSON.parse_string(text)
+	if typeof(parsed) != TYPE_DICTIONARY:
+		push_warning("ContentLoader: JSON root is not an object in %s" % path)
+		return {}
+	# Возвращаем как есть — структура зависит от файла.
+	# Чтобы не нести служебный ключ _comment, удаляем.
+	var result: Dictionary = parsed
+	if result.has("_comment"):
+		result.erase("_comment")
 	return result

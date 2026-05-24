@@ -1,26 +1,29 @@
 {
-  "_comment": "Эпохи Фазы 1 рубежа 1 (3 шт.). Эпоха — слой данных: start_year/end_year (включительно), tech_baseline — потолок tech_level студии до смены эпохи (см. блок 3 — апгрейды). Никаких уникальных механик под эпоху.",
+  "_comment": "Эпохи Фазы 1 рубежа 1 (3 шт.). Эпоха — слой данных: start_year/end_year (включительно), tech_baseline — потолок tech_level студии до смены эпохи (см. блок 3 — апгрейды). tagline — P7-нарратив, опциональный подзаголовок для era-wash и HUD (UI читает get_era(id).get('tagline', '')). Никаких уникальных механик под эпоху.",
   "eras": [
     {
       "id": "era_dawn",
       "name": "Заря",
       "start_year": 1972,
       "end_year": 1982,
-      "tech_baseline": 1.2
+      "tech_baseline": 1.2,
+      "tagline": "1972–1982 · Гаражи и обувные коробки"
     },
     {
       "id": "era_8bit",
       "name": "8-бит",
       "start_year": 1983,
       "end_year": 1988,
-      "tech_baseline": 1.6
+      "tech_baseline": 1.6,
+      "tagline": "1983–1988 · Крах рынка и его последствия"
     },
     {
       "id": "era_16bit",
       "name": "16-бит",
       "start_year": 1989,
       "end_year": 1995,
-      "tech_baseline": 2.2
+      "tech_baseline": 2.2,
+      "tagline": "1989–1995 · Новая Япония и быстрая графика"
     }
   ]
 }

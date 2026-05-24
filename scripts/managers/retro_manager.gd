@@ -119,6 +119,25 @@ static func _has_pending_retro_for(released_index: int) -> bool:
 
 static func _spawn_event(released_index: int, rg: ReleasedGame) -> void:
 	GameState._events_counter += 1
+	var age: int = TimeManager.get_year() - (TimeManager.START_YEAR + int(rg.week_released / TimeManager.WEEKS_PER_YEAR))
+	# P7-нарратив: flavor с fallback. Вариация выбирается по released_index —
+	# одна и та же игра при повторной волне получит одну и ту же интонацию.
+	var summary: String = "Ретро-волна: «%s» (rating %d, выпущена ~%d лет назад) снова на слуху." % [rg.title, rg.rating, age]
+	var opt_remaster: String = "Полноценный ремастер «%s» — большой всплеск." % rg.title
+	var opt_rerelease: String = "Скромное переиздание «%s»." % rg.title
+	var opt_ignore: String = "Не воспользовались ретро-волной «%s»." % rg.title
+	var flavor_root: Dictionary = ContentLoader.get_event_flavor("retro_boom")
+	if not flavor_root.is_empty():
+		var variations: Array = flavor_root.get("variations", [])
+		if variations.size() > 0:
+			var idx: int = released_index % variations.size()
+			var picked: Variant = variations[idx]
+			if typeof(picked) == TYPE_DICTIONARY:
+				summary = _fill_retro_placeholders(String(picked.get("summary", summary)), rg.title, age)
+				var fopts: Dictionary = picked.get("options", {})
+				opt_remaster = _fill_retro_placeholders(String(fopts.get("remaster", opt_remaster)), rg.title, age)
+				opt_rerelease = _fill_retro_placeholders(String(fopts.get("rerelease", opt_rerelease)), rg.title, age)
+				opt_ignore = _fill_retro_placeholders(String(fopts.get("ignore", opt_ignore)), rg.title, age)
 	var ev: Dictionary = {
 		"id": GameState._events_counter,
 		"type": "retro_boom",
@@ -127,24 +146,22 @@ static func _spawn_event(released_index: int, rg: ReleasedGame) -> void:
 		"original_rating": rg.rating,
 		"created_week": TimeManager.current_week,
 		"deadline_week": TimeManager.current_week + DECISION_DEADLINE_WEEKS,
-		"summary": "Ретро-волна: «%s» (rating %d, выпущена ~%d лет назад) снова на слуху." % [
-			rg.title, rg.rating, TimeManager.get_year() - (TimeManager.START_YEAR + int(rg.week_released / TimeManager.WEEKS_PER_YEAR)),
-		],
+		"summary": summary,
 		"options": [
 			{
 				"key": "remaster",
 				"label": "Ремастер (%.0f$, +%.0f репутации, +%.0f фанбазе)" % [REMASTER_COST, REPUTATION_REMASTER, FANBASE_REMASTER_GAIN],
-				"summary": "Полноценный ремастер «%s» — большой всплеск." % rg.title,
+				"summary": opt_remaster,
 			},
 			{
 				"key": "rerelease",
 				"label": "Скромный re-release (%.0f$, +%.0f репутации)" % [RERELEASE_COST, REPUTATION_RERELEASE],
-				"summary": "Скромное переиздание «%s»." % rg.title,
+				"summary": opt_rerelease,
 			},
 			{
 				"key": "ignore",
 				"label": "Пропустить волну",
-				"summary": "Не воспользовались ретро-волной «%s»." % rg.title,
+				"summary": opt_ignore,
 			},
 		],
 		"default": "ignore",
@@ -158,6 +175,12 @@ static func _spawn_event(released_index: int, rg: ReleasedGame) -> void:
 		"summary": ev.summary,
 	})
 	GameState.life_event_pending.emit(ev)
+
+
+static func _fill_retro_placeholders(template: String, title: String, age: int) -> String:
+	var out: String = template.replace("{title}", title)
+	out = out.replace("{age}", str(age))
+	return out
 
 
 static func _log_event(rg: ReleasedGame, kind: String, revenue: float) -> void:

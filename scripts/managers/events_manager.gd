@@ -115,28 +115,44 @@ static func _check_burnout(emp: Employee) -> Dictionary:
 	# заново через BURNOUT_LOW_STREAK_THRESHOLD недель. Это не баг: «поговорил,
 	# но корневая проблема осталась» — естественный сюжет.
 	emp.low_morale_streak = 0
+	# P7-нарратив: пытаемся достать вариацию из data/event_flavor.json (через
+	# детерминированный _hash(emp.id) % variations). Если файла нет или поля
+	# отсутствуют — fallback на сухой текст («медицинская карточка»).
+	var flavor: Dictionary = _pick_variation_flavor("burnout", emp.id)
+	var summary: String = "%s выгорает: четвёртая неделя на низкой морали." % emp.employee_name
+	var opt_summaries: Dictionary = {
+		"rest": "%s ушёл в оплачиваемый отпуск — вернётся с подъёмом сил." % emp.employee_name,
+		"talk": "%s остался работать, поговорили — стало легче." % emp.employee_name,
+		"ignore": "%s выгорел полностью — выпал из работы." % emp.employee_name,
+	}
+	if not flavor.is_empty():
+		summary = _apply_employee_placeholder(String(flavor.get("summary", summary)), emp.employee_name)
+		var fopts: Dictionary = flavor.get("options", {})
+		for key in ["rest", "talk", "ignore"]:
+			if fopts.has(key):
+				opt_summaries[key] = _apply_employee_placeholder(String(fopts[key]), emp.employee_name)
 	return {
 		"type": "burnout",
 		"employee_id": emp.id,
 		"employee_name": emp.employee_name,
 		"created_week": TimeManager.current_week,
 		"deadline_week": TimeManager.current_week + BURNOUT_DECISION_DEADLINE_WEEKS,
-		"summary": "%s выгорает: четвёртая неделя на низкой морали." % emp.employee_name,
+		"summary": summary,
 		"options": [
 			{
 				"key": "rest",
 				"label": "Оплачиваемый отпуск (%.0f$, неделя без работы, +20 морали)" % COST_BURNOUT_REST,
-				"summary": "%s ушёл в оплачиваемый отпуск — вернётся с подъёмом сил." % emp.employee_name,
+				"summary": opt_summaries["rest"],
 			},
 			{
 				"key": "talk",
 				"label": "Поговорить (+10 морали, бесплатно)",
-				"summary": "%s остался работать, поговорили — стало легче." % emp.employee_name,
+				"summary": opt_summaries["talk"],
 			},
 			{
 				"key": "ignore",
 				"label": "Игнорировать — выгорание пойдёт своим чередом",
-				"summary": "%s выгорел полностью — выпал из работы." % emp.employee_name,
+				"summary": opt_summaries["ignore"],
 			},
 		],
 		"default": "ignore",
@@ -154,6 +170,19 @@ static func _check_parental(emp: Employee) -> Dictionary:
 	if GameState.events_rng.randf() >= PARENTAL_CHANCE_PER_YEAR:
 		return {}
 	var weeks: int = GameState.events_rng.randi_range(PARENTAL_LEAVE_MIN_WEEKS, PARENTAL_LEAVE_MAX_WEEKS)
+	# P7-нарратив: flavor + fallback на сухой текст.
+	var flavor: Dictionary = _pick_variation_flavor("parental_leave", emp.id)
+	var summary: String = "%s уходит в декрет/семейный отпуск на ~%d недель." % [emp.employee_name, weeks]
+	var opt_summaries: Dictionary = {
+		"full_pay": "%s ушёл с полной компенсацией — команда оценила." % emp.employee_name,
+		"minimum": "%s ушёл по минимуму — команда заметила." % emp.employee_name,
+	}
+	if not flavor.is_empty():
+		summary = _apply_parental_placeholders(String(flavor.get("summary", summary)), emp.employee_name, weeks)
+		var fopts: Dictionary = flavor.get("options", {})
+		for key in ["full_pay", "minimum"]:
+			if fopts.has(key):
+				opt_summaries[key] = _apply_parental_placeholders(String(fopts[key]), emp.employee_name, weeks)
 	return {
 		"type": "parental_leave",
 		"employee_id": emp.id,
@@ -161,17 +190,17 @@ static func _check_parental(emp: Employee) -> Dictionary:
 		"created_week": TimeManager.current_week,
 		"deadline_week": TimeManager.current_week + PARENTAL_DECISION_DEADLINE_WEEKS,
 		"leave_weeks": weeks,
-		"summary": "%s уходит в декрет/семейный отпуск на ~%d недель." % [emp.employee_name, weeks],
+		"summary": summary,
 		"options": [
 			{
 				"key": "full_pay",
 				"label": "Полная компенсация (%.0f$, +5 морали всей команде)" % COST_PARENTAL_FULL_PAY,
-				"summary": "%s ушёл с полной компенсацией — команда оценила." % emp.employee_name,
+				"summary": opt_summaries["full_pay"],
 			},
 			{
 				"key": "minimum",
 				"label": "Минимум по закону (−3 морали команде)",
-				"summary": "%s ушёл по минимуму — команда заметила." % emp.employee_name,
+				"summary": opt_summaries["minimum"],
 			},
 		],
 		"default": "minimum",
@@ -193,6 +222,19 @@ static func _check_quit(emp: Employee, team: Array[Employee]) -> Dictionary:
 	if emp.morale >= QUIT_LOW_MORALE_THRESHOLD and not in_conflict:
 		return {}
 	var trigger_reason: String = "конфликт с коллегой" if in_conflict else "низкая мораль"
+	# P7-нарратив: flavor + fallback на сухой текст.
+	var flavor: Dictionary = _pick_variation_flavor("quit_offer", emp.id)
+	var summary: String = "%s хочет уволиться (%s)." % [emp.employee_name, trigger_reason]
+	var opt_summaries: Dictionary = {
+		"retain": "%s остался — бонусом удержали." % emp.employee_name,
+		"let_go": "%s ушёл из студии." % emp.employee_name,
+	}
+	if not flavor.is_empty():
+		summary = _apply_quit_placeholders(String(flavor.get("summary", summary)), emp.employee_name, trigger_reason)
+		var fopts: Dictionary = flavor.get("options", {})
+		for key in ["retain", "let_go"]:
+			if fopts.has(key):
+				opt_summaries[key] = _apply_quit_placeholders(String(fopts[key]), emp.employee_name, trigger_reason)
 	return {
 		"type": "quit_offer",
 		"employee_id": emp.id,
@@ -200,17 +242,17 @@ static func _check_quit(emp: Employee, team: Array[Employee]) -> Dictionary:
 		"created_week": TimeManager.current_week,
 		"deadline_week": TimeManager.current_week + QUIT_DECISION_DEADLINE_WEEKS,
 		"trigger": trigger_reason,
-		"summary": "%s хочет уволиться (%s)." % [emp.employee_name, trigger_reason],
+		"summary": summary,
 		"options": [
 			{
 				"key": "retain",
 				"label": "Удержать бонусом (%.0f$, +%.0f морали)" % [QUIT_RETENTION_BONUS, QUIT_RETENTION_MORALE_BOOST],
-				"summary": "%s остался — бонусом удержали." % emp.employee_name,
+				"summary": opt_summaries["retain"],
 			},
 			{
 				"key": "let_go",
 				"label": "Отпустить (минус сотрудник, удар по команде)",
-				"summary": "%s ушёл из студии." % emp.employee_name,
+				"summary": opt_summaries["let_go"],
 			},
 		],
 		"default": "let_go",
@@ -328,3 +370,38 @@ static func _hash(s: String) -> int:
 	for c in s:
 		h = (h * 31 + c.unicode_at(0)) % 0x7FFFFFFF
 	return h
+
+
+# --- P7-нарратив: flavor-вариации событий ---
+# Стратегия: для life-events (burnout/parental/quit) выбор вариации
+# детерминистично от employee_id, чтобы один и тот же Алекс получал стабильный
+# тон, но разные сотрудники — разный. Если data/event_flavor.json не загружен
+# или ключ отсутствует — возвращаем {} и in-code fallback используется.
+static func _pick_variation_flavor(event_type: String, employee_id: String) -> Dictionary:
+	var flavor_root: Dictionary = ContentLoader.get_event_flavor(event_type)
+	if flavor_root.is_empty():
+		return {}
+	var variations: Array = flavor_root.get("variations", [])
+	if variations.is_empty():
+		return {}
+	var idx: int = _hash(employee_id) % variations.size()
+	var picked: Variant = variations[idx]
+	if typeof(picked) != TYPE_DICTIONARY:
+		return {}
+	return picked
+
+
+static func _apply_employee_placeholder(template: String, name: String) -> String:
+	return template.replace("{name}", name)
+
+
+static func _apply_parental_placeholders(template: String, name: String, weeks: int) -> String:
+	var out: String = template.replace("{name}", name)
+	out = out.replace("{weeks}", str(weeks))
+	return out
+
+
+static func _apply_quit_placeholders(template: String, name: String, trigger: String) -> String:
+	var out: String = template.replace("{name}", name)
+	out = out.replace("{trigger}", trigger)
+	return out

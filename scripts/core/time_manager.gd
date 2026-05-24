@@ -14,9 +14,16 @@ var current_week: int = 0
 var weeks_per_second: float = 0.0  # 0 = ручной режим (по умолчанию)
 
 var _accumulator: float = 0.0
+# P5: счётчик «модал паузит время». Push/pop через open/close модала.
+# Несколько одновременно открытых модалов держат счётчик > 0.
+# НЕ затирает weeks_per_second — игрок не теряет выбранную скорость.
+# Headless через advance() игнорирует — это flag только для _process tick'ов.
+var _modal_pause_count: int = 0
 
 
 func _process(delta: float) -> void:
+	if _modal_pause_count > 0:
+		return
 	if weeks_per_second <= 0.0:
 		return
 	_accumulator += delta * weeks_per_second
@@ -28,6 +35,19 @@ func _process(delta: float) -> void:
 func reset() -> void:
 	current_week = 0
 	_accumulator = 0.0
+	_modal_pause_count = 0
+
+
+func push_modal_pause() -> void:
+	_modal_pause_count += 1
+
+
+func pop_modal_pause() -> void:
+	_modal_pause_count = max(0, _modal_pause_count - 1)
+
+
+func is_paused_by_modal() -> bool:
+	return _modal_pause_count > 0
 
 
 func advance(weeks: int = 1) -> void:

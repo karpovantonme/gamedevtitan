@@ -362,6 +362,8 @@ func _on_project_progressed(_project) -> void:
 	_refresh_stage_badges()
 	# Плакат — обновляем stage-полоску под текущую dominant_stage.
 	_refresh_poster_stage_strip()
+	# P5: обновляем 4 мини-полоски прогресса на плакате (анимированный fill).
+	_refresh_poster_stage_bars()
 
 
 func _on_project_released(_rg) -> void:
@@ -970,6 +972,29 @@ func _refresh_poster_stage_strip() -> void:
 	(_project_poster as _ProjectPoster).refresh_stage_strip()
 
 
+# P5 Задача 4: обновление 4 мини-полосок прогресса на плакате.
+# Передаём stage_progresses {stage: 0.0..1.0} — каждая bar tween'ится на новое значение.
+func _refresh_poster_stage_bars() -> void:
+	if _project_poster == null or not is_instance_valid(_project_poster):
+		return
+	if not GameState.has_active_project():
+		return
+	var project: Project = GameState.current_project
+	var progresses: Dictionary = {}
+	for stage in Project.STAGES:
+		progresses[stage] = float(project.progress.get(stage, 0.0))
+	(_project_poster as _ProjectPoster).set_stage_progress(progresses)
+
+
+# P5 Задача 2: возвращает текущий плакат для клонирования в shelf-flight.
+# Phase_0_ui клонирует Visual представление до того, как _hide_project_poster_delayed
+# его скроет. Если плакат не виден — возвращаем null.
+func get_project_poster() -> Control:
+	if _project_poster == null or not is_instance_valid(_project_poster):
+		return null
+	return _project_poster
+
+
 func _hide_project_poster_delayed() -> void:
 	if _project_poster == null or not is_instance_valid(_project_poster):
 		return
@@ -1163,12 +1188,29 @@ class _ProjectPoster extends Control:
 	var _subtitle_label: Label = null
 	var _stage_strip_color: Color = Colors.INK_SOFT
 	var _strip_dirty: bool = true
+	# P5 Задача 4: 4 мини-полоски прогресса (D/C/A/S) под title+meta.
+	# Каждая bar — frame ColorRect + fill ColorRect внутри. Fill анимируется tween'ом
+	# на size.x от 0 до 26 * progress при каждом _on_project_progressed.
+	const MINI_BAR_W: float = 26.0
+	const MINI_BAR_H: float = 6.0
+	const MINI_BAR_SEP: float = 2.0
+	const MINI_BAR_Y: float = 62.0
+	const MINI_LABEL_Y: float = 70.0
+	const STAGE_LETTERS: Dictionary = {
+		"design": "Д",
+		"code":   "К",
+		"art":    "А",
+		"sound":  "З",
+	}
+	var _stage_bar_fills: Dictionary = {}  # stage -> ColorRect (fill, его size.x tween'ится)
+	var _stage_bar_frames: Dictionary = {} # stage -> ColorRect (frame, фон)
 
 	func set_room(room: StudioRoom) -> void:
 		_room = room
 
 	func _ready() -> void:
 		_build_text()
+		_build_stage_bars()
 
 	func _build_text() -> void:
 		# Заголовок — название проекта.
@@ -1178,8 +1220,8 @@ class _ProjectPoster extends Control:
 		_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		_title_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		_title_label.text = ""
-		_title_label.position = Vector2(8.0, 8.0)
-		_title_label.size = Vector2(StudioRoom.POSTER_W - 16.0, 24.0)
+		_title_label.position = Vector2(8.0, 6.0)
+		_title_label.size = Vector2(StudioRoom.POSTER_W - 16.0, 22.0)
 		_title_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_title_label.clip_text = true
 		add_child(_title_label)
@@ -1190,11 +1232,66 @@ class _ProjectPoster extends Control:
 		_subtitle_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		_subtitle_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		_subtitle_label.text = ""
-		_subtitle_label.position = Vector2(8.0, 36.0)
-		_subtitle_label.size = Vector2(StudioRoom.POSTER_W - 16.0, 24.0)
+		_subtitle_label.position = Vector2(8.0, 30.0)
+		_subtitle_label.size = Vector2(StudioRoom.POSTER_W - 16.0, 20.0)
 		_subtitle_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_subtitle_label.clip_text = true
 		add_child(_subtitle_label)
+
+	# P5 Задача 4: 4 vertical mini-bars (26×6) под title+meta.
+	# Размещение: ширина 4×26 + 3×2 = 110 ≤ 120 (POSTER_W). Сентрируем.
+	func _build_stage_bars() -> void:
+		var total_w: float = float(Project.STAGES.size()) * MINI_BAR_W + float(Project.STAGES.size() - 1) * MINI_BAR_SEP
+		var start_x: float = (StudioRoom.POSTER_W - total_w) / 2.0
+		for i in Project.STAGES.size():
+			var stage: String = Project.STAGES[i]
+			var x: float = start_x + float(i) * (MINI_BAR_W + MINI_BAR_SEP)
+			# Frame (фон полоски).
+			var frame := ColorRect.new()
+			frame.color = Colors.INK_SOFT
+			frame.position = Vector2(x, MINI_BAR_Y)
+			frame.size = Vector2(MINI_BAR_W, MINI_BAR_H)
+			frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			add_child(frame)
+			_stage_bar_frames[stage] = frame
+			# Fill (растущая внутри полоска).
+			var fill := ColorRect.new()
+			fill.color = Colors.for_stage(stage)
+			fill.position = Vector2(x, MINI_BAR_Y)
+			fill.size = Vector2(0.0, MINI_BAR_H)
+			fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			add_child(fill)
+			_stage_bar_fills[stage] = fill
+			# Letter под bar'ом.
+			var letter := Label.new()
+			letter.text = STAGE_LETTERS.get(stage, "?")
+			letter.theme_type_variation = "xs"
+			letter.add_theme_color_override("font_color", Colors.INK_SOFT)
+			letter.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			letter.vertical_alignment = VERTICAL_ALIGNMENT_TOP
+			letter.position = Vector2(x - 2.0, MINI_LABEL_Y)
+			letter.size = Vector2(MINI_BAR_W + 4.0, 10.0)
+			letter.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			add_child(letter)
+
+	# P5: Обновление progress'ов по 4 стадиям. stage_progresses: {stage: 0.0..1.0}.
+	func set_stage_progress(stage_progresses: Dictionary) -> void:
+		for stage in Project.STAGES:
+			var fill: ColorRect = _stage_bar_fills.get(stage)
+			if fill == null or not is_instance_valid(fill):
+				continue
+			var p: float = clampf(float(stage_progresses.get(stage, 0.0)), 0.0, 1.0)
+			var target_w: float = MINI_BAR_W * p
+			# Tween на size.x за MOTION_FAST. Старые tween'ы можно не убивать —
+			# Godot Tween по тому же property continues smoothly если value меняется.
+			# Чтобы избежать «накопления» — kill prev tween через meta.
+			if fill.has_meta("active_tween"):
+				var prev: Variant = fill.get_meta("active_tween")
+				if prev != null and prev is Tween and (prev as Tween).is_valid():
+					(prev as Tween).kill()
+			var tw: Tween = create_tween()
+			fill.set_meta("active_tween", tw)
+			tw.tween_property(fill, "size:x", target_w, Spacing.MOTION_FAST)
 
 	func _draw() -> void:
 		# Sticker shadow.
@@ -1218,6 +1315,11 @@ class _ProjectPoster extends Control:
 		var console_name: String = ContentLoader.get_console(project.console_id).get("name", project.console_id)
 		_subtitle_label.text = "%s · %s" % [_truncate(genre_name, 10), _truncate(console_name, 10)]
 		refresh_stage_strip()
+		# Сбрасываем прогресс-bars на старте (новый проект → все нули).
+		var fresh_progresses: Dictionary = {}
+		for stage in Project.STAGES:
+			fresh_progresses[stage] = float(project.progress.get(stage, 0.0))
+		set_stage_progress(fresh_progresses)
 
 	func refresh_stage_strip() -> void:
 		if not GameState.has_active_project():

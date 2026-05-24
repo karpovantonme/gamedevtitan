@@ -21,6 +21,23 @@ const STAGE_LABEL: Dictionary = {
 
 var _status_label: Label
 var _log_text: TextEdit
+# P5: speed-control state. 4 кнопки соответствуют SPEED_VALUES (экспоненциально).
+# По умолчанию старт с pause (idx 0) — игрок сам решает когда запустить время.
+const SPEED_VALUES: Array[float] = [0.0, 1.0, 2.0, 4.0]
+const SPEED_GLYPHS: Array[String] = ["⏸", "▶", "▶▶", "▶▶▶"]
+const SPEED_TOOLTIPS: Array[String] = [
+	"Пауза\nВремя стоит — игрок может всё прочитать.",
+	"Обычная скорость (×1)\n1 неделя в секунду.",
+	"Быстро (×2)\n0.5 секунды на неделю.",
+	"Очень быстро (×3)\n0.25 секунды на неделю.",
+]
+var _saved_speed_idx: int = 0  # стартуем с pause
+# P5 Задача 2: полка выпущенных. Hbox внутри scrollcontainer между StudioRoom и caption.
+var _studio_shelf: HBoxContainer
+var _studio_shelf_scroll: ScrollContainer
+# P5 Задача 6: onboarding-toast после первого релиза показывается один раз.
+var _onboarding_first_release_shown: bool = false
+var _onboarding_speed_shown: bool = false  # P5-ревью P1-1: показать «нажми ▶» раз после пролога
 # Content containers — VBoxContainer внутри PanelContainer-обёртки.
 var _setup_panel: VBoxContainer
 var _dev_panel: VBoxContainer
@@ -40,7 +57,6 @@ var _stage_grid: GridContainer
 var _stage_bars: Dictionary = {}             # stage -> ProgressBar
 var _stage_quality_labels: Dictionary = {}   # stage -> Label
 var _project_info_label: Label
-var _next_week_button: Button
 var _release_button: Button
 var _upgrades_panel: VBoxContainer
 var _upgrades_panel_card: PanelContainer
@@ -191,8 +207,14 @@ func _ready() -> void:
 	TimeManager.tick.connect(_on_week_tick)
 
 	_start_button.pressed.connect(_on_start_pressed)
-	_next_week_button.pressed.connect(_on_next_week_pressed)
 	_release_button.pressed.connect(_on_release_pressed)
+	# P5 Задача 3: подключаем speed-control кнопки.
+	for i in _speed_buttons.size():
+		var btn: Button = _speed_buttons[i]
+		btn.pressed.connect(_on_speed_pressed.bind(i))
+	# Стартовое состояние — pause (idx 0).
+	TimeManager.set_speed(SPEED_VALUES[_saved_speed_idx])
+	_refresh_speed_buttons_state()
 
 	_rebuild_hire_list()
 	_rebuild_upgrades()
@@ -288,6 +310,13 @@ func _on_prologue_completed(choices: Dictionary) -> void:
 	_log("=== ПРОЛОГ ЗАВЕРШЁН ===")
 	_log("Выборы: %s" % str(choices))
 	_refresh_modes()
+	# P5-ревью Редактора (P1-1): после пролога игрок попадает в main UI на паузе,
+	# без подсказки про speed-control. Без этого toast'а первые 30-60с после
+	# пролога — тишина: «куда нажать чтобы время пошло?». Показываем один раз.
+	if not _onboarding_speed_shown:
+		_onboarding_speed_shown = true
+		get_tree().create_timer(0.6).timeout.connect(func():
+			_show_toast("Нажми ▶ — время пойдёт. ⏸▶▶▶▶ в HUD — управление скоростью.", "info"))
 
 
 func _on_finale_triggered(branch: String) -> void:
@@ -426,6 +455,19 @@ func _build_layout() -> void:
 	_studio_room.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_studio_room.employee_clicked.connect(_on_studio_employee_clicked)
 	_studio_panel.add_child(_studio_room)
+	# P5 Задача 2: полка выпущенных под StudioRoom (над caption).
+	# ScrollContainer auto-горизонтальный для случая 15+ релизов.
+	_studio_shelf_scroll = ScrollContainer.new()
+	_studio_shelf_scroll.custom_minimum_size = Vector2(0, 44)
+	_studio_shelf_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	_studio_shelf_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_studio_shelf_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_studio_shelf_scroll.visible = false  # появится после первого релиза
+	_center_column.add_child(_studio_shelf_scroll)
+	_studio_shelf = HBoxContainer.new()
+	_studio_shelf.add_theme_constant_override("separation", Spacing.SPACE_2)
+	_studio_shelf.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_studio_shelf_scroll.add_child(_studio_shelf)
 	# Caption под комнатой — «Студия · неделя N · YYYY г.»
 	_studio_caption_label = Label.new()
 	_studio_caption_label.theme_type_variation = "small"
@@ -631,19 +673,17 @@ func _build_hud_bar() -> void:
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hud_inner.add_child(spacer)
 
-	# Speed-control (4 кнопки). Логика мультипликатора — P5; здесь только структура.
-	# Glyphs: пауза / ×1 / ×2 / ×3. Активна по умолчанию — «▶».
-	const SPEED_GLYPHS: Array[String] = ["⏸", "▶", "▶▶", "▶▶▶"]
+	# Speed-control (4 кнопки) — P5 Задача 3. Активны, подсветка идёт через
+	# _refresh_speed_buttons_state(). Подписки в _ready (после _build_layout).
+	# По умолчанию активная — ⏸ (pause), игрок сам стартует время.
 	for i in SPEED_GLYPHS.size():
 		var btn := Button.new()
 		btn.text = SPEED_GLYPHS[i]
 		btn.custom_minimum_size = Vector2(36, 32)
 		btn.focus_mode = Control.FOCUS_NONE
-		btn.disabled = true  # P5: speed-multiplier ещё не подключён
+		btn.tooltip_text = SPEED_TOOLTIPS[i]
 		_speed_buttons.append(btn)
 		hud_inner.add_child(btn)
-	# Подсветка активной (заглушка для P1) — кнопка ▶ выделена.
-	_speed_buttons[1].disabled = false
 
 
 # Speed-bar (48px, SHRINK_END). Содержит статус времени, кнопку «📜 журнал»,
@@ -693,12 +733,8 @@ func _build_speed_bar() -> void:
 	_speed_hint_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	inner.add_child(_speed_hint_label)
 
-	# Старая «Следующая неделя» (P5 — удалить, P1 — оставить).
-	_next_week_button = Button.new()
-	_next_week_button.text = "Следующая неделя"
-	inner.add_child(_next_week_button)
-
-	# Кнопка «Релиз» переехала сюда из dev-panel (видна когда проект готов).
+	# P5 Задача 3: «Следующая неделя» удалена. Время идёт через speed-control в HUD.
+	# Кнопка «Релиз» — видна когда проект готов.
 	_release_button = Button.new()
 	_release_button.text = "Выпустить игру"
 	_release_button.disabled = true
@@ -740,6 +776,57 @@ func _make_chip(content: Control) -> PanelContainer:
 	chip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	chip.add_child(content)
 	return chip
+
+
+# P5 Задача 3: speed-control. При нажатии — set_speed + обновление подсветки.
+# _saved_speed_idx — игрок мог выбрать ⏸ и держится — после закрытия модалов
+# время не пойдёт само, нужно нажать ▶.
+func _on_speed_pressed(idx: int) -> void:
+	if idx < 0 or idx >= SPEED_VALUES.size():
+		return
+	_saved_speed_idx = idx
+	TimeManager.set_speed(SPEED_VALUES[idx])
+	_refresh_speed_buttons_state()
+
+
+# Подсветка активной кнопки скорости (MUSTARD_TINT bg + MUSTARD_2 border 2px).
+# Неактивные — flat default. Override через stylebox для всех состояний.
+func _refresh_speed_buttons_state() -> void:
+	for i in _speed_buttons.size():
+		var btn: Button = _speed_buttons[i]
+		var is_active: bool = (i == _saved_speed_idx)
+		if is_active:
+			var sb := _make_speed_active_stylebox()
+			btn.add_theme_stylebox_override("normal", sb)
+			btn.add_theme_stylebox_override("hover", sb)
+			btn.add_theme_stylebox_override("pressed", sb)
+			btn.add_theme_stylebox_override("focus", sb)
+			btn.add_theme_color_override("font_color", Colors.INK)
+		else:
+			btn.remove_theme_stylebox_override("normal")
+			btn.remove_theme_stylebox_override("hover")
+			btn.remove_theme_stylebox_override("pressed")
+			btn.remove_theme_stylebox_override("focus")
+			btn.remove_theme_color_override("font_color")
+
+
+func _make_speed_active_stylebox() -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Colors.MUSTARD_TINT
+	sb.border_color = Colors.MUSTARD_2
+	sb.border_width_left = 2
+	sb.border_width_right = 2
+	sb.border_width_top = 2
+	sb.border_width_bottom = 2
+	sb.corner_radius_top_left = Spacing.R_SM
+	sb.corner_radius_top_right = Spacing.R_SM
+	sb.corner_radius_bottom_left = Spacing.R_SM
+	sb.corner_radius_bottom_right = Spacing.R_SM
+	sb.content_margin_left = Spacing.SPACE_2
+	sb.content_margin_right = Spacing.SPACE_2
+	sb.content_margin_top = Spacing.SPACE_1
+	sb.content_margin_bottom = Spacing.SPACE_1
+	return sb
 
 
 # Toggle для drawer'а журнала.
@@ -1210,7 +1297,8 @@ func _show_dev_panel() -> void:
 	if _studio_panel_card != null: _studio_panel_card.visible = true
 	_refresh_stage_bars()
 	_release_button.disabled = true
-	_next_week_button.disabled = false
+	# P5: «Следующая неделя» удалена. _release_button enable'ится из
+	# _on_project_progressed когда project.is_finished().
 
 
 # --- старт проекта ---
@@ -1273,15 +1361,6 @@ func _on_start_pressed() -> void:
 
 # --- разработка ---
 
-func _on_next_week_pressed() -> void:
-	# Время двигаем — GameState сам тикает симуляцию и списывает payroll.
-	TimeManager.advance(1)
-	if GameState.has_active_project() and GameState.current_project.is_finished():
-		_log("Все стадии закрыты — можно релизить.")
-		_release_button.disabled = false
-		_next_week_button.disabled = true
-
-
 func _on_release_pressed() -> void:
 	var project: Project = GameState.current_project
 	if project == null:
@@ -1289,9 +1368,11 @@ func _on_release_pressed() -> void:
 	if not ReleaseManager.can_release(project):
 		return
 	var rating_breakdown: Dictionary = PressRating.breakdown(project)
-	# Захватим hype до релиза для отчёта (release сбросит его в 0).
+	# P5: snapshot статов ДО релиза — потом считаем delta для модала.
 	var hype_at_release: float = GameState.hype
-	var predicted_at_release: int = HypeManager.predicted_rating(project)
+	var rep_before: float = GameState.reputation
+	var fan_before: float = GameState.fanbase
+	var prestige_before: int = GameState.prestige_points
 	var released: ReleasedGame = ReleaseManager.release(project)
 	if released == null:
 		_log("Релиз провалился")
@@ -1326,6 +1407,14 @@ func _on_release_pressed() -> void:
 		sales.get("fanbase_revenue", 0.0),
 		sales.get("weeks_in_dev", 0),
 	])
+	# P5 Задача 1: открываем release-modal с собранными эффектами.
+	var effects: Dictionary = {
+		"rep_delta": GameState.reputation - rep_before,
+		"fan_delta": GameState.fanbase - fan_before,
+		"hype_at_release": hype_at_release,
+		"prestige_delta": GameState.prestige_points - prestige_before,
+	}
+	_show_release_modal(released, project, effects)
 	_show_setup_panel()
 
 
@@ -1536,17 +1625,22 @@ func _on_project_progressed(project: Project) -> void:
 				_flash_card(_dev_panel_card, m >= 1.0)
 				_last_progress_milestone = m
 				break
+		# P5 Задача 3: enable release button когда проект готов.
+		# Раньше включалось из _on_next_week_pressed — теперь автоматически
+		# каждый tick (release-кнопка слышит готовность).
+		if project.is_finished():
+			_release_button.disabled = false
 	_update_studio_caption()
 
 
 func _on_project_released(rg: ReleasedGame) -> void:
 	_update_status()
-	# P2: success toast «Релиз: X/100 · +revenue$». Pulse параллельно делается
-	# через прилетающие money_changed/reputation_changed/fanbase_changed —
-	# каждый шлёт свой pulse helper, всё runs параллельно через create_tween.
+	# P5 §«Передача Внуку»: success toast убран — релиз-модал теперь сам несёт
+	# отрисованный момент-выплату (rating + sales + effects + плакат → полка
+	# + купюры). Flash на ПРОЕКТ остаётся как «закрыли карточку».
+	# Pulse статов прилетит сам через прилетающие money_changed/
+	# reputation_changed/fanbase_changed signals — отдельный код не нужен.
 	if rg != null:
-		var money_str: String = _group_thousands(int(rg.revenue))
-		_show_toast("Релиз: %s — %d/100 · +%s$" % [rg.title, rg.rating, money_str], "success")
 		_flash_card(_dev_panel_card, true)
 	_last_progress_milestone = 0.0
 	_last_hype_risk = ""
@@ -1653,7 +1747,14 @@ func _show_event_modal(event: Dictionary) -> void:
 	add_child(modal)
 	modal.populate(event)
 	modal.choice_selected.connect(_on_modal_choice_selected)
+	# P5 Задача 3: модал паузит время через counter в TimeManager.
+	TimeManager.push_modal_pause()
+	modal.dismissed.connect(_on_event_modal_dismissed)
 	modal.appear()
+
+
+func _on_event_modal_dismissed() -> void:
+	TimeManager.pop_modal_pause()
 
 
 func _on_modal_choice_selected(event_id: int, choice_key: String) -> void:
@@ -1680,7 +1781,329 @@ func _on_studio_employee_clicked(employee_id: String) -> void:
 	add_child(modal)
 	modal.populate(emp)
 	modal.train_pressed.connect(_on_employee_modal_train)
+	# P5 Задача 3: модал паузит время через counter в TimeManager.
+	TimeManager.push_modal_pause()
+	modal.dismissed.connect(_on_employee_modal_dismissed)
 	modal.appear()
+
+
+func _on_employee_modal_dismissed() -> void:
+	TimeManager.pop_modal_pause()
+
+
+# =============================================================================
+# P5 Задача 1+2+5+6: Release-modal + полка + купюры + onboarding.
+# Артдир P5 §«Передача Внуку» правила 1-8. Оркестрация post-release:
+#   t=0.0    dismissed signal от modal'а
+#   t=0.0    bills flight стартует (1.28с от старта до последней)
+#   t=0.0    poster→shelf flight стартует (1.0с)
+#   t=1.3    в shelf проявляется новая миниатюра, time возобновляется
+#   t=1.5    onboarding-toast если это первый релиз
+# Всё через create_timer().timeout.connect — НЕ через await.
+# =============================================================================
+
+func _show_release_modal(rg: ReleasedGame, project: Project, effects: Dictionary) -> void:
+	# Не дублируем модал.
+	for child in get_children():
+		if child is ReleaseModal:
+			return
+	var modal := ReleaseModal.new()
+	add_child(modal)
+	modal.populate(rg, project, effects)
+	# Лямбда захватывает данные нужные для оркестрации (modal_center сделаем
+	# до queue_free через get_modal_center(), плакат уже доступен сейчас).
+	modal.dismissed.connect(_on_release_modal_dismissed.bind(rg))
+	modal.appear()
+	# Сохраним ссылку на modal для capture screen center в момент dismissed.
+	modal.set_meta("rg_ref", rg)
+
+
+func _on_release_modal_dismissed(rg: ReleasedGame) -> void:
+	# Захватим modal_center ДО free — найдём ещё живой ReleaseModal, если есть.
+	# (modal уже в fade-out внутри _dismiss; queue_free отложен до конца tween'а.)
+	var modal_center: Vector2 = _hud_money_chip.get_global_rect().get_center() if _hud_money_chip != null else Vector2.ZERO
+	for child in get_children():
+		if child is ReleaseModal:
+			var mc: Vector2 = (child as ReleaseModal).get_modal_center()
+			if mc != Vector2.ZERO:
+				modal_center = mc
+			break
+	# P5 Задача 2: запустить polёт плаката → полка.
+	_animate_poster_to_shelf(rg)
+	# P5 Задача 5: купюры от modal_center к money chip.
+	_animate_money_flight(modal_center)
+	# P5 Задача 6: onboarding-toast при первом релизе. P5-ревью Редактора (P1-2):
+	# укорочен — кризис игрок сам увидит через runway-chip когда касса упадёт,
+	# не надо грузить пост-релизный момент 18-словным toast'ом про две механики.
+	if not _onboarding_first_release_shown and GameState.released_games.size() == 1:
+		_onboarding_first_release_shown = true
+		get_tree().create_timer(1.5).timeout.connect(func():
+			_show_toast("БЮДЖЕТ слева — твой контроль над деньгами.", "info"))
+
+
+# P5 Задача 2: клон плаката летит к новой миниатюре полки. Полка переcobирается
+# в конце анимации (миниатюра «приземляется» как fade-in).
+func _animate_poster_to_shelf(rg: ReleasedGame) -> void:
+	if _studio_shelf == null or _studio_shelf_scroll == null:
+		return
+	# Пересоздаём полку с новой миниатюрой (последняя в released_games).
+	_rebuild_studio_shelf()
+	# Сделать полку видимой если это первый релиз.
+	if not _studio_shelf_scroll.visible:
+		_studio_shelf_scroll.visible = true
+		_studio_shelf_scroll.modulate.a = 0.0
+		var tw_show := create_tween()
+		tw_show.tween_property(_studio_shelf_scroll, "modulate:a", 1.0, 0.3)
+	# Сразу прячем новую миниатюру (она появится в конце полёта).
+	var minis: Array = _studio_shelf.get_children()
+	if minis.is_empty():
+		return
+	var new_mini: Control = minis[minis.size() - 1] as Control
+	new_mini.modulate.a = 0.0
+	# Берём source — текущий project_poster внутри StudioRoom.
+	var poster: Control = _studio_room.get_project_poster() if _studio_room != null else null
+	if poster == null or not is_instance_valid(poster):
+		# Без source — просто проявляем миниатюру.
+		var tw_in := create_tween()
+		tw_in.tween_interval(0.8)
+		tw_in.tween_property(new_mini, "modulate:a", 1.0, 0.3)
+		return
+	# Клонируем poster через duplicate(). Используем DUPLICATE_USE_INSTANTIATION
+	# флаг (Node.DuplicateFlags) — он сохраняет inner scenes/scripts корректно.
+	var clone: Control = poster.duplicate(Node.DUPLICATE_USE_INSTANTIATION) as Control
+	if clone == null:
+		clone = poster.duplicate() as Control
+	if clone == null:
+		return
+	add_child(clone)
+	# Стартовая позиция — глобальная позиция плаката (через get_global_rect).
+	var start_global: Vector2 = poster.get_global_rect().position
+	clone.position = start_global - global_position
+	clone.size = poster.size
+	clone.pivot_offset = Vector2.ZERO
+	clone.modulate = poster.modulate
+	# P5-ревью Редактора (P0-1): форсируем alpha=1.0 на клоне, иначе P3
+	# `_hide_project_poster_delayed` (timer 1.5с в studio_room) к моменту
+	# dismiss'а модала (минимум 2.6с reveal + чтение игрока) успел фейднуть
+	# оригинал до 0, и клон летит невидимым — ключевой кадр P5 «работа стала
+	# плакатом, плакат прилетел на полку» не виден игроку.
+	clone.modulate.a = 1.0
+	clone.scale = Vector2.ONE
+	# Цель — позиция новой миниатюры (после layout next frame).
+	# Использовать call_deferred чтобы layout успел рассчитать позиции миниатюр.
+	call_deferred("_finish_poster_flight", clone, new_mini)
+
+
+func _finish_poster_flight(clone: Control, mini: Control) -> void:
+	if clone == null or not is_instance_valid(clone) or mini == null or not is_instance_valid(mini):
+		return
+	var target_global: Vector2 = mini.get_global_rect().position
+	var target_local: Vector2 = target_global - global_position
+	# Tween position + scale + modulate, 0.8с.
+	var tw := create_tween().set_parallel(true).set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_IN_OUT)
+	tw.tween_property(clone, "position", target_local, 0.8)
+	tw.tween_property(clone, "scale", Vector2(0.33, 0.33), 0.8)
+	tw.tween_property(clone, "modulate:a", 0.6, 0.8)
+	# В конце — fade clone до 0 + appear миниатюру.
+	tw.chain().tween_callback(func():
+		var tw_fade := create_tween()
+		tw_fade.tween_property(clone, "modulate:a", 0.0, 0.2)
+		tw_fade.tween_callback(clone.queue_free)
+		var tw_mini := create_tween()
+		tw_mini.tween_property(mini, "modulate:a", 1.0, 0.3))
+
+
+# P5 Задача 2: пересборка полки (всегда после релиза, потому что нужна последняя
+# миниатюра). Уничтожаем все children и регенерируем по released_games.
+func _rebuild_studio_shelf() -> void:
+	if _studio_shelf == null:
+		return
+	for child in _studio_shelf.get_children():
+		child.queue_free()
+	for i in GameState.released_games.size():
+		var rg: ReleasedGame = GameState.released_games[i]
+		var mini: Control = _make_shelf_miniature(rg, i)
+		_studio_shelf.add_child(mini)
+
+
+# P5 Задача 2: миниатюра-стикер 40×30. Stage-strip 4px вверху по rating,
+# номер релиза в центре, hover scale 1.08, tooltip 4 строки с rg-данными.
+func _make_shelf_miniature(rg: ReleasedGame, index: int) -> Control:
+	var btn := Button.new()
+	btn.flat = true
+	btn.custom_minimum_size = Vector2(40, 30)
+	btn.focus_mode = Control.FOCUS_NONE
+	btn.mouse_filter = Control.MOUSE_FILTER_STOP
+	# Inline stylebox для всех состояний.
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Colors.PAPER_2
+	sb.border_color = Colors.INK
+	sb.border_width_left = 1
+	sb.border_width_right = 1
+	sb.border_width_top = 1
+	sb.border_width_bottom = 1
+	sb.corner_radius_top_left = Spacing.R_SM
+	sb.corner_radius_top_right = Spacing.R_SM
+	sb.corner_radius_bottom_left = Spacing.R_SM
+	sb.corner_radius_bottom_right = Spacing.R_SM
+	sb.shadow_color = Color(0, 0, 0, 0.4)
+	sb.shadow_offset = Vector2(2, 2)
+	sb.shadow_size = 0
+	btn.add_theme_stylebox_override("normal", sb)
+	btn.add_theme_stylebox_override("hover", sb)
+	btn.add_theme_stylebox_override("pressed", sb)
+	# Stage-strip 40×4 наверху — цвет по rating.
+	var strip := ColorRect.new()
+	strip.color = Colors.for_rating(rg.rating)
+	strip.size = Vector2(40, 4)
+	strip.position = Vector2(0, 0)
+	strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	btn.add_child(strip)
+	# Label с номером релиза.
+	var lbl := Label.new()
+	lbl.text = "#%d" % (index + 1)
+	lbl.theme_type_variation = "xs"
+	lbl.add_theme_color_override("font_color", Colors.INK)
+	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	lbl.position = Vector2(0, 6)
+	lbl.size = Vector2(40, 22)
+	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	btn.add_child(lbl)
+	# Tooltip — 4 строки данных релиза.
+	var genre_name: String = String(ContentLoader.get_genre(rg.genre_id).get("name", rg.genre_id))
+	var console_name: String = String(ContentLoader.get_console(rg.console_id).get("name", rg.console_id))
+	var year: int = TimeManager.START_YEAR + int(rg.week_released / TimeManager.WEEKS_PER_YEAR)
+	# Приблизительный подсчёт копий — revenue / price.
+	var copies: int = int(rg.revenue / SalesManager.PRICE_PER_COPY)
+	btn.tooltip_text = "%s (%d г.)\n%s · %s\nРейтинг: %d/100\nПродано ≈%s · доход $ %s" % [
+		rg.title, year, genre_name, console_name, rg.rating,
+		_group_thousands(copies), _group_thousands(int(rg.revenue)),
+	]
+	# Hover — scale 1.08.
+	btn.pivot_offset = Vector2(20, 15)
+	btn.mouse_entered.connect(func():
+		var tw := create_tween()
+		tw.tween_property(btn, "scale", Vector2(1.08, 1.08), Spacing.MOTION_FAST))
+	btn.mouse_exited.connect(func():
+		var tw := create_tween()
+		tw.tween_property(btn, "scale", Vector2.ONE, Spacing.MOTION_FAST))
+	return btn
+
+
+# P5 Задача 5: 5-7 «купюр» летят от modal_center к money chip по bezier-дуге.
+# Каждая купюра — Control 16×10 (paper-2 bg + MUSTARD_TINT с символом $).
+# Delay 80ms между купюрами, длительность полёта 0.8с (0.4 phase1 + 0.4 phase2).
+# Финальный pulse на money chip при попадании (без floating delta).
+func _animate_money_flight(start_global: Vector2) -> void:
+	if _hud_money_chip == null or not is_instance_valid(_hud_money_chip):
+		return
+	# Сколько купюр — зависит от revenue последнего релиза.
+	var count: int = 6
+	if not GameState.released_games.is_empty():
+		var last_rg: ReleasedGame = GameState.released_games[GameState.released_games.size() - 1]
+		if last_rg.revenue < 5000.0:
+			count = 4
+		elif last_rg.revenue < 15000.0:
+			count = 5
+		else:
+			count = 7
+	# Target — центр money chip в local coords (относительно self).
+	var target_global: Vector2 = _hud_money_chip.get_global_rect().get_center()
+	var start_local: Vector2 = start_global - global_position
+	var target_local: Vector2 = target_global - global_position
+	# RandomNumberGenerator для rotation.
+	var rng := RandomNumberGenerator.new()
+	rng.randomize()
+	for i in count:
+		var bill: Control = _make_money_bill()
+		add_child(bill)
+		bill.position = start_local - bill.size / 2.0
+		bill.modulate.a = 0.0
+		bill.scale = Vector2(0.5, 0.5)
+		bill.pivot_offset = bill.size / 2.0
+		var delay: float = float(i) * 0.08
+		var midpoint: Vector2 = (start_local + target_local) / 2.0 - Vector2(0, 80)
+		# Pop-in alpha (быстрый, 0.15с).
+		var tw_alpha := create_tween()
+		tw_alpha.tween_interval(delay)
+		tw_alpha.tween_property(bill, "modulate:a", 1.0, 0.15)
+		# Position — sequential: phase1 (start→midpoint 0.4с) → phase2 (midpoint→end 0.4с).
+		var tw_pos := create_tween().set_trans(Tween.TRANS_QUART)
+		tw_pos.tween_interval(delay)
+		tw_pos.tween_property(bill, "position", midpoint - bill.size / 2.0, 0.4).set_ease(Tween.EASE_OUT)
+		tw_pos.tween_property(bill, "position", target_local - bill.size / 2.0, 0.4).set_ease(Tween.EASE_IN)
+		# Финал — pulse money chip + queue_free bill (по завершении phase2).
+		var chip_ref: WeakRef = weakref(_hud_money_chip)
+		var label_ref: WeakRef = weakref(_hud_money_label)
+		tw_pos.tween_callback(func():
+			var c: Variant = chip_ref.get_ref()
+			var l: Variant = label_ref.get_ref()
+			if c != null and l != null:
+				_pulse_chip(c as PanelContainer, l as Label, 0.0, true)
+			if is_instance_valid(bill):
+				bill.queue_free())
+		# Scale — независимый sequential: 0.5 → 1.0 (phase1) → 0.7 (phase2).
+		var tw_scale := create_tween()
+		tw_scale.tween_interval(delay)
+		tw_scale.tween_property(bill, "scale", Vector2.ONE, 0.4).set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_OUT)
+		tw_scale.tween_property(bill, "scale", Vector2(0.7, 0.7), 0.4)
+		# Rotation — параллельно с полётом, лёгкая «бумажная» болтанка.
+		var rotation_target: float = rng.randf_range(-0.6, 0.6)
+		var tw_rot := create_tween()
+		tw_rot.tween_interval(delay)
+		tw_rot.tween_property(bill, "rotation", rotation_target, 0.8)
+
+
+func _make_money_bill() -> Control:
+	var wrap := Control.new()
+	wrap.custom_minimum_size = Vector2(16, 10)
+	wrap.size = Vector2(16, 10)
+	wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# Фон — MUSTARD_TINT (бумажно-жёлтый).
+	var bg := ColorRect.new()
+	bg.color = Colors.MUSTARD_TINT
+	bg.size = Vector2(16, 10)
+	bg.position = Vector2.ZERO
+	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	wrap.add_child(bg)
+	# Тонкий border (4 ColorRect полоски).
+	var top := ColorRect.new()
+	top.color = Colors.MUSTARD_2
+	top.size = Vector2(16, 1)
+	top.position = Vector2.ZERO
+	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	wrap.add_child(top)
+	var bot := ColorRect.new()
+	bot.color = Colors.MUSTARD_2
+	bot.size = Vector2(16, 1)
+	bot.position = Vector2(0, 9)
+	bot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	wrap.add_child(bot)
+	var lef := ColorRect.new()
+	lef.color = Colors.MUSTARD_2
+	lef.size = Vector2(1, 10)
+	lef.position = Vector2.ZERO
+	lef.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	wrap.add_child(lef)
+	var rig := ColorRect.new()
+	rig.color = Colors.MUSTARD_2
+	rig.size = Vector2(1, 10)
+	rig.position = Vector2(15, 0)
+	rig.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	wrap.add_child(rig)
+	# Символ $ — центрирован.
+	var lbl := Label.new()
+	lbl.text = "$"
+	lbl.theme_type_variation = "xs"
+	lbl.add_theme_color_override("font_color", Colors.MUSTARD_2)
+	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	lbl.size = Vector2(16, 10)
+	lbl.position = Vector2.ZERO
+	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	wrap.add_child(lbl)
+	return wrap
 
 
 func _on_life_event_resolved(event: Dictionary, choice_key: String) -> void:
@@ -2913,6 +3336,9 @@ func _show_layoff_picker(event_id: int) -> void:
 	modal.set_anchors_preset(Control.PRESET_CENTER)
 	modal.custom_minimum_size = Vector2(420, 0)
 	add_child(modal)
+	# P5 Задача 3: layoff picker тоже паузит время. tree_exited снимает паузу.
+	TimeManager.push_modal_pause()
+	modal.tree_exited.connect(func(): TimeManager.pop_modal_pause())
 	# Stylebox warning.
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = Colors.PAPER_2

@@ -92,6 +92,37 @@ func for_era(era_id: String) -> Color:
 	return ERA_TINTS.get(era_id, MUSTARD)
 
 
+# Rating → акцент по диапазону. Используется shelf-миниатюрами,
+# release modal-ом, любыми pill'ами рейтинга. P5 §«Передача Внуку».
+#   >= 75 → LIME (зелёное «хорошо»)
+#   50-74 → MUSTARD (жёлтое «средне»)
+#   <  50 → MAGENTA (красное «слабо»)
+func for_rating(rating: int) -> Color:
+	if rating >= 75:
+		return LIME
+	if rating >= 50:
+		return MUSTARD
+	return MAGENTA
+
+
+# Rating → второй (тёмный) цвет — для border/текста rating box'а.
+func for_rating_dark(rating: int) -> Color:
+	if rating >= 75:
+		return LIME_2
+	if rating >= 50:
+		return MUSTARD_2
+	return MAGENTA_2
+
+
+# Rating → подложка (tint) — для bg rating box'а.
+func for_rating_tint(rating: int) -> Color:
+	if rating >= 75:
+		return LIME_TINT
+	if rating >= 50:
+		return MUSTARD_TINT
+	return MAGENTA_TINT
+
+
 # Money / hype / fanbase / reputation / tech / rating / prestige — семантика из CSS.
 func for_meta(kind: String) -> Color:
 	match kind:

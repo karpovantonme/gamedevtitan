@@ -102,6 +102,38 @@ var _studio_caption_label: Label      # «Студия · неделя N · YYYY
 var _log_drawer: PanelContainer       # выдвижная панель журнала
 var _log_drawer_visible: bool = false
 var _root_vbox: VBoxContainer         # видимость гасится в эксклюзивных режимах
+# P2: видимая обратная связь — переменные слоёв.
+var _toast_stack: VBoxContainer       # overlay-контейнер top-center для toast'ов (Слой 2)
+var _toasts: Array[PanelContainer] = []  # активные toast'ы (FIFO, до TOAST_MAX_STACK)
+var _last_toast_text: String = ""     # для debounce 0.5с одинаковых toast'ов
+var _last_toast_time_ms: int = 0      # timestamp последнего toast'а (debounce)
+var _last_bubble_warning_time_ms: int = -10000  # debounce 5с warning'а пузыря
+var _hud_money_chip: PanelContainer   # обёртки chip'ов — для pulse
+var _hud_rep_chip: PanelContainer
+var _hud_hype_chip: PanelContainer
+var _hud_fan_chip: PanelContainer
+var _team_morale_chips: Dictionary = {}  # emp_id -> PanelContainer (morale chip в строке)
+# Floating delta overlay — спавним поверх HUD (Слой 1).
+var _hud_overlay: Control             # сам HUD для overlay координат
+# Журнальный badge непрочитанного.
+var _log_button: Button               # кнопка журнала — для wobble + badge
+var _log_button_wrap: HBoxContainer   # обёртка под badge сбоку
+var _log_badge: Label                 # цифра непрочитанных
+var _log_unread_count: int = 0
+var _log_wobble_timer: Timer
+# Кэш для chip pulse — paper-2 (или ChipHUD bg) дефолт цвет.
+const CHIP_BASE_BG_COLOR: Color = Color("#FFF5E1")  # = Colors.PAPER_2; зеркало для tween reset
+# Toast константы.
+const TOAST_MAX_STACK: int = 3
+const TOAST_DWELL_INFO: float = 3.0
+const TOAST_DWELL_SUCCESS: float = 3.0
+const TOAST_DWELL_WARNING: float = 4.5
+const TOAST_DEBOUNCE_S: float = 0.5
+const BUBBLE_WARNING_DEBOUNCE_S: float = 5.0
+# Pulse параметры.
+const PULSE_SCALE_PEAK: float = 1.08
+const FLOATING_DELTA_RISE: float = 60.0
+const FLOATING_DELTA_LIFETIME: float = 0.8
 # Старые контейнеры списков найма / тренировок / unlocks / событий теперь живут
 # внутри ScrollContainer'ов (P1 §«ScrollContainer policy»). Сами VBoxContainer'ы
 # (_hire_list, _training_list, _unlocks_list, _events_list) — не меняются,
@@ -146,6 +178,12 @@ func _ready() -> void:
 	_rebuild_team_panel()
 	_refresh_modes()
 	_update_status()
+	# P2: инициализация трекинга money и team-кэша для delta-вычислений.
+	_last_money = GameState.money
+	_last_team_ids.clear()
+	for emp in GameState.team:
+		_last_team_ids.append(emp.id)
+	_update_studio_caption()
 	_log("Старт. Команда: %s. Недельный payroll: %.0f$" % [_team_names(), TeamManager.weekly_payroll(GameState.team)])
 
 
@@ -456,6 +494,10 @@ func _build_layout() -> void:
 	_build_log_drawer()
 	add_child(_log_drawer)
 
+	# === P2: Toast stack — overlay top-center, поверх HUD ========================
+	_build_toast_stack()
+	add_child(_toast_stack)
+
 	# Скрытый _status_label — оставлен только для обратной совместимости со
 	# старым _update_status(). На P1 числа считываются из HUD chip'ов;
 	# _status_label не рендерится.
@@ -478,33 +520,37 @@ func _build_hud_bar() -> void:
 	_era_bar = _make_era_bar()
 	hud_inner.add_child(_era_bar)
 
-	# Money chip (mustard mono).
+	# Money chip (mustard mono). P2: сохраняем chip-обёртку для pulse.
 	_hud_money_label = Label.new()
 	_hud_money_label.theme_type_variation = "money"
 	_hud_money_label.text = "$ 0"
-	hud_inner.add_child(_make_chip(_hud_money_label))
+	_hud_money_chip = _make_chip(_hud_money_label)
+	hud_inner.add_child(_hud_money_chip)
 
-	# Time chip (caps small).
+	# Time chip (caps small) — БЕЗ pulse: молчаливо обновляется по tick'у.
 	_hud_time_label = Label.new()
 	_hud_time_label.theme_type_variation = "small"
 	_hud_time_label.text = "нед — · — г."
 	hud_inner.add_child(_make_chip(_hud_time_label))
 
-	# Stats triplet: Реп / Хайп / Фан.
+	# Stats triplet: Реп / Хайп / Фан. P2: сохраняем chip-обёртки для pulse.
 	_hud_rep_label = Label.new()
 	_hud_rep_label.theme_type_variation = "h3"
 	_hud_rep_label.text = "Реп 0"
-	hud_inner.add_child(_make_chip(_hud_rep_label))
+	_hud_rep_chip = _make_chip(_hud_rep_label)
+	hud_inner.add_child(_hud_rep_chip)
 
 	_hud_hype_label = Label.new()
 	_hud_hype_label.theme_type_variation = "h3"
 	_hud_hype_label.text = "Хайп 0"
-	hud_inner.add_child(_make_chip(_hud_hype_label))
+	_hud_hype_chip = _make_chip(_hud_hype_label)
+	hud_inner.add_child(_hud_hype_chip)
 
 	_hud_fan_label = Label.new()
 	_hud_fan_label.theme_type_variation = "h3"
 	_hud_fan_label.text = "Фан 0"
-	hud_inner.add_child(_make_chip(_hud_fan_label))
+	_hud_fan_chip = _make_chip(_hud_fan_label)
+	hud_inner.add_child(_hud_fan_chip)
 
 	# Warning slot (видим только при пузыре / mass_layoff / критическом балансе).
 	_hud_warning_label = Label.new()
@@ -560,12 +606,29 @@ func _build_speed_bar() -> void:
 	_speed_status_label.text = "нед — · — г."
 	inner.add_child(_speed_status_label)
 
-	# Кнопка журнала — toggle drawer.
-	var log_btn := Button.new()
-	log_btn.text = "📜 журнал"
-	log_btn.focus_mode = Control.FOCUS_NONE
-	log_btn.pressed.connect(_on_log_drawer_toggle)
-	inner.add_child(log_btn)
+	# Кнопка журнала — toggle drawer. P2: обёртываем в HBox + badge сбоку.
+	_log_button_wrap = HBoxContainer.new()
+	_log_button_wrap.add_theme_constant_override("separation", Spacing.SPACE_1)
+	inner.add_child(_log_button_wrap)
+	_log_button = Button.new()
+	_log_button.text = "📜 журнал"
+	_log_button.focus_mode = Control.FOCUS_NONE
+	_log_button.pressed.connect(_on_log_drawer_toggle)
+	_log_button_wrap.add_child(_log_button)
+	# Badge непрочитанных (скрыт пока 0).
+	_log_badge = Label.new()
+	_log_badge.theme_type_variation = "xs"
+	_log_badge.add_theme_color_override("font_color", Colors.MAGENTA_2)
+	_log_badge.text = ""
+	_log_badge.visible = false
+	_log_button_wrap.add_child(_log_badge)
+	# Wobble timer — раз в 4 секунды, если есть непрочитанные.
+	_log_wobble_timer = Timer.new()
+	_log_wobble_timer.wait_time = 4.0
+	_log_wobble_timer.one_shot = false
+	_log_wobble_timer.autostart = false
+	_log_wobble_timer.timeout.connect(_on_log_wobble_tick)
+	add_child(_log_wobble_timer)
 
 	# Тост-slot (P2).
 	_speed_hint_label = Label.new()
@@ -611,10 +674,12 @@ func _build_log_drawer() -> void:
 	inner.add_child(_log_text)
 
 
-# Создаёт chip — PanelContainer-обёртку с Label внутри (paper-2 фон, ink border).
-# Стилизация — через стандартный card stylebox (наследуется из темы).
+# Создаёт chip — PanelContainer-обёртку с Label внутри.
+# P2: chip теперь использует "ChipHUD" theme_type_variation — тонкий stylebox
+# без sticker-shadow и с R_SM corner. См. UIThemeBuilder._make_chip_stylebox.
 func _make_chip(content: Control) -> PanelContainer:
 	var chip := PanelContainer.new()
+	chip.theme_type_variation = "ChipHUD"
 	chip.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	chip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	chip.add_child(content)
@@ -625,6 +690,10 @@ func _make_chip(content: Control) -> PanelContainer:
 func _on_log_drawer_toggle() -> void:
 	_log_drawer_visible = not _log_drawer_visible
 	_log_drawer.visible = _log_drawer_visible
+	# P2: открытие drawer'а сбрасывает счётчик непрочитанных + badge скрыт.
+	if _log_drawer_visible:
+		_log_unread_count = 0
+		_refresh_log_badge()
 
 
 # Создаёт panel-card по дизайн-системе и возвращает VBoxContainer (контент).
@@ -1002,6 +1071,11 @@ func _show_setup_panel() -> void:
 	_root_vbox.visible = true
 	if _prologue_panel_card != null: _prologue_panel_card.visible = false
 	if _finale_panel_card != null: _finale_panel_card.visible = false
+	# P2-ревью Редактора: сбрасываем счётчик непрочитанных в журнале при первом
+	# показе основного UI. Иначе игрок видит badge `5+` от системных _log() и
+	# логов пролога ещё до того как сделал хоть одно действие.
+	_log_unread_count = 0
+	_refresh_log_badge()
 	# Левая колонка: setup видим, dev скрыт. Правая колонка — все карточки видимы
 	# (эндгейм — отдельно, через _refresh_endgame_panel).
 	_setup_panel_card.visible = true
@@ -1224,24 +1298,72 @@ func _refresh_stage_bars() -> void:
 
 # --- signals ---
 
-func _on_money_changed(_value: float) -> void:
+func _on_money_changed(value: float) -> void:
+	# P2: pulse money chip с floating delta. Payroll отдельно (_on_payroll_charged) —
+	# здесь делаем pulse только для НЕ-payroll изменений. payroll_charged.emit идёт
+	# СРАЗУ после money_changed.emit, и payroll-pulse выполняется тоже magenta —
+	# поэтому ловим payroll: если delta < 0 и совпадает с текущим weekly_payroll —
+	# pulse делается там, здесь пропускаем (один pulse на payroll, не два).
+	var delta: float = value - _last_money
+	_last_money = value
 	_update_status()
 	if _setup_panel_card.visible:
 		_rebuild_hire_list()
 		_rebuild_upgrades()
+	if absf(delta) < 1.0:
+		return
+	# Если delta = -weekly_payroll(team) → это payroll, отдадим pulse handler'у payroll.
+	if delta < 0.0 and not GameState.team.is_empty():
+		var payroll: float = TeamManager.weekly_payroll(GameState.team)
+		if payroll > 0.0 and is_equal_approx(delta, -payroll):
+			return
+	_pulse_chip(_hud_money_chip, _hud_money_label, delta, true)
 
 
-func _on_project_started(_project: Project) -> void:
+func _on_project_started(project: Project) -> void:
 	_show_dev_panel()
+	# P2: toast info + flash ПРОЕКТ + reset milestone-кэш + caption.
+	var genre_name: String = ContentLoader.get_genre(project.genre_id).get("name", project.genre_id)
+	var theme_name: String = ContentLoader.get_theme(project.theme_id).get("name", project.theme_id)
+	var console_name: String = ContentLoader.get_console(project.console_id).get("name", project.console_id)
+	_show_toast("Старт: %s (%s/%s/%s)" % [project.title, genre_name, theme_name, console_name], "info")
+	_flash_card(_dev_panel_card, false)
+	_last_progress_milestone = 0.0
+	_last_hype_risk = ""
+	_update_studio_caption()
 
 
-func _on_project_progressed(_project: Project) -> void:
+func _on_project_progressed(project: Project) -> void:
 	_refresh_stage_bars()
 	_update_status()
+	# P2: milestone flash на 25%/50%/75%/100%. Считаем средний progress.
+	if project != null:
+		var total_progress: float = 0.0
+		for stage in STAGES:
+			total_progress += float(project.progress.get(stage, 0.0))
+		var avg_progress: float = total_progress / float(STAGES.size())
+		var milestones: Array[float] = [0.25, 0.5, 0.75, 1.0]
+		for m in milestones:
+			if avg_progress >= m and _last_progress_milestone < m:
+				# Flash + bg-pulse на 100% (это «готов к релизу»).
+				_flash_card(_dev_panel_card, m >= 1.0)
+				_last_progress_milestone = m
+				break
+	_update_studio_caption()
 
 
-func _on_project_released(_rg: ReleasedGame) -> void:
+func _on_project_released(rg: ReleasedGame) -> void:
 	_update_status()
+	# P2: success toast «Релиз: X/100 · +revenue$». Pulse параллельно делается
+	# через прилетающие money_changed/reputation_changed/fanbase_changed —
+	# каждый шлёт свой pulse helper, всё runs параллельно через create_tween.
+	if rg != null:
+		var money_str: String = _group_thousands(int(rg.revenue))
+		_show_toast("Релиз: %s — %d/100 · +%s$" % [rg.title, rg.rating, money_str], "success")
+		_flash_card(_dev_panel_card, true)
+	_last_progress_milestone = 0.0
+	_last_hype_risk = ""
+	_update_studio_caption()
 
 
 func _on_team_changed() -> void:
@@ -1251,10 +1373,53 @@ func _on_team_changed() -> void:
 	if _upgrades_panel_card != null and _upgrades_panel_card.visible:
 		_rebuild_upgrades()
 	_rebuild_team_panel()
+	# P2: детект нового сотрудника (через сравнение с _last_team_ids).
+	var current_ids: Array[String] = []
+	for emp in GameState.team:
+		current_ids.append(emp.id)
+	# Найти добавленных (есть в current, нет в last).
+	var added: Array[String] = []
+	for id in current_ids:
+		if not _last_team_ids.has(id):
+			added.append(id)
+	# Toast про найм + flash card. Реакция в studio_room происходит через свой
+	# обработчик team_changed (там — pop-in аватара).
+	for id in added:
+		var emp: Employee = GameState.find_employee(id)
+		if emp != null:
+			# Подбираем «роль» по доминирующему скиллу.
+			var role: String = _role_hint_for_employee(emp)
+			_show_toast("Нанят %s — %s" % [emp.employee_name, role], "info")
+	if not added.is_empty():
+		_flash_card(_team_panel_card, false)
+	_last_team_ids = current_ids
+	_update_studio_caption()
+
+
+# Роль по доминирующему скиллу — для toast'а найма.
+func _role_hint_for_employee(emp: Employee) -> String:
+	var best_stage: String = ""
+	var best_value: float = -1.0
+	for stage in STAGES:
+		var v: float = emp.skill_for(stage)
+		if v > best_value:
+			best_value = v
+			best_stage = stage
+	if best_value < 0.55:
+		return "универсал"
+	match best_stage:
+		"design": return "дизайнер"
+		"code":   return "программист"
+		"art":    return "художник"
+		"sound":  return "звуковик"
+	return "член команды"
 
 
 func _on_payroll_charged(amount: float, week: int) -> void:
 	_log("Неделя %d: payroll −%.0f$" % [week, amount])
+	# P2-ревью Редактора: payroll НЕ пульсирует — это ожидаемый еженедельный расход,
+	# не «событие». Иначе HUD ловит magenta каждую неделю и игрок учится игнорировать
+	# его. Money chip обновится молча через `_on_money_changed` от GameState.spend_money.
 
 
 func _on_morale_changed(employee: Employee, delta: float, reason: String) -> void:
@@ -1264,6 +1429,19 @@ func _on_morale_changed(employee: Employee, delta: float, reason: String) -> voi
 	if _upgrades_panel_card != null and _upgrades_panel_card.visible:
 		_rebuild_upgrades()
 	_rebuild_team_panel()
+	# P2: на pулсе морали — flash КОМАНДА (border) + pulse строки сотрудника.
+	if absf(delta) >= 1.0:
+		_flash_card(_team_panel_card, false)
+		# Pulse morale chip конкретного сотрудника (восстанавливается после _rebuild).
+		var chip: PanelContainer = _team_morale_chips.get(employee.id)
+		# Найдём морали chip после _rebuild_team_panel (он пересоздаётся).
+		if chip != null and is_instance_valid(chip):
+			var lbl_morale: Label = chip.get_child(0) as Label
+			_pulse_chip(chip, lbl_morale, delta, false)
+		# Большое падение/рост — toast.
+		if absf(delta) >= 10.0:
+			var kind: String = "success" if delta > 0.0 else "warning"
+			_show_toast("Мораль %s: %+.0f" % [employee.employee_name, delta], kind)
 
 
 func _on_life_event_pending(event: Dictionary) -> void:
@@ -1271,6 +1449,10 @@ func _on_life_event_pending(event: Dictionary) -> void:
 	_rebuild_events_panel()
 	# Полноэкранный модал поверх UI (HANDOFF §5).
 	_show_event_modal(event)
+	# P2: flash СОБЫТИЯ (с bg-pulse — важное событие). Toast НЕ нужен (модал
+	# сам приходит).
+	_flash_card(_events_panel_card, true)
+	_update_studio_caption()
 
 
 func _show_event_modal(event: Dictionary) -> void:
@@ -1304,31 +1486,63 @@ func _on_studio_employee_clicked(employee_id: String) -> void:
 	modal.appear()
 
 
-func _on_employee_modal_train(employee_id: String, stage: String) -> void:
-	UpgradesManager.train(employee_id, stage)
-
-
 func _on_life_event_resolved(event: Dictionary, choice_key: String) -> void:
 	_log("Решение [%s/%s]: %s" % [event.get("type", ""), choice_key, _resolved_summary(event, choice_key)])
 	_rebuild_events_panel()
+	# P2: toast info с кратким итогом + flash СОБЫТИЯ (без bg-pulse).
+	var emp_id: String = String(event.get("employee_id", ""))
+	var summary: String = _resolved_summary(event, choice_key)
+	if emp_id != "":
+		var emp: Employee = GameState.find_employee(emp_id)
+		var name: String = emp.employee_name if emp != null else emp_id
+		_show_toast("%s: %s" % [name, summary], "info")
+	else:
+		_show_toast("Решение: %s" % summary, "info")
+	_flash_card(_events_panel_card, false)
+	_update_studio_caption()
 
 
 func _on_employee_left(employee: Employee, reason: String) -> void:
 	_log("Уход: %s (%s)" % [employee.employee_name, reason])
+	# P2: warning toast + warning-flash на КОМАНДЕ (magenta-вариант).
+	_show_toast("Ушёл %s: %s" % [employee.employee_name, reason], "warning")
+	_flash_card_warning(_team_panel_card)
+	# Studio reaction (fade-out аватара) реагирует через свой обработчик в StudioRoom.
+	_update_studio_caption()
 
 
 func _on_reputation_changed(value: float, delta: float, reason: String) -> void:
 	if absf(delta) >= 1.0:
 		_log("Репутация: %+.0f (%s) → %.0f" % [delta, reason, value])
+	# P2: pulse Реп chip (lime/magenta по знаку, floating delta).
+	if absf(delta) >= 0.5:
+		_pulse_chip(_hud_rep_chip, _hud_rep_label, delta, false)
 
 
-func _on_hype_changed(_value: float, _delta: float, _reason: String) -> void:
+func _on_hype_changed(_value: float, delta: float, _reason: String) -> void:
 	_update_status()  # маркер пузыря может появиться/исчезнуть
+	# P2: pulse Хайп chip.
+	if absf(delta) >= 0.5:
+		_pulse_chip(_hud_hype_chip, _hud_hype_label, delta, false)
+	# Bubble warning toast — debounce 5с. Срабатывает когда risk_level
+	# переходит в "bubble" (раньше был не bubble).
+	if GameState.has_active_project():
+		var risk: String = HypeManager.risk_level(GameState.current_project)
+		if risk == "bubble" and _last_hype_risk != "bubble":
+			var now_ms: int = Time.get_ticks_msec()
+			if (now_ms - _last_bubble_warning_time_ms) >= int(BUBBLE_WARNING_DEBOUNCE_S * 1000.0):
+				_show_toast("⚠ Проект в зоне пузыря", "warning")
+				_flash_card(_dev_panel_card, true)
+				_last_bubble_warning_time_ms = now_ms
+		_last_hype_risk = risk
 
 
 func _on_fanbase_changed(value: float, delta: float, reason: String) -> void:
 	if absf(delta) >= 1.0:
 		_log("Фанбаза: %+.0f (%s) → %.0f" % [delta, reason, value])
+	# P2: pulse Фан chip.
+	if absf(delta) >= 0.5:
+		_pulse_chip(_hud_fan_chip, _hud_fan_label, delta, false)
 
 
 func _resolved_summary(event: Dictionary, choice_key: String) -> String:
@@ -1371,12 +1585,19 @@ func _rebuild_events_panel() -> void:
 func _on_tech_level_changed(new_level: float) -> void:
 	_log("Tech level: %.2f" % new_level)
 	_rebuild_upgrades()
+	# P2-ревью Редактора: НЕТ toast/flash на этот сигнал — tech_level меняется и
+	# auto-bump'ом эры, не только покупкой апгрейда. Toast «как с потолка» при смене
+	# эры конкурирует с era-wash. Отклик на ручную покупку tech идёт через
+	# `_on_unlock_acquired` (для unlocks) или из обработчика кнопки апгрейда напрямую.
 
 
 func _on_unlock_acquired(unlock_id: String) -> void:
 	var spec: Dictionary = UpgradesManager.get_unlock(unlock_id)
 	_log("Куплена разблокировка: «%s» (%s)" % [spec.get("name", unlock_id), spec.get("description", "")])
 	_rebuild_upgrades()
+	# P2: toast + flash РАЗВИТИЕ (с bg-pulse, потому что это «открыто новое»).
+	_show_toast("Открыто: %s" % spec.get("name", unlock_id), "info")
+	_flash_card(_upgrades_panel_card, true)
 
 
 func _on_tech_upgrade_pressed() -> void:
@@ -1392,6 +1613,10 @@ func _on_marketing_pressed() -> void:
 			_log("⚠ Хайп уже в зоне %s. Покупка маркетинга усугубит риск пузыря." % risk)
 	if not HypeManager.buy_marketing():
 		_log("Не удалось купить маркетинг (нет денег, хайп на потолке или нет активного проекта)")
+		return
+	# P2: toast info + flash РАЗВИТИЕ.
+	_show_toast("Маркетинг: +%.0f хайпа" % HypeManager.MARKETING_HYPE_BOOST, "info")
+	_flash_card(_upgrades_panel_card, false)
 
 
 func _on_unlock_pressed(unlock_id: String) -> void:
@@ -1402,6 +1627,28 @@ func _on_unlock_pressed(unlock_id: String) -> void:
 func _on_train_pressed(employee_id: String, stage: String) -> void:
 	if not UpgradesManager.train(employee_id, stage):
 		_log("Не удалось тренировать %s по %s" % [employee_id, stage])
+		return
+	# P2: toast info + flash КОМАНДА + studio room ★ (studio_room слушает свой
+	# сигнал? нет — training не имеет signal'а. Вызываем напрямую).
+	var emp: Employee = GameState.find_employee(employee_id)
+	if emp != null:
+		_show_toast("%s: +%.2f %s" % [emp.employee_name, UpgradesManager.TRAIN_SKILL_STEP, STAGE_LABEL.get(stage, stage)], "success")
+	_flash_card(_team_panel_card, false)
+	# Studio room — звезда над аватаром.
+	if _studio_room != null and _studio_room.has_method("on_employee_trained"):
+		_studio_room.on_employee_trained(employee_id, stage)
+	# Также triggered toast/PR from training через _on_employee_modal_train.
+
+
+func _on_employee_modal_train(employee_id: String, stage: String) -> void:
+	if not UpgradesManager.train(employee_id, stage):
+		return
+	var emp: Employee = GameState.find_employee(employee_id)
+	if emp != null:
+		_show_toast("%s: +%.2f %s" % [emp.employee_name, UpgradesManager.TRAIN_SKILL_STEP, STAGE_LABEL.get(stage, stage)], "success")
+	_flash_card(_team_panel_card, false)
+	if _studio_room != null and _studio_room.has_method("on_employee_trained"):
+		_studio_room.on_employee_trained(employee_id, stage)
 
 
 func _rebuild_upgrades() -> void:
@@ -1482,6 +1729,8 @@ func _rebuild_team_panel() -> void:
 		return
 	for child in _team_list.get_children():
 		child.queue_free()
+	# P2: пересоздание строк инвалидирует morale chip-ссылки.
+	_team_morale_chips.clear()
 	if GameState.team.is_empty():
 		var empty := Label.new()
 		empty.text = "(команда пуста)"
@@ -1512,7 +1761,9 @@ func _rebuild_team_panel() -> void:
 		morale_lbl.theme_type_variation = "small"
 		morale_lbl.add_theme_color_override("font_color", _morale_color(emp.morale))
 		morale_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		hb.add_child(_make_chip(morale_lbl))
+		var morale_chip: PanelContainer = _make_chip(morale_lbl)
+		_team_morale_chips[emp.id] = morale_chip
+		hb.add_child(morale_chip)
 		_team_list.add_child(row)
 
 
@@ -1627,6 +1878,8 @@ func _on_endgame_started(initial_pressure: int) -> void:
 	_log("Начальное давление: %d/4. Студия вступает в пост-кампанийный режим повышенных ставок." % initial_pressure)
 	_refresh_endgame_panel()
 	_update_status()
+	# P2: крупный warning toast.
+	_show_toast("ЭНДГЕЙМ · давление %d/4" % initial_pressure, "warning")
 
 
 func _on_endgame_goal_completed(goal_id: String, summary: String) -> void:
@@ -1649,6 +1902,7 @@ func _on_week_tick(_week: int) -> void:
 			_refill_consoles()
 	_last_era_id = era_id
 	_update_status()
+	_update_studio_caption()
 
 
 func _play_era_wash(era_id: String) -> void:
@@ -1689,3 +1943,415 @@ func _selected_id(btn: OptionButton, ids: Array) -> String:
 func _log(msg: String) -> void:
 	_log_text.text += msg + "\n"
 	_log_text.scroll_vertical = _log_text.get_line_count()
+	# P2: каждый _log → инкремент непрочитанных (если drawer закрыт).
+	if not _log_drawer_visible:
+		_log_unread_count += 1
+		_refresh_log_badge()
+
+
+# =============================================================================
+# P2: видимая обратная связь — 4 слоя + badge + caption.
+# Артдир, P2 §«Передача Внуку»: единые helpers для pulse/toast/flash; все
+# tween'ы отменяемые через set_meta("active_tween"); только Spacing.MOTION_*
+# и Colors.* константы.
+# =============================================================================
+
+
+# --- Слой 1: HUD-chip pulse + floating delta -----------------------------------
+# `_pulse_chip` — общий helper для всех HUD chip'ов и morale chip'ов в КОМАНДЕ.
+# label — Label внутри chip'а (используется как anchor floating delta).
+# chip — PanelContainer обёртка (на ней tween scale + override stylebox tint).
+# delta — величина изменения (для floating; знак определяет цвет).
+# is_money — true для money chip (специальный formatter «$ +24 500»).
+# Всё через parallel-tween, без await. Старый tween на этом chip'е убивается.
+func _pulse_chip(chip: PanelContainer, label: Label, delta: float, is_money: bool = false) -> void:
+	if chip == null or label == null:
+		return
+	# Цвет по знаку delta. P2 §«Цвета»:
+	#   рост   → LIME_TINT bg + LIME_2 text для floating
+	#   паден. → MAGENTA_TINT bg + MAGENTA_2 text
+	var positive: bool = delta >= 0.0
+	var tint_color: Color = Colors.LIME_TINT if positive else Colors.MAGENTA_TINT
+	var delta_color: Color = Colors.LIME_2 if positive else Colors.MAGENTA_2
+	# Отмена старого tween — kill через сохранённую meta.
+	if chip.has_meta("active_tween"):
+		var prev_tween: Variant = chip.get_meta("active_tween")
+		if prev_tween != null and prev_tween is Tween:
+			(prev_tween as Tween).kill()
+	# Clone stylebox через add_theme_stylebox_override (как делает _flash_card).
+	# bg_color → tint → обратно к PAPER_2.
+	var base_sb: StyleBoxFlat = chip.get_theme_stylebox("panel") as StyleBoxFlat
+	var sb_clone: StyleBoxFlat = base_sb.duplicate() if base_sb != null else _fallback_chip_sb()
+	sb_clone.bg_color = tint_color
+	chip.add_theme_stylebox_override("panel", sb_clone)
+	# Pivot для scale-pulse.
+	chip.pivot_offset = chip.size / 2.0
+	# Tween: bg → tint → PAPER_2, scale 1.0 → PULSE_SCALE_PEAK → 1.0.
+	var tw: Tween = create_tween().set_parallel(true)
+	chip.set_meta("active_tween", tw)
+	# Scale-pulse через двойной step (manual sequencer внутри parallel).
+	tw.tween_property(chip, "scale", Vector2(PULSE_SCALE_PEAK, PULSE_SCALE_PEAK), Spacing.MOTION_BASE)
+	tw.chain().tween_property(chip, "scale", Vector2.ONE, Spacing.MOTION_FAST)
+	# Bg tween: peak → fade обратно. Используем второй tween для stylebox bg_color,
+	# параллельно с scale.
+	var tw_bg: Tween = create_tween()
+	tw_bg.tween_property(sb_clone, "bg_color", tint_color, Spacing.MOTION_FAST)
+	tw_bg.tween_property(sb_clone, "bg_color", CHIP_BASE_BG_COLOR, Spacing.MOTION_BASE)
+	# weakref чтобы lambda не держала chip живым и не дёргала get_meta после free.
+	var chip_ref: WeakRef = weakref(chip)
+	tw_bg.tween_callback(func():
+		var c: Variant = chip_ref.get_ref()
+		if c != null:
+			(c as PanelContainer).remove_theme_stylebox_override("panel"))
+	# Floating delta (рисуем поверх HUD-bar — overlay).
+	_spawn_floating_delta(chip, delta, delta_color, is_money)
+
+
+# Floating delta Label — спавним как child HUD-bar'а (overlay), не chip'а
+# (чтобы clip_contents в chip'е не обрезал). Position рассчитываем динамически.
+func _spawn_floating_delta(chip: PanelContainer, delta: float, color: Color, is_money: bool) -> void:
+	if _hud_bar == null or not is_instance_valid(chip):
+		return
+	# Формат delta: для денег — «+24 500», для остальных — «+12» / «−5».
+	var text: String = ""
+	if is_money:
+		var sign_prefix: String = "+" if delta >= 0.0 else "−"
+		var abs_amount: int = int(absf(delta))
+		text = "%s%s" % [sign_prefix, _group_thousands(abs_amount)]
+	else:
+		text = "%+d" % int(round(delta))
+	# Если delta слишком мелкая для целых — округление даёт «+0», что бесполезно.
+	if text == "+0" or text == "−0" or text == "-0":
+		return
+	var lbl := Label.new()
+	lbl.theme_type_variation = "h3"
+	lbl.add_theme_color_override("font_color", color)
+	lbl.text = text
+	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud_bar.add_child(lbl)
+	# Позиционируем под chip'ом.
+	# Координаты chip'а — относительно его родителя hud_inner. Преобразуем
+	# к координатам _hud_bar через chip.global_position - _hud_bar.global_position.
+	var chip_global: Vector2 = chip.global_position
+	var hud_global: Vector2 = _hud_bar.global_position
+	var local_pos: Vector2 = chip_global - hud_global
+	# Под chip'ом — y = bottom + 4px.
+	lbl.position = local_pos + Vector2(chip.size.x / 2.0, chip.size.y + 4.0)
+	# Центрируем label по горизонтали (через размер после _ready).
+	await get_tree().process_frame
+	if not is_instance_valid(lbl):
+		return
+	lbl.position.x -= lbl.size.x / 2.0
+	# Tween: position.y -= 60 + alpha 1 → 0 за FLOATING_DELTA_LIFETIME.
+	var start_y: float = lbl.position.y
+	var tw: Tween = create_tween().set_parallel(true).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tw.tween_property(lbl, "position:y", start_y - FLOATING_DELTA_RISE, FLOATING_DELTA_LIFETIME)
+	tw.tween_property(lbl, "modulate:a", 0.0, FLOATING_DELTA_LIFETIME)
+	tw.chain().tween_callback(lbl.queue_free)
+
+
+# Если по какой-то причине base stylebox у chip'а недоступен — собираем fallback
+# на лету, чтобы tween не упал.
+func _fallback_chip_sb() -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Colors.PAPER_2
+	sb.border_color = Colors.INK
+	sb.border_width_left = 1
+	sb.border_width_right = 1
+	sb.border_width_top = 1
+	sb.border_width_bottom = 1
+	sb.corner_radius_top_left = Spacing.R_SM
+	sb.corner_radius_top_right = Spacing.R_SM
+	sb.corner_radius_bottom_left = Spacing.R_SM
+	sb.corner_radius_bottom_right = Spacing.R_SM
+	sb.content_margin_left = Spacing.SPACE_3
+	sb.content_margin_right = Spacing.SPACE_3
+	sb.content_margin_top = Spacing.SPACE_1
+	sb.content_margin_bottom = Spacing.SPACE_1
+	return sb
+
+
+# Группировка тысяч (пробел) — для floating delta денег.
+func _group_thousands(amount: int) -> String:
+	var raw: String = str(absi(amount))
+	var out: String = ""
+	var i: int = raw.length() - 1
+	var counter: int = 0
+	while i >= 0:
+		if counter == 3:
+			out = " " + out
+			counter = 0
+		out = raw[i] + out
+		i -= 1
+		counter += 1
+	return out
+
+
+# --- Слой 2: Toast стек ------------------------------------------------------
+
+func _build_toast_stack() -> void:
+	_toast_stack = VBoxContainer.new()
+	_toast_stack.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	# anchor top center: вручную позиционируем через offset/anchor.
+	_toast_stack.anchor_left = 0.5
+	_toast_stack.anchor_right = 0.5
+	_toast_stack.anchor_top = 0.0
+	_toast_stack.anchor_bottom = 0.0
+	_toast_stack.offset_top = 76.0  # сразу под HUD-баром (56) + padding
+	# offset_left/right устанавливается дальше под текущую ширину контента.
+	_toast_stack.offset_left = -240.0
+	_toast_stack.offset_right = 240.0
+	_toast_stack.add_theme_constant_override("separation", Spacing.SPACE_2)
+	_toast_stack.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_toast_stack.alignment = BoxContainer.ALIGNMENT_CENTER
+
+
+# Главный helper. kind: "info" | "success" | "warning".
+# Управляет стеком (до 3), debounce (одинаковый текст < 0.5с подавлен),
+# приоритетом warning (выпихивает старый info), pop-in / dwell / fade-out.
+func _show_toast(text: String, kind: String = "info") -> void:
+	if text.is_empty() or _toast_stack == null:
+		return
+	# Debounce одинакового текста + type.
+	var key: String = "%s|%s" % [kind, text]
+	var now_ms: int = Time.get_ticks_msec()
+	if key == _last_toast_text and (now_ms - _last_toast_time_ms) < int(TOAST_DEBOUNCE_S * 1000.0):
+		return
+	_last_toast_text = key
+	_last_toast_time_ms = now_ms
+	# Если стек полон и приходит warning — выпихиваем старый info.
+	# Если стек полон и приходит обычный — ускоряем fade самого старого.
+	if _toasts.size() >= TOAST_MAX_STACK:
+		var oldest: PanelContainer = _toasts[0]
+		_fast_dismiss_toast(oldest)
+	# Создаём toast.
+	var toast := PanelContainer.new()
+	var variation: String = "ToastInfo"
+	var dwell: float = TOAST_DWELL_INFO
+	match kind:
+		"success":
+			variation = "ToastSuccess"
+			dwell = TOAST_DWELL_SUCCESS
+		"warning":
+			variation = "ToastWarning"
+			dwell = TOAST_DWELL_WARNING
+	toast.theme_type_variation = variation
+	toast.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# Контент — Label с текстом, autowrap для длинных.
+	var lbl := Label.new()
+	lbl.text = text
+	lbl.theme_type_variation = ("h3" if kind == "warning" else "body")
+	lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lbl.custom_minimum_size = Vector2(240, 0)
+	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	toast.add_child(lbl)
+	# Pop-in: TRANS_BACK EASE_OUT, scale 0.94 → 1.0, alpha 0 → 1.
+	toast.modulate.a = 0.0
+	toast.scale = Vector2(0.94, 0.94)
+	# Warning имеет приоритет — встаёт сверху стека, остальные — снизу.
+	if kind == "warning":
+		_toast_stack.add_child(toast)
+		_toast_stack.move_child(toast, 0)
+		_toasts.insert(0, toast)
+	else:
+		_toast_stack.add_child(toast)
+		_toasts.append(toast)
+	# Pivot после _ready — отложенно.
+	await get_tree().process_frame
+	if not is_instance_valid(toast):
+		return
+	toast.pivot_offset = toast.size / 2.0
+	var tw_in: Tween = create_tween().set_parallel(true).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw_in.tween_property(toast, "modulate:a", 1.0, Spacing.MOTION_BASE)
+	tw_in.tween_property(toast, "scale", Vector2.ONE, Spacing.MOTION_BASE)
+	# Dwell + fade-out. Цепочка через delay.
+	var tw_out: Tween = create_tween()
+	tw_out.tween_interval(dwell)
+	tw_out.tween_property(toast, "modulate:a", 0.0, Spacing.MOTION_SLOW)
+	tw_out.parallel().tween_property(toast, "position:y", toast.position.y - 12.0, Spacing.MOTION_SLOW)
+	tw_out.tween_callback(func():
+		_remove_toast(toast))
+	toast.set_meta("dismiss_tween", tw_out)
+
+
+# Ускоренный dismiss — для случая «стек полон, приходит новый».
+func _fast_dismiss_toast(toast: PanelContainer) -> void:
+	if not is_instance_valid(toast):
+		return
+	if toast.has_meta("dismiss_tween"):
+		var prev: Variant = toast.get_meta("dismiss_tween")
+		if prev != null and prev is Tween:
+			(prev as Tween).kill()
+	var tw: Tween = create_tween()
+	tw.tween_property(toast, "modulate:a", 0.0, Spacing.MOTION_FAST)
+	tw.tween_callback(func():
+		_remove_toast(toast))
+
+
+func _remove_toast(toast: PanelContainer) -> void:
+	if toast == null:
+		return
+	_toasts.erase(toast)
+	if is_instance_valid(toast):
+		toast.queue_free()
+
+
+# --- Слой 3: подсветка карточек ----------------------------------------------
+# Border-flash через duplicate stylebox + override на конкретном card.
+# Не вмешиваемся в base theme stylebox — только override-копия.
+# Если drawer открыт — flash отключён (журнал и так выезжает, доп. шум не нужен).
+func _flash_card(card: PanelContainer, with_bg_pulse: bool = false) -> void:
+	if card == null or _log_drawer_visible:
+		return
+	if not is_instance_valid(card) or not card.visible:
+		return
+	# Отмена старого flash на этой же карточке.
+	if card.has_meta("flash_tween"):
+		var prev: Variant = card.get_meta("flash_tween")
+		if prev != null and prev is Tween:
+			(prev as Tween).kill()
+		card.remove_theme_stylebox_override("panel")
+	# Клонируем base stylebox и применяем override.
+	var base_sb: StyleBoxFlat = card.get_theme_stylebox("panel") as StyleBoxFlat
+	if base_sb == null:
+		return
+	var sb_clone: StyleBoxFlat = base_sb.duplicate()
+	card.add_theme_stylebox_override("panel", sb_clone)
+	sb_clone.border_color = Colors.MUSTARD
+	sb_clone.border_width_left = 3
+	sb_clone.border_width_right = 3
+	sb_clone.border_width_top = 3
+	sb_clone.border_width_bottom = 3
+	# Опциональный bg-pulse для важных событий.
+	var orig_bg: Color = sb_clone.bg_color
+	if with_bg_pulse:
+		sb_clone.bg_color = Colors.MUSTARD_TINT
+	var tw: Tween = create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	card.set_meta("flash_tween", tw)
+	# Peak держим MOTION_BASE, потом плавный возврат за MOTION_BASE.
+	tw.tween_property(sb_clone, "border_color", Colors.INK, Spacing.MOTION_BASE).set_delay(Spacing.MOTION_BASE)
+	if with_bg_pulse:
+		tw.parallel().tween_property(sb_clone, "bg_color", orig_bg, Spacing.MOTION_BASE).set_delay(Spacing.MOTION_BASE)
+	# Capture card в weakref чтобы avoid lambda-freed warning.
+	var card_ref: WeakRef = weakref(card)
+	tw.tween_callback(func():
+		var c: Variant = card_ref.get_ref()
+		if c != null:
+			(c as PanelContainer).remove_theme_stylebox_override("panel"))
+
+
+# Border-flash в magenta-варианте — для warning событий (увольнение).
+# Тот же механизм, но peak-цвет MAGENTA и bg MAGENTA_TINT.
+func _flash_card_warning(card: PanelContainer) -> void:
+	if card == null or _log_drawer_visible:
+		return
+	if not is_instance_valid(card) or not card.visible:
+		return
+	if card.has_meta("flash_tween"):
+		var prev: Variant = card.get_meta("flash_tween")
+		if prev != null and prev is Tween:
+			(prev as Tween).kill()
+		card.remove_theme_stylebox_override("panel")
+	var base_sb: StyleBoxFlat = card.get_theme_stylebox("panel") as StyleBoxFlat
+	if base_sb == null:
+		return
+	var sb_clone: StyleBoxFlat = base_sb.duplicate()
+	card.add_theme_stylebox_override("panel", sb_clone)
+	sb_clone.border_color = Colors.MAGENTA
+	sb_clone.border_width_left = 3
+	sb_clone.border_width_right = 3
+	sb_clone.border_width_top = 3
+	sb_clone.border_width_bottom = 3
+	var orig_bg: Color = sb_clone.bg_color
+	sb_clone.bg_color = Colors.MAGENTA_TINT
+	var tw: Tween = create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	card.set_meta("flash_tween", tw)
+	tw.tween_property(sb_clone, "border_color", Colors.INK, Spacing.MOTION_BASE).set_delay(Spacing.MOTION_BASE)
+	tw.parallel().tween_property(sb_clone, "bg_color", orig_bg, Spacing.MOTION_BASE).set_delay(Spacing.MOTION_BASE)
+	var card_ref: WeakRef = weakref(card)
+	tw.tween_callback(func():
+		var c: Variant = card_ref.get_ref()
+		if c != null:
+			(c as PanelContainer).remove_theme_stylebox_override("panel"))
+
+
+# --- Caption под комнатой → микро-нарратив ------------------------------------
+# Артдир P2 §«Caption под комнатой»: приоритет 5 состояний.
+func _update_studio_caption() -> void:
+	if _studio_caption_label == null:
+		return
+	var text: String = _compose_studio_caption()
+	if _studio_caption_label.text == text:
+		return
+	# Мини-fade при смене текста.
+	var tw: Tween = create_tween().set_trans(Tween.TRANS_LINEAR)
+	tw.tween_property(_studio_caption_label, "modulate:a", 0.3, 0.15)
+	tw.tween_callback(func():
+		if is_instance_valid(_studio_caption_label):
+			_studio_caption_label.text = text)
+	tw.tween_property(_studio_caption_label, "modulate:a", 1.0, 0.15)
+
+
+func _compose_studio_caption() -> String:
+	# 1. Unresolved life event на сотруднике.
+	for ev in GameState.pending_events:
+		var emp_id: String = String(ev.get("employee_id", ""))
+		if emp_id == "":
+			continue
+		var emp: Employee = GameState.find_employee(emp_id)
+		if emp != null:
+			return "%s переживает событие" % emp.employee_name
+	# 2. Тренировка — пропускаем, у нас нет state «is_training». UpgradesManager.train()
+	#    одношаговый: списали деньги, скилл вырос, изменение в state не остаётся.
+	#    Без явного training-state caption логику оставляем на «команда работает».
+	# 3. Идёт проект.
+	if GameState.has_active_project():
+		var project: Project = GameState.current_project
+		var stage: String = project.dominant_stage()
+		return "Команда работает над «%s» — стадия %s" % [project.title, STAGE_LABEL.get(stage, stage)]
+	# 4. Команда пуста.
+	if GameState.team.is_empty():
+		return "Студия пуста — найми первых разработчиков"
+	# 5. Idle.
+	return "Команда отдыхает"
+
+
+# --- Journal badge -----------------------------------------------------------
+
+func _refresh_log_badge() -> void:
+	if _log_badge == null or _log_button == null:
+		return
+	var visible_badge: bool = _log_unread_count > 0 and not _log_drawer_visible
+	_log_badge.visible = visible_badge
+	if visible_badge:
+		_log_badge.text = "9+" if _log_unread_count > 9 else "%d" % _log_unread_count
+		if _log_wobble_timer != null and _log_wobble_timer.is_stopped():
+			_log_wobble_timer.start()
+	else:
+		if _log_wobble_timer != null and not _log_wobble_timer.is_stopped():
+			_log_wobble_timer.stop()
+
+
+func _on_log_wobble_tick() -> void:
+	if _log_button == null or _log_unread_count == 0 or _log_drawer_visible:
+		return
+	_log_button.pivot_offset = _log_button.size / 2.0
+	var tw: Tween = create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	tw.tween_property(_log_button, "rotation", 0.05, 0.1)
+	tw.tween_property(_log_button, "rotation", -0.05, 0.1)
+	tw.tween_property(_log_button, "rotation", 0.0, 0.1)
+
+
+# --- Helpers для интеграции с обработчиками ----------------------------------
+
+# Кэш для определения «новый эмп» в _on_team_changed.
+var _last_team_ids: Array[String] = []
+# Кэш стадий проекта для milestone-flash.
+var _last_progress_milestone: float = 0.0
+# Кэш hype risk для debounce пузыря.
+var _last_hype_risk: String = ""
+# P2: трекинг money для расчёта delta (signal шлёт new_value без delta).
+# Pulse в _on_money_changed: если delta = -weekly_payroll(team), это payroll —
+# pulse делается из _on_payroll_charged (один pulse magenta, не два).
+var _last_money: float = 0.0

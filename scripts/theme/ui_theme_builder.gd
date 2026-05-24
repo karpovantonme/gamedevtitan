@@ -134,8 +134,88 @@ static func _apply_panel_styleboxes(theme: Theme, prologue: bool) -> void:
 	# Расширения для отдельных вариаций панели:
 	theme.set_type_variation("CardLg", "PanelContainer")
 	theme.set_stylebox("panel", "CardLg", _make_card_stylebox(prologue, true))
+	# P2: chip-stylebox для HUD chip'ов (без sticker-shadow, R_SM, 1px border).
+	# Артдир P2 §«Chip-stylebox»: тонкий компактный stylebox для HUD chip'ов,
+	# чтобы они визуально не «звенели» с большими карточками.
+	theme.set_type_variation("ChipHUD", "PanelContainer")
+	theme.set_stylebox("panel", "ChipHUD", _make_chip_stylebox(prologue))
+	# P2: 3 типа toast'ов — info / success / warning. У каждого свой фон-tint,
+	# но общая форма: R_MD corner, 2px ink border, без sticker-shadow (toast плавает).
+	theme.set_type_variation("ToastInfo", "PanelContainer")
+	theme.set_stylebox("panel", "ToastInfo", _make_toast_stylebox(prologue, "info"))
+	theme.set_type_variation("ToastSuccess", "PanelContainer")
+	theme.set_stylebox("panel", "ToastSuccess", _make_toast_stylebox(prologue, "success"))
+	theme.set_type_variation("ToastWarning", "PanelContainer")
+	theme.set_stylebox("panel", "ToastWarning", _make_toast_stylebox(prologue, "warning"))
 	# Background — голый ColorRect-цвет для root.
 	# Godot 4.6: Theme не задаёт root background; делается через ColorRect в сцене.
+
+
+# P2: chip-stylebox — компактная обёртка для HUD chip'ов (money / time / rep / hype / fan /
+# warning / endgame). НЕ для era-pill (у того свой inline pill-stylebox с R_PILL).
+# Параметры по спеке Артдира P2 §«Chip-stylebox»:
+#   bg_color           = PAPER_2 (PRO_BG_2 в прологе)
+#   border_color       = INK (PRO_INK_2 в прологе)
+#   border_width_*     = 1 (тоньше чем 2px card)
+#   corner_radius_*    = R_SM (6) (компактнее R_LG)
+#   нет shadow_size/shadow_offset (без sticker-shadow)
+#   content_margin l/r = SPACE_3 (12)
+#   content_margin t/b = SPACE_1 (4)  (вертикально тонкий)
+static func _make_chip_stylebox(prologue: bool) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Colors.PRO_BG_2 if prologue else Colors.PAPER_2
+	sb.border_color = Colors.PRO_INK_2 if prologue else Colors.INK
+	sb.border_width_left = 1
+	sb.border_width_right = 1
+	sb.border_width_top = 1
+	sb.border_width_bottom = 1
+	sb.corner_radius_top_left = Spacing.R_SM
+	sb.corner_radius_top_right = Spacing.R_SM
+	sb.corner_radius_bottom_left = Spacing.R_SM
+	sb.corner_radius_bottom_right = Spacing.R_SM
+	# Без sticker-shadow.
+	sb.shadow_size = 0
+	sb.shadow_offset = Vector2.ZERO
+	sb.content_margin_left = Spacing.SPACE_3
+	sb.content_margin_right = Spacing.SPACE_3
+	sb.content_margin_top = Spacing.SPACE_1
+	sb.content_margin_bottom = Spacing.SPACE_1
+	return sb
+
+
+# P2: toast-stylebox — overlay поверх HUD. Три варианта по типу события.
+# Параметры по спеке Артдира P2 §«Слой 2: Toast»:
+#   info     → bg PAPER_2,        border INK,         2px
+#   success  → bg LIME_TINT,      border INK,         2px
+#   warning  → bg MAGENTA_TINT,   border INK,         2px
+# corner = R_MD (8), padding horizontal=SPACE_3, vertical=SPACE_2.
+# Без sticker-shadow — toast не «лежит», он плавает.
+static func _make_toast_stylebox(prologue: bool, kind: String) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	var bg: Color = Colors.PAPER_2
+	match kind:
+		"success": bg = Colors.LIME_TINT
+		"warning": bg = Colors.MAGENTA_TINT
+		_:         bg = Colors.PAPER_2
+	if prologue:
+		bg = Colors.PRO_BG_2
+	sb.bg_color = bg
+	sb.border_color = Colors.PRO_INK_2 if prologue else Colors.INK
+	sb.border_width_left = Spacing.BORDER_W
+	sb.border_width_right = Spacing.BORDER_W
+	sb.border_width_top = Spacing.BORDER_W
+	sb.border_width_bottom = Spacing.BORDER_W
+	sb.corner_radius_top_left = Spacing.R_MD
+	sb.corner_radius_top_right = Spacing.R_MD
+	sb.corner_radius_bottom_left = Spacing.R_MD
+	sb.corner_radius_bottom_right = Spacing.R_MD
+	sb.shadow_size = 0
+	sb.shadow_offset = Vector2.ZERO
+	sb.content_margin_left = Spacing.SPACE_3
+	sb.content_margin_right = Spacing.SPACE_3
+	sb.content_margin_top = Spacing.SPACE_2
+	sb.content_margin_bottom = Spacing.SPACE_2
+	return sb
 
 
 static func _make_card_stylebox(prologue: bool, large: bool) -> StyleBoxFlat:

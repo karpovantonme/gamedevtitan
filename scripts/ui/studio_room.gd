@@ -45,6 +45,14 @@ var _ticks: Array = []
 # Random для разнообразия типа тика и позиции.
 var _rng := RandomNumberGenerator.new()
 
+# P2: постоянные маркеры `!` над аватарами с unresolved life events.
+# emp_id -> Control. Очищаются по life_event_resolved.
+var _life_event_markers: Dictionary = {}
+
+# P2: трекинг ID-ов команды для детекта найма/увольнения в _on_team_changed.
+# Без него _rebuild_seats тупо пересоздаёт всех, и pop-in происходит у всех.
+var _seen_emp_ids: Array[String] = []
+
 
 func _ready() -> void:
 	clip_contents = true
@@ -54,9 +62,16 @@ func _ready() -> void:
 	# Подписки.
 	GameState.team_changed.connect(_on_team_changed)
 	GameState.project_progressed.connect(_on_project_progressed)
+	GameState.project_released.connect(_on_project_released)
+	GameState.employee_left.connect(_on_employee_left)
+	GameState.life_event_pending.connect(_on_life_event_pending)
+	GameState.life_event_resolved.connect(_on_life_event_resolved)
 	TimeManager.tick.connect(_on_week_tick)
 	_rng.seed = 0xD0117EAA
 	_rebuild_seats()
+	# Заполняем _seen_emp_ids первичным составом.
+	for emp in GameState.team:
+		_seen_emp_ids.append(emp.id)
 
 
 func _draw() -> void:
@@ -193,11 +208,29 @@ func _avatar_svg_for(employee_id: String) -> String:
 
 func _process(_delta: float) -> void:
 	# Сидушки позиционируем после первого draw (когда _origin корректен).
+	# P2: игнорируем аватары, которые в процессе fade-out (увольнение) —
+	# им tween двигает position.y, не перетираем.
 	for emp_id in _avatars.keys():
 		var ctrl: Control = _avatars[emp_id]
+		if ctrl == null or not is_instance_valid(ctrl):
+			continue
+		# Если modulate.a < 1.0 — fade-out идёт, не двигаем.
+		if ctrl.modulate.a < 0.99:
+			continue
 		var tile: Vector2 = ctrl.get_meta("tile")
 		var iso_pos: Vector2 = iso_point(tile)
 		ctrl.position = iso_pos - ctrl.size / 2.0 - Vector2(0, 16)
+	# P2: life event markers следуют за аватарами.
+	for emp_id in _life_event_markers.keys():
+		var marker: Control = _life_event_markers[emp_id]
+		if marker == null or not is_instance_valid(marker):
+			continue
+		if not _avatars.has(emp_id):
+			continue
+		var avatar: Control = _avatars[emp_id]
+		if avatar == null or not is_instance_valid(avatar):
+			continue
+		marker.position = avatar.position + Vector2(avatar.size.x - marker.size.x, -20.0)
 
 
 func _on_seat_pressed(employee_id: String) -> void:
@@ -207,7 +240,58 @@ func _on_seat_pressed(employee_id: String) -> void:
 # --- Signals ---
 
 func _on_team_changed() -> void:
-	_rebuild_seats()
+	# P2: вместо тупого _rebuild_seats() — точечно: новые pop-in анимируются,
+	# существующие остаются. Удаление обрабатывается _on_employee_left (fade-out).
+	var current_ids: Array[String] = []
+	for emp in GameState.team:
+		current_ids.append(emp.id)
+	# Добавленные: в current, но не в _seen_emp_ids.
+	var added: Array[String] = []
+	for id in current_ids:
+		if not _seen_emp_ids.has(id):
+			added.append(id)
+	# Идентификация удалённых — обработана через employee_left signal (fade-out
+	# с _avatars.erase). На этом этапе если что-то осталось — это рассинхрон.
+	# Для безопасности: добавим новых аватаров.
+	for emp_id in added:
+		var emp: Employee = GameState.find_employee(emp_id)
+		if emp == null:
+			continue
+		# Подбираем первый свободный seat.
+		var seat_idx: int = -1
+		for i in SEAT_POSITIONS.size():
+			# Свободный — если на этом seat'е нет аватара.
+			var occupied: bool = false
+			for existing_id in _avatars.keys():
+				var existing: Control = _avatars[existing_id]
+				if existing != null and existing.has_meta("tile") and existing.get_meta("tile") == SEAT_POSITIONS[i]:
+					occupied = true
+					break
+			if not occupied:
+				seat_idx = i
+				break
+		if seat_idx < 0:
+			continue
+		var avatar := _make_seated_avatar(emp, SEAT_POSITIONS[seat_idx])
+		add_child(avatar)
+		_avatars[emp.id] = avatar
+		_animate_new_avatar(avatar)
+	_seen_emp_ids = current_ids
+	queue_redraw()
+
+
+# Pop-in нового аватара + lime «+» glyph над головой.
+func _animate_new_avatar(avatar: Control) -> void:
+	if avatar == null:
+		return
+	avatar.modulate.a = 0.0
+	avatar.scale = Vector2(0.5, 0.5)
+	avatar.pivot_offset = avatar.size / 2.0
+	var tw: Tween = create_tween().set_parallel(true).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(avatar, "modulate:a", 1.0, Spacing.MOTION_BASE)
+	tw.tween_property(avatar, "scale", Vector2.ONE, Spacing.MOTION_BASE)
+	# `+` lime over-head — спавним отдельный label через _spawn_overhead_glyph.
+	_spawn_overhead_glyph(avatar, "+", Colors.LIME_2, 1.2)
 
 
 func _on_project_progressed(_project) -> void:
@@ -215,12 +299,181 @@ func _on_project_progressed(_project) -> void:
 	_spawn_random_tick()
 
 
+func _on_project_released(_rg) -> void:
+	# P2: celebration — все аватары jump + конфетти.
+	_play_release_celebration()
+
+
+func _on_employee_left(employee: Employee, _reason: String) -> void:
+	# P2: fade-out + scale + slide вниз, затем queue_free.
+	if not _avatars.has(employee.id):
+		return
+	var avatar: Control = _avatars[employee.id]
+	if avatar == null or not is_instance_valid(avatar):
+		_avatars.erase(employee.id)
+		return
+	# Убираем life event marker если был.
+	if _life_event_markers.has(employee.id):
+		var marker: Control = _life_event_markers[employee.id]
+		if is_instance_valid(marker):
+			marker.queue_free()
+		_life_event_markers.erase(employee.id)
+	var tw: Tween = create_tween().set_parallel(true).set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_IN_OUT)
+	tw.tween_property(avatar, "modulate:a", 0.0, 1.5)
+	tw.tween_property(avatar, "scale", Vector2(0.7, 0.7), 1.5)
+	tw.tween_property(avatar, "position:y", avatar.position.y + 40.0, 1.5)
+	tw.chain().tween_callback(func():
+		if is_instance_valid(avatar):
+			avatar.queue_free())
+	_avatars.erase(employee.id)
+	# Сразу обновляем _seen_emp_ids чтобы _on_team_changed не подумал что emp всё ещё тут.
+	_seen_emp_ids.erase(employee.id)
+
+
+func _on_life_event_pending(event: Dictionary) -> void:
+	var emp_id: String = String(event.get("employee_id", ""))
+	if emp_id == "":
+		return
+	if not _avatars.has(emp_id):
+		return
+	# Если маркер уже есть — не дублируем.
+	if _life_event_markers.has(emp_id):
+		return
+	var avatar: Control = _avatars[emp_id]
+	if avatar == null or not is_instance_valid(avatar):
+		return
+	var marker := _make_life_event_marker()
+	add_child(marker)
+	# Позиционируем над аватаром (чуть выше +offset).
+	marker.position = avatar.position + Vector2(avatar.size.x - marker.size.x, -20.0)
+	_life_event_markers[emp_id] = marker
+	# Маркер постоянный — без tween до resolve. Но pop-in делаем.
+	marker.modulate.a = 0.0
+	marker.scale = Vector2(0.6, 0.6)
+	marker.pivot_offset = marker.size / 2.0
+	var tw: Tween = create_tween().set_parallel(true).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(marker, "modulate:a", 1.0, Spacing.MOTION_BASE)
+	tw.tween_property(marker, "scale", Vector2.ONE, Spacing.MOTION_BASE)
+
+
+func _on_life_event_resolved(event: Dictionary, _choice_key: String) -> void:
+	var emp_id: String = String(event.get("employee_id", ""))
+	if emp_id == "" or not _life_event_markers.has(emp_id):
+		return
+	var marker: Control = _life_event_markers[emp_id]
+	if marker == null or not is_instance_valid(marker):
+		_life_event_markers.erase(emp_id)
+		return
+	var tw: Tween = create_tween()
+	tw.tween_property(marker, "modulate:a", 0.0, 0.4)
+	tw.tween_callback(func():
+		if is_instance_valid(marker):
+			marker.queue_free())
+	_life_event_markers.erase(emp_id)
+
+
+# Публичный метод — звезда тренировки над аватаром. Вызывается из phase_0_ui
+# когда тренировка завершилась.
+func on_employee_trained(emp_id: String, stage: String) -> void:
+	if not _avatars.has(emp_id):
+		return
+	var avatar: Control = _avatars[emp_id]
+	if avatar == null or not is_instance_valid(avatar):
+		return
+	var color: Color = Colors.for_stage(stage)
+	_spawn_overhead_glyph(avatar, "★", color, 1.2)
+
+
+# Универсальный overhead glyph (Label с шрифтом h3, цвет, lifetime). Используется
+# для +найма (`+` lime) и звезды тренировки (`★` цвет stage).
+func _spawn_overhead_glyph(avatar: Control, text: String, color: Color, lifetime: float) -> void:
+	if avatar == null:
+		return
+	var lbl := Label.new()
+	lbl.text = text
+	lbl.theme_type_variation = "h3"
+	lbl.add_theme_color_override("font_color", color)
+	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(lbl)
+	# Позиция: над аватаром.
+	await get_tree().process_frame
+	if not is_instance_valid(lbl):
+		return
+	lbl.position = avatar.position + Vector2((avatar.size.x - lbl.size.x) / 2.0, -16.0)
+	lbl.modulate.a = 0.0
+	var tw: Tween = create_tween().set_parallel(true).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tw.tween_property(lbl, "modulate:a", 1.0, lifetime * 0.3)
+	tw.tween_property(lbl, "modulate:a", 0.0, lifetime * 0.7).set_delay(lifetime * 0.3)
+	tw.tween_property(lbl, "position:y", lbl.position.y - 40.0, lifetime)
+	tw.chain().tween_callback(lbl.queue_free)
+
+
+# `!` маркер на постоянку (визуально как work-tick, но не fade'ится).
+func _make_life_event_marker() -> Control:
+	var wrap := Control.new()
+	var diameter: int = 24
+	wrap.custom_minimum_size = Vector2(diameter, diameter)
+	wrap.size = Vector2(diameter, diameter)
+	wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var circle := _CircleDraw.new()
+	circle.diameter = diameter
+	circle.color = Colors.MAGENTA
+	circle.position = Vector2.ZERO
+	circle.size = Vector2(diameter, diameter)
+	wrap.add_child(circle)
+	var glyph := Label.new()
+	glyph.text = "!"
+	glyph.theme_type_variation = "h3"
+	glyph.add_theme_color_override("font_color", Colors.PAPER_2)
+	glyph.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	glyph.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	glyph.size = Vector2(diameter, diameter)
+	glyph.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	wrap.add_child(glyph)
+	return wrap
+
+
+# Релиз: все аватары jump + конфетти.
+func _play_release_celebration() -> void:
+	# Jump каждого аватара со случайной задержкой 0-100ms.
+	for emp_id in _avatars.keys():
+		var avatar: Control = _avatars[emp_id]
+		if avatar == null or not is_instance_valid(avatar):
+			continue
+		var delay: float = _rng.randf_range(0.0, 0.1)
+		var start_y: float = avatar.position.y
+		var tw: Tween = create_tween().set_trans(Tween.TRANS_QUART)
+		tw.tween_interval(delay)
+		tw.tween_property(avatar, "position:y", start_y - 16.0, 0.15).set_ease(Tween.EASE_OUT)
+		tw.tween_property(avatar, "position:y", start_y, 0.15).set_ease(Tween.EASE_IN)
+	# Конфетти — 8-12 ColorRect-квадратиков 4×4px, разные stage-цвета, падают вниз.
+	var count: int = _rng.randi_range(8, 12)
+	var stage_colors: Array[Color] = [Colors.BLUE, Colors.VIOLET, Colors.ORANGE, Colors.LIME, Colors.MAGENTA, Colors.MUSTARD]
+	for _i in count:
+		var c := ColorRect.new()
+		c.size = Vector2(4, 4)
+		c.color = stage_colors[_rng.randi() % stage_colors.size()]
+		c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(c)
+		# Стартуем сверху по случайной x.
+		c.position = Vector2(_rng.randf_range(size.x * 0.2, size.x * 0.8), 40.0)
+		var target_y: float = c.position.y + _rng.randf_range(120.0, 220.0)
+		var target_x: float = c.position.x + _rng.randf_range(-40.0, 40.0)
+		var tw: Tween = create_tween().set_parallel(true).set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_IN)
+		tw.tween_property(c, "position:y", target_y, 1.0)
+		tw.tween_property(c, "position:x", target_x, 1.0)
+		tw.tween_property(c, "modulate:a", 0.0, 1.0)
+		tw.chain().tween_callback(c.queue_free)
+
+
 func _on_week_tick(_week: int) -> void:
 	# Перерисовка era-wall (цвет может меняться).
 	queue_redraw()
 
 
-# --- Work-ticks (HANDOFF §9.3) ---
+# --- Work-ticks (HANDOFF §9.3 + P2 §«Расширение work-ticks») ---
 
 func _spawn_random_tick() -> void:
 	if GameState.team.is_empty():
@@ -231,10 +484,37 @@ func _spawn_random_tick() -> void:
 	var emp: Employee = GameState.team[emp_idx]
 	if not emp.is_available():
 		return
-	# Тип тика — текущая dominant stage проекта.
-	var stage: String = GameState.current_project.dominant_stage()
+	var project: Project = GameState.current_project
+	var stage: String = project.dominant_stage()
+	# P2: тип tick определяется по правилам Артдира.
+	#  - bug (12%) — если quality.code < 30 на code/art stage; 4% базово.
+	#  - debug (5%) — если bug на code-stage И quality.code > 50.
+	#  - research (8% на старте, 30% на design в первые 2 недели).
+	var weeks_in_dev: int = project.weeks_in_dev(TimeManager.current_week)
+	var quality_code: float = float(project.quality.get("code", 0.0))
+	var tick_type: String = stage
 	var multiplier: int = max(1, int(emp.skill_for(stage) * 4.0))
-	_spawn_tick(emp.id, stage, multiplier)
+	# Research priority (start phase).
+	if weeks_in_dev < 2 and stage == "design":
+		if _rng.randf() < 0.30:
+			tick_type = "research"
+			multiplier = 1
+	elif _rng.randf() < 0.08 and weeks_in_dev < 2:
+		tick_type = "research"
+		multiplier = 1
+	else:
+		# Bug / debug проверки.
+		var bug_chance: float = 0.04
+		if (stage == "code" or stage == "art") and quality_code < 0.4:
+			bug_chance = 0.12
+		if _rng.randf() < bug_chance:
+			# Debug если на code-stage и quality > 50.
+			if stage == "code" and quality_code > 0.7:
+				tick_type = "debug"
+			else:
+				tick_type = "bug"
+			multiplier = 1
+	_spawn_tick(emp.id, tick_type, multiplier)
 
 
 func _spawn_tick(employee_id: String, tick_type: String, multiplier: int) -> void:
@@ -301,6 +581,9 @@ func _tick_color(tick_type: String) -> Color:
 			return Colors.for_stage(tick_type)
 		"bug":
 			return Colors.MAGENTA
+		"debug":
+			# P2: debug — «работа над качеством», не «проблема». Mustard вместо magenta.
+			return Colors.MUSTARD
 		"research":
 			return Colors.MUSTARD
 		_:
@@ -315,6 +598,7 @@ func _tick_glyph(tick_type: String) -> String:
 		"art":    return "А"
 		"sound":  return "З"
 		"bug":    return "!"
+		"debug":  return "~"
 		"research": return "?"
 		_:        return "✦"
 

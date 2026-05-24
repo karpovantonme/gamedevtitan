@@ -66,6 +66,16 @@ static func choose(option_key: String) -> bool:
 	return true
 
 
+# Проход 2 / Этап 1 — dev flag --skip-prologue. Пропускает пролог
+# программно: применяет echo-effects и переключает state в "completed".
+# Не для production-флоу, только для разработки UI основного экрана,
+# когда нужно мгновенно попасть в main UI для снимка.
+static func force_complete() -> void:
+	if GameState.prologue_state == "completed":
+		return
+	_complete_prologue()
+
+
 # Завершение пролога — применить «эхо» к старту основной игры.
 static func _complete_prologue() -> void:
 	_apply_echo_effects()

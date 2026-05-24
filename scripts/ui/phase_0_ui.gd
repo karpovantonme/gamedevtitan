@@ -246,6 +246,7 @@ func _ready() -> void:
 	GameState.endgame_goal_completed.connect(_on_endgame_goal_completed)
 	GameState.prologue_scene_progressed.connect(_on_prologue_scene_progressed)
 	GameState.prologue_completed.connect(_on_prologue_completed)
+	GameState.dev_skip_to_main_ui.connect(_on_dev_skip_to_main_ui)
 	GameState.finale_triggered.connect(_on_finale_triggered)
 	GameState.finale_completed.connect(_on_finale_completed)
 	# P6: greed-chip обновляется реактивно из MoralityTracker.record.
@@ -1272,6 +1273,16 @@ func _on_prologue_summary_close_pressed() -> void:
 	tw_bg.tween_property(_bg_rect, "color", Colors.PAPER, 0.8).set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_IN_OUT)
 	# По завершении — refresh modes (переключение theme + main UI).
 	tw_bg.tween_callback(_finalize_prologue_to_main)
+
+
+# Проход 2 / Этап 1 — handler для GameState.dev_skip_to_main_ui сигнала
+# (--skip-prologue dev flag). Минует recap-сцену + bg fade-tween,
+# сразу финализирует в main UI.
+func _on_dev_skip_to_main_ui() -> void:
+	_prologue_in_summary = false
+	_prologue_busy = false
+	_bg_rect.color = Colors.PAPER
+	_finalize_prologue_to_main()
 
 
 # Финализация после fade-summary'а. Здесь вызываем `_refresh_modes()` и

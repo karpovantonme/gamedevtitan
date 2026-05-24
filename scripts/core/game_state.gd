@@ -32,6 +32,11 @@ signal finale_completed(branch: String)
 # на этот сигнал и обновляется реактивно. Эмиттится из MoralityTracker.record.
 signal greed_changed(new_value: int, delta: int, reason: String)
 
+# Проход 2 / Этап 1 dev signal — для --skip-prologue. UI ловит и сразу
+# переключает на main UI без показа recap-сцены пролога. Production-флоу
+# не использует этот сигнал.
+signal dev_skip_to_main_ui()
+
 const STARTING_MONEY: float = 50000.0
 const STARTING_TECH_LEVEL: float = 1.0
 

@@ -11,6 +11,8 @@ extends Node
 #                                  сохраняет PNG-снимок в `path`. См. scripts/core/snapshot.gd.
 #                                  Хоткей F12 — снимок в любой момент.
 #   -- --snapshot-quit          — после --snapshot выходит из игры (CI-style захват).
+#   -- --skip-prologue          — dev flag: пропускает пролог программно.
+#                                  Удобно для снимков основного UI без 60с автопрогона.
 # Двойное тире — стандартный разделитель Godot: всё после `--` идёт в user args.
 
 
@@ -31,6 +33,16 @@ func _ready() -> void:
 		_run_node("res://tests/test_p8_ui_smoke.gd")
 		return
 	_start_ui()
+	# Проход 2 / Этап 1 — dev flag для быстрых итераций по снимкам
+	# основного UI (см. scripts/core/snapshot.gd + бриф P2).
+	if "--skip-prologue" in user_args:
+		# Через таймер 0с (= следующий кадр), чтобы UI _ready отработал
+		# и подписался на сигналы раньше чем мы их эмиттим.
+		var t: SceneTreeTimer = get_tree().create_timer(0.0)
+		t.timeout.connect(func():
+			PrologueManager.force_complete()
+			# Минуем recap-сцену и bg-fade — сразу в main UI.
+			GameState.dev_skip_to_main_ui.emit())
 
 
 func _run_node(script_path: String) -> void:

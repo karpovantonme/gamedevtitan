@@ -31,7 +31,17 @@ const SPEED_TOOLTIPS: Array[String] = [
 	"Быстро (×2)\n0.5 секунды на неделю.",
 	"Очень быстро (×3)\n0.25 секунды на неделю.",
 ]
-var _saved_speed_idx: int = 0  # стартуем с pause
+# Проход 2 / Этап 1 (Артдир): caption под speed-кнопками — словесная подпись
+# текущей скорости. Под кластером в HUD.
+const SPEED_CAPTIONS: Array[String] = [
+	"пауза",
+	"×1",
+	"×2",
+	"×3",
+]
+var _saved_speed_idx: int = 1  # Проход 2 / Этап 1 (Артдир): дефолт = x1 (▶),
+                                # не pause. Время идёт сразу после пролога.
+                                # Pause доступна — но не дефолт. Анти-паттерн GDT.
 # P5 Задача 2: полка выпущенных. Hbox внутри scrollcontainer между StudioRoom и caption.
 var _studio_shelf: HBoxContainer
 var _studio_shelf_scroll: ScrollContainer
@@ -175,6 +185,8 @@ var _speed_bar: PanelContainer
 var _speed_buttons: Array[Button] = []
 var _speed_status_label: Label
 var _speed_hint_label: Label          # под тосты P2
+# Проход 2 / Этап 1 (Артдир): подпись словом текущей скорости в speed-cluster.
+var _speed_caption_label: Label
 var _left_column_scroll: ScrollContainer
 var _right_column_scroll: ScrollContainer
 var _left_column_vbox: VBoxContainer
@@ -1282,6 +1294,11 @@ func _on_dev_skip_to_main_ui() -> void:
 	_prologue_in_summary = false
 	_prologue_busy = false
 	_bg_rect.color = Colors.PAPER
+	# Проход 2 / Этап 1 (Артдир): после `--skip-prologue` стартуем со скоростью x1.
+	# Игрок видит что время идёт сразу, без отдельного клика по ▶.
+	_saved_speed_idx = 1
+	TimeManager.set_speed(SPEED_VALUES[1])
+	_refresh_speed_buttons_state()
 	_finalize_prologue_to_main()
 
 
@@ -1292,6 +1309,12 @@ func _finalize_prologue_to_main() -> void:
 	_prologue_in_summary = false
 	_prologue_busy = false
 	_refresh_modes()
+	# Проход 2 / Этап 1 (Артдир): после пролога время идёт со скоростью x1.
+	# Pause — не дефолт основной игры. Игрок видит ход времени с первого кадра.
+	if TimeManager.weeks_per_second <= 0.0:
+		_saved_speed_idx = 1
+		TimeManager.set_speed(SPEED_VALUES[1])
+		_refresh_speed_buttons_state()
 	# P6-ревью P0-4: deferred pop-in greed-chip. Во время пролога _on_greed_changed
 	# ранний return'ил при _root_vbox.visible == false — теперь, когда HUD виден,
 	# дёргаем pop-in вручную чтобы игрок увидел момент появления.
@@ -1416,31 +1439,50 @@ func _build_layout() -> void:
 	_main_frame.add_theme_constant_override("separation", Spacing.SPACE_3)
 	root_vbox.add_child(_main_frame)
 
-	# Левая колонка (внешний ScrollContainer 280px).
+	# Проход 2 / Этап 1 (Артдир): колонки — stretch_ratio 3:5:3, а не фиксированные
+	# ширины. min'ы понижены до прагматичного нижнего предела (200 / 240 / 360 для центра).
+	# Так main_frame **сжимается** под 1280-окно и ничего не вываливается за viewport.
+
+	# Левая колонка (внешний ScrollContainer, min 200, EXPAND_FILL × 3.0).
+	# Проход 2 / Этап 1 (Внук): horizontal_scroll_mode = SHOW_NEVER чтобы
+	# overflow по ширине **не диктовал** min ScrollContainer'а. При
+	# DISABLED min = content min — и content (длинные labels) тянет колонку
+	# до 700+. При SHOW_NEVER overflow клипается через clip_contents=true,
+	# а ScrollContainer держит свой custom_min (200).
 	_left_column_scroll = ScrollContainer.new()
-	_left_column_scroll.custom_minimum_size = Vector2(280, 0)
+	_left_column_scroll.custom_minimum_size = Vector2(200, 0)
+	_left_column_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_left_column_scroll.size_flags_stretch_ratio = 3.0
 	_left_column_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_left_column_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_left_column_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
 	_left_column_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	_left_column_scroll.clip_contents = true
 	_main_frame.add_child(_left_column_scroll)
 	_left_column_vbox = VBoxContainer.new()
 	_left_column_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_left_column_vbox.add_theme_constant_override("separation", Spacing.SPACE_3)
 	_left_column_scroll.add_child(_left_column_vbox)
 
-	# Центральная колонка (без скролла, EXPAND_FILL).
+	# Центральная колонка (без скролла, EXPAND_FILL × 5.0). min — задаётся
+	# самим StudioRoom (360 после Фикса 2).
 	_center_column = VBoxContainer.new()
 	_center_column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_center_column.size_flags_stretch_ratio = 5.0
 	_center_column.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_center_column.add_theme_constant_override("separation", Spacing.SPACE_2)
 	_main_frame.add_child(_center_column)
 
-	# Правая колонка (внешний ScrollContainer 320px).
+	# Правая колонка (внешний ScrollContainer, min 240, EXPAND_FILL × 3.0).
+	# Проход 2 / Этап 1 (Внук): horizontal SHOW_NEVER + clip_contents — см.
+	# комментарий к _left_column_scroll выше. Та же причина.
 	_right_column_scroll = ScrollContainer.new()
-	_right_column_scroll.custom_minimum_size = Vector2(320, 0)
+	_right_column_scroll.custom_minimum_size = Vector2(240, 0)
+	_right_column_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_right_column_scroll.size_flags_stretch_ratio = 3.0
 	_right_column_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_right_column_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_right_column_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
 	_right_column_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	_right_column_scroll.clip_contents = true
 	_main_frame.add_child(_right_column_scroll)
 	_right_column_vbox = VBoxContainer.new()
 	_right_column_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1748,22 +1790,63 @@ func _build_hud_bar() -> void:
 	_hud_greed_chip.visible = false
 	hud_inner.add_child(_hud_greed_chip)
 
-	# Spacer — отталкивает speed-control вправо.
+	# Spacer — отталкивает speed-cluster вправо.
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hud_inner.add_child(spacer)
 
-	# Speed-control (4 кнопки) — P5 Задача 3. Активны, подсветка идёт через
-	# _refresh_speed_buttons_state(). Подписки в _ready (после _build_layout).
-	# По умолчанию активная — ⏸ (pause), игрок сам стартует время.
+	# Проход 2 / Этап 1 (Артдир): speed-control вынесен в отдельный pill-кластер
+	# с SHRINK_END. Даже когда spacer.EXPAND_FILL ужмётся в 0, кластер останется
+	# в правой части HUD и **не обрежется** ни при каком 1280-минимуме.
+	_build_speed_cluster(hud_inner)
+
+
+# Проход 2 / Этап 1 (Артдир): speed-cluster — pill-карточка с 4 кнопками + Label
+# «×N» под ними. PAPER_2 bg, INK border 2px, R_PILL corner.
+# SHRINK_END — всегда в правом конце HUD.
+func _build_speed_cluster(parent: Container) -> void:
+	var cluster := PanelContainer.new()
+	cluster.size_flags_horizontal = Control.SIZE_SHRINK_END
+	cluster.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Colors.PAPER_2
+	sb.border_color = Colors.INK
+	sb.border_width_left = 1
+	sb.border_width_right = 1
+	sb.border_width_top = 1
+	sb.border_width_bottom = 1
+	sb.corner_radius_top_left = Spacing.R_PILL
+	sb.corner_radius_top_right = Spacing.R_PILL
+	sb.corner_radius_bottom_left = Spacing.R_PILL
+	sb.corner_radius_bottom_right = Spacing.R_PILL
+	sb.content_margin_left = Spacing.SPACE_2
+	sb.content_margin_right = Spacing.SPACE_2
+	sb.content_margin_top = Spacing.SPACE_1
+	sb.content_margin_bottom = Spacing.SPACE_1
+	cluster.add_theme_stylebox_override("panel", sb)
+	var inner_vbox := VBoxContainer.new()
+	inner_vbox.add_theme_constant_override("separation", Spacing.SPACE_1)
+	cluster.add_child(inner_vbox)
+	var btn_row := HBoxContainer.new()
+	btn_row.add_theme_constant_override("separation", Spacing.SPACE_1)
+	btn_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	inner_vbox.add_child(btn_row)
 	for i in SPEED_GLYPHS.size():
 		var btn := Button.new()
 		btn.text = SPEED_GLYPHS[i]
-		btn.custom_minimum_size = Vector2(36, 32)
+		btn.custom_minimum_size = Vector2(32, 28)
 		btn.focus_mode = Control.FOCUS_NONE
 		btn.tooltip_text = SPEED_TOOLTIPS[i]
 		_speed_buttons.append(btn)
-		hud_inner.add_child(btn)
+		btn_row.add_child(btn)
+	# Caption «×1» / «×2» / «×3» / «пауза» — словесная подпись под глифами.
+	_speed_caption_label = Label.new()
+	_speed_caption_label.theme_type_variation = "xs"
+	_speed_caption_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_speed_caption_label.text = SPEED_CAPTIONS[_saved_speed_idx]
+	_speed_caption_label.add_theme_color_override("font_color", Colors.INK_SOFT)
+	inner_vbox.add_child(_speed_caption_label)
+	parent.add_child(cluster)
 
 
 # Speed-bar (48px, SHRINK_END). Содержит статус времени, кнопку «📜 журнал»,
@@ -1888,6 +1971,9 @@ func _refresh_speed_buttons_state() -> void:
 			btn.remove_theme_stylebox_override("pressed")
 			btn.remove_theme_stylebox_override("focus")
 			btn.remove_theme_color_override("font_color")
+	# Проход 2 / Этап 1 (Артдир): caption «×N» / «пауза» под кнопками.
+	if _speed_caption_label != null and _saved_speed_idx >= 0 and _saved_speed_idx < SPEED_CAPTIONS.size():
+		_speed_caption_label.text = SPEED_CAPTIONS[_saved_speed_idx]
 
 
 func _make_speed_active_stylebox() -> StyleBoxFlat:
@@ -2048,7 +2134,11 @@ func _build_setup_panel(panel: VBoxContainer) -> void:
 	ip_row.add_child(_ip_choice_button)
 	_ip_status_label = Label.new()
 	_ip_status_label.text = ""
-	_ip_status_label.custom_minimum_size = Vector2(400, 0)
+	# Проход 2 / Этап 1 (Артдир): min 400 → 200 + autowrap. Иначе label жёстко
+	# тянет _left_column min до 400+ и перебивает stretch_ratio 3:5:3.
+	_ip_status_label.custom_minimum_size = Vector2(200, 0)
+	_ip_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_ip_status_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	ip_row.add_child(_ip_status_label)
 	_ip_choice_button.item_selected.connect(_on_ip_choice_changed)
 
@@ -2167,7 +2257,11 @@ const _FOCUS_PRESETS: Dictionary = {
 # Активный = MUSTARD_TINT bg + MUSTARD_2 2px border (стиль speed-active).
 func _make_focus_preset_card(preset_id: String, title: String, subtitle: String) -> PanelContainer:
 	var card := PanelContainer.new()
-	card.custom_minimum_size = Vector2(160, 60)
+	# Проход 2 / Этап 1 (Артдир): min ширина 160 → 80. Три карточки в HBox с
+	# separation давали фиксированный пол ~500 для левой колонки и ломали
+	# stretch_ratio. 80px позволяет колонке сжаться, а EXPAND_FILL — расти на
+	# широком окне. Текст autowrap — читаемо даже при 100-120px ширины.
+	card.custom_minimum_size = Vector2(80, 60)
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	card.add_theme_stylebox_override("panel", _make_focus_preset_normal_stylebox())
 	var vbox := VBoxContainer.new()
@@ -2294,7 +2388,11 @@ func _build_upgrades_panel(panel: VBoxContainer) -> void:
 	panel.add_child(tech_row)
 	_tech_label = Label.new()
 	_tech_label.text = ""
-	_tech_label.custom_minimum_size = Vector2(360, 0)
+	# Проход 2 / Этап 1 (Артдир): min 360 → 160 + autowrap + EXPAND_FILL.
+	# Жёсткий 360 тянул _right_column min к 500+.
+	_tech_label.custom_minimum_size = Vector2(160, 0)
+	_tech_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_tech_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	tech_row.add_child(_tech_label)
 	_tech_button = Button.new()
 	_tech_button.text = "Прокачать tech_level (+%.2f)" % UpgradesManager.TECH_LEVEL_STEP
@@ -2306,7 +2404,10 @@ func _build_upgrades_panel(panel: VBoxContainer) -> void:
 	panel.add_child(mk_row)
 	_marketing_status_label = Label.new()
 	_marketing_status_label.text = ""
-	_marketing_status_label.custom_minimum_size = Vector2(360, 0)
+	# Проход 2 / Этап 1 (Артдир): min 360 → 160 + autowrap + EXPAND_FILL.
+	_marketing_status_label.custom_minimum_size = Vector2(160, 0)
+	_marketing_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_marketing_status_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	mk_row.add_child(_marketing_status_label)
 	_marketing_button = Button.new()
 	_marketing_button.text = "Маркетинг (+%.0f хайпа за %.0f$)" % [HypeManager.MARKETING_HYPE_BOOST, HypeManager.MARKETING_COST]
@@ -2733,6 +2834,11 @@ func _rebuild_hire_list() -> void:
 		name_lbl.text = "%s · %s" % [String(candidate.get("name", "?")), role_text]
 		name_lbl.theme_type_variation = "body"
 		name_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		# Проход 2 / Этап 1 (Артдир): autowrap, иначе name_lbl + button диктовали
+		# row min ширину ~430 → левая колонка распухала до 700+.
+		name_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		name_lbl.custom_minimum_size = Vector2(120, 0)
+		name_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		info_col.add_child(name_lbl)
 		info_col.add_child(_build_employee_skill_strip(skills))
 		row.add_child(info_col)
@@ -3801,7 +3907,11 @@ func _rebuild_upgrades() -> void:
 			spec.get("name", unlock_id),
 			spec.get("description", ""),
 		]
-		lbl.custom_minimum_size = Vector2(420, 0)
+		# Проход 2 / Этап 1 (Артдир): min 420 → 160 + autowrap. Иначе unlocks
+		# тянут правую колонку до 500+.
+		lbl.custom_minimum_size = Vector2(160, 0)
+		lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(lbl)
 		var btn := Button.new()
 		btn.text = "Куплено" if owned else "Купить (%.0f$)" % float(spec.get("cost", 0.0))
@@ -4060,11 +4170,9 @@ func _update_status() -> void:
 	# Speed-bar статус (дубль из HUD-time, как «компас» внизу экрана).
 	if _speed_status_label != null:
 		_speed_status_label.text = "нед %d · %d г." % [TimeManager.current_week, TimeManager.get_year()]
-	# Caption под комнатой.
-	if _studio_caption_label != null:
-		_studio_caption_label.text = "Студия · неделя %d · %d г." % [
-			TimeManager.current_week, TimeManager.get_year(),
-		]
+	# Caption под комнатой — через _update_studio_caption (полная логика
+	# приоритетов + пульс на смену + Проход 2: «нед N · YYYY г.» + «пауза»).
+	_update_studio_caption()
 	_refresh_endgame_panel()
 
 
@@ -5013,6 +5121,12 @@ func _compose_studio_caption() -> String:
 		var emp: Employee = GameState.find_employee(emp_id)
 		if emp != null:
 			return "%s переживает событие" % emp.employee_name
+	# Проход 2 / Этап 1 (Артдир): добавляем «нед N · YYYY г.» к caption как
+	# второй канал хода времени (помимо HUD time chip). Также — суффикс
+	# «· пауза» когда TimeManager не тикает (явная индикация остановки).
+	var time_tag: String = "нед %d · %d г." % [TimeManager.current_week, TimeManager.get_year()]
+	if TimeManager.weeks_per_second <= 0.0:
+		time_tag += " · пауза"
 	# 2. Тренировка — пропускаем, у нас нет state «is_training». UpgradesManager.train()
 	#    одношаговый: списали деньги, скилл вырос, изменение в state не остаётся.
 	#    Без явного training-state caption логику оставляем на «команда работает».
@@ -5020,12 +5134,12 @@ func _compose_studio_caption() -> String:
 	if GameState.has_active_project():
 		var project: Project = GameState.current_project
 		var stage: String = project.dominant_stage()
-		return "Команда работает над «%s» — стадия %s" % [project.title, STAGE_LABEL.get(stage, stage)]
+		return "%s · «%s» — стадия %s" % [time_tag, project.title, STAGE_LABEL.get(stage, stage)]
 	# 4. Команда пуста.
 	if GameState.team.is_empty():
-		return "Студия пуста — найми первых разработчиков"
+		return "%s · студия пуста" % time_tag
 	# 5. Idle.
-	return "Команда отдыхает"
+	return "%s · команда отдыхает" % time_tag
 
 
 # --- Journal badge -----------------------------------------------------------

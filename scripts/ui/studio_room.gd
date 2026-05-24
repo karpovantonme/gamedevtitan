@@ -73,9 +73,11 @@ var _project_poster: Control = null
 
 func _ready() -> void:
 	clip_contents = true
-	# P1: поднимаем минимум высоты до 480, чтобы work-ticks rise space не обрезался
-	# и комната дышала в центральной колонке (Артдир, P1 §«Передача Внуку» №1).
-	custom_minimum_size = Vector2(560, 480)
+	# Проход 2 / Этап 1 (Артдир): min 360×320 (было 560×480). Это разблокирует
+	# main_frame при 1280-окне — центральная колонка получает прагматичный нижний
+	# предел, а stretch_ratio 5.0 даёт ей расти когда окно шире. Work-ticks
+	# rise space (60px) + аватар 48px = 108px, в 320px помещается с запасом.
+	custom_minimum_size = Vector2(360, 320)
 	# Подписки.
 	GameState.team_changed.connect(_on_team_changed)
 	GameState.project_started.connect(_on_project_started)
@@ -191,7 +193,19 @@ func _rebuild_seats() -> void:
 		(c as Node).queue_free()
 	_avatars.clear()
 	queue_redraw()
+	# Проход 2 / Этап 1 (Артдир): Y-sort. Сортируем seats ASC по y (затем x) —
+	# задний ряд (y=1) рисуется первым, передний (y=3) последним → передний
+	# поверх заднего при перекрытии. Godot 4: порядок children = порядок draw.
+	var ordered_indices: Array[int] = []
 	for i in min(GameState.team.size(), SEAT_POSITIONS.size()):
+		ordered_indices.append(i)
+	ordered_indices.sort_custom(func(a: int, b: int) -> bool:
+		var ta: Vector2 = SEAT_POSITIONS[a]
+		var tb: Vector2 = SEAT_POSITIONS[b]
+		if ta.y != tb.y:
+			return ta.y < tb.y
+		return ta.x < tb.x)
+	for i in ordered_indices:
 		var emp: Employee = GameState.team[i]
 		var seat: Vector2 = SEAT_POSITIONS[i]
 		var avatar := _make_seated_avatar(emp, seat)
@@ -200,13 +214,21 @@ func _rebuild_seats() -> void:
 
 
 func _make_seated_avatar(emp: Employee, tile: Vector2) -> Control:
-	var size_px: int = 56
+	# Проход 2 / Этап 1 (Артдир): size_px=48 (было 56). SVG native — 96×96, поэтому
+	# **обязательно** фиксируем wrap.size в (48,48) и НЕ ставим PRESET_FULL_RECT
+	# у TextureRect — иначе TextureRect раздуется до родительского Button (а тот
+	# через theme content_margin может уехать до 96px) и аватары наезжают на столы.
+	# wrap.clip_contents=true — последний рубеж: даже если что-то перебило size,
+	# не выйдет за 48px квадрат.
+	var size_px: int = 48
 	var wrap := Button.new()
 	wrap.flat = true
 	wrap.focus_mode = Control.FOCUS_NONE
 	wrap.custom_minimum_size = Vector2(size_px, size_px)
-	# Позиционирование: центр над столом, чуть выше.
-	# `position` выставим в _process после draw — _origin зависит от size.
+	wrap.size = Vector2(size_px, size_px)
+	wrap.clip_contents = true
+	# Позиционирование: центр над столом, чуть выше. _relayout_seats применит
+	# offset = -(0.6 × size) = -28 (сидит за столом, ноги скрыты столом).
 	wrap.set_meta("tile", tile)
 	wrap.set_meta("emp_id", emp.id)
 	wrap.pressed.connect(_on_seat_pressed.bind(emp.id))
@@ -218,8 +240,10 @@ func _make_seated_avatar(emp: Employee, tile: Vector2) -> Control:
 		tex.texture = load(svg_path)
 		tex.expand_mode = TextureRect.EXPAND_FIT_WIDTH_PROPORTIONAL
 		tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		tex.custom_minimum_size = Vector2(size_px, size_px)
 		tex.size = Vector2(size_px, size_px)
-		tex.set_anchors_preset(Control.PRESET_FULL_RECT)
+		# Анкер TOP_LEFT (без PRESET_FULL_RECT) — TextureRect занимает ровно
+		# 48×48 в углу wrap'а; SVG скейлится через STRETCH_KEEP_ASPECT_CENTERED.
 		tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		wrap.add_child(tex)
 	else:
@@ -264,7 +288,10 @@ func _relayout_seats() -> void:
 			continue
 		var tile: Vector2 = ctrl.get_meta("tile")
 		var iso_pos: Vector2 = iso_point(tile)
-		ctrl.position = iso_pos - ctrl.size / 2.0 - Vector2(0, 16)
+		# Проход 2 / Этап 1 (Артдир): offset = -28 ≈ 60% от 48px высоты аватара.
+		# Аватар сидит **за** столом — голова + плечи видны над столом, ноги
+		# скрыты столом. iso_point(tile) даёт центр стола в screen-space.
+		ctrl.position = iso_pos - ctrl.size / 2.0 - Vector2(0, 28)
 	# P2: life event markers следуют за аватарами.
 	for emp_id in _life_event_markers.keys():
 		var marker: Control = _life_event_markers[emp_id]
@@ -564,13 +591,36 @@ func _play_release_celebration() -> void:
 		tw.chain().tween_callback(c.queue_free)
 
 
-func _on_week_tick(_week: int) -> void:
+func _on_week_tick(week: int) -> void:
 	# Перерисовка era-wall (цвет может меняться).
 	queue_redraw()
 	# P3: детект смены эры — cross-fade мебели 0.8с между двумя overlay'ями.
 	var current_era_id: String = String(EraManager.current_era().get("id", ""))
 	if current_era_id != "" and current_era_id != _drawn_era_id:
 		_start_era_furniture_crossfade(current_era_id)
+	# Проход 2 / Этап 1 (Артдир): idle-микроанимация — каждый ~3-й tick случайному
+	# аватару body-bounce (modulate.a 1 → 0.92 → 1). Третий канал «время идёт»
+	# даже когда проекта нет (без проекта work-ticks не спавнятся).
+	if week % 3 == 0 and not _avatars.is_empty():
+		_play_idle_microanim()
+
+
+# Body-bounce одного случайного аватара. Лёгкий fade модуляции — «дышит».
+# 0.92×1.0× не сильный, чтобы не привлекать лишнего внимания.
+func _play_idle_microanim() -> void:
+	var ids: Array = _avatars.keys()
+	if ids.is_empty():
+		return
+	var pick_id: String = String(ids[_rng.randi() % ids.size()])
+	var avatar: Control = _avatars.get(pick_id)
+	if avatar == null or not is_instance_valid(avatar):
+		return
+	# Пропускаем если уже в fade-out / другой анимации (modulate.a меньше 1).
+	if avatar.modulate.a < 0.99:
+		return
+	var tw: Tween = create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	tw.tween_property(avatar, "modulate:a", 0.92, Spacing.MOTION_FAST)
+	tw.tween_property(avatar, "modulate:a", 1.0, Spacing.MOTION_FAST)
 
 
 # --- Work-ticks (HANDOFF §9.3 + P2 §«Расширение work-ticks») ---

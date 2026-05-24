@@ -53,6 +53,23 @@ var _life_event_markers: Dictionary = {}
 # Без него _rebuild_seats тупо пересоздаёт всех, и pop-in происходит у всех.
 var _seen_emp_ids: Array[String] = []
 
+# P3: stage-бэйджи 16×16 слева-сверху над каждым аватаром (постоянный статус
+# «команда сейчас на стадии X»). emp_id -> Control. Цвет = Colors.for_stage().
+var _stage_badges: Dictionary = {}
+# P3: последний нарисованный dominant_stage (для детекта смены и fade-анимации).
+var _last_drawn_stage: String = ""
+
+# P3: era-specific furniture overlay (телетайп / 8-bit CRT / 16-bit color CRT).
+# Отдельный Control поверх StudioRoom рисует натюрморт на каждом столе.
+# При смене эры — второй overlay, cross-fade 0.8с, старый queue_free.
+var _furniture_overlay: Control = null
+var _furniture_overlay_next: Control = null  # активен только во время cross-fade
+var _drawn_era_id: String = ""
+
+# P3: плакат проекта на правой стене. Появляется на project_started (fade-in 0.4с),
+# исчезает через 1.5с после релиз-celebration (fade-out 0.6с).
+var _project_poster: Control = null
+
 
 func _ready() -> void:
 	clip_contents = true
@@ -61,6 +78,7 @@ func _ready() -> void:
 	custom_minimum_size = Vector2(560, 480)
 	# Подписки.
 	GameState.team_changed.connect(_on_team_changed)
+	GameState.project_started.connect(_on_project_started)
 	GameState.project_progressed.connect(_on_project_progressed)
 	GameState.project_released.connect(_on_project_released)
 	GameState.employee_left.connect(_on_employee_left)
@@ -68,10 +86,25 @@ func _ready() -> void:
 	GameState.life_event_resolved.connect(_on_life_event_resolved)
 	TimeManager.tick.connect(_on_week_tick)
 	_rng.seed = 0xD0117EAA
+	# P3-ревью Редактора (P1.1 z-order): сначала рисуемые слои фона (furniture
+	# overlay + project poster), затем аватары поверх них. Артдир заказал
+	# floor → walls → desks → furniture → poster → avatars → badges → ticks → markers.
+	# Floor/walls/desks рисуются в `_draw` самой StudioRoom (z-индекс 0 control'а).
+	# Children list — это слои ПОВЕРХ собственного `_draw`, последние рисуются сверху.
+	_drawn_era_id = String(EraManager.current_era().get("id", ""))
+	_furniture_overlay = _make_furniture_overlay(_drawn_era_id)
+	add_child(_furniture_overlay)
+	_ensure_project_poster()
+	# Аватары — поверх furniture overlay и project poster.
 	_rebuild_seats()
 	# Заполняем _seen_emp_ids первичным составом.
 	for emp in GameState.team:
 		_seen_emp_ids.append(emp.id)
+	# P3: если на старте уже есть активный проект — показываем плакат и спавним
+	# stage-бэйджи. _ensure_stage_badges проверит has_active_project внутри.
+	if GameState.has_active_project():
+		_ensure_project_poster_visible()
+	_ensure_stage_badges()
 
 
 func _draw() -> void:
@@ -231,6 +264,22 @@ func _process(_delta: float) -> void:
 		if avatar == null or not is_instance_valid(avatar):
 			continue
 		marker.position = avatar.position + Vector2(avatar.size.x - marker.size.x, -20.0)
+	# P3: stage-бэйджи слева-сверху над аватаром (не пересекаются с life-marker
+	# справа и work-tick по центру).
+	for emp_id in _stage_badges.keys():
+		var badge: Control = _stage_badges[emp_id]
+		if badge == null or not is_instance_valid(badge):
+			continue
+		if not _avatars.has(emp_id):
+			continue
+		var av: Control = _avatars[emp_id]
+		if av == null or not is_instance_valid(av):
+			continue
+		# Левый-верх над аватаром: offset (-12, -20) от позиции, как в спеке Артдира.
+		badge.position = av.position + Vector2(-12.0, -20.0)
+	# P3: плакат — статичный на правой стене, пересчитываем при изменении size
+	# (например, ресайз окна). Позиция в screen-space, не зависит от аватаров.
+	_layout_project_poster()
 
 
 func _on_seat_pressed(employee_id: String) -> void:
@@ -276,6 +325,9 @@ func _on_team_changed() -> void:
 		add_child(avatar)
 		_avatars[emp.id] = avatar
 		_animate_new_avatar(avatar)
+		# P3: если идёт активный проект — спавним stage-бэйдж для нового сотрудника.
+		if GameState.has_active_project():
+			_create_stage_badge_for(emp.id)
 	_seen_emp_ids = current_ids
 	queue_redraw()
 
@@ -294,14 +346,29 @@ func _animate_new_avatar(avatar: Control) -> void:
 	_spawn_overhead_glyph(avatar, "+", Colors.LIME_2, 1.2)
 
 
+func _on_project_started(_project) -> void:
+	# P3: плакат проекта на правой стене — fade-in 0.4с.
+	_ensure_project_poster_visible()
+	# Сразу спавним stage-бэйджи (если ещё не созданы) и обновляем dominant_stage.
+	_ensure_stage_badges()
+
+
 func _on_project_progressed(_project) -> void:
 	# Каждую неделю случайному сотруднику — work-tick.
 	_spawn_random_tick()
+	# P3: проверяем смену dominant_stage — если изменилась, fade-перекраска бэйджей.
+	_refresh_stage_badges()
+	# Плакат — обновляем stage-полоску под текущую dominant_stage.
+	_refresh_poster_stage_strip()
 
 
 func _on_project_released(_rg) -> void:
 	# P2: celebration — все аватары jump + конфетти.
 	_play_release_celebration()
+	# P3: бэйджи скрываем (проект окончен).
+	_hide_all_stage_badges()
+	# Плакат — fade-out через 1.5с после celebration (даём конфетти долететь).
+	_hide_project_poster_delayed()
 
 
 func _on_employee_left(employee: Employee, _reason: String) -> void:
@@ -318,6 +385,16 @@ func _on_employee_left(employee: Employee, _reason: String) -> void:
 		if is_instance_valid(marker):
 			marker.queue_free()
 		_life_event_markers.erase(employee.id)
+	# P3: убираем stage-бэйдж параллельно с fade аватара.
+	if _stage_badges.has(employee.id):
+		var badge: Control = _stage_badges[employee.id]
+		if is_instance_valid(badge):
+			var btw: Tween = create_tween()
+			btw.tween_property(badge, "modulate:a", 0.0, Spacing.MOTION_BASE)
+			btw.tween_callback(func():
+				if is_instance_valid(badge):
+					badge.queue_free())
+		_stage_badges.erase(employee.id)
 	var tw: Tween = create_tween().set_parallel(true).set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_IN_OUT)
 	tw.tween_property(avatar, "modulate:a", 0.0, 1.5)
 	tw.tween_property(avatar, "scale", Vector2(0.7, 0.7), 1.5)
@@ -354,6 +431,8 @@ func _on_life_event_pending(event: Dictionary) -> void:
 	var tw: Tween = create_tween().set_parallel(true).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	tw.tween_property(marker, "modulate:a", 1.0, Spacing.MOTION_BASE)
 	tw.tween_property(marker, "scale", Vector2.ONE, Spacing.MOTION_BASE)
+	# P3: пока life-event активен — скрываем stage-бэйдж этого сотрудника.
+	_hide_stage_badge_for(emp_id)
 
 
 func _on_life_event_resolved(event: Dictionary, _choice_key: String) -> void:
@@ -370,6 +449,8 @@ func _on_life_event_resolved(event: Dictionary, _choice_key: String) -> void:
 		if is_instance_valid(marker):
 			marker.queue_free())
 	_life_event_markers.erase(emp_id)
+	# P3: восстанавливаем stage-бэйдж (если активный проект и сотрудник доступен).
+	_show_stage_badge_for(emp_id)
 
 
 # Публичный метод — звезда тренировки над аватаром. Вызывается из phase_0_ui
@@ -471,6 +552,10 @@ func _play_release_celebration() -> void:
 func _on_week_tick(_week: int) -> void:
 	# Перерисовка era-wall (цвет может меняться).
 	queue_redraw()
+	# P3: детект смены эры — cross-fade мебели 0.8с между двумя overlay'ями.
+	var current_era_id: String = String(EraManager.current_era().get("id", ""))
+	if current_era_id != "" and current_era_id != _drawn_era_id:
+		_start_era_furniture_crossfade(current_era_id)
 
 
 # --- Work-ticks (HANDOFF §9.3 + P2 §«Расширение work-ticks») ---
@@ -601,6 +686,548 @@ func _tick_glyph(tick_type: String) -> String:
 		"debug":  return "~"
 		"research": return "?"
 		_:        return "✦"
+
+
+# =============================================================================
+# P3: мебель по эпохам (Задача 1) — era-specific furniture overlay.
+# Спека Артдира: 3 натюрморта (телетайп / 8-bit CRT / 16-bit color CRT),
+# нарисованные draw-примитивами (никаких SVG), cross-fade 0.8с при смене эры.
+# Cross-fade не блокирует симуляцию — work-ticks/найм/увольнения продолжают.
+# Палитра только через Colors.*, никаких inline hex.
+# =============================================================================
+
+func _make_furniture_overlay(era_id: String) -> Control:
+	var overlay := _FurnitureOverlay.new()
+	overlay.era_id = era_id
+	overlay.parent_room = self
+	overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	overlay.clip_contents = false
+	return overlay
+
+
+func _start_era_furniture_crossfade(new_era_id: String) -> void:
+	if new_era_id == _drawn_era_id:
+		return  # защита от двойного триггера
+	# Если cross-fade уже в процессе — добиваем старый мгновенно (кейс быстрых смен).
+	if _furniture_overlay_next != null and is_instance_valid(_furniture_overlay_next):
+		if _furniture_overlay != null and is_instance_valid(_furniture_overlay):
+			_furniture_overlay.queue_free()
+		_furniture_overlay = _furniture_overlay_next
+		_furniture_overlay_next = null
+	# Спавним новый overlay поверх старого.
+	_furniture_overlay_next = _make_furniture_overlay(new_era_id)
+	_furniture_overlay_next.modulate.a = 0.0
+	add_child(_furniture_overlay_next)
+	# P3-ревью Редактора (P1.2 z-order): новый overlay при cross-fade нужно
+	# положить под project poster и под аватары, чтобы не выглядывал поверх
+	# плаката/голов. Целевой индекс — сразу после `_furniture_overlay` (старый).
+	if _furniture_overlay != null and is_instance_valid(_furniture_overlay):
+		move_child(_furniture_overlay_next, _furniture_overlay.get_index() + 1)
+	# Cross-fade 0.8с параллельно. Не блокирует — без await.
+	var tw: Tween = create_tween().set_parallel(true).set_trans(Tween.TRANS_LINEAR)
+	if _furniture_overlay != null and is_instance_valid(_furniture_overlay):
+		tw.tween_property(_furniture_overlay, "modulate:a", 0.0, 0.8)
+	tw.tween_property(_furniture_overlay_next, "modulate:a", 1.0, 0.8)
+	# По завершении: старый free, next становится текущим.
+	tw.chain().tween_callback(_finalize_era_crossfade.bind(new_era_id))
+
+
+func _finalize_era_crossfade(new_era_id: String) -> void:
+	if _furniture_overlay != null and is_instance_valid(_furniture_overlay):
+		_furniture_overlay.queue_free()
+	_furniture_overlay = _furniture_overlay_next
+	_furniture_overlay_next = null
+	_drawn_era_id = new_era_id
+
+
+# =============================================================================
+# P3: stage-бэйджи (Задача 2) — постоянный значок 16×16 над аватаром.
+# Слева-сверху от головы (offset -12,-20) — не конфликтует с life-event (справа)
+# и work-tick (центр). Цвет/глиф = dominant_stage проекта. Все 6 одинаковые —
+# команда синхронизирована. Скрыт: без проекта / в life event / на тренировке.
+# =============================================================================
+
+func _ensure_stage_badges() -> void:
+	if not GameState.has_active_project():
+		_last_drawn_stage = ""
+		return
+	var project: Project = GameState.current_project
+	var stage: String = project.dominant_stage()
+	_last_drawn_stage = stage
+	for emp_id in _avatars.keys():
+		if not _stage_badges.has(emp_id):
+			_create_stage_badge_for(emp_id)
+
+
+func _create_stage_badge_for(emp_id: String) -> void:
+	if not GameState.has_active_project():
+		return
+	if _stage_badges.has(emp_id):
+		return
+	if not _avatars.has(emp_id):
+		return
+	var project: Project = GameState.current_project
+	var stage: String = project.dominant_stage()
+	var badge := _make_stage_badge(stage)
+	add_child(badge)
+	# Сразу позиционируем (точная позиция перерисуется в _process на след. кадре).
+	var avatar: Control = _avatars[emp_id]
+	if avatar != null and is_instance_valid(avatar):
+		badge.position = avatar.position + Vector2(-12.0, -20.0)
+	# Скрыт ли сотрудник под life-event — тогда badge сразу невидим.
+	var hidden_by_event: bool = _life_event_markers.has(emp_id)
+	if hidden_by_event:
+		badge.modulate.a = 0.0
+	else:
+		# Pop-in fade.
+		badge.modulate.a = 0.0
+		var tw: Tween = create_tween()
+		tw.tween_property(badge, "modulate:a", 1.0, Spacing.MOTION_BASE)
+	_stage_badges[emp_id] = badge
+
+
+func _make_stage_badge(stage: String) -> Control:
+	var wrap := Control.new()
+	var diameter: int = 16
+	wrap.size = Vector2(diameter, diameter)
+	wrap.custom_minimum_size = Vector2(diameter, diameter)
+	wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	wrap.pivot_offset = Vector2(diameter, diameter) * 0.5
+	var circle := _CircleDraw.new()
+	circle.diameter = diameter
+	circle.color = Colors.for_stage(stage)
+	circle.position = Vector2.ZERO
+	circle.size = Vector2(diameter, diameter)
+	wrap.add_child(circle)
+	# Глиф (Д/К/А/З) — белая буква по центру.
+	var glyph := Label.new()
+	glyph.text = _stage_glyph(stage)
+	glyph.theme_type_variation = "xs"
+	glyph.add_theme_color_override("font_color", Colors.PAPER_2)
+	glyph.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	glyph.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	glyph.size = Vector2(diameter, diameter)
+	glyph.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	wrap.add_child(glyph)
+	# Метим текущую стадию (для рефреша).
+	wrap.set_meta("stage", stage)
+	return wrap
+
+
+func _stage_glyph(stage: String) -> String:
+	match stage:
+		"design": return "Д"
+		"code":   return "К"
+		"art":    return "А"
+		"sound":  return "З"
+		_:        return "·"
+
+
+func _refresh_stage_badges() -> void:
+	# Смена dominant_stage → fade-перекраска всех бэйджей разом.
+	if not GameState.has_active_project():
+		return
+	var project: Project = GameState.current_project
+	var new_stage: String = project.dominant_stage()
+	if new_stage == _last_drawn_stage:
+		return
+	_last_drawn_stage = new_stage
+	# Для каждого бэйджа: fade alpha 1→0→1 с пересборкой circle.color + glyph в нуле.
+	for emp_id in _stage_badges.keys():
+		var badge: Control = _stage_badges[emp_id]
+		if badge == null or not is_instance_valid(badge):
+			continue
+		# Не трогаем бэйджи, скрытые под life-event (visible_a=0): они вернутся сами.
+		if _life_event_markers.has(emp_id):
+			# Только обновим meta — при resolve fade-in уже с новым цветом.
+			badge.set_meta("stage", new_stage)
+			# Сразу перекрашиваем (badge невидим — не «прыгнет»).
+			_recolor_stage_badge(badge, new_stage)
+			continue
+		var tw: Tween = create_tween().set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_IN_OUT)
+		tw.tween_property(badge, "modulate:a", 0.0, Spacing.MOTION_BASE * 0.5)
+		tw.tween_callback(_recolor_stage_badge.bind(badge, new_stage))
+		tw.tween_property(badge, "modulate:a", 1.0, Spacing.MOTION_BASE * 0.5)
+
+
+func _recolor_stage_badge(badge: Control, stage: String) -> void:
+	if badge == null or not is_instance_valid(badge):
+		return
+	# Внутри — _CircleDraw и Label. Перекрашиваем оба.
+	for child in badge.get_children():
+		if child is _CircleDraw:
+			(child as _CircleDraw).color = Colors.for_stage(stage)
+			(child as _CircleDraw).queue_redraw()
+		elif child is Label:
+			(child as Label).text = _stage_glyph(stage)
+	badge.set_meta("stage", stage)
+
+
+func _hide_stage_badge_for(emp_id: String) -> void:
+	if not _stage_badges.has(emp_id):
+		return
+	var badge: Control = _stage_badges[emp_id]
+	if badge == null or not is_instance_valid(badge):
+		return
+	var tw: Tween = create_tween()
+	tw.tween_property(badge, "modulate:a", 0.0, Spacing.MOTION_BASE)
+
+
+func _show_stage_badge_for(emp_id: String) -> void:
+	if not GameState.has_active_project():
+		return
+	if not _avatars.has(emp_id):
+		return
+	if not _stage_badges.has(emp_id):
+		# Может ещё не создан (сотрудник нанят без active project, потом project_started).
+		_create_stage_badge_for(emp_id)
+		return
+	var badge: Control = _stage_badges[emp_id]
+	if badge == null or not is_instance_valid(badge):
+		return
+	# Если стадия успела поменяться пока был скрыт — пересоберём цвет.
+	var stage: String = GameState.current_project.dominant_stage()
+	_recolor_stage_badge(badge, stage)
+	var tw: Tween = create_tween()
+	tw.tween_property(badge, "modulate:a", 1.0, Spacing.MOTION_BASE)
+
+
+func _hide_all_stage_badges() -> void:
+	for emp_id in _stage_badges.keys():
+		var badge: Control = _stage_badges[emp_id]
+		if badge == null or not is_instance_valid(badge):
+			continue
+		var tw: Tween = create_tween()
+		tw.tween_property(badge, "modulate:a", 0.0, Spacing.MOTION_BASE)
+		tw.tween_callback(func():
+			if is_instance_valid(badge):
+				badge.queue_free())
+	_stage_badges.clear()
+	_last_drawn_stage = ""
+
+
+# =============================================================================
+# P3: плакат проекта (Задача 3) — на правой стене, 120×80, paper-фон, ink-border,
+# stage-полоска внизу. fade-in на project_started (0.4с), fade-out через 1.5с
+# после релиз-celebration (0.6с). Z-order: ниже work-ticks, выше desks.
+# =============================================================================
+
+const POSTER_W: float = 120.0
+const POSTER_H: float = 80.0
+const POSTER_PADDING: float = 8.0
+
+
+func _ensure_project_poster() -> void:
+	if _project_poster != null and is_instance_valid(_project_poster):
+		return
+	_project_poster = _ProjectPoster.new()
+	(_project_poster as _ProjectPoster).set_room(self)
+	_project_poster.size = Vector2(POSTER_W, POSTER_H)
+	_project_poster.custom_minimum_size = Vector2(POSTER_W, POSTER_H)
+	_project_poster.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_project_poster.modulate.a = 0.0
+	# Добавляем ПОСЛЕ furniture overlay, но позже его аватары/бэйджи родятся —
+	# чтобы плакат остался на правой стене, под аватарами по визуальной глубине.
+	# Z-order GUI: parent.add_child order = back→front. Plaque add_child СЕЙЧАС,
+	# avatars и бэйджи добавляются после ready через _on_team_changed — они окажутся
+	# выше. Это соответствует правилу #6 Артдира (plaque между desks и avatars).
+	add_child(_project_poster)
+	_layout_project_poster()
+
+
+func _layout_project_poster() -> void:
+	if _project_poster == null or not is_instance_valid(_project_poster):
+		return
+	# Правая стена идёт от _origin (центр верх) вправо до iso_point(FLOOR_TILES_X, 0).
+	# Помещаем плакат «на стене»: ближе к фронт-углу комнаты, чуть выше середины стены.
+	var wall_top: Vector2 = iso_point(Vector2(FLOOR_TILES_X * 0.55, 0))
+	var pos: Vector2 = wall_top + Vector2(-POSTER_W * 0.5, -WALL_HEIGHT * 0.55)
+	_project_poster.position = pos
+
+
+func _ensure_project_poster_visible() -> void:
+	_ensure_project_poster()
+	# Обновляем содержимое (название/жанр/платформа/stage-strip).
+	(_project_poster as _ProjectPoster).refresh_from_state()
+	# Fade-in 0.4с.
+	if _project_poster.has_meta("hide_timer"):
+		var t: Variant = _project_poster.get_meta("hide_timer")
+		if t != null and t is Timer and is_instance_valid(t):
+			(t as Timer).queue_free()
+		_project_poster.remove_meta("hide_timer")
+	var tw: Tween = create_tween()
+	tw.tween_property(_project_poster, "modulate:a", 1.0, 0.4)
+
+
+func _refresh_poster_stage_strip() -> void:
+	if _project_poster == null or not is_instance_valid(_project_poster):
+		return
+	if not GameState.has_active_project():
+		return
+	(_project_poster as _ProjectPoster).refresh_stage_strip()
+
+
+func _hide_project_poster_delayed() -> void:
+	if _project_poster == null or not is_instance_valid(_project_poster):
+		return
+	# Через 1.5с после релиза — fade-out 0.6с. Используем Timer чтобы не блокировать.
+	var t := Timer.new()
+	t.one_shot = true
+	t.wait_time = 1.5
+	add_child(t)
+	t.start()
+	_project_poster.set_meta("hide_timer", t)
+	t.timeout.connect(_do_hide_project_poster)
+
+
+func _do_hide_project_poster() -> void:
+	if _project_poster == null or not is_instance_valid(_project_poster):
+		return
+	var tw: Tween = create_tween()
+	tw.tween_property(_project_poster, "modulate:a", 0.0, 0.6)
+
+
+# =============================================================================
+# Inner classes: _FurnitureOverlay рисует era-specific натюрморт на каждом столе.
+# _ProjectPoster рисует прямоугольный плакат + текст + stage-strip.
+# =============================================================================
+
+class _FurnitureOverlay extends Control:
+	var era_id: String = "era_dawn"
+	var parent_room: StudioRoom = null
+
+	func _draw() -> void:
+		if parent_room == null:
+			return
+		for tile in StudioRoom.SEAT_POSITIONS:
+			var center: Vector2 = parent_room.iso_point(tile)
+			match era_id:
+				"era_dawn":  _draw_dawn_desk(center)
+				"era_8bit":  _draw_8bit_desk(center)
+				"era_16bit": _draw_16bit_desk(center)
+				_:           _draw_dawn_desk(center)
+
+	# Эпоха «Заря» (1972-1982): телетайп + лампа + кружка. Тёплая палитра только.
+	func _draw_dawn_desk(center: Vector2) -> void:
+		# Телетайп: параллелограмм-«коробка» 32×18, чуть смещён к задней стороне стола.
+		var tt_anchor: Vector2 = center + Vector2(0, -10)
+		var tt_w: float = 32.0
+		var tt_h: float = 14.0
+		var tt_pts := PackedVector2Array([
+			tt_anchor + Vector2(-tt_w * 0.5, -tt_h * 0.5),
+			tt_anchor + Vector2(tt_w * 0.5, -tt_h * 0.5),
+			tt_anchor + Vector2(tt_w * 0.5, tt_h * 0.5),
+			tt_anchor + Vector2(-tt_w * 0.5, tt_h * 0.5),
+		])
+		draw_colored_polygon(tt_pts, Colors.PAPER_3)
+		draw_polyline(PackedVector2Array([tt_pts[0], tt_pts[1], tt_pts[2], tt_pts[3], tt_pts[0]]), Colors.INK, 1.5)
+		# Клавиатура — 3 горизонтальные полоски внутри корпуса (нижняя половина).
+		for i in 3:
+			var ky: float = tt_anchor.y + 1.0 + float(i) * 2.5
+			var key_rect := Rect2(tt_anchor.x - tt_w * 0.4, ky, tt_w * 0.8, 1.0)
+			draw_rect(key_rect, Colors.INK_SOFT, true)
+		# Лента бумаги: вертикальная полоска свешивается с переднего края.
+		var paper_color: Color = Colors.PAPER_2.lerp(Colors.INK_SOFT, 0.15)
+		var paper_top: Vector2 = tt_anchor + Vector2(tt_w * 0.3, tt_h * 0.5)
+		draw_line(paper_top, paper_top + Vector2(1.0, 18.0), paper_color, 2.5)
+		# Лампа в левом-заднем углу: палка + абажур (трапеция).
+		var lamp_base: Vector2 = center + Vector2(-tt_w * 0.5 - 4, -2)
+		var lamp_top: Vector2 = lamp_base + Vector2(0, -12)
+		draw_line(lamp_base, lamp_top, Colors.INK_SOFT, 1.5)
+		var shade_pts := PackedVector2Array([
+			lamp_top + Vector2(-3, 0),
+			lamp_top + Vector2(3, 0),
+			lamp_top + Vector2(6, 6),
+			lamp_top + Vector2(-6, 6),
+		])
+		draw_colored_polygon(shade_pts, Colors.MUSTARD_TINT)
+		draw_polyline(PackedVector2Array([shade_pts[0], shade_pts[1], shade_pts[2], shade_pts[3], shade_pts[0]]), Colors.MUSTARD_2, 1.0)
+		# Кружка кофе — правый-передний угол.
+		var mug_center: Vector2 = center + Vector2(tt_w * 0.45, 4)
+		draw_circle(mug_center, 3.0, Colors.ORANGE_2)
+		draw_arc(mug_center, 3.0, 0, TAU, 16, Colors.INK, 1.0, true)
+
+	# Эпоха «8-бит» (1983-1988): CRT-монитор + системник + стопка дискет 5.25".
+	func _draw_8bit_desk(center: Vector2) -> void:
+		# CRT: квадратный корпус с зеленоватым экраном.
+		var crt_center: Vector2 = center + Vector2(0, -12)
+		var crt_w: float = 22.0
+		var crt_h: float = 18.0
+		var crt_pts := PackedVector2Array([
+			crt_center + Vector2(-crt_w * 0.5, -crt_h * 0.5),
+			crt_center + Vector2(crt_w * 0.5, -crt_h * 0.5),
+			crt_center + Vector2(crt_w * 0.5, crt_h * 0.5),
+			crt_center + Vector2(-crt_w * 0.5, crt_h * 0.5),
+		])
+		draw_colored_polygon(crt_pts, Colors.PAPER_4)
+		draw_polyline(PackedVector2Array([crt_pts[0], crt_pts[1], crt_pts[2], crt_pts[3], crt_pts[0]]), Colors.INK, 1.5)
+		# Экран — фосфорная зеленцой подсветка.
+		var screen_color: Color = Colors.LIME_TINT.lerp(Colors.LIME, 0.3)
+		var screen_rect := Rect2(crt_center.x - crt_w * 0.35, crt_center.y - crt_h * 0.35, crt_w * 0.7, crt_h * 0.7)
+		draw_rect(screen_rect, screen_color, true)
+		# Текст-строки внутри экрана — 2 тонкие полоски.
+		var line1 := Rect2(screen_rect.position.x + 1.5, screen_rect.position.y + 2.5, 7.0, 1.0)
+		var line2 := Rect2(screen_rect.position.x + 1.5, screen_rect.position.y + 6.0, 5.0, 1.0)
+		draw_rect(line1, Colors.LIME_2, true)
+		draw_rect(line2, Colors.LIME_2, true)
+		# Системник — под монитором, шире.
+		var sys_center: Vector2 = center + Vector2(0, 0)
+		var sys_w: float = 26.0
+		var sys_h: float = 6.0
+		var sys_pts := PackedVector2Array([
+			sys_center + Vector2(-sys_w * 0.5, -sys_h * 0.5),
+			sys_center + Vector2(sys_w * 0.5, -sys_h * 0.5),
+			sys_center + Vector2(sys_w * 0.5, sys_h * 0.5),
+			sys_center + Vector2(-sys_w * 0.5, sys_h * 0.5),
+		])
+		draw_colored_polygon(sys_pts, Colors.PAPER_3)
+		draw_polyline(PackedVector2Array([sys_pts[0], sys_pts[1], sys_pts[2], sys_pts[3], sys_pts[0]]), Colors.INK, 1.5)
+		# 3 LED-индикатора — гирлянда первых PC.
+		draw_circle(sys_center + Vector2(-6, -1), 1.2, Colors.MAGENTA)
+		draw_circle(sys_center + Vector2(0, -1), 1.2, Colors.LIME)
+		draw_circle(sys_center + Vector2(6, -1), 1.2, Colors.MUSTARD)
+		# Стопка дискет 5.25" — правый-передний угол.
+		var disk_anchor: Vector2 = center + Vector2(sys_w * 0.45, 4)
+		for i in 3:
+			var dx: float = float(i) * 1.0
+			var dy: float = float(i) * -1.0
+			var r := Rect2(disk_anchor.x + dx - 3, disk_anchor.y + dy - 3, 6, 6)
+			draw_rect(r, Colors.PAPER_3, true)
+			draw_rect(r, Colors.INK, false, 1.0)
+		# Верхняя дискета — magenta-полоска (label).
+		var top_label := Rect2(disk_anchor.x + 2 - 2, disk_anchor.y - 2 - 1, 2, 1)
+		draw_rect(top_label, Colors.MAGENTA, true)
+
+	# Эпоха «16-бит» (1989-1995): цветной CRT + тонкий системник + дискета 3.5" + мышь.
+	func _draw_16bit_desk(center: Vector2) -> void:
+		# Цветной CRT — шире, тоньше рамкой.
+		var crt_center: Vector2 = center + Vector2(0, -12)
+		var crt_w: float = 26.0
+		var crt_h: float = 18.0
+		var crt_pts := PackedVector2Array([
+			crt_center + Vector2(-crt_w * 0.5, -crt_h * 0.5),
+			crt_center + Vector2(crt_w * 0.5, -crt_h * 0.5),
+			crt_center + Vector2(crt_w * 0.5, crt_h * 0.5),
+			crt_center + Vector2(-crt_w * 0.5, crt_h * 0.5),
+		])
+		draw_colored_polygon(crt_pts, Colors.PAPER_4.darkened(0.05))
+		draw_polyline(PackedVector2Array([crt_pts[0], crt_pts[1], crt_pts[2], crt_pts[3], crt_pts[0]]), Colors.INK, 1.5)
+		# Экран — больше, чем у 8-bit (рамка тоньше).
+		var screen_rect := Rect2(crt_center.x - crt_w * 0.4, crt_center.y - crt_h * 0.4, crt_w * 0.8, crt_h * 0.8)
+		draw_rect(screen_rect, Colors.INK_SOFT, true)
+		# 4 цветных «спрайтовых» прямоугольника внутри экрана — stage-цвета вперемешку.
+		var sp_origin: Vector2 = screen_rect.position + Vector2(1.5, 1.5)
+		var sp_step: float = 4.0
+		var sp_colors: Array[Color] = [Colors.BLUE, Colors.VIOLET, Colors.ORANGE, Colors.LIME]
+		for i in 4:
+			var px: float = sp_origin.x + float(i % 2) * (sp_step + 1.5)
+			var py: float = sp_origin.y + float(i / 2) * (sp_step + 1.0)
+			draw_rect(Rect2(px, py, sp_step, sp_step - 1.0), sp_colors[i], true)
+		# Тонкий системник.
+		var sys_center: Vector2 = center + Vector2(0, 0)
+		var sys_w: float = 22.0
+		var sys_h: float = 4.0
+		var sys_pts := PackedVector2Array([
+			sys_center + Vector2(-sys_w * 0.5, -sys_h * 0.5),
+			sys_center + Vector2(sys_w * 0.5, -sys_h * 0.5),
+			sys_center + Vector2(sys_w * 0.5, sys_h * 0.5),
+			sys_center + Vector2(-sys_w * 0.5, sys_h * 0.5),
+		])
+		draw_colored_polygon(sys_pts, Colors.PAPER_3)
+		draw_polyline(PackedVector2Array([sys_pts[0], sys_pts[1], sys_pts[2], sys_pts[3], sys_pts[0]]), Colors.INK, 1.5)
+		# 1 LED — минимализм.
+		draw_circle(sys_center + Vector2(-sys_w * 0.4, 0), 1.2, Colors.MAGENTA)
+		# Дискета 3.5" — правый-передний угол. Один квадратик, темнее (плотный пластик).
+		var disk_anchor: Vector2 = center + Vector2(sys_w * 0.4, 4)
+		var disk_rect := Rect2(disk_anchor.x - 3.5, disk_anchor.y - 3.5, 7, 7)
+		draw_rect(disk_rect, Colors.INK_SOFT, true)
+		draw_rect(disk_rect, Colors.INK, false, 1.0)
+		# Белая label-полоска на дискете.
+		draw_rect(Rect2(disk_anchor.x - 2, disk_anchor.y - 1, 4, 2), Colors.PAPER_2, true)
+		# Мышь — рядом с дискетой, маленький овал.
+		var mouse_center: Vector2 = disk_anchor + Vector2(8, 1)
+		var mouse_rect := Rect2(mouse_center.x - 3, mouse_center.y - 2, 6, 4)
+		draw_rect(mouse_rect, Colors.PAPER_2, true)
+		draw_rect(mouse_rect, Colors.INK, false, 1.0)
+
+
+class _ProjectPoster extends Control:
+	var _room: StudioRoom = null
+	var _title_label: Label = null
+	var _subtitle_label: Label = null
+	var _stage_strip_color: Color = Colors.INK_SOFT
+	var _strip_dirty: bool = true
+
+	func set_room(room: StudioRoom) -> void:
+		_room = room
+
+	func _ready() -> void:
+		_build_text()
+
+	func _build_text() -> void:
+		# Заголовок — название проекта.
+		_title_label = Label.new()
+		_title_label.theme_type_variation = "h3"
+		_title_label.add_theme_color_override("font_color", Colors.INK)
+		_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_title_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		_title_label.text = ""
+		_title_label.position = Vector2(8.0, 8.0)
+		_title_label.size = Vector2(StudioRoom.POSTER_W - 16.0, 24.0)
+		_title_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_title_label.clip_text = true
+		add_child(_title_label)
+		# Подзаголовок — жанр · платформа.
+		_subtitle_label = Label.new()
+		_subtitle_label.theme_type_variation = "small"
+		_subtitle_label.add_theme_color_override("font_color", Colors.INK_SOFT)
+		_subtitle_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_subtitle_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		_subtitle_label.text = ""
+		_subtitle_label.position = Vector2(8.0, 36.0)
+		_subtitle_label.size = Vector2(StudioRoom.POSTER_W - 16.0, 24.0)
+		_subtitle_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_subtitle_label.clip_text = true
+		add_child(_subtitle_label)
+
+	func _draw() -> void:
+		# Sticker shadow.
+		var shadow_rect := Rect2(Vector2(3, 3), size)
+		draw_rect(shadow_rect, Color(0, 0, 0, 0.5), true)
+		# Paper-фон.
+		var bg_rect := Rect2(Vector2.ZERO, size)
+		draw_rect(bg_rect, Colors.PAPER_2, true)
+		# Ink-border 1.5px.
+		draw_rect(bg_rect, Colors.INK, false, 1.5)
+		# Stage-полоска внизу — 4px высотой, на всю ширину.
+		var strip_rect := Rect2(Vector2(0, size.y - 4.0), Vector2(size.x, 4.0))
+		draw_rect(strip_rect, _stage_strip_color, true)
+
+	func refresh_from_state() -> void:
+		if not GameState.has_active_project():
+			return
+		var project: Project = GameState.current_project
+		_title_label.text = _truncate(project.title, 16)
+		var genre_name: String = ContentLoader.get_genre(project.genre_id).get("name", project.genre_id)
+		var console_name: String = ContentLoader.get_console(project.console_id).get("name", project.console_id)
+		_subtitle_label.text = "%s · %s" % [_truncate(genre_name, 10), _truncate(console_name, 10)]
+		refresh_stage_strip()
+
+	func refresh_stage_strip() -> void:
+		if not GameState.has_active_project():
+			return
+		var project: Project = GameState.current_project
+		var stage: String = project.dominant_stage()
+		var new_color: Color = Colors.for_stage(stage)
+		if new_color != _stage_strip_color:
+			_stage_strip_color = new_color
+			queue_redraw()
+
+	static func _truncate(s: String, max_len: int) -> String:
+		if s.length() <= max_len:
+			return s
+		return s.substr(0, max_len - 1) + "…"
 
 
 # --- Helper class: Circle drawer (inner) ---

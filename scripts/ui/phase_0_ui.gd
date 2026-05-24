@@ -1260,8 +1260,54 @@ func _rebuild_hire_list() -> void:
 		btn.text = "Нанять (%.0f$)" % HiringManager.hire_cost(candidate)
 		btn.disabled = not HiringManager.can_hire(candidate)
 		btn.pressed.connect(_on_hire_pressed.bind(id_value))
-		row.add_child(btn)
+		# Метим row meta candidate_id чтобы потом обновлять кнопку без перестройки.
+		row.set_meta("candidate_id", id_value)
+		row.set_meta("hire_button", btn)
 		_hire_list.add_child(row)
+	# P3-долг: фиксируем data-hash чтобы избежать пересоздания при следующем
+	# _on_money_changed если набор кандидатов не изменился.
+	_hire_last_data_hash = _compute_hire_data_hash()
+
+
+# P3-долг: лёгкий обход списка кандидатов для расчёта hash. Учитываем только
+# id+salary (то, что определяет content row). cost зависит от salary константно
+# в HiringManager.hire_cost — если salary не меняется, и cost тот же.
+func _compute_hire_data_hash() -> int:
+	var sig: String = ""
+	for candidate in HiringManager.candidates():
+		var id_v: String = String(candidate.get("id", ""))
+		if HiringManager.is_already_hired(id_v):
+			continue
+		sig += "%s|%.2f;" % [id_v, float(candidate.get("salary", 0.0))]
+	return hash(sig)
+
+
+# P3-долг: лёгкий refresh кнопок «Нанять» — disabled-state по текущим деньгам,
+# без пересоздания строк (сохраняет hover/focus/анимации, тяжёлые avatar
+# textures не дёргаются).
+func _refresh_hire_button_states() -> void:
+	if _hire_list == null:
+		return
+	for row in _hire_list.get_children():
+		if not (row is HBoxContainer):
+			continue
+		var hb := row as HBoxContainer
+		if not hb.has_meta("candidate_id") or not hb.has_meta("hire_button"):
+			continue
+		var cid: String = String(hb.get_meta("candidate_id"))
+		var btn_v: Variant = hb.get_meta("hire_button")
+		if btn_v == null or not (btn_v is Button):
+			continue
+		var btn := btn_v as Button
+		# Достаём актуального кандидата (могло измениться, хотя hash совпал).
+		var candidate: Dictionary = {}
+		for c in HiringManager.candidates():
+			if String(c.get("id", "")) == cid:
+				candidate = c
+				break
+		if candidate.is_empty():
+			continue
+		btn.disabled = not HiringManager.can_hire(candidate)
 
 
 # --- обновление прогресса ---
@@ -1308,8 +1354,19 @@ func _on_money_changed(value: float) -> void:
 	_last_money = value
 	_update_status()
 	if _setup_panel_card.visible:
-		_rebuild_hire_list()
-		_rebuild_upgrades()
+		# P3-долг: incremental update. Если набор кандидатов / апгрейдов не
+		# изменился — только обновляем disable/enable кнопок, не пересоздаём
+		# строки (сохраняет hover/анимации, дешевле на каждой неделе payroll).
+		var new_hire_hash: int = _compute_hire_data_hash()
+		if new_hire_hash == _hire_last_data_hash:
+			_refresh_hire_button_states()
+		else:
+			_rebuild_hire_list()  # обновит _hire_last_data_hash внутри
+		var new_upg_hash: int = _compute_upgrades_data_hash()
+		if new_upg_hash == _upgrades_last_data_hash:
+			_refresh_upgrades_button_states()
+		else:
+			_rebuild_upgrades()  # обновит _upgrades_last_data_hash внутри
 	if absf(delta) < 1.0:
 		return
 	# Если delta = -weekly_payroll(team) → это payroll, отдадим pulse handler'у payroll.
@@ -1722,6 +1779,76 @@ func _rebuild_upgrades() -> void:
 			row.add_child(btn)
 		_training_list.add_child(row)
 	_refresh_relationships_label()
+	# P3-долг: фиксируем data-hash для upgrades.
+	_upgrades_last_data_hash = _compute_upgrades_data_hash()
+
+
+# P3-долг: hash апгрейдов — учитываем unlocks_list + ids владения + team-ids +
+# наличие активного проекта (на нём зависит marketing-button). Деньги НЕ
+# включаем — это цель refresh-only.
+func _compute_upgrades_data_hash() -> int:
+	var sig: String = ""
+	for unlock_id in UpgradesManager.unlocks_list():
+		var owned: bool = UpgradesManager.is_unlocked(String(unlock_id))
+		sig += "%s|%s;" % [String(unlock_id), str(owned)]
+	for emp in GameState.team:
+		sig += "T:%s;" % emp.id
+	sig += "P:%s;" % str(GameState.has_active_project())
+	return hash(sig)
+
+
+# P3-долг: лёгкий refresh кнопок (tech / marketing / unlock-кнопки / train-кнопки).
+# Не пересоздаём строки — только обновляем disabled-state по новым money/hype.
+func _refresh_upgrades_button_states() -> void:
+	if _tech_button != null:
+		_tech_label.text = "Tech level: %.2f / потолок эпохи: %.2f (стоимость: %.0f$)" % [
+			GameState.tech_level, UpgradesManager.tech_level_cap(), UpgradesManager.TECH_LEVEL_COST,
+		]
+		_tech_button.disabled = not UpgradesManager.can_upgrade_tech()
+	if _marketing_button != null:
+		_marketing_button.disabled = not HypeManager.can_buy_marketing()
+	# unlock-кнопки: row → последняя Button child. Порядок строк совпадает с
+	# UpgradesManager.unlocks_list() (так _rebuild_upgrades их и создаёт).
+	if _unlocks_list != null:
+		var unlock_ids: Array = UpgradesManager.unlocks_list()
+		var rows: Array = _unlocks_list.get_children()
+		var n: int = min(unlock_ids.size(), rows.size())
+		for i in n:
+			var row_v: Variant = rows[i]
+			if not (row_v is HBoxContainer):
+				continue
+			var hb := row_v as HBoxContainer
+			var ul_id: String = String(unlock_ids[i])
+			var owned_now: bool = UpgradesManager.is_unlocked(ul_id)
+			for c in hb.get_children():
+				if c is Button:
+					var btn := c as Button
+					btn.disabled = owned_now or not UpgradesManager.can_buy_unlock(ul_id)
+					break
+	# train-кнопки: каждая row → 4 Button-stage в конце.
+	if _training_list != null:
+		var team_ids: Array[String] = []
+		for emp in GameState.team:
+			team_ids.append(emp.id)
+		var rows2: Array = _training_list.get_children()
+		var n2: int = min(team_ids.size(), rows2.size())
+		for i in n2:
+			var row_v: Variant = rows2[i]
+			if not (row_v is HBoxContainer):
+				continue
+			var hb := row_v as HBoxContainer
+			var emp_id: String = team_ids[i]
+			# Последние 4 Buttons — train кнопки по STAGES.
+			var btns: Array[Button] = []
+			for c in hb.get_children():
+				if c is Button:
+					btns.append(c as Button)
+			var stages_count: int = STAGES.size()
+			var start: int = max(0, btns.size() - stages_count)
+			for j in stages_count:
+				if start + j >= btns.size():
+					continue
+				btns[start + j].disabled = not UpgradesManager.can_train(emp_id, STAGES[j])
 
 
 func _rebuild_team_panel() -> void:
@@ -1885,6 +2012,14 @@ func _on_endgame_started(initial_pressure: int) -> void:
 func _on_endgame_goal_completed(goal_id: String, summary: String) -> void:
 	_log("ЦЕЛЬ ЭНДГЕЙМА: %s — %s" % [goal_id, summary])
 	_refresh_endgame_panel()
+	# P3-долг (Артдир ревью P2): success toast «Престиж +1 · уровень 2/5».
+	# Уровень = число завершённых целей из 5 (GOAL_IDS), считаем после _refresh.
+	var completed: int = 0
+	for id in EndgameManager.GOAL_IDS:
+		if bool(GameState.endgame_goals.get(id, false)):
+			completed += 1
+	var total: int = EndgameManager.GOAL_IDS.size()
+	_show_toast("Престиж +1 · %s · уровень %d/%d" % [summary, completed, total], "success")
 
 
 func _on_week_tick(_week: int) -> void:
@@ -2218,24 +2353,35 @@ func _flash_card(card: PanelContainer, with_bg_pulse: bool = false) -> void:
 		return
 	var sb_clone: StyleBoxFlat = base_sb.duplicate()
 	card.add_theme_stylebox_override("panel", sb_clone)
-	sb_clone.border_color = Colors.MUSTARD
-	sb_clone.border_width_left = 3
-	sb_clone.border_width_right = 3
-	sb_clone.border_width_top = 3
-	sb_clone.border_width_bottom = 3
-	# Опциональный bg-pulse для важных событий.
+	# P3-долг: двухфазный TRANS_SINE EASE_IN_OUT — вдох (INK→MUSTARD, 2→3),
+	# peak держится, выдох (MUSTARD→INK, 3→2). Артдир: «карточка вдохнула —
+	# выдохнула», не «мигнула — выдохнула». Стартовое состояние = base stylebox.
 	var orig_bg: Color = sb_clone.bg_color
-	if with_bg_pulse:
-		sb_clone.bg_color = Colors.MUSTARD_TINT
+	var base_border_w: int = int(sb_clone.border_width_top)
+	var phase: float = Spacing.MOTION_BASE * 0.5
 	var tw: Tween = create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	card.set_meta("flash_tween", tw)
-	# Peak держим MOTION_BASE, потом плавный возврат за MOTION_BASE.
-	tw.tween_property(sb_clone, "border_color", Colors.INK, Spacing.MOTION_BASE).set_delay(Spacing.MOTION_BASE)
+	# Фаза 1 — ВДОХ: border_color INK→MUSTARD, width 2→3, opt bg → MUSTARD_TINT.
+	tw.tween_property(sb_clone, "border_color", Colors.MUSTARD, phase)
+	tw.parallel().tween_property(sb_clone, "border_width_left", 3, phase)
+	tw.parallel().tween_property(sb_clone, "border_width_right", 3, phase)
+	tw.parallel().tween_property(sb_clone, "border_width_top", 3, phase)
+	tw.parallel().tween_property(sb_clone, "border_width_bottom", 3, phase)
 	if with_bg_pulse:
-		tw.parallel().tween_property(sb_clone, "bg_color", orig_bg, Spacing.MOTION_BASE).set_delay(Spacing.MOTION_BASE)
+		tw.parallel().tween_property(sb_clone, "bg_color", Colors.MUSTARD_TINT, phase)
+	# Peak hold — короткая задержка чтобы пик «отпечатался».
+	tw.chain().tween_interval(phase)
+	# Фаза 2 — ВЫДОХ: возврат к base.
+	tw.chain().tween_property(sb_clone, "border_color", Colors.INK, phase)
+	tw.parallel().tween_property(sb_clone, "border_width_left", base_border_w, phase)
+	tw.parallel().tween_property(sb_clone, "border_width_right", base_border_w, phase)
+	tw.parallel().tween_property(sb_clone, "border_width_top", base_border_w, phase)
+	tw.parallel().tween_property(sb_clone, "border_width_bottom", base_border_w, phase)
+	if with_bg_pulse:
+		tw.parallel().tween_property(sb_clone, "bg_color", orig_bg, phase)
 	# Capture card в weakref чтобы avoid lambda-freed warning.
 	var card_ref: WeakRef = weakref(card)
-	tw.tween_callback(func():
+	tw.chain().tween_callback(func():
 		var c: Variant = card_ref.get_ref()
 		if c != null:
 			(c as PanelContainer).remove_theme_stylebox_override("panel"))
@@ -2258,19 +2404,32 @@ func _flash_card_warning(card: PanelContainer) -> void:
 		return
 	var sb_clone: StyleBoxFlat = base_sb.duplicate()
 	card.add_theme_stylebox_override("panel", sb_clone)
-	sb_clone.border_color = Colors.MAGENTA
-	sb_clone.border_width_left = 3
-	sb_clone.border_width_right = 3
-	sb_clone.border_width_top = 3
-	sb_clone.border_width_bottom = 3
+	# P3-долг: двухфазный warning-flash — вдох (INK→MAGENTA + bg→MAGENTA_TINT + 2→3),
+	# peak hold, выдох (MAGENTA→INK + bg→orig + 3→2). Та же логика что _flash_card,
+	# но peak цвет MAGENTA вместо MUSTARD.
 	var orig_bg: Color = sb_clone.bg_color
-	sb_clone.bg_color = Colors.MAGENTA_TINT
+	var base_border_w: int = int(sb_clone.border_width_top)
+	var phase: float = Spacing.MOTION_BASE * 0.5
 	var tw: Tween = create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	card.set_meta("flash_tween", tw)
-	tw.tween_property(sb_clone, "border_color", Colors.INK, Spacing.MOTION_BASE).set_delay(Spacing.MOTION_BASE)
-	tw.parallel().tween_property(sb_clone, "bg_color", orig_bg, Spacing.MOTION_BASE).set_delay(Spacing.MOTION_BASE)
+	# Вдох.
+	tw.tween_property(sb_clone, "border_color", Colors.MAGENTA, phase)
+	tw.parallel().tween_property(sb_clone, "border_width_left", 3, phase)
+	tw.parallel().tween_property(sb_clone, "border_width_right", 3, phase)
+	tw.parallel().tween_property(sb_clone, "border_width_top", 3, phase)
+	tw.parallel().tween_property(sb_clone, "border_width_bottom", 3, phase)
+	tw.parallel().tween_property(sb_clone, "bg_color", Colors.MAGENTA_TINT, phase)
+	# Peak hold.
+	tw.chain().tween_interval(phase)
+	# Выдох.
+	tw.chain().tween_property(sb_clone, "border_color", Colors.INK, phase)
+	tw.parallel().tween_property(sb_clone, "border_width_left", base_border_w, phase)
+	tw.parallel().tween_property(sb_clone, "border_width_right", base_border_w, phase)
+	tw.parallel().tween_property(sb_clone, "border_width_top", base_border_w, phase)
+	tw.parallel().tween_property(sb_clone, "border_width_bottom", base_border_w, phase)
+	tw.parallel().tween_property(sb_clone, "bg_color", orig_bg, phase)
 	var card_ref: WeakRef = weakref(card)
-	tw.tween_callback(func():
+	tw.chain().tween_callback(func():
 		var c: Variant = card_ref.get_ref()
 		if c != null:
 			(c as PanelContainer).remove_theme_stylebox_override("panel"))
@@ -2355,3 +2514,9 @@ var _last_hype_risk: String = ""
 # Pulse в _on_money_changed: если delta = -weekly_payroll(team), это payroll —
 # pulse делается из _on_payroll_charged (один pulse magenta, не два).
 var _last_money: float = 0.0
+# P3-долг: incremental rebuild_hire_list / _rebuild_upgrades. Pre-payroll каждую
+# неделю дёргает _on_money_changed → если данные не изменились (тот же набор
+# кандидатов / тот же набор апгрейдов) — пересоздавать строки не надо. Только
+# обновлять disable/enable кнопок по новому GameState.money. Артдир P3 ТЗ.
+var _hire_last_data_hash: int = 0
+var _upgrades_last_data_hash: int = 0

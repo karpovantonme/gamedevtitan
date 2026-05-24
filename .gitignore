@@ -17,3 +17,8 @@ Thumbs.db
 # Build/export outputs
 build/
 exports/
+
+# MCP agent tooling — устанавливается per-developer через
+# https://github.com/HaD0Yun/Gopeak-godot-mcp/blob/main/install-addon.sh
+# CLAUDE.md §«MCP-сервер — в песочнице»: не часть кода игры.
+addons/

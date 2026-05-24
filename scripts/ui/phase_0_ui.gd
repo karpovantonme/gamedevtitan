@@ -73,6 +73,39 @@ var _finale_request_button: Button
 var _era_bar: PanelContainer
 var _era_dot: ColorRect
 var _era_label: Label
+# Новая карточка «КОМАНДА» — компакт-список сотрудников (P1, правая колонка).
+var _team_panel: VBoxContainer
+var _team_panel_card: PanelContainer
+var _team_list: VBoxContainer  # VBoxContainer внутри ScrollContainer'а
+# Каркас P1: трёхколоночный лайаут + HUD-бар + speed-bar + drawer журнала.
+var _main_frame: HBoxContainer        # выключается целиком в эксклюзивных режимах
+var _hud_bar: PanelContainer
+var _hud_money_label: Label
+var _hud_time_label: Label
+var _hud_rep_label: Label
+var _hud_hype_label: Label
+var _hud_fan_label: Label
+var _hud_warning_label: Label         # скрывается, когда пусто
+var _hud_warning_chip: PanelContainer # обёртка warning — скрываем целиком когда пусто
+var _hud_endgame_label: Label         # скрывается вне эндгейма
+var _hud_endgame_chip: PanelContainer # обёртка endgame — скрываем целиком вне эндгейма
+var _speed_bar: PanelContainer
+var _speed_buttons: Array[Button] = []
+var _speed_status_label: Label
+var _speed_hint_label: Label          # под тосты P2
+var _left_column_scroll: ScrollContainer
+var _right_column_scroll: ScrollContainer
+var _left_column_vbox: VBoxContainer
+var _right_column_vbox: VBoxContainer
+var _center_column: VBoxContainer
+var _studio_caption_label: Label      # «Студия · неделя N · YYYY г.» под комнатой
+var _log_drawer: PanelContainer       # выдвижная панель журнала
+var _log_drawer_visible: bool = false
+var _root_vbox: VBoxContainer         # видимость гасится в эксклюзивных режимах
+# Старые контейнеры списков найма / тренировок / unlocks / событий теперь живут
+# внутри ScrollContainer'ов (P1 §«ScrollContainer policy»). Сами VBoxContainer'ы
+# (_hire_list, _training_list, _unlocks_list, _events_list) — не меняются,
+# меняется только их родитель.
 
 
 func _ready() -> void:
@@ -110,6 +143,7 @@ func _ready() -> void:
 	_rebuild_hire_list()
 	_rebuild_upgrades()
 	_rebuild_events_panel()
+	_rebuild_team_panel()
 	_refresh_modes()
 	_update_status()
 	_log("Старт. Команда: %s. Недельный payroll: %.0f$" % [_team_names(), TeamManager.weekly_payroll(GameState.team)])
@@ -130,25 +164,18 @@ func _show_prologue_mode() -> void:
 	# Prologue theme + dark background (HANDOFF §7).
 	theme = _theme_prologue
 	_bg_rect.color = Colors.PRO_BG
-	_setup_panel_card.visible = false
-	_upgrades_panel_card.visible = false
-	_dev_panel_card.visible = false
-	_endgame_panel_card.visible = false
+	# Гасим весь основной каркас (HUD / колонки / speed-bar) — пролог это сцена.
+	_root_vbox.visible = false
 	_finale_panel_card.visible = false
-	_events_panel_card.visible = false
-	if _studio_panel_card != null: _studio_panel_card.visible = false
+	_log_drawer.visible = false
 	_prologue_panel_card.visible = true
 	_rebuild_prologue_options()
 
 
 func _show_finale_mode() -> void:
-	_setup_panel_card.visible = false
-	_upgrades_panel_card.visible = false
-	_dev_panel_card.visible = false
-	_endgame_panel_card.visible = false
-	_events_panel_card.visible = false
-	if _studio_panel_card != null: _studio_panel_card.visible = false
+	_root_vbox.visible = false
 	_prologue_panel_card.visible = false
+	_log_drawer.visible = false
 	_finale_panel_card.visible = true
 	_rebuild_finale_options()
 
@@ -230,74 +257,113 @@ var _studio_room: StudioRoom
 
 
 func _build_layout() -> void:
+	# P1: трёхколоночный каркас по Артдира (Вариант A).
+	#   self
+	#   ├── _bg_rect (PAPER, PRESET_FULL_RECT)
+	#   ├── root_vbox (PRESET_FULL_RECT с paddings SPACE_4) -> HUD / _main_frame / speed_bar
+	#   ├── _prologue_panel_card  (PRESET_CENTER, ~640px, скрыт)
+	#   ├── _finale_panel_card    (PRESET_CENTER, ~640px, скрыт)
+	#   └── _log_drawer           (PRESET_BOTTOM_WIDE overlay, 280px, скрыт)
 	set_anchors_preset(Control.PRESET_FULL_RECT)
-	# Применяем дизайн-систему: Theme собирается через UIThemeBuilder.
 	_theme_main = UIThemeBuilder.build_main()
 	_theme_prologue = UIThemeBuilder.build_prologue()
 	theme = _theme_main
-	# Paper-background — заполняет весь экран (HANDOFF §9 «Base reset»).
+	# Paper-background — заполняет весь экран.
 	_bg_rect = ColorRect.new()
 	_bg_rect.color = Colors.PAPER
 	_bg_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_bg_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_bg_rect)
-	var root := VBoxContainer.new()
-	root.anchor_right = 1.0
-	root.anchor_bottom = 1.0
-	root.offset_left = float(Spacing.SPACE_4)
-	root.offset_top = float(Spacing.SPACE_4)
-	root.offset_right = -float(Spacing.SPACE_4)
-	root.offset_bottom = -float(Spacing.SPACE_4)
-	root.add_theme_constant_override("separation", Spacing.SPACE_3)
-	add_child(root)
 
-	# Status HUD — отдельная карточка вверху (HANDOFF §10b: paper card с sticker shadow).
-	var hud_card := PanelContainer.new()
-	hud_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var hud_inner := HBoxContainer.new()
-	hud_inner.add_theme_constant_override("separation", Spacing.SPACE_4)
-	_era_bar = _make_era_bar()
-	hud_inner.add_child(_era_bar)
-	_status_label = Label.new()
-	_status_label.text = "..."
-	_status_label.theme_type_variation = "mono"
-	hud_inner.add_child(_status_label)
-	hud_card.add_child(hud_inner)
-	root.add_child(hud_card)
+	var root_vbox := VBoxContainer.new()
+	root_vbox.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root_vbox.offset_left = float(Spacing.SPACE_4)
+	root_vbox.offset_top = float(Spacing.SPACE_4)
+	root_vbox.offset_right = -float(Spacing.SPACE_4)
+	root_vbox.offset_bottom = -float(Spacing.SPACE_4)
+	root_vbox.add_theme_constant_override("separation", Spacing.SPACE_3)
+	add_child(root_vbox)
+	_root_vbox = root_vbox
 
-	_events_panel = _make_panel("СОБЫТИЯ")
-	_events_panel_card = _card_of(_events_panel)
-	root.add_child(_events_panel_card)
-	_events_list = VBoxContainer.new()
-	_events_list.add_theme_constant_override("separation", Spacing.SPACE_2)
-	_events_panel.add_child(_events_list)
+	# === HUD-бар (56px, SHRINK_BEGIN) ============================================
+	_build_hud_bar()
+	root_vbox.add_child(_hud_bar)
+
+	# === Главный каркас — три колонки =============================================
+	_main_frame = HBoxContainer.new()
+	_main_frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_main_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_main_frame.add_theme_constant_override("separation", Spacing.SPACE_3)
+	root_vbox.add_child(_main_frame)
+
+	# Левая колонка (внешний ScrollContainer 280px).
+	_left_column_scroll = ScrollContainer.new()
+	_left_column_scroll.custom_minimum_size = Vector2(280, 0)
+	_left_column_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_left_column_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_left_column_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	_main_frame.add_child(_left_column_scroll)
+	_left_column_vbox = VBoxContainer.new()
+	_left_column_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_left_column_vbox.add_theme_constant_override("separation", Spacing.SPACE_3)
+	_left_column_scroll.add_child(_left_column_vbox)
+
+	# Центральная колонка (без скролла, EXPAND_FILL).
+	_center_column = VBoxContainer.new()
+	_center_column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_center_column.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_center_column.add_theme_constant_override("separation", Spacing.SPACE_2)
+	_main_frame.add_child(_center_column)
+
+	# Правая колонка (внешний ScrollContainer 320px).
+	_right_column_scroll = ScrollContainer.new()
+	_right_column_scroll.custom_minimum_size = Vector2(320, 0)
+	_right_column_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_right_column_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_right_column_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	_main_frame.add_child(_right_column_scroll)
+	_right_column_vbox = VBoxContainer.new()
+	_right_column_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_right_column_vbox.add_theme_constant_override("separation", Spacing.SPACE_3)
+	_right_column_scroll.add_child(_right_column_vbox)
+
+	# === Левая колонка — ПРОЕКТ (dev) + СТАРТ/НАЙМ (setup) =======================
+	_dev_panel = _make_panel("ПРОЕКТ")
+	_dev_panel_card = _card_of(_dev_panel)
+	_dev_panel_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_left_column_vbox.add_child(_dev_panel_card)
+	_build_dev_panel(_dev_panel)
 
 	_setup_panel = _make_panel("СТАРТ ПРОЕКТА / НАЙМ")
 	_setup_panel_card = _card_of(_setup_panel)
-	root.add_child(_setup_panel_card)
+	_setup_panel_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_left_column_vbox.add_child(_setup_panel_card)
 	_build_setup_panel(_setup_panel)
 
-	_upgrades_panel = _make_panel("РАЗВИТИЕ СТУДИИ")
-	_upgrades_panel_card = _card_of(_upgrades_panel)
-	root.add_child(_upgrades_panel_card)
-	_build_upgrades_panel(_upgrades_panel)
-
-	_dev_panel = _make_panel("В РАЗРАБОТКЕ")
-	_dev_panel_card = _card_of(_dev_panel)
-	root.add_child(_dev_panel_card)
-	_build_dev_panel(_dev_panel)
-
-	# Studio Room — изометрическая комната (D8 HANDOFF §9).
+	# === Центр — СТУДИЯ (StudioRoom) + caption ===================================
 	_studio_panel = _make_panel("СТУДИЯ")
 	_studio_panel_card = _card_of(_studio_panel)
-	root.add_child(_studio_panel_card)
+	_studio_panel_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_studio_panel_card.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_studio_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_center_column.add_child(_studio_panel_card)
 	_studio_room = StudioRoom.new()
+	_studio_room.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_studio_room.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_studio_room.employee_clicked.connect(_on_studio_employee_clicked)
 	_studio_panel.add_child(_studio_room)
+	# Caption под комнатой — «Студия · неделя N · YYYY г.»
+	_studio_caption_label = Label.new()
+	_studio_caption_label.theme_type_variation = "small"
+	_studio_caption_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_studio_caption_label.text = ""
+	_center_column.add_child(_studio_caption_label)
 
+	# === Правая колонка — ЭНДГЕЙМ / СОБЫТИЯ / КОМАНДА / РАЗВИТИЕ =================
 	_endgame_panel = _make_panel("ЭНДГЕЙМ")
 	_endgame_panel_card = _card_of(_endgame_panel)
-	root.add_child(_endgame_panel_card)
+	_endgame_panel_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_right_column_vbox.add_child(_endgame_panel_card)
 	_endgame_status_label = Label.new()
 	_endgame_status_label.text = ""
 	_endgame_panel.add_child(_endgame_status_label)
@@ -309,12 +375,53 @@ func _build_layout() -> void:
 	_finale_request_button.text = "Закончить партию (войти в финал)"
 	_finale_request_button.pressed.connect(_on_finale_request_pressed)
 	_endgame_panel.add_child(_finale_request_button)
-	_endgame_panel_card.visible = false  # видна только в эндгейм-режиме
+	_endgame_panel_card.visible = false  # видна только в эндгейме
 
-	# Пролог — эксклюзивная панель.
+	_events_panel = _make_panel("СОБЫТИЯ")
+	_events_panel_card = _card_of(_events_panel)
+	_events_panel_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_right_column_vbox.add_child(_events_panel_card)
+	var events_scroll := ScrollContainer.new()
+	events_scroll.custom_minimum_size = Vector2(0, 180)
+	events_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	events_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	_events_panel.add_child(events_scroll)
+	_events_list = VBoxContainer.new()
+	_events_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_events_list.add_theme_constant_override("separation", Spacing.SPACE_2)
+	events_scroll.add_child(_events_list)
+
+	_team_panel = _make_panel("КОМАНДА")
+	_team_panel_card = _card_of(_team_panel)
+	_team_panel_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_right_column_vbox.add_child(_team_panel_card)
+	var team_scroll := ScrollContainer.new()
+	team_scroll.custom_minimum_size = Vector2(0, 200)
+	team_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	team_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	_team_panel.add_child(team_scroll)
+	_team_list = VBoxContainer.new()
+	_team_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_team_list.add_theme_constant_override("separation", Spacing.SPACE_2)
+	team_scroll.add_child(_team_list)
+
+	_upgrades_panel = _make_panel("РАЗВИТИЕ СТУДИИ")
+	_upgrades_panel_card = _card_of(_upgrades_panel)
+	_upgrades_panel_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_right_column_vbox.add_child(_upgrades_panel_card)
+	_build_upgrades_panel(_upgrades_panel)
+
+	# === Speed-bar (48px, SHRINK_END) ============================================
+	_build_speed_bar()
+	root_vbox.add_child(_speed_bar)
+
+	# === Эксклюзивные сцены — поверх root_vbox (PRESET_CENTER) ===================
+	# Пролог.
 	_prologue_panel = _make_panel("ПРОЛОГ")
 	_prologue_panel_card = _card_of(_prologue_panel)
-	root.add_child(_prologue_panel_card)
+	_prologue_panel_card.set_anchors_preset(Control.PRESET_CENTER)
+	_prologue_panel_card.custom_minimum_size = Vector2(640, 0)
+	add_child(_prologue_panel_card)
 	_prologue_title_label = Label.new()
 	_prologue_title_label.theme_type_variation = "h2"
 	_prologue_panel.add_child(_prologue_title_label)
@@ -327,10 +434,12 @@ func _build_layout() -> void:
 	_prologue_panel.add_child(_prologue_options_list)
 	_prologue_panel_card.visible = false
 
-	# Мета-финал — эксклюзивная панель.
+	# Мета-финал.
 	_finale_panel = _make_panel("ФИНАЛ")
 	_finale_panel_card = _card_of(_finale_panel)
-	root.add_child(_finale_panel_card)
+	_finale_panel_card.set_anchors_preset(Control.PRESET_CENTER)
+	_finale_panel_card.custom_minimum_size = Vector2(640, 0)
+	add_child(_finale_panel_card)
 	_finale_title_label = Label.new()
 	_finale_title_label.theme_type_variation = "h2"
 	_finale_panel.add_child(_finale_title_label)
@@ -343,15 +452,179 @@ func _build_layout() -> void:
 	_finale_panel.add_child(_finale_options_list)
 	_finale_panel_card.visible = false
 
-	var log_label := Label.new()
-	log_label.text = "Журнал:"
-	root.add_child(log_label)
+	# === Drawer журнала — overlay снизу (PRESET_BOTTOM_WIDE) ====================
+	_build_log_drawer()
+	add_child(_log_drawer)
+
+	# Скрытый _status_label — оставлен только для обратной совместимости со
+	# старым _update_status(). На P1 числа считываются из HUD chip'ов;
+	# _status_label не рендерится.
+	_status_label = Label.new()
+	_status_label.visible = false
+	add_child(_status_label)
+
+
+# Внутренняя — собирает HUD-бар (56px) с era-pill, chip'ами money/time/rep/hype/fan,
+# warning/endgame slot'ами и speed-control (4 кнопки + статус) справа.
+func _build_hud_bar() -> void:
+	_hud_bar = PanelContainer.new()
+	_hud_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_hud_bar.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	_hud_bar.custom_minimum_size = Vector2(0, 56)
+	var hud_inner := HBoxContainer.new()
+	hud_inner.add_theme_constant_override("separation", Spacing.SPACE_3)
+	_hud_bar.add_child(hud_inner)
+
+	_era_bar = _make_era_bar()
+	hud_inner.add_child(_era_bar)
+
+	# Money chip (mustard mono).
+	_hud_money_label = Label.new()
+	_hud_money_label.theme_type_variation = "money"
+	_hud_money_label.text = "$ 0"
+	hud_inner.add_child(_make_chip(_hud_money_label))
+
+	# Time chip (caps small).
+	_hud_time_label = Label.new()
+	_hud_time_label.theme_type_variation = "small"
+	_hud_time_label.text = "нед — · — г."
+	hud_inner.add_child(_make_chip(_hud_time_label))
+
+	# Stats triplet: Реп / Хайп / Фан.
+	_hud_rep_label = Label.new()
+	_hud_rep_label.theme_type_variation = "h3"
+	_hud_rep_label.text = "Реп 0"
+	hud_inner.add_child(_make_chip(_hud_rep_label))
+
+	_hud_hype_label = Label.new()
+	_hud_hype_label.theme_type_variation = "h3"
+	_hud_hype_label.text = "Хайп 0"
+	hud_inner.add_child(_make_chip(_hud_hype_label))
+
+	_hud_fan_label = Label.new()
+	_hud_fan_label.theme_type_variation = "h3"
+	_hud_fan_label.text = "Фан 0"
+	hud_inner.add_child(_make_chip(_hud_fan_label))
+
+	# Warning slot (видим только при пузыре / mass_layoff / критическом балансе).
+	_hud_warning_label = Label.new()
+	_hud_warning_label.theme_type_variation = "h3"
+	_hud_warning_label.add_theme_color_override("font_color", Colors.MAGENTA)
+	_hud_warning_label.text = ""
+	_hud_warning_chip = _make_chip(_hud_warning_label)
+	_hud_warning_chip.visible = false
+	hud_inner.add_child(_hud_warning_chip)
+
+	# Endgame slot (видим только в эндгейме).
+	_hud_endgame_label = Label.new()
+	_hud_endgame_label.theme_type_variation = "h3"
+	_hud_endgame_label.add_theme_color_override("font_color", Colors.ORANGE)
+	_hud_endgame_label.text = ""
+	_hud_endgame_chip = _make_chip(_hud_endgame_label)
+	_hud_endgame_chip.visible = false
+	hud_inner.add_child(_hud_endgame_chip)
+
+	# Spacer — отталкивает speed-control вправо.
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hud_inner.add_child(spacer)
+
+	# Speed-control (4 кнопки). Логика мультипликатора — P5; здесь только структура.
+	# Glyphs: пауза / ×1 / ×2 / ×3. Активна по умолчанию — «▶».
+	const SPEED_GLYPHS: Array[String] = ["⏸", "▶", "▶▶", "▶▶▶"]
+	for i in SPEED_GLYPHS.size():
+		var btn := Button.new()
+		btn.text = SPEED_GLYPHS[i]
+		btn.custom_minimum_size = Vector2(36, 32)
+		btn.focus_mode = Control.FOCUS_NONE
+		btn.disabled = true  # P5: speed-multiplier ещё не подключён
+		_speed_buttons.append(btn)
+		hud_inner.add_child(btn)
+	# Подсветка активной (заглушка для P1) — кнопка ▶ выделена.
+	_speed_buttons[1].disabled = false
+
+
+# Speed-bar (48px, SHRINK_END). Содержит статус времени, кнопку «📜 журнал»,
+# slot под тосты P2 и временно — старую кнопку «Следующая неделя» (удалится в P5).
+func _build_speed_bar() -> void:
+	_speed_bar = PanelContainer.new()
+	_speed_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_speed_bar.size_flags_vertical = Control.SIZE_SHRINK_END
+	_speed_bar.custom_minimum_size = Vector2(0, 48)
+	var inner := HBoxContainer.new()
+	inner.add_theme_constant_override("separation", Spacing.SPACE_3)
+	_speed_bar.add_child(inner)
+
+	_speed_status_label = Label.new()
+	_speed_status_label.theme_type_variation = "small"
+	_speed_status_label.text = "нед — · — г."
+	inner.add_child(_speed_status_label)
+
+	# Кнопка журнала — toggle drawer.
+	var log_btn := Button.new()
+	log_btn.text = "📜 журнал"
+	log_btn.focus_mode = Control.FOCUS_NONE
+	log_btn.pressed.connect(_on_log_drawer_toggle)
+	inner.add_child(log_btn)
+
+	# Тост-slot (P2).
+	_speed_hint_label = Label.new()
+	_speed_hint_label.theme_type_variation = "small"
+	_speed_hint_label.text = ""
+	_speed_hint_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	inner.add_child(_speed_hint_label)
+
+	# Старая «Следующая неделя» (P5 — удалить, P1 — оставить).
+	_next_week_button = Button.new()
+	_next_week_button.text = "Следующая неделя"
+	inner.add_child(_next_week_button)
+
+	# Кнопка «Релиз» переехала сюда из dev-panel (видна когда проект готов).
+	_release_button = Button.new()
+	_release_button.text = "Выпустить игру"
+	_release_button.disabled = true
+	inner.add_child(_release_button)
+
+
+# Drawer журнала — overlay снизу, PRESET_BOTTOM_WIDE, по умолчанию скрыт.
+# При toggle — выезжает поверх speed-bar / основной зоны, не раздвигая каркас.
+func _build_log_drawer() -> void:
+	_log_drawer = PanelContainer.new()
+	_log_drawer.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	_log_drawer.offset_top = -280.0
+	_log_drawer.offset_bottom = -48.0  # не заезжаем на speed-bar
+	_log_drawer.offset_left = float(Spacing.SPACE_4)
+	_log_drawer.offset_right = -float(Spacing.SPACE_4)
+	_log_drawer.visible = false
+	var inner := VBoxContainer.new()
+	inner.add_theme_constant_override("separation", Spacing.SPACE_2)
+	_log_drawer.add_child(inner)
+	var header := Label.new()
+	header.text = "ЖУРНАЛ"
+	header.theme_type_variation = "caps"
+	inner.add_child(header)
 	_log_text = TextEdit.new()
 	_log_text.editable = false
 	_log_text.scroll_fit_content_height = false
 	_log_text.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_log_text.custom_minimum_size = Vector2(0, 160)
-	root.add_child(_log_text)
+	_log_text.custom_minimum_size = Vector2(0, 220)
+	inner.add_child(_log_text)
+
+
+# Создаёт chip — PanelContainer-обёртку с Label внутри (paper-2 фон, ink border).
+# Стилизация — через стандартный card stylebox (наследуется из темы).
+func _make_chip(content: Control) -> PanelContainer:
+	var chip := PanelContainer.new()
+	chip.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	chip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	chip.add_child(content)
+	return chip
+
+
+# Toggle для drawer'а журнала.
+func _on_log_drawer_toggle() -> void:
+	_log_drawer_visible = not _log_drawer_visible
+	_log_drawer.visible = _log_drawer_visible
 
 
 # Создаёт panel-card по дизайн-системе и возвращает VBoxContainer (контент).
@@ -526,8 +799,16 @@ func _build_setup_panel(panel: VBoxContainer) -> void:
 	var hire_title := Label.new()
 	hire_title.text = "Кандидаты на найм:"
 	panel.add_child(hire_title)
+	# Внутренний скролл — листает только список (P1 §«ScrollContainer policy»).
+	var hire_scroll := ScrollContainer.new()
+	hire_scroll.custom_minimum_size = Vector2(0, 240)
+	hire_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	hire_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	panel.add_child(hire_scroll)
 	_hire_list = VBoxContainer.new()
-	panel.add_child(_hire_list)
+	_hire_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_hire_list.add_theme_constant_override("separation", Spacing.SPACE_2)
+	hire_scroll.add_child(_hire_list)
 
 
 func _add_labeled_picker(parent: Container, text: String) -> OptionButton:
@@ -564,21 +845,35 @@ func _build_upgrades_panel(panel: VBoxContainer) -> void:
 	_marketing_button.pressed.connect(_on_marketing_pressed)
 	mk_row.add_child(_marketing_button)
 
-	# Разблокировки
+	# Разблокировки — внутренний скролл (P1 §«ScrollContainer policy»).
 	var unlocks_title := Label.new()
 	unlocks_title.text = "Разблокировки:"
 	panel.add_child(unlocks_title)
+	var unlocks_scroll := ScrollContainer.new()
+	unlocks_scroll.custom_minimum_size = Vector2(0, 160)
+	unlocks_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	unlocks_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	panel.add_child(unlocks_scroll)
 	_unlocks_list = VBoxContainer.new()
-	panel.add_child(_unlocks_list)
+	_unlocks_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_unlocks_list.add_theme_constant_override("separation", Spacing.SPACE_2)
+	unlocks_scroll.add_child(_unlocks_list)
 
-	# Тренировки и мораль
+	# Тренировки и мораль — внутренний скролл.
 	var training_title := Label.new()
 	training_title.text = "Сотрудники — мораль, тренировки (%.0f$/шаг, +%.2f к скиллу):" % [
 		UpgradesManager.TRAIN_COST, UpgradesManager.TRAIN_SKILL_STEP,
 	]
 	panel.add_child(training_title)
+	var training_scroll := ScrollContainer.new()
+	training_scroll.custom_minimum_size = Vector2(0, 160)
+	training_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	training_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	panel.add_child(training_scroll)
 	_training_list = VBoxContainer.new()
-	panel.add_child(_training_list)
+	_training_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_training_list.add_theme_constant_override("separation", Spacing.SPACE_2)
+	training_scroll.add_child(_training_list)
 
 	# Отношения (компактно)
 	_relationships_label = Label.new()
@@ -623,15 +918,7 @@ func _build_dev_panel(panel: VBoxContainer) -> void:
 		_stage_grid.add_child(focus_label)
 		# focus_label не нужен по signal-ам — обновляется в _refresh_stage_bars
 
-	var buttons := HBoxContainer.new()
-	panel.add_child(buttons)
-	_next_week_button = Button.new()
-	_next_week_button.text = "Следующая неделя"
-	buttons.add_child(_next_week_button)
-	_release_button = Button.new()
-	_release_button.text = "Выпустить игру"
-	_release_button.disabled = true
-	buttons.add_child(_release_button)
+	# Кнопки «Следующая неделя» / «Выпустить игру» переехали в speed-bar.
 
 
 var _last_era_id: String = ""
@@ -712,23 +999,33 @@ func _show_setup_panel() -> void:
 	# Возврат на главную тему (если приходим из пролога/финала).
 	theme = _theme_main
 	_bg_rect.color = Colors.PAPER
+	_root_vbox.visible = true
 	if _prologue_panel_card != null: _prologue_panel_card.visible = false
 	if _finale_panel_card != null: _finale_panel_card.visible = false
-	_events_panel_card.visible = true
+	# Левая колонка: setup видим, dev скрыт. Правая колонка — все карточки видимы
+	# (эндгейм — отдельно, через _refresh_endgame_panel).
 	_setup_panel_card.visible = true
-	_upgrades_panel_card.visible = true
 	_dev_panel_card.visible = false
+	_events_panel_card.visible = true
+	_team_panel_card.visible = true
+	_upgrades_panel_card.visible = true
 	if _studio_panel_card != null: _studio_panel_card.visible = true
 	_refill_consoles()
 	_refill_ip_choices()
 	_rebuild_hire_list()
 	_rebuild_upgrades()
+	_rebuild_team_panel()
 
 
 func _show_dev_panel() -> void:
+	_root_vbox.visible = true
 	_setup_panel_card.visible = false
-	_upgrades_panel_card.visible = false
 	_dev_panel_card.visible = true
+	# Правая колонка остаётся доступной во время разработки.
+	_events_panel_card.visible = true
+	_team_panel_card.visible = true
+	_upgrades_panel_card.visible = true
+	if _studio_panel_card != null: _studio_panel_card.visible = true
 	_refresh_stage_bars()
 	_release_button.disabled = true
 	_next_week_button.disabled = false
@@ -953,6 +1250,7 @@ func _on_team_changed() -> void:
 		_refresh_stage_bars()
 	if _upgrades_panel_card != null and _upgrades_panel_card.visible:
 		_rebuild_upgrades()
+	_rebuild_team_panel()
 
 
 func _on_payroll_charged(amount: float, week: int) -> void:
@@ -965,6 +1263,7 @@ func _on_morale_changed(employee: Employee, delta: float, reason: String) -> voi
 	# При смене морали обновляем строки сотрудников.
 	if _upgrades_panel_card != null and _upgrades_panel_card.visible:
 		_rebuild_upgrades()
+	_rebuild_team_panel()
 
 
 func _on_life_event_pending(event: Dictionary) -> void:
@@ -1178,6 +1477,54 @@ func _rebuild_upgrades() -> void:
 	_refresh_relationships_label()
 
 
+func _rebuild_team_panel() -> void:
+	if _team_list == null:
+		return
+	for child in _team_list.get_children():
+		child.queue_free()
+	if GameState.team.is_empty():
+		var empty := Label.new()
+		empty.text = "(команда пуста)"
+		empty.theme_type_variation = "small"
+		_team_list.add_child(empty)
+		return
+	for emp in GameState.team:
+		var row := Button.new()
+		row.flat = true
+		row.focus_mode = Control.FOCUS_NONE
+		row.custom_minimum_size = Vector2(0, 40)
+		row.pressed.connect(_on_studio_employee_clicked.bind(emp.id))
+		var hb := HBoxContainer.new()
+		hb.add_theme_constant_override("separation", Spacing.SPACE_2)
+		hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.add_child(hb)
+		# Компактный аватар 32px (Артдир: «32 вместо 48, иначе не влезает»).
+		hb.add_child(_make_avatar(emp.id, emp.employee_name, 32, ""))
+		var name_lbl := Label.new()
+		name_lbl.text = emp.employee_name
+		name_lbl.theme_type_variation = "body"
+		name_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		name_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		hb.add_child(name_lbl)
+		# Морали chip — цвет по диапазону.
+		var morale_lbl := Label.new()
+		morale_lbl.text = "%.0f" % emp.morale
+		morale_lbl.theme_type_variation = "small"
+		morale_lbl.add_theme_color_override("font_color", _morale_color(emp.morale))
+		morale_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		hb.add_child(_make_chip(morale_lbl))
+		_team_list.add_child(row)
+
+
+# Цвет морали по значению (0..100): красно-зелёная шкала через семантические тинты.
+func _morale_color(morale: float) -> Color:
+	if morale < 30.0:
+		return Colors.MAGENTA
+	if morale < 60.0:
+		return Colors.MUSTARD
+	return Colors.LIME_2
+
+
 func _refresh_relationships_label() -> void:
 	if _relationships_label == null:
 		return
@@ -1201,27 +1548,64 @@ func _update_status() -> void:
 		_era_label.text = String(era.get("name", "—"))
 	if _era_dot != null:
 		_era_dot.color = Colors.for_era(String(era.get("id", "")))
-	var hype_marker: String = ""
-	if GameState.has_active_project():
-		match HypeManager.risk_level(GameState.current_project):
-			"bubble": hype_marker = " ⚠ПУЗЫРЬ"
-			"warning": hype_marker = " ⚠риск"
-	var endgame_suffix: String = ""
-	if GameState.endgame_active:
-		endgame_suffix = " | ЭНДГЕЙМ | Prestige: %d | Давление: %d/4" % [GameState.prestige_points, GameState.endgame_pressure]
-	_status_label.text = "%.0f$ | %d г. | нед %d | Команда: %d | Релизов: %d | Реп: %.0f | Хайп: %.0f%s | Фан: %.0f%s" % [
-		GameState.money,
-		TimeManager.get_year(),
-		TimeManager.current_week,
-		GameState.team.size(),
-		GameState.released_games.size(),
-		GameState.reputation,
-		GameState.hype,
-		hype_marker,
-		GameState.fanbase,
-		endgame_suffix,
-	]
+	# HUD chip'ы — каждый числовой канал считывается отдельно (Артдир §«HUD-бар»).
+	if _hud_money_label != null:
+		_hud_money_label.text = "$ %s" % _format_money(GameState.money)
+	if _hud_time_label != null:
+		_hud_time_label.text = "нед %d · %d г." % [TimeManager.current_week, TimeManager.get_year()]
+	if _hud_rep_label != null:
+		_hud_rep_label.text = "Реп %d" % int(GameState.reputation)
+	if _hud_hype_label != null:
+		_hud_hype_label.text = "Хайп %d" % int(GameState.hype)
+	if _hud_fan_label != null:
+		_hud_fan_label.text = "Фан %d" % int(GameState.fanbase)
+	# Warning slot — пузырь хайпа. Прячем обёртку chip целиком, не только Label,
+	# чтобы пустая paper-card не висела как «мёртвый» прямоугольник в HUD.
+	if _hud_warning_label != null and _hud_warning_chip != null:
+		var hype_marker: String = ""
+		if GameState.has_active_project():
+			match HypeManager.risk_level(GameState.current_project):
+				"bubble":  hype_marker = "⚠ ПУЗЫРЬ"
+				"warning": hype_marker = "⚠ риск"
+		_hud_warning_label.text = hype_marker
+		_hud_warning_chip.visible = hype_marker != ""
+	# Endgame slot.
+	if _hud_endgame_label != null and _hud_endgame_chip != null:
+		if GameState.endgame_active:
+			_hud_endgame_label.text = "ЭНДГЕЙМ · Prestige %d · Давление %d/4" % [
+				GameState.prestige_points, GameState.endgame_pressure,
+			]
+			_hud_endgame_chip.visible = true
+		else:
+			_hud_endgame_chip.visible = false
+	# Speed-bar статус (дубль из HUD-time, как «компас» внизу экрана).
+	if _speed_status_label != null:
+		_speed_status_label.text = "нед %d · %d г." % [TimeManager.current_week, TimeManager.get_year()]
+	# Caption под комнатой.
+	if _studio_caption_label != null:
+		_studio_caption_label.text = "Студия · неделя %d · %d г." % [
+			TimeManager.current_week, TimeManager.get_year(),
+		]
 	_refresh_endgame_panel()
+
+
+# Money formatter с разделителем тысяч (пробел). «$ 12 400» вместо «12400$».
+func _format_money(amount: float) -> String:
+	var sign_prefix: String = "−" if amount < 0.0 else ""
+	var absolute: int = int(absf(amount))
+	var raw: String = str(absolute)
+	# Группируем по 3 справа.
+	var out: String = ""
+	var i: int = raw.length() - 1
+	var counter: int = 0
+	while i >= 0:
+		if counter == 3:
+			out = " " + out
+			counter = 0
+		out = raw[i] + out
+		i -= 1
+		counter += 1
+	return sign_prefix + out
 
 
 func _refresh_endgame_panel() -> void:

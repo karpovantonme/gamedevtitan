@@ -22,6 +22,7 @@ ContentLoader="*res://scripts/core/content_loader.gd"
 TimeManager="*res://scripts/core/time_manager.gd"
 Colors="*res://scripts/theme/colors.gd"
 Spacing="*res://scripts/theme/spacing.gd"
+MCPRuntime="*uid://cd58tcwsx36il"
 
 [debug]
 
@@ -33,7 +34,14 @@ gdscript/warnings/unsafe_method_access=1
 
 window/size/viewport_width=1280
 window/size/viewport_height=720
+window/size/window_width_override=1280
+window/size/window_height_override=720
+window/size/resizable=true
 window/stretch/mode="canvas_items"
+
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/auto_reload/plugin.cfg", "res://addons/godot_mcp_editor/plugin.cfg", "res://addons/godot_mcp_runtime/plugin.cfg")
 
 [rendering]
 

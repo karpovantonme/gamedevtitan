@@ -48,7 +48,9 @@ var _rng := RandomNumberGenerator.new()
 
 func _ready() -> void:
 	clip_contents = true
-	custom_minimum_size = Vector2(560, 320)
+	# P1: поднимаем минимум высоты до 480, чтобы work-ticks rise space не обрезался
+	# и комната дышала в центральной колонке (Артдир, P1 §«Передача Внуку» №1).
+	custom_minimum_size = Vector2(560, 480)
 	# Подписки.
 	GameState.team_changed.connect(_on_team_changed)
 	GameState.project_progressed.connect(_on_project_progressed)

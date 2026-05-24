@@ -22,6 +22,7 @@ ContentLoader="*res://scripts/core/content_loader.gd"
 TimeManager="*res://scripts/core/time_manager.gd"
 Colors="*res://scripts/theme/colors.gd"
 Spacing="*res://scripts/theme/spacing.gd"
+Snapshot="*res://scripts/core/snapshot.gd"
 MCPRuntime="*uid://cd58tcwsx36il"
 
 [debug]
@@ -36,9 +37,9 @@ window/size/viewport_width=1280
 window/size/viewport_height=720
 window/size/window_width_override=1280
 window/size/window_height_override=720
+window/stretch/mode="canvas_items"
 window/size/window_min_width=1280
 window/size/window_min_height=720
-window/stretch/mode="canvas_items"
 
 [editor_plugins]
 

@@ -21,7 +21,7 @@ const CRITICS_COUNT: int = 4
 # циничный молодой англичанин / ностальгик ретро), но НЕ копируют реальных людей
 # по имени. Fair-use оммаж стилю, не плагиат. TODO(PO Ловчий): подтвердить или
 # заменить, если сходство кажется чрезмерным. См. phase-1-p7-artdir-narrative.md.
-const CRITIC_NAMES: Array[String] = ["Хольгер Шмидт", "Грегор Касавин", "Найджел Браун", "Джерри Гертсман"]
+const CRITIC_NAMES: Array[String] = ["Хольгер Шмидт", "Григор Калинин", "Найджел Браун", "Гарри Хейзман"]
 const CRITIC_IDS: Array[String] = ["critic_a", "critic_b", "critic_c", "critic_d"]
 
 const GENRE_BIAS_MIN: float = 0.85

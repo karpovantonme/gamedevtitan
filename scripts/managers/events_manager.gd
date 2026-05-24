@@ -238,6 +238,9 @@ static func _apply_choice(ev: Dictionary, choice: Dictionary) -> void:
 		# Мета-финал — рубеж 7.
 		"meta_finale_started":
 			FinaleManager.apply_choice(ev, String(choice.get("key", "")))
+		# P4: мягкое банкротство.
+		"crisis":
+			CrisisManager.apply_choice(ev, String(choice.get("key", "")))
 
 
 static func _apply_burnout(_ev: Dictionary, choice: Dictionary, emp: Employee) -> void:

@@ -26,6 +26,10 @@ const TOTAL_NEGATIVE_THRESHOLD: int = 50
 const WEIGHT_LET_GO: int = 5
 const WEIGHT_HYPE_BUBBLE: int = 10
 const WEIGHT_ACCEPT_BIG: int = 5
+# P4: КРИЗИС-варианты. Layoff мягче (увольнение от безысходности),
+# investor сильнее (продал часть студии — главная дорога в negative ветку).
+const WEIGHT_LAYOFF: int = 2
+const WEIGHT_INVESTOR: int = 5
 
 
 # Накопить вклад в greed_score. Пишет в event_log с причиной.

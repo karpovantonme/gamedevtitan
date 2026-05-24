@@ -140,6 +140,19 @@ func _resolve_choice(ev: Dictionary) -> String:
 			return "ride"
 		"expo_opportunity":
 			return "accept" if GameState.has_active_project() and GameState.money > 10000.0 else "skip"
+		"crisis":
+			# P4: AI sweep'а — берёт инвестора если идёт активный проект и
+			# хочет его доделать (релиз без команды не закроется). Endure только
+			# когда команда минимальна (1 чел) или нет проекта.
+			# Это симулирует «обычного» игрока, который не теряет команду из-за
+			# нескольких недель просадки.
+			if GameState.team.size() <= 1:
+				return "endure"
+			if GameState.has_active_project():
+				return "investor"
+			if GameState.money < -10000.0:
+				return "investor"
+			return "endure"
 	return String(ev.get("default", ""))
 
 

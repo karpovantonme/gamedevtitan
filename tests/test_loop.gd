@@ -68,6 +68,7 @@ func _run_main_body() -> void:
 	_cover_director()
 	_cover_endgame()
 	_cover_prologue_and_finale()
+	_cover_p4_economy()
 
 	# 3 цикла — каждый в своей эпохе, чтобы покрыть весь путь временной линии.
 	# Между циклами двигаем время до старта нужной эпохи: payroll списывается,
@@ -78,8 +79,17 @@ func _run_main_body() -> void:
 		{"target_year": 1992, "console": "advanced_pc",    "genre": "strategy", "theme": "military", "focus": {"design": 0.45, "code": 0.3, "art": 0.15, "sound": 0.1}},
 	]
 	for i in CYCLES:
+		# P4: до пробрасывания времени между циклами восстанавливаем условия.
+		# `_advance_to_year` без проектов платит payroll → к 8 годам money уходит
+		# в глубокий минус → с P4-банкротством стартует уход сотрудников и КРИЗИС
+		# события блокируют тест. Это не баг P4, а конфликт со «синтетическим»
+		# сценарием теста: реальный игрок между релизами инвестирует доходы и
+		# не тикает 416 недель без действия.
+		_top_up_for_next_cycle()
 		_advance_to_year(int(era_plans[i].target_year))
+		_top_up_for_next_cycle()
 		_run_cycle(i, era_plans[i])
+
 
 	_assert(GameState.released_games.size() >= CYCLES, "ожидаем >= %d релизов" % CYCLES)
 	_assert(GameState.current_project == null, "после релиза current_project должен быть null")
@@ -100,6 +110,23 @@ func _run_main_body() -> void:
 		for msg in _failures:
 			printerr("  - %s" % msg)
 		get_tree().quit(1)
+
+
+# P4: восстановить условия для следующего цикла.
+# Возвращаем стартовых сотрудников если кто-то ушёл, кормим деньгами,
+# обнуляем счётчики банкротства, снимаем pending crisis-события.
+func _top_up_for_next_cycle() -> void:
+	var existing_ids: Array[String] = []
+	for emp in GameState.team:
+		existing_ids.append(emp.id)
+	for starter in TeamManager.create_starting_team():
+		if not existing_ids.has(starter.id):
+			GameState.add_employee(starter)
+	# Кормим деньгами с запасом — 8 лет payroll маленькой команды ≈ 644k.
+	GameState.add_money(700000.0)
+	GameState.consecutive_weeks_in_red = 0
+	GameState.crisis_endure_active = false
+	GameState.pending_events = GameState.pending_events.filter(func(ev): return String(ev.get("type", "")) != "crisis")
 
 
 func _run_cycle(cycle_index: int, choice: Dictionary) -> void:
@@ -1146,6 +1173,178 @@ func _cover_prologue_and_finale() -> void:
 	GameState.finale_offered = saved_finale_offered
 	while GameState.team.size() > saved_team_size:
 		GameState.team.pop_back()
+
+
+# P4: прозрачная экономика — мягкое банкротство и стартовая цена проекта.
+# Покрывает: PROJECT_START_COST, EconomyForecast.predict_*, runway,
+# consecutive_weeks_in_red, CrisisManager.maybe_spawn_crisis, опции layoff/sell/investor/endure,
+# unpaid_wages departure.
+func _cover_p4_economy() -> void:
+	# Сохраняем state — модифицируем кучу полей.
+	var saved_money: float = GameState.money
+	var saved_team_size: int = GameState.team.size()
+	var saved_consec: int = GameState.consecutive_weeks_in_red
+	var saved_endure: bool = GameState.crisis_endure_active
+	var saved_last_crisis: int = GameState.last_crisis_week
+	var saved_pending: Array = GameState.pending_events.duplicate()
+	var saved_reputation: float = GameState.reputation
+	var saved_greed: int = GameState.greed_score
+
+	# --- 1) PROJECT_START_COST: списывается при старте проекта ---
+	GameState.money = 50000.0
+	GameState.pending_events.clear()
+	var money_before_start: float = GameState.money
+	var p_cost := ProjectManager.start_project("p4-cost-test", "rpg", "fantasy", "home_pc", {"design": 0.4, "code": 0.3, "art": 0.2, "sound": 0.1})
+	_assert(p_cost != null, "проект должен стартовать при money > PROJECT_START_COST")
+	_assert(is_equal_approx(GameState.money, money_before_start - ProjectManager.PROJECT_START_COST),
+		"после старта проекта money должен упасть на PROJECT_START_COST=%.0f" % ProjectManager.PROJECT_START_COST)
+	GameState.current_project = null
+
+	# --- 2) can_start блокирует если money < PROJECT_START_COST ---
+	GameState.money = ProjectManager.PROJECT_START_COST - 1.0
+	_assert(not ProjectManager.can_start("rpg", "fantasy", "home_pc"),
+		"can_start должен быть false при money < PROJECT_START_COST")
+	GameState.money = ProjectManager.PROJECT_START_COST
+	_assert(ProjectManager.can_start("rpg", "fantasy", "home_pc"),
+		"can_start должен быть true при money == PROJECT_START_COST")
+
+	# --- 3) EconomyForecast.runway ---
+	_assert(EconomyForecast.runway(10000.0, 1000.0) == 10, "runway 10000/1000 = 10")
+	_assert(EconomyForecast.runway(0.0, 1000.0) == 0, "runway 0 = 0")
+	_assert(EconomyForecast.runway(-500.0, 1000.0) == 0, "runway отрицательного = 0")
+	_assert(EconomyForecast.runway(10000.0, 0.0) == 999, "runway без payroll = infinity (999)")
+
+	# --- 4) EconomyForecast.predict_project ---
+	var forecast: Dictionary = EconomyForecast.predict_project(GameState.team, {"design": 0.4, "code": 0.3, "art": 0.2, "sound": 0.1}, "rpg")
+	_assert(forecast.has("weeks") and int(forecast.weeks) > 0, "forecast.weeks > 0")
+	_assert(forecast.has("cost") and int(forecast.cost) > 0, "forecast.cost > 0")
+	_assert(forecast.has("status"), "forecast.status задан")
+	_assert(forecast.status in ["safe", "tight", "shortfall"], "forecast.status валидный, факт %s" % forecast.status)
+
+	# --- 5) EconomyForecast.affordability по cash_ratio ---
+	_assert(EconomyForecast.affordability(2.0) == "safe", "ratio 2.0 → safe")
+	_assert(EconomyForecast.affordability(1.2) == "tight", "ratio 1.2 → tight")
+	_assert(EconomyForecast.affordability(0.5) == "shortfall", "ratio 0.5 → shortfall")
+
+	# --- 6) consecutive_weeks_in_red растёт + увольнение самого дорогого ---
+	# Сценарий: команда из 3+ чел, деньги в минус.
+	# В _charge_payroll после payroll проверяется money<0 и инкремент счётчика.
+	# Через UNPAID_WAGES_THRESHOLD недель — самый дорогой уходит.
+	# Защита: последний сотрудник не уходит (team.size() >= 2 обязательно).
+	# Для теста нанимаем доп. сотрудника, чтобы итерируемая команда могла потерять.
+	GameState.money = -10000.0
+	GameState.consecutive_weeks_in_red = 0
+	GameState.pending_events.clear()
+	# Стартовая команда + 1 дорогой кандидат → проверка «самый дорогой уходит».
+	var existing_p4_ids: Array[String] = []
+	for emp in GameState.team:
+		existing_p4_ids.append(emp.id)
+	for emp in TeamManager.create_starting_team():
+		if not existing_p4_ids.has(emp.id):
+			GameState.add_employee(emp)
+	# Гарантируем что в команде есть как минимум 3 — иначе после ухода защита
+	# не даст уволить (нельзя оставлять 1 сотрудника, спека P4 не делает game over).
+	if GameState.team.size() < 3:
+		var senior_candidate: Dictionary = {}
+		for c in HiringManager.candidates():
+			if String(c.get("id", "")) == "hire_senior_code":
+				senior_candidate = c
+				break
+		if not senior_candidate.is_empty():
+			# Прямой add_employee, без денег — это тест.
+			GameState.add_employee(Employee.new(
+				String(senior_candidate.id), String(senior_candidate.name),
+				senior_candidate.skills as Dictionary, float(senior_candidate.salary)
+			))
+	var most_expensive: Employee = TeamManager.most_expensive_employee(GameState.team)
+	_assert(most_expensive != null, "most_expensive_employee не должен быть null при непустой команде")
+	_assert(most_expensive.salary_per_week >= 700.0, "самый дорогой имеет ЗП >= 700")
+	var team_size_before_red: int = GameState.team.size()
+	# Тикаем UNPAID_WAGES_THRESHOLD недель в минусе — после payroll counter инкрементируется.
+	# При защите team.size() >= 2 уход случается только если в команде ≥2 человек.
+	for i in CrisisManager.UNPAID_WAGES_THRESHOLD:
+		TimeManager.advance(1)
+	# После UNPAID_WAGES_THRESHOLD недель самый дорогой должен был уйти.
+	_assert(GameState.team.size() == team_size_before_red - 1,
+		"после %d недель в минусе команда должна уменьшиться на 1, факт %d → %d" % [CrisisManager.UNPAID_WAGES_THRESHOLD, team_size_before_red, GameState.team.size()])
+	_assert(GameState.find_employee(most_expensive.id) == null,
+		"самый дорогой (%s) должен был уйти" % most_expensive.employee_name)
+	# Счётчик должен сброситься после увольнения.
+	_assert(GameState.consecutive_weeks_in_red == 0,
+		"после увольнения unpaid_wages счётчик должен сброситься")
+
+	# --- 7) CrisisManager.maybe_spawn_crisis: триггерится при money<0 + cooldown ---
+	GameState.money = -5000.0
+	GameState.last_crisis_week = -999
+	# P4 sweep tuning: MIN_RED_WEEKS_FOR_CRISIS=2 — пара недель в минусе перед спавном.
+	GameState.consecutive_weeks_in_red = CrisisManager.MIN_RED_WEEKS_FOR_CRISIS
+	GameState.pending_events = GameState.pending_events.filter(func(ev): return String(ev.get("type", "")) != "crisis")
+	_assert(CrisisManager.maybe_spawn_crisis(), "при money<0 + кулдаун прошёл — КРИЗИС спавнится")
+	_assert(_has_pending_crisis_event(), "событие crisis в pending")
+	# Повторный вызов не дублирует.
+	_assert(not CrisisManager.maybe_spawn_crisis(), "повторный maybe_spawn_crisis не дублирует")
+
+	# --- 8) CrisisManager.apply_choice: endure → флаг + cooldown ---
+	var crisis_ev: Dictionary = _find_pending_crisis()
+	GameState.crisis_endure_active = false
+	GameState.last_crisis_week = -999
+	EventsManager.resolve(int(crisis_ev.id), "endure")
+	_assert(GameState.crisis_endure_active, "после endure флаг crisis_endure_active = true")
+	_assert(GameState.last_crisis_week == TimeManager.current_week, "last_crisis_week обновлён")
+	# Cooldown работает: следующий maybe_spawn_crisis не должен спавнить.
+	_assert(not CrisisManager.maybe_spawn_crisis(),
+		"в cooldown'е (8 недель) новый КРИЗИС не спавнится")
+
+	# --- 9) CrisisManager.investor: деньги +, репутация −, greed + ---
+	GameState.money = -2000.0
+	GameState.reputation = 50.0
+	GameState.greed_score = 0
+	GameState.last_crisis_week = TimeManager.current_week - CrisisManager.COOLDOWN_WEEKS - 1
+	# P4 sweep tuning: гарантируем что MIN_RED_WEEKS_FOR_CRISIS пройден.
+	GameState.consecutive_weeks_in_red = CrisisManager.MIN_RED_WEEKS_FOR_CRISIS
+	GameState.events_rng.seed = 42
+	CrisisManager.maybe_spawn_crisis()
+	var crisis_ev2: Dictionary = _find_pending_crisis()
+	var money_before_inv: float = GameState.money
+	EventsManager.resolve(int(crisis_ev2.id), "investor")
+	_assert(GameState.money > money_before_inv, "после investor money должен вырасти")
+	var amount: float = GameState.money - money_before_inv
+	_assert(amount >= float(CrisisManager.INVESTOR_MIN_AMOUNT) and amount <= float(CrisisManager.INVESTOR_MAX_AMOUNT),
+		"сумма инвестора в [%d..%d], факт %.0f" % [CrisisManager.INVESTOR_MIN_AMOUNT, CrisisManager.INVESTOR_MAX_AMOUNT, amount])
+	_assert(is_equal_approx(GameState.reputation, 50.0 - CrisisManager.INVESTOR_REPUTATION_PENALTY),
+		"после investor репутация −%.0f, факт %.0f" % [CrisisManager.INVESTOR_REPUTATION_PENALTY, GameState.reputation])
+	_assert(GameState.greed_score == CrisisManager.INVESTOR_GREED,
+		"после investor greed_score += %d, факт %d" % [CrisisManager.INVESTOR_GREED, GameState.greed_score])
+
+	# Restore.
+	GameState.money = saved_money
+	GameState.consecutive_weeks_in_red = saved_consec
+	GameState.crisis_endure_active = saved_endure
+	GameState.last_crisis_week = saved_last_crisis
+	GameState.pending_events = saved_pending
+	GameState.reputation = saved_reputation
+	GameState.greed_score = saved_greed
+	while GameState.team.size() > saved_team_size:
+		GameState.team.pop_back()
+	if GameState.team.size() < saved_team_size:
+		# Восстанавливаем стартовую команду как минимум.
+		for emp in TeamManager.create_starting_team():
+			if GameState.find_employee(emp.id) == null and GameState.team.size() < saved_team_size:
+				GameState.add_employee(emp)
+
+
+func _has_pending_crisis_event() -> bool:
+	for ev in GameState.pending_events:
+		if String(ev.get("type", "")) == "crisis":
+			return true
+	return false
+
+
+func _find_pending_crisis() -> Dictionary:
+	for ev in GameState.pending_events:
+		if String(ev.get("type", "")) == "crisis":
+			return ev
+	return {}
 
 
 # Payroll списывается еженедельно: один тик TimeManager.advance — одно списание.

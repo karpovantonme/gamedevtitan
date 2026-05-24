@@ -6,6 +6,12 @@ extends RefCounted
 # Выход: готовая игра → Релиз.
 # Не Node — статический помощник.
 
+# P4: символическая цена старта проекта — «дизайн-концепт, прототип, пейпер-работы».
+# Не зависит от слайдеров/жанра — единый регулятор стоимости остаётся через
+# payroll × weeks (см. EconomyForecast.predict_total_cost). Артдир P4, Задача 4:
+# «$ 1000 — это символическая сумма (≈0.5-1 неделя payroll маленькой команды)».
+const PROJECT_START_COST: float = 1000.0
+
 
 static func can_start(genre_id: String, theme_id: String, console_id: String) -> bool:
 	if not ContentLoader.is_loaded():
@@ -19,7 +25,12 @@ static func can_start(genre_id: String, theme_id: String, console_id: String) ->
 	if not (ContentLoader.genres.has(genre_id) and ContentLoader.themes.has(theme_id) and ContentLoader.consoles.has(console_id)):
 		return false
 	# Платформа должна быть доступна в текущем году (release_year ≤ now ≤ obsolete_year).
-	return EraManager.is_console_available(console_id, TimeManager.get_year())
+	if not EraManager.is_console_available(console_id, TimeManager.get_year()):
+		return false
+	# P4: денег должно хватить на стартовый взнос.
+	if GameState.money < PROJECT_START_COST:
+		return false
+	return true
 
 
 # focus_weights — словарь stage -> вес. Сырые (не нормированные) значения,
@@ -39,6 +50,10 @@ static func start_project(title: String, genre_id: String, theme_id: String, con
 	if not can_start(effective_genre, theme_id, console_id):
 		push_error("ProjectManager.start_project: invalid selection (genre=%s theme=%s console=%s)" % [effective_genre, theme_id, console_id])
 		return null
+	# P4: списываем стартовый взнос ДО создания проекта. spend_money может уйти
+	# в минус, но can_start уже проверил GameState.money >= PROJECT_START_COST,
+	# поэтому реально баланс упадёт максимум до 0.
+	GameState.spend_money(PROJECT_START_COST)
 	var week: int = TimeManager.current_week
 	var project := Project.new(effective_title, effective_genre, theme_id, console_id, week, focus_weights, parent_franchise_id)
 	GameState.set_current_project(project)

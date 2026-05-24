@@ -89,6 +89,28 @@ var _hud_warning_label: Label         # скрывается, когда пус�
 var _hud_warning_chip: PanelContainer # обёртка warning — скрываем целиком когда пусто
 var _hud_endgame_label: Label         # скрывается вне эндгейма
 var _hud_endgame_chip: PanelContainer # обёртка endgame — скрываем целиком вне эндгейма
+# P4: Runway chip — отдельный chip между Money и Time, скрыт когда runway > 4.
+var _hud_runway_label: Label
+var _hud_runway_chip: PanelContainer
+var _hud_runway_dot: ColorRect        # цветная точка слева
+# Toast пороги: дебаунс «прошёл порог X» — N недель.
+var _last_runway_threshold_crossed: int = 99      # последний triggered threshold
+var _last_runway_toast_week: int = -999
+# P4: budget card (БЮДЖЕТ) — отдельная карточка в левой колонке, под СТАРТ ПРОЕКТА.
+var _budget_panel: VBoxContainer
+var _budget_panel_card: PanelContainer
+var _budget_payroll_label: Label
+var _budget_cash_label: Label
+var _budget_forecast_label: Label
+var _budget_start_cost_label: Label
+var _budget_status_label: Label
+var _budget_hint_label: Label
+# Debounce пересчёта прогноза при ползунках — 200ms.
+var _budget_dirty: bool = false
+var _budget_refresh_timer: Timer
+# P4: money chip state — для restore base stylebox + остановки breathing.
+var _money_chip_state: String = "normal"  # "normal" / "low_runway" / "zero"
+var _money_chip_breathing_tween: Tween    # бесконечный slow breathing при zero
 var _speed_bar: PanelContainer
 var _speed_buttons: Array[Button] = []
 var _speed_status_label: Label
@@ -378,6 +400,20 @@ func _build_layout() -> void:
 	_left_column_vbox.add_child(_setup_panel_card)
 	_build_setup_panel(_setup_panel)
 
+	# P4: карточка БЮДЖЕТ — под СТАРТ. Видна и в setup-режиме (прогноз), и в
+	# dev-режиме (runway/прогресс). Артдир P4 Задача 1.
+	_budget_panel = _make_panel("БЮДЖЕТ")
+	_budget_panel_card = _card_of(_budget_panel)
+	_budget_panel_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_left_column_vbox.add_child(_budget_panel_card)
+	_build_budget_panel(_budget_panel)
+	# Debounce timer для пересчёта при движении слайдеров.
+	_budget_refresh_timer = Timer.new()
+	_budget_refresh_timer.wait_time = 0.2
+	_budget_refresh_timer.one_shot = true
+	_budget_refresh_timer.timeout.connect(_refresh_budget_panel)
+	add_child(_budget_refresh_timer)
+
 	# === Центр — СТУДИЯ (StudioRoom) + caption ===================================
 	_studio_panel = _make_panel("СТУДИЯ")
 	_studio_panel_card = _card_of(_studio_panel)
@@ -526,6 +562,26 @@ func _build_hud_bar() -> void:
 	_hud_money_label.text = "$ 0"
 	_hud_money_chip = _make_chip(_hud_money_label)
 	hud_inner.add_child(_hud_money_chip)
+
+	# P4: Runway chip — между Money и Time. Видим только когда runway ≤ 4.
+	# Точка слева + Label «До банкротства: N нед» (или «БАНКРОТСТВО» при 0).
+	_hud_runway_chip = PanelContainer.new()
+	_hud_runway_chip.theme_type_variation = "ChipHUD"
+	_hud_runway_chip.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_hud_runway_chip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var runway_box := HBoxContainer.new()
+	runway_box.add_theme_constant_override("separation", Spacing.SPACE_2)
+	_hud_runway_chip.add_child(runway_box)
+	_hud_runway_dot = ColorRect.new()
+	_hud_runway_dot.custom_minimum_size = Vector2(8, 8)
+	_hud_runway_dot.color = Colors.MUSTARD
+	runway_box.add_child(_hud_runway_dot)
+	_hud_runway_label = Label.new()
+	_hud_runway_label.theme_type_variation = "body"
+	_hud_runway_label.text = ""
+	runway_box.add_child(_hud_runway_label)
+	_hud_runway_chip.visible = false
+	hud_inner.add_child(_hud_runway_chip)
 
 	# Time chip (caps small) — БЕЗ pulse: молчаливо обновляется по tick'у.
 	_hud_time_label = Label.new()
@@ -862,7 +918,9 @@ func _build_setup_panel(panel: VBoxContainer) -> void:
 		slider.value_changed.connect(_on_focus_changed.bind(stage))
 
 	_start_button = Button.new()
-	_start_button.text = "Начать проект"
+	_start_button.text = "Начать проект ($ %d)" % int(ProjectManager.PROJECT_START_COST)
+	# P4: tooltip объясняет что это за деньги.
+	_start_button.tooltip_text = "Стартовый взнос покрывает первичные расходы:\nдизайн-концепт, прототип, пейпер-работы.\n\nОсновная стоимость проекта — payroll команды\nза время разработки (см. карточку БЮДЖЕТ)."
 	panel.add_child(_start_button)
 
 	var hire_title := Label.new()
@@ -949,6 +1007,56 @@ func _build_upgrades_panel(panel: VBoxContainer) -> void:
 	_relationships_label.text = ""
 	_relationships_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	panel.add_child(_relationships_label)
+
+
+# P4: карточка БЮДЖЕТ. 4 строки фактов + статус + подсказка. Артдир P4 Задача 1.
+func _build_budget_panel(panel: VBoxContainer) -> void:
+	# Строка «Payroll».
+	_budget_payroll_label = _make_budget_row(panel, Colors.MAGENTA_2, "Payroll", "$ 0/нед")
+	# Строка «Сейчас в кассе».
+	_budget_cash_label = _make_budget_row(panel, Colors.MUSTARD, "Сейчас в кассе", "$ 0")
+	# Строка «Прогноз стоимости».
+	_budget_forecast_label = _make_budget_row(panel, Colors.INK_SOFT, "Прогноз стоимости", "~ $ 0")
+	# Строка «Стартовый взнос».
+	_budget_start_cost_label = _make_budget_row(panel, Colors.INK_SOFT, "Стартовый взнос", "$ %d" % int(ProjectManager.PROJECT_START_COST))
+	# Divider.
+	panel.add_child(HSeparator.new())
+	# Статус-строка — главное по cash_ratio.
+	_budget_status_label = Label.new()
+	_budget_status_label.theme_type_variation = "body"
+	_budget_status_label.text = ""
+	_budget_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	panel.add_child(_budget_status_label)
+	# Подсказка — мелким.
+	_budget_hint_label = Label.new()
+	_budget_hint_label.theme_type_variation = "small"
+	_budget_hint_label.add_theme_color_override("font_color", Colors.INK_SOFT)
+	_budget_hint_label.text = ""
+	_budget_hint_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	panel.add_child(_budget_hint_label)
+
+
+# Хелпер для строки БЮДЖЕТ-карточки: цветная точка слева + label + value-mono справа.
+func _make_budget_row(parent: Container, dot_color: Color, label_text: String, initial_value: String) -> Label:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", Spacing.SPACE_2)
+	parent.add_child(row)
+	var dot := ColorRect.new()
+	dot.custom_minimum_size = Vector2(8, 8)
+	dot.color = dot_color
+	dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(dot)
+	var lbl := Label.new()
+	lbl.theme_type_variation = "small"
+	lbl.text = label_text
+	lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(lbl)
+	var value := Label.new()
+	value.theme_type_variation = "money"
+	value.text = initial_value
+	value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	row.add_child(value)
+	return value
 
 
 func _build_dev_panel(panel: VBoxContainer) -> void:
@@ -1111,6 +1219,8 @@ func _on_focus_changed(_value: float, stage: String) -> void:
 	var label: Label = _focus_value_labels.get(stage)
 	if label != null:
 		label.text = "%.2f" % _focus_sliders[stage].value
+	# P4: пересчёт прогноза БЮДЖЕТ — через debounce 200ms.
+	_mark_budget_dirty()
 
 
 func _collect_focus_weights() -> Dictionary:
@@ -1260,6 +1370,18 @@ func _rebuild_hire_list() -> void:
 		btn.text = "Нанять (%.0f$)" % HiringManager.hire_cost(candidate)
 		btn.disabled = not HiringManager.can_hire(candidate)
 		btn.pressed.connect(_on_hire_pressed.bind(id_value))
+		# P4: tooltip объясняет «4 недели ЗП авансом» + прогноз эффекта.
+		# Артдир P4 Задача 2: «найм $3400 = 4 недели ЗП авансом».
+		var effect: Dictionary = EconomyForecast.predict_hire_effect(candidate, GameState.team)
+		btn.tooltip_text = "Стоимость найма — %d недели ЗП авансом.\n$ %s/нед × %d нед = $ %s\n\nПосле найма payroll: $ %s/нед → $ %s/нед\n%s" % [
+			HiringManager.HIRE_COST_WEEKS,
+			_format_money(float(candidate.get("salary", 0))),
+			HiringManager.HIRE_COST_WEEKS,
+			_format_money(float(effect.get("hire_cost", 0))),
+			_format_money(float(effect.get("payroll_before", 0))),
+			_format_money(float(effect.get("payroll_after", 0))),
+			String(effect.get("growth_phrase", "")),
+		]
 		# Метим row meta candidate_id чтобы потом обновлять кнопку без перестройки.
 		row.set_meta("candidate_id", id_value)
 		row.set_meta("hire_button", btn)
@@ -1353,6 +1475,8 @@ func _on_money_changed(value: float) -> void:
 	var delta: float = value - _last_money
 	_last_money = value
 	_update_status()
+	# P4: пересчёт runway/money state/budget при каждом изменении денег.
+	_refresh_economy_ui()
 	if _setup_panel_card.visible:
 		# P3-долг: incremental update. Если набор кандидатов / апгрейдов не
 		# изменился — только обновляем disable/enable кнопок, не пересоздаём
@@ -1388,6 +1512,12 @@ func _on_project_started(project: Project) -> void:
 	_last_progress_milestone = 0.0
 	_last_hype_risk = ""
 	_update_studio_caption()
+	# P4 Задача 4: явный toast про стартовый взнос — «прозрачная связь $1000 → $30k».
+	var forecast: Dictionary = EconomyForecast.predict_remaining(project, GameState.team)
+	var total_est: int = int(forecast.get("remaining_cost", 0)) + int(ProjectManager.PROJECT_START_COST)
+	_show_toast("Стартовый взнос $ %d — оплачен. Полный бюджет ~$ %s" % [
+		int(ProjectManager.PROJECT_START_COST), _format_money(total_est)
+	], "info")
 
 
 func _on_project_progressed(project: Project) -> void:
@@ -1430,6 +1560,8 @@ func _on_team_changed() -> void:
 	if _upgrades_panel_card != null and _upgrades_panel_card.visible:
 		_rebuild_upgrades()
 	_rebuild_team_panel()
+	# P4: payroll меняется при найме/уходе → пересчёт runway и БЮДЖЕТА.
+	_refresh_economy_ui()
 	# P2: детект нового сотрудника (через сравнение с _last_team_ids).
 	var current_ids: Array[String] = []
 	for emp in GameState.team:
@@ -1525,6 +1657,14 @@ func _show_event_modal(event: Dictionary) -> void:
 
 
 func _on_modal_choice_selected(event_id: int, choice_key: String) -> void:
+	# P4: для КРИЗИС.layoff — открываем sub-modal выбора сотрудника. Сам
+	# EventsManager.resolve вызовется внутри picker'а после выбора игрока.
+	if choice_key == "layoff":
+		# Проверим что это именно crisis-событие (другие события не используют layoff).
+		for ev in GameState.pending_events:
+			if int(ev.get("id", -1)) == event_id and String(ev.get("type", "")) == "crisis":
+				_show_layoff_picker(event_id)
+				return
 	EventsManager.resolve(event_id, choice_key)
 
 
@@ -1561,8 +1701,23 @@ func _on_life_event_resolved(event: Dictionary, choice_key: String) -> void:
 
 func _on_employee_left(employee: Employee, reason: String) -> void:
 	_log("Уход: %s (%s)" % [employee.employee_name, reason])
-	# P2: warning toast + warning-flash на КОМАНДЕ (magenta-вариант).
-	_show_toast("Ушёл %s: %s" % [employee.employee_name, reason], "warning")
+	# P4 Задача 6: специальный warning для unpaid_wages — «ушёл из-за зарплаты».
+	# Также для layoff_crisis — отдельный info-окрас (это решение игрока, не уход).
+	var text: String
+	var kind: String = "warning"
+	match reason:
+		"unpaid_wages":
+			text = "%s ушёл: вы не платили зарплату %d недель" % [employee.employee_name, CrisisManager.UNPAID_WAGES_THRESHOLD]
+		"layoff_crisis":
+			text = "Уволен %s · команда выжила" % employee.employee_name
+			kind = "info"
+		"burnout_full", "ignore":
+			text = "%s выгорел полностью — выпал из работы" % employee.employee_name
+		"уволился", "let_go":
+			text = "Уволился %s · −1 в команде" % employee.employee_name
+		_:
+			text = "Ушёл %s: %s" % [employee.employee_name, reason]
+	_show_toast(text, kind)
 	_flash_card_warning(_team_panel_card)
 	# Studio reaction (fade-out аватара) реагирует через свой обработчик в StudioRoom.
 	_update_studio_caption()
@@ -2023,6 +2178,8 @@ func _on_endgame_goal_completed(goal_id: String, summary: String) -> void:
 
 
 func _on_week_tick(_week: int) -> void:
+	# P4: weekly tick — еженедельный пересчёт runway/budget.
+	_refresh_economy_ui()
 	var era: Dictionary = EraManager.current_era()
 	var era_id: String = String(era.get("id", ""))
 	if _last_era_id != "" and era_id != _last_era_id:
@@ -2520,3 +2677,295 @@ var _last_money: float = 0.0
 # обновлять disable/enable кнопок по новому GameState.money. Артдир P3 ТЗ.
 var _hire_last_data_hash: int = 0
 var _upgrades_last_data_hash: int = 0
+
+
+# =============================================================================
+# P4: прозрачная экономика — runway chip + budget card + money chip states +
+# crisis layoff sub-modal handler. Артдир P4 Задачи 1-3, 5, 6.
+# =============================================================================
+
+# Раз в неделю + при money/team changed: пересчитываем runway, обновляем
+# runway-chip, money chip state, budget card.
+func _refresh_economy_ui() -> void:
+	_refresh_runway_chip()
+	_refresh_money_chip_state()
+	_refresh_budget_panel()
+	# Кнопка «Начать проект» — disabled если money < PROJECT_START_COST.
+	if _start_button != null:
+		_start_button.disabled = GameState.money < ProjectManager.PROJECT_START_COST
+
+
+# Runway = money / weekly_payroll (в неделях, целое). См. EconomyForecast.runway.
+func _compute_runway_weeks() -> int:
+	var payroll: float = TeamManager.weekly_payroll(GameState.team)
+	return EconomyForecast.runway(GameState.money, payroll)
+
+
+# Обновление runway chip'а: visible когда runway ≤ 4, цвет по уровню.
+# Toast при пересечении порогов (с debounce 5 нед).
+func _refresh_runway_chip() -> void:
+	if _hud_runway_chip == null:
+		return
+	var runway_weeks: int = _compute_runway_weeks()
+	if runway_weeks > 4:
+		# Восстановление — toast «касса восстановилась», скрываем chip.
+		if _hud_runway_chip.visible:
+			_maybe_runway_toast(runway_weeks, _last_runway_threshold_crossed)
+			_hud_runway_chip.visible = false
+			_last_runway_threshold_crossed = 99
+		return
+	# Видимый chip.
+	_hud_runway_chip.visible = true
+	# Текст.
+	if runway_weeks <= 0:
+		_hud_runway_label.text = "БАНКРОТСТВО"
+		_hud_runway_label.theme_type_variation = "h3"
+	else:
+		_hud_runway_label.text = "До банкротства: %d нед" % runway_weeks
+		_hud_runway_label.theme_type_variation = "body"
+	# Цвет точки + border (через override stylebox).
+	var dot_color: Color
+	var border_color: Color
+	var bg_color: Color
+	if runway_weeks >= 4:
+		dot_color = Colors.MUSTARD
+		border_color = Colors.MUSTARD_2
+		bg_color = Colors.PAPER_2
+	elif runway_weeks >= 3:
+		dot_color = Colors.MUSTARD
+		border_color = Colors.MUSTARD_2
+		bg_color = Colors.MUSTARD_TINT
+	else:
+		dot_color = Colors.MAGENTA
+		border_color = Colors.MAGENTA_2
+		bg_color = Colors.MAGENTA_TINT
+	_hud_runway_dot.color = dot_color
+	# Override stylebox.
+	var base_sb: StyleBoxFlat = _hud_runway_chip.get_theme_stylebox("panel") as StyleBoxFlat
+	var sb: StyleBoxFlat = base_sb.duplicate() if base_sb != null else _fallback_chip_sb()
+	sb.border_color = border_color
+	sb.bg_color = bg_color
+	sb.border_width_left = 2
+	sb.border_width_right = 2
+	sb.border_width_top = 2
+	sb.border_width_bottom = 2
+	_hud_runway_chip.add_theme_stylebox_override("panel", sb)
+	# Toast при первом пересечении порога.
+	_maybe_runway_toast(runway_weeks, _last_runway_threshold_crossed)
+	_last_runway_threshold_crossed = runway_weeks
+
+
+func _maybe_runway_toast(new_runway: int, prev_threshold: int) -> void:
+	var now_week: int = TimeManager.current_week
+	# Debounce 5 недель между warning'ами одного типа.
+	if now_week - _last_runway_toast_week < 5:
+		return
+	# Восстановление: было ≤4, стало >4.
+	if prev_threshold <= 4 and new_runway > 4:
+		_show_toast("Касса восстановилась", "success")
+		_last_runway_toast_week = now_week
+		return
+	# Спад: первый раз ≤4 (был >4, теперь ≤4).
+	if prev_threshold > 4 and new_runway <= 4 and new_runway >= 3:
+		_show_toast("Касса тает — до банкротства 4 недели", "warning")
+		_last_runway_toast_week = now_week
+		return
+	# Спад: 3 → 2 или ниже.
+	if prev_threshold > 2 and new_runway <= 2 and new_runway > 0:
+		_show_toast("До банкротства %d недели — нужны деньги" % new_runway, "warning")
+		_last_runway_toast_week = now_week
+		return
+	# Банкротство.
+	if prev_threshold > 0 and new_runway <= 0:
+		_show_toast("БАНКРОТСТВО · студия в минусе", "warning")
+		_last_runway_toast_week = now_week
+		return
+
+
+# 3 состояния money chip: normal / low_runway / zero.
+# Постоянное состояние через override stylebox + бесконечный slow breathing
+# при zero. Pulse от _pulse_chip отдельно — он добавляется поверх.
+func _refresh_money_chip_state() -> void:
+	if _hud_money_chip == null:
+		return
+	var runway_weeks: int = _compute_runway_weeks()
+	var money: float = GameState.money
+	var new_state: String
+	if money <= 0.0:
+		new_state = "zero"
+	elif runway_weeks <= 4:
+		new_state = "low_runway"
+	else:
+		new_state = "normal"
+	if new_state == _money_chip_state:
+		return  # уже в этом состоянии
+	_money_chip_state = new_state
+	# Кильнём breathing-tween если был.
+	if _money_chip_breathing_tween != null and is_instance_valid(_money_chip_breathing_tween):
+		_money_chip_breathing_tween.kill()
+		_money_chip_breathing_tween = null
+	_hud_money_chip.modulate.a = 1.0
+	# Override stylebox по состоянию.
+	var base_sb: StyleBoxFlat = _hud_money_chip.get_theme_stylebox("panel") as StyleBoxFlat
+	if base_sb == null:
+		return
+	match new_state:
+		"normal":
+			_hud_money_chip.remove_theme_stylebox_override("panel")
+		"low_runway":
+			var sb: StyleBoxFlat = base_sb.duplicate()
+			sb.border_color = Colors.MUSTARD_2
+			sb.border_width_left = 2
+			sb.border_width_right = 2
+			sb.border_width_top = 2
+			sb.border_width_bottom = 2
+			_hud_money_chip.add_theme_stylebox_override("panel", sb)
+		"zero":
+			var sb_z: StyleBoxFlat = base_sb.duplicate()
+			sb_z.border_color = Colors.MAGENTA_2
+			sb_z.bg_color = Colors.MAGENTA_TINT
+			sb_z.border_width_left = 2
+			sb_z.border_width_right = 2
+			sb_z.border_width_top = 2
+			sb_z.border_width_bottom = 2
+			_hud_money_chip.add_theme_stylebox_override("panel", sb_z)
+			# Slow breathing — modulate.a 1.0 ↔ 0.7 за 2с цикл, бесконечный.
+			_money_chip_breathing_tween = create_tween().set_loops()
+			_money_chip_breathing_tween.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+			_money_chip_breathing_tween.tween_property(_hud_money_chip, "modulate:a", 0.7, 1.0)
+			_money_chip_breathing_tween.tween_property(_hud_money_chip, "modulate:a", 1.0, 1.0)
+
+
+# Обновление карточки БЮДЖЕТ. Артдир P4 §«Состав»:
+# - setup-режим: payroll + cash + прогноз + start_cost + статус.
+# - dev-режим: payroll + cash + «уже потрачено / прогноз» + runway-статус.
+func _refresh_budget_panel() -> void:
+	if _budget_panel == null or _budget_payroll_label == null:
+		return
+	_budget_dirty = false
+	var payroll: float = TeamManager.weekly_payroll(GameState.team)
+	_budget_payroll_label.text = "$ %s/нед" % _format_money(payroll)
+	_budget_cash_label.text = "$ %s" % _format_money(GameState.money)
+	if GameState.has_active_project():
+		# Dev-режим.
+		var rem: Dictionary = EconomyForecast.predict_remaining(GameState.current_project, GameState.team)
+		var spent_so_far: int = int(payroll * float(rem.get("weeks_in_dev", 0)))
+		var total_cost_est: int = spent_so_far + int(rem.get("remaining_cost", 0)) + int(ProjectManager.PROJECT_START_COST)
+		_budget_forecast_label.text = "$ %s / ~ $ %s" % [_format_money(spent_so_far), _format_money(total_cost_est)]
+		_budget_start_cost_label.get_parent().visible = false
+		# Статус — runway.
+		var runway_weeks: int = _compute_runway_weeks()
+		if runway_weeks > 8:
+			_budget_status_label.text = "✓ Хватит на ~%d нед работы" % runway_weeks
+			_budget_status_label.add_theme_color_override("font_color", Colors.LIME_2)
+		elif runway_weeks > 4:
+			_budget_status_label.text = "⚠ Хватит на ~%d нед — впритык" % runway_weeks
+			_budget_status_label.add_theme_color_override("font_color", Colors.MUSTARD_2)
+		else:
+			_budget_status_label.text = "✗ Касса тает — до банкротства %d нед" % runway_weeks
+			_budget_status_label.add_theme_color_override("font_color", Colors.MAGENTA_2)
+		_budget_hint_label.text = "Осталось ~%d нед разработки" % int(rem.get("remaining_weeks", 0))
+	else:
+		# Setup-режим: прогноз будущего проекта.
+		_budget_start_cost_label.get_parent().visible = true
+		var focus: Dictionary = _collect_focus_weights()
+		var genre_id: String = _selected_id(_genre_pick, ContentLoader.genre_ids())
+		if genre_id == "" or GameState.team.is_empty():
+			# Нет данных для прогноза.
+			_budget_forecast_label.text = "~ выберите параметры"
+			_budget_status_label.text = ""
+			_budget_hint_label.text = ""
+			return
+		var forecast: Dictionary = EconomyForecast.predict_project(GameState.team, focus, genre_id)
+		var weeks: int = int(forecast.get("weeks", 0))
+		_budget_forecast_label.text = "~ $ %s" % _format_money(float(forecast.get("cost", 0)))
+		# Статус по affordability.
+		var status: String = String(forecast.get("status", "safe"))
+		var cash_ratio: float = float(forecast.get("cash_ratio", 1.0))
+		var missing: int = int(forecast.get("missing", 0))
+		match status:
+			"safe":
+				_budget_status_label.text = "✓ Хватит на ~%d нед работы" % weeks
+				_budget_status_label.add_theme_color_override("font_color", Colors.LIME_2)
+			"tight":
+				_budget_status_label.text = "⚠ Хватит на ~%d нед — впритык" % weeks
+				_budget_status_label.add_theme_color_override("font_color", Colors.MUSTARD_2)
+			"shortfall":
+				_budget_status_label.text = "✗ Не хватит — нужно ещё ~$ %s" % _format_money(missing)
+				_budget_status_label.add_theme_color_override("font_color", Colors.MAGENTA_2)
+		_budget_hint_label.text = "Проект ~%d нед — норма" % weeks
+
+
+# P4: помечаем budget dirty, чтобы пересчёт пошёл через debounce.
+func _mark_budget_dirty() -> void:
+	_budget_dirty = true
+	if _budget_refresh_timer != null:
+		_budget_refresh_timer.stop()
+		_budget_refresh_timer.start()
+
+
+# P4: КРИЗИС layoff sub-modal — игрок выбирает кого уволить.
+# Открываем второй EventModal в виде списка сотрудников с salary.
+# Тут используем простую реализацию через временный VBox-popup.
+func _show_layoff_picker(event_id: int) -> void:
+	# Простой modal: PanelContainer центром экрана со списком сотрудников.
+	var modal := PanelContainer.new()
+	modal.set_anchors_preset(Control.PRESET_CENTER)
+	modal.custom_minimum_size = Vector2(420, 0)
+	add_child(modal)
+	# Stylebox warning.
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Colors.PAPER_2
+	sb.border_color = Colors.MAGENTA_2
+	sb.border_width_left = 2
+	sb.border_width_right = 2
+	sb.border_width_top = 2
+	sb.border_width_bottom = 2
+	sb.corner_radius_top_left = Spacing.R_LG
+	sb.corner_radius_top_right = Spacing.R_LG
+	sb.corner_radius_bottom_left = Spacing.R_LG
+	sb.corner_radius_bottom_right = Spacing.R_LG
+	sb.content_margin_left = Spacing.SPACE_4
+	sb.content_margin_right = Spacing.SPACE_4
+	sb.content_margin_top = Spacing.SPACE_4
+	sb.content_margin_bottom = Spacing.SPACE_4
+	modal.add_theme_stylebox_override("panel", sb)
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", Spacing.SPACE_3)
+	modal.add_child(vbox)
+	var title := Label.new()
+	title.text = "КОГО УВОЛИТЬ?"
+	title.theme_type_variation = "h2"
+	vbox.add_child(title)
+	var hint := Label.new()
+	hint.theme_type_variation = "small"
+	hint.text = "Проект просядет на 15%, payroll упадёт"
+	vbox.add_child(hint)
+	for emp in GameState.team:
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", Spacing.SPACE_3)
+		row.add_child(_make_avatar(emp.id, emp.employee_name, 32, ""))
+		var name_lbl := Label.new()
+		name_lbl.text = "%s · $ %s/нед" % [emp.employee_name, _format_money(emp.salary_per_week)]
+		name_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(name_lbl)
+		var btn := Button.new()
+		btn.text = "Уволить"
+		btn.disabled = GameState.team.size() <= 1
+		var emp_id: String = emp.id
+		btn.pressed.connect(func():
+			# Применяем layoff и закрываем sub-modal + основное событие.
+			CrisisManager.apply_layoff(emp_id)
+			EventsManager.resolve(event_id, "layoff")
+			if is_instance_valid(modal):
+				modal.queue_free())
+		row.add_child(btn)
+		vbox.add_child(row)
+	# Кнопка «Отмена» → возврат на endure (default).
+	var cancel := Button.new()
+	cancel.text = "Отмена (терпеть)"
+	cancel.pressed.connect(func():
+		EventsManager.resolve(event_id, "endure")
+		if is_instance_valid(modal):
+			modal.queue_free())
+	vbox.add_child(cancel)

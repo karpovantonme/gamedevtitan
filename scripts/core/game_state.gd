@@ -69,6 +69,16 @@ var finale_state: String = "not_started"   # not_started / in_progress / complet
 var finale_level: int = 0
 var finale_branch: String = ""             # default / negative
 var finale_offered: bool = false
+# P4: прозрачная экономика — мягкое банкротство.
+# consecutive_weeks_in_red — счётчик недель подряд с money < 0 (после payroll-tick).
+# При достижении CrisisManager.UNPAID_WAGES_THRESHOLD триггерится уход «самого
+# дорогого». Сбрасывается при money >= 0 или при увольнении (даём передышку).
+var consecutive_weeks_in_red: int = 0
+# crisis_endure_active — игрок выбрал «терпеть» в КРИЗИС'е. Пока флаг + money<0,
+# каждый week tick мораль всех −5. Сбрасывается когда money >= 0.
+var crisis_endure_active: bool = false
+# last_crisis_week — для cooldown 8 недель между КРИЗИС-событиями.
+var last_crisis_week: int = -999
 
 
 func _ready() -> void:
@@ -116,6 +126,9 @@ func reset() -> void:
 	finale_level = 0
 	finale_branch = ""
 	finale_offered = false
+	consecutive_weeks_in_red = 0
+	crisis_endure_active = false
+	last_crisis_week = -999
 	# Пролог стартует автоматически при новой партии (рубеж 7, C).
 	PrologueManager.start()
 	money_changed.emit(money)
@@ -132,10 +145,13 @@ func add_money(amount: float) -> void:
 
 
 func spend_money(amount: float) -> void:
-	# Банкротства пока нет — деньги могут уходить в минус. Когда добавим
-	# банкротство (следующие рубежи), здесь появится проверка и решение
-	# (отказ + сигнал, или фолбэк). Возвращаемого значения нет — нечего
-	# проверять; вызовы списывают деньги безусловно.
+	# P4: money МОЖЕТ уходить в минус — это часть мягкого банкротства.
+	# Видимость минуса обеспечивает UI через сигнал money_changed:
+	#   - runway-chip в HUD (visible когда runway ≤ 4)
+	#   - money chip переключает state на zero (magenta breathing)
+	#   - CrisisManager триггерит событие "crisis" при первом переходе money<0
+	#   - после 3 недель в минусе самый дорогой уходит (unpaid_wages)
+	# Возвращаемого значения нет — вызовы списывают деньги безусловно.
 	money -= amount
 	money_changed.emit(money)
 
@@ -233,6 +249,8 @@ func _on_week_tick(week: int) -> void:
 		EndgameManager.check_goals()
 		# Мета-финал (рубеж 7): триггер если выполнены условия.
 		FinaleManager.maybe_trigger_finale()
+	# P4: мягкое банкротство — спавн КРИЗИС'а если money < 0 и cooldown прошёл.
+	CrisisManager.maybe_spawn_crisis()
 
 
 func _track_money_history() -> void:
@@ -252,6 +270,11 @@ func _weekly_morale_pass() -> void:
 	if has_active_project() and MoraleManager.is_focus_overloaded(current_project):
 		for emp in team:
 			MoraleManager.apply_change(emp, -MoraleManager.FOCUS_OVERLOAD_PENALTY, "перегрузка фокуса")
+	# P4: пока выбран «терпеть» в КРИЗИС'е и money < 0 — мораль всех −5/нед.
+	# Это самое тяжёлое последствие пассивности (3 недели → потеря «звезды»).
+	if crisis_endure_active and money < 0.0:
+		for emp in team:
+			MoraleManager.apply_change(emp, -CrisisManager.ENDURE_MORALE_PENALTY, "терпим невыплату зарплаты")
 	RelationshipsManager.weekly_drift(team)
 	RelationshipsManager.apply_conflict_morale_penalty(team)
 	EventsManager.apply_default_outcomes()
@@ -264,3 +287,30 @@ func _charge_payroll(week: int) -> void:
 		return
 	spend_money(payroll)
 	payroll_charged.emit(payroll, week)
+	# P4: после payroll проверяем «недели в минусе подряд».
+	# При money>=0 счётчик обнуляется (даёт игроку передышку после восстановления).
+	# При consecutive_weeks_in_red >= UNPAID_WAGES_THRESHOLD — самый дорогой уходит.
+	if money < 0.0:
+		consecutive_weeks_in_red += 1
+	else:
+		consecutive_weeks_in_red = 0
+		# crisis_endure_active сбрасывается тоже — мораль-штраф прекращается.
+		crisis_endure_active = false
+	# Защита: последний сотрудник не уходит через unpaid_wages — иначе студия
+	# теряет команду навсегда (нет дохода → бесконечный минус → game over в P6).
+	# Спека P4 не делает game over; задача 6 — забрать «звезду», не обнулить.
+	if consecutive_weeks_in_red >= CrisisManager.UNPAID_WAGES_THRESHOLD and team.size() >= 2:
+		_trigger_unpaid_wages_departure()
+
+
+# P4: «самый дорогой первым» — звезда команды первой не выдержит без зарплаты.
+# Этот reason приходит в employee_left, UI показывает специальный toast.
+func _trigger_unpaid_wages_departure() -> void:
+	if team.size() < 2:
+		return  # Защита от обнуления команды.
+	var victim: Employee = TeamManager.most_expensive_employee(team)
+	if victim == null:
+		return
+	# Сбрасываем счётчик — даём игроку UNPAID_WAGES_THRESHOLD недель передышки.
+	consecutive_weeks_in_red = 0
+	remove_employee(victim.id, "unpaid_wages")

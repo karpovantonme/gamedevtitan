@@ -85,6 +85,9 @@ func _ready() -> void:
 	GameState.life_event_pending.connect(_on_life_event_pending)
 	GameState.life_event_resolved.connect(_on_life_event_resolved)
 	TimeManager.tick.connect(_on_week_tick)
+	# P3-долг (Редактор P2.2): plaque-layout пересчитывается на resize, не каждый
+	# кадр. _layout_project_poster теперь подписан на resized signal самого StudioRoom.
+	resized.connect(_layout_project_poster)
 	_rng.seed = 0xD0117EAA
 	# P3-ревью Редактора (P1.1 z-order): сначала рисуемые слои фона (furniture
 	# overlay + project poster), затем аватары поверх них. Артдир заказал
@@ -277,9 +280,8 @@ func _process(_delta: float) -> void:
 			continue
 		# Левый-верх над аватаром: offset (-12, -20) от позиции, как в спеке Артдира.
 		badge.position = av.position + Vector2(-12.0, -20.0)
-	# P3: плакат — статичный на правой стене, пересчитываем при изменении size
-	# (например, ресайз окна). Позиция в screen-space, не зависит от аватаров.
-	_layout_project_poster()
+	# P3-долг (Редактор P2.2): plaque-layout убран из _process. Теперь дёргается
+	# только на resized signal (см. _ready) + один раз в _ensure_project_poster.
 
 
 func _on_seat_pressed(employee_id: String) -> void:
@@ -1028,7 +1030,10 @@ class _FurnitureOverlay extends Control:
 			var key_rect := Rect2(tt_anchor.x - tt_w * 0.4, ky, tt_w * 0.8, 1.0)
 			draw_rect(key_rect, Colors.INK_SOFT, true)
 		# Лента бумаги: вертикальная полоска свешивается с переднего края.
-		var paper_color: Color = Colors.PAPER_2.lerp(Colors.INK_SOFT, 0.15)
+		# P3-долг (Редактор P2.1): контраст ленты подняли с 0.15 → 0.35
+		# (середина диапазона 0.3-0.4) — на тёплом paper-фоне читается с
+		# расстояния, не «звенит» как чистый INK.
+		var paper_color: Color = Colors.PAPER_2.lerp(Colors.INK_SOFT, 0.35)
 		var paper_top: Vector2 = tt_anchor + Vector2(tt_w * 0.3, tt_h * 0.5)
 		draw_line(paper_top, paper_top + Vector2(1.0, 18.0), paper_color, 2.5)
 		# Лампа в левом-заднем углу: палка + абажур (трапеция).

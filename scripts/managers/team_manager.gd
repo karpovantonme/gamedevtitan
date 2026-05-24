@@ -60,3 +60,20 @@ static func weekly_payroll(team: Array[Employee]) -> float:
 	for emp in team:
 		total += emp.salary_per_week
 	return total
+
+
+# P4: «самый дорогой первый» уход при недоплате зарплаты.
+# Выбор детерминированный — сравнение по salary_per_week, при равенстве
+# выигрывает первый по id (стабильный порядок). Возвращает null если
+# команда пуста.
+static func most_expensive_employee(team: Array[Employee]) -> Employee:
+	var best: Employee = null
+	for emp in team:
+		if best == null:
+			best = emp
+			continue
+		if emp.salary_per_week > best.salary_per_week:
+			best = emp
+		elif is_equal_approx(emp.salary_per_week, best.salary_per_week) and emp.id < best.id:
+			best = emp
+	return best

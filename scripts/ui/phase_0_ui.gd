@@ -76,11 +76,18 @@ var _endgame_status_label: Label
 var _endgame_goals_label: Label
 var _prologue_panel: VBoxContainer
 var _prologue_panel_card: PanelContainer
+var _prologue_panel_wrap: CenterContainer  # P6 Задача 5: max-width clamp via CenterContainer
 var _prologue_title_label: Label
 var _prologue_prompt_label: Label
 var _prologue_options_list: VBoxContainer
+# P6: tween-state для пролога. _prologue_busy блокирует повторные клики
+# во время ack-паузы и fade-переходов между сценами.
+var _prologue_busy: bool = false
+var _prologue_typewriter_tween: Tween
+var _prologue_in_summary: bool = false
 var _finale_panel: VBoxContainer
 var _finale_panel_card: PanelContainer
+var _finale_panel_wrap: CenterContainer    # P6 Задача 5 (попутный fix)
 var _finale_title_label: Label
 var _finale_prompt_label: Label
 var _finale_options_list: VBoxContainer
@@ -105,6 +112,14 @@ var _hud_warning_label: Label         # скрывается, когда пус�
 var _hud_warning_chip: PanelContainer # обёртка warning — скрываем целиком когда пусто
 var _hud_endgame_label: Label         # скрывается вне эндгейма
 var _hud_endgame_chip: PanelContainer # обёртка endgame — скрываем целиком вне эндгейма
+# P6: greed-chip — скрыт пока greed_score == 0; точка цвета по диапазону.
+# Между endgame chip и spacer'ом в HUD. Pulse + warning-toast только при
+# пересечении порогов 25 и 50 (флаги ниже).
+var _hud_greed_chip: PanelContainer
+var _hud_greed_dot: ColorRect
+var _hud_greed_label: Label
+var _greed_warned_25: bool = false
+var _greed_warned_50: bool = false
 # P4: Runway chip — отдельный chip между Money и Time, скрыт когда runway > 4.
 var _hud_runway_label: Label
 var _hud_runway_chip: PanelContainer
@@ -204,6 +219,8 @@ func _ready() -> void:
 	GameState.prologue_completed.connect(_on_prologue_completed)
 	GameState.finale_triggered.connect(_on_finale_triggered)
 	GameState.finale_completed.connect(_on_finale_completed)
+	# P6: greed-chip обновляется реактивно из MoralityTracker.record.
+	GameState.greed_changed.connect(_on_greed_changed)
 	TimeManager.tick.connect(_on_week_tick)
 
 	_start_button.pressed.connect(_on_start_pressed)
@@ -248,20 +265,33 @@ func _show_prologue_mode() -> void:
 	_bg_rect.color = Colors.PRO_BG
 	# Гасим весь основной каркас (HUD / колонки / speed-bar) — пролог это сцена.
 	_root_vbox.visible = false
-	_finale_panel_card.visible = false
+	_finale_panel_wrap.visible = false
 	_log_drawer.visible = false
-	_prologue_panel_card.visible = true
-	_rebuild_prologue_options()
+	# P6: гарантируем чистый state при входе в пролог (флаги от прошлой партии).
+	_prologue_busy = false
+	_prologue_in_summary = false
+	# P6: greed-chip warn-флаги — сбрасываем на старте партии. Иначе после
+	# restart'а партия с пройденным порогом 50 не дёрнет повторный warning-toast.
+	_greed_warned_25 = false
+	_greed_warned_50 = false
+	# Greed-chip уже скрыт через visible=false, но gut-check при reset.
+	if _hud_greed_chip != null:
+		_hud_greed_chip.visible = false
+	_prologue_panel_wrap.visible = true
+	_animate_prologue_scene(false)
 
 
 func _show_finale_mode() -> void:
 	_root_vbox.visible = false
-	_prologue_panel_card.visible = false
+	_prologue_panel_wrap.visible = false
 	_log_drawer.visible = false
-	_finale_panel_card.visible = true
+	_finale_panel_wrap.visible = true
 	_rebuild_finale_options()
 
 
+# P6: оставлено для совместимости — старый «мгновенный rebuild» теперь зовётся
+# из _animate_prologue_scene (после fade-out), но без визуальных анимаций.
+# Реализует только swap содержимого (title/prompt/options) — анимации поверх.
 func _rebuild_prologue_options() -> void:
 	var scene: Dictionary = PrologueManager.current_scene()
 	if scene.is_empty():
@@ -273,8 +303,61 @@ func _rebuild_prologue_options() -> void:
 	for opt in scene.get("options", []):
 		var btn := Button.new()
 		btn.text = String(opt.get("label", opt.get("key", "?")))
-		btn.pressed.connect(_on_prologue_choice_pressed.bind(String(opt.get("key", ""))))
+		btn.pressed.connect(_on_prologue_choice_pressed.bind(btn, String(opt.get("key", ""))))
 		_prologue_options_list.add_child(btn)
+
+
+# P6 Задача 3: атмосферный темп. Показывает текущую сцену с typewriter'ом prompt'а
+# и delayed-appearance кнопок. Если `with_fade=true` — content уезжает в alpha=0
+# в начале и плавно проявляется (fade-in transition между сценами). Если false —
+# мгновенный показ (старт пролога, после _show_prologue_mode).
+#
+# Структура времени:
+#   0.00s        — content visible (modulate.a=1), prompt visible_chars=0
+#   0..t_text    — typewriter 0 → length × 0.035s/char
+#   t_text+0.40s — кнопки fade-in (modulate.a 0→1)
+# Где t_text зависит от длины prompt'а.
+func _animate_prologue_scene(with_fade: bool) -> void:
+	var scene: Dictionary = PrologueManager.current_scene()
+	if scene.is_empty():
+		return
+	# Killим прежний typewriter, если был.
+	if _prologue_typewriter_tween != null and _prologue_typewriter_tween.is_valid():
+		_prologue_typewriter_tween.kill()
+	_prologue_typewriter_tween = null
+	# Сначала ставим содержимое (используем старый rebuild — он чистый и проверенный).
+	_rebuild_prologue_options()
+	# При with_fade panel.modulate.a уже выставлен в 0 caller'ом (см. _on_prologue_scene_progressed).
+	# Иначе — гарантируем что panel виден сразу (старт пролога из _show_prologue_mode).
+	if not with_fade:
+		_prologue_panel.modulate.a = 1.0
+	# Prompt — visible_characters=0 на старте; tween типографики.
+	var prompt_text: String = _prologue_prompt_label.text
+	_prologue_prompt_label.visible_characters = 0
+	# Кнопки появятся через delay — стартуем со скрытым modulate.a = 0.
+	_prologue_options_list.modulate.a = 0.0
+	# Дизейблим кнопки пока typewriter не закончен — нельзя кликнуть невидимое.
+	for child in _prologue_options_list.get_children():
+		if child is Button:
+			(child as Button).disabled = true
+	# Typewriter: linear, ~35ms/char. Минимум 0.5с для очень коротких текстов.
+	var char_count: int = prompt_text.length()
+	var typewriter_duration: float = max(0.5, float(char_count) * 0.035)
+	_prologue_typewriter_tween = create_tween()
+	_prologue_typewriter_tween.tween_property(_prologue_prompt_label, "visible_characters", char_count, typewriter_duration).set_trans(Tween.TRANS_LINEAR)
+	# После typewriter — задержка 0.4с, потом fade-in кнопок (+ enable).
+	var tw_buttons: Tween = create_tween()
+	tw_buttons.tween_interval(typewriter_duration + 0.4)
+	tw_buttons.tween_callback(_enable_prologue_buttons)
+	tw_buttons.tween_property(_prologue_options_list, "modulate:a", 1.0, Spacing.MOTION_BASE).set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_OUT)
+
+
+# Включает кнопки выбора (после конца typewriter + 0.4с задержки).
+# Отдельной функцией, чтобы tween_callback мог её вызвать без замыкания.
+func _enable_prologue_buttons() -> void:
+	for child in _prologue_options_list.get_children():
+		if child is Button:
+			(child as Button).disabled = false
 
 
 func _rebuild_finale_options() -> void:
@@ -292,9 +375,193 @@ func _rebuild_finale_options() -> void:
 		_finale_options_list.add_child(btn)
 
 
-func _on_prologue_choice_pressed(option_key: String) -> void:
-	if PrologueManager.choose(option_key):
-		_refresh_modes()
+# P6 Задача 1: ack-карточка вместо кнопки + пауза 1.6с до следующей сцены.
+# Сигнатура обновлена — кнопка передаёт себя через bind. Без этого мы бы не
+# знали, какую именно Button трансформировать в ack.
+func _on_prologue_choice_pressed(btn: Button, option_key: String) -> void:
+	# Guard: повторные клики во время ack-паузы или summary не должны влиять.
+	if _prologue_busy or _prologue_in_summary:
+		return
+	if btn == null or not is_instance_valid(btn):
+		return
+	# Капчуруем scene_id ДО PrologueManager.choose — он инкрементит индекс.
+	var scene: Dictionary = PrologueManager.current_scene()
+	if scene.is_empty():
+		return
+	var scene_id: String = String(scene.get("id", ""))
+	_prologue_busy = true
+	# Дизейблим все кнопки сразу (нельзя выбрать второй вариант).
+	for child in _prologue_options_list.get_children():
+		if child is Button:
+			(child as Button).disabled = true
+	# Транформируем нажатую кнопку в ack-карточку, скрываем остальные.
+	_transform_button_to_ack(btn, scene_id, option_key)
+	# Через 1.6с — вызываем choose(). Эмиссия prologue_scene_progressed /
+	# prologue_completed подключена к _on_prologue_scene_progressed /
+	# _on_prologue_completed, они и сделают переход.
+	get_tree().create_timer(1.6).timeout.connect(func():
+		PrologueManager.choose(option_key))
+
+
+# Двусторонняя анимация:
+#  1) Другие кнопки — fade-out modulate.a 1→0 и схлопывание custom_minimum_size.y → 0.
+#  2) Нажатая — fade-out содержимого (текста) → swap content на ack → fade-in.
+# По спеке Артдира: «без queue_free, чтобы layout не прыгал» — используем
+# fade modulate + custom_minimum_size=0 (Godot 4 при VBox `mouse_filter=IGNORE`
+# не выкидывает invisible child из layout, поэтому занимает 0 высоты).
+func _transform_button_to_ack(clicked_btn: Button, scene_id: String, option_key: String) -> void:
+	# Шаг 1: схлопываем не-выбранные кнопки.
+	for child in _prologue_options_list.get_children():
+		if child == clicked_btn:
+			continue
+		if child is Button:
+			var other_btn: Button = child as Button
+			# Сохраняем текущую высоту → потом анимируем до 0.
+			var initial_h: float = other_btn.size.y
+			var tw_other: Tween = create_tween().set_parallel(true).set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_OUT)
+			tw_other.tween_property(other_btn, "modulate:a", 0.0, Spacing.MOTION_BASE)
+			tw_other.tween_property(other_btn, "custom_minimum_size:y", 0.0, Spacing.MOTION_BASE)
+			# По завершении — hide, чтобы освободить мыши.
+			tw_other.chain().tween_callback(func():
+				if is_instance_valid(other_btn):
+					other_btn.visible = false)
+			# Сохраняем для отладки.
+			other_btn.set_meta("p6_initial_h", initial_h)
+	# Шаг 2: нажатую кнопку трансформируем в ack-карточку.
+	# Тeкст fade-out → swap content (Label кнопки → VBox с ack) → fade-in.
+	var ack_data: Dictionary = _prologue_ack_data(scene_id, option_key)
+	# Фаза А — текст кнопки исчезает.
+	var tw_fade_out: Tween = create_tween()
+	tw_fade_out.tween_property(clicked_btn, "modulate:a", 0.0, Spacing.MOTION_BASE * 0.5)
+	tw_fade_out.tween_callback(func():
+		_swap_button_to_ack_content(clicked_btn, ack_data))
+	# Фаза Б — карточка ack возвращается из alpha=0 в 1.
+	tw_fade_out.tween_property(clicked_btn, "modulate:a", 1.0, Spacing.MOTION_BASE * 0.5)
+
+
+# Меняет содержимое Button на ack-VBox + переключает её stylebox на «карточный».
+# Button удобен тем, что у него ровно тот же layout-rect, нет глюка с пере-добавлением.
+func _swap_button_to_ack_content(btn: Button, ack_data: Dictionary) -> void:
+	if not is_instance_valid(btn):
+		return
+	# Очищаем текст кнопки — она перестаёт быть кнопкой визуально.
+	btn.text = ""
+	btn.disabled = true
+	# Минимальная высота — чтобы ack не «схлопнулась» под content на первом кадре.
+	# Реальная высота вырастет под VBox с echo+main+sub строк.
+	btn.custom_minimum_size = Vector2(0, 72)
+	# Прицепляем ack-карточный stylebox (paper-3/PRO_BG_3 bg + 2px border).
+	var ack_sb: StyleBoxFlat = _make_prologue_ack_stylebox()
+	btn.add_theme_stylebox_override("normal", ack_sb)
+	btn.add_theme_stylebox_override("hover", ack_sb)
+	btn.add_theme_stylebox_override("pressed", ack_sb)
+	btn.add_theme_stylebox_override("disabled", ack_sb)
+	btn.add_theme_stylebox_override("focus", ack_sb)
+	# Добавляем VBox-content как child кнопки. У Button есть icon_alignment и
+	# expand, но удобнее воткнуть отдельный Control. Используем MarginContainer
+	# чтобы дать padding, и VBox внутри.
+	var pad := MarginContainer.new()
+	pad.add_theme_constant_override("margin_left", Spacing.SPACE_4)
+	pad.add_theme_constant_override("margin_right", Spacing.SPACE_4)
+	pad.add_theme_constant_override("margin_top", Spacing.SPACE_3)
+	pad.add_theme_constant_override("margin_bottom", Spacing.SPACE_3)
+	pad.set_anchors_preset(Control.PRESET_FULL_RECT)
+	pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	btn.add_child(pad)
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", Spacing.SPACE_2)
+	vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pad.add_child(vbox)
+	# Эхо-заголовок.
+	var echo_label := Label.new()
+	echo_label.theme_type_variation = "small"
+	echo_label.text = "ЭХО"
+	echo_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vbox.add_child(echo_label)
+	# Главная строка (с иконкой-точкой).
+	var main_row := HBoxContainer.new()
+	main_row.add_theme_constant_override("separation", Spacing.SPACE_3)
+	main_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vbox.add_child(main_row)
+	var dot := ColorRect.new()
+	dot.color = ack_data.get("dot_color", Colors.PRO_INK_2)
+	dot.custom_minimum_size = Vector2(12, 12)
+	dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	main_row.add_child(dot)
+	var main_label := Label.new()
+	main_label.theme_type_variation = "h3"
+	main_label.text = String(ack_data.get("main", "—"))
+	main_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	main_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	main_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	main_row.add_child(main_label)
+	# Под-строка (если есть).
+	var sub_text: String = String(ack_data.get("sub", ""))
+	if sub_text != "":
+		var sub_label := Label.new()
+		sub_label.theme_type_variation = "small"
+		sub_label.text = sub_text
+		sub_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		sub_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		vbox.add_child(sub_label)
+
+
+# Stylebox для ack-карточки внутри Button (заменяет button stylebox).
+# Параметры — как у paper-card в prologue-теме, но без shadow_size=0 (это уже
+# inline в кнопке, не отдельный card).
+func _make_prologue_ack_stylebox() -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Colors.PRO_BG_2
+	sb.border_color = Colors.PRO_INK_2
+	sb.border_width_left = Spacing.BORDER_W
+	sb.border_width_right = Spacing.BORDER_W
+	sb.border_width_top = Spacing.BORDER_W
+	sb.border_width_bottom = Spacing.BORDER_W
+	sb.corner_radius_top_left = Spacing.R_LG
+	sb.corner_radius_top_right = Spacing.R_LG
+	sb.corner_radius_bottom_left = Spacing.R_LG
+	sb.corner_radius_bottom_right = Spacing.R_LG
+	# Лёгкий sticker-shadow — карточка «лежит на странице».
+	sb.shadow_color = Colors.PRO_BG
+	sb.shadow_size = 0
+	sb.shadow_offset = Spacing.SHADOW_OFFSET_SM
+	sb.content_margin_left = Spacing.SPACE_4
+	sb.content_margin_right = Spacing.SPACE_4
+	sb.content_margin_top = Spacing.SPACE_3
+	sb.content_margin_bottom = Spacing.SPACE_3
+	return sb
+
+
+# Жёсткая таблица 12 строк ack-карточек (Артдир P6 §Задача 1, таблица).
+# Возвращает {main, sub, dot_color}. Если match не находит — fallback на
+# нейтральный «выбор сделан» (защита от P7 если опции изменятся).
+func _prologue_ack_data(scene_id: String, option_key: String) -> Dictionary:
+	var key: String = "%s/%s" % [scene_id, option_key]
+	match key:
+		"morning/observe": return {"main": "Промолчал и наблюдаешь.", "sub": "Команда тебя пока не знает.", "dot_color": Colors.PRO_INK_2}
+		"morning/introduce": return {"main": "Представился оживлённо.", "sub": "Команда заметила тебя.", "dot_color": Colors.PRO_ACCENT}
+		"morning/exit_thoughts": return {"main": "Думаешь, как уйти.", "sub": "Сегодня — первый день.", "dot_color": Colors.MAGENTA_TINT.lerp(Colors.PRO_BG, 0.4)}
+		"idea/push": return {"main": "Жадность +3", "sub": "Команда насторожена — это они почувствуют потом.", "dot_color": Colors.MAGENTA}
+		"idea/soft": return {"main": "Команда: мораль +5", "sub": "Это вспомнится когда будешь набирать своих.", "dot_color": Colors.LIME}
+		"idea/silent": return {"main": "Промолчал на летучке.", "sub": "Идея растворилась.", "dot_color": Colors.PRO_INK_2}
+		"witness/help": return {"main": "Помог коллеге.", "sub": "Безвозмездно — но запомнится.", "dot_color": Colors.PRO_ACCENT}
+		"witness/deliver": return {"main": "Довёл задачу молча.", "sub": "", "dot_color": Colors.PRO_INK_2}
+		"witness/cut_corners": return {"main": "Жадность +5", "sub": "Никто не заметил. Пока.", "dot_color": Colors.MAGENTA}
+		"departure/clean": return {"main": "Репутация +5", "sub": "Уйти красиво — стартуешь с чистым именем.", "dot_color": Colors.LIME}
+		"departure/argue": return {"main": "Хлопнул дверью.", "sub": "Никто за тобой не вышел.", "dot_color": Colors.PRO_INK_2}
+		"departure/with_prototype": return {"main": "Жадность +10, репутация −5", "sub": "Ты унёс чужое. Это начало другой истории.", "dot_color": Colors.MAGENTA}
+	return {"main": "Выбор сделан.", "sub": "", "dot_color": Colors.PRO_INK_2}
+
+
+# Заголовок сцены для recap-сводки. Зеркалит prologue_manager._scene_data,
+# но без обращения к private static. Если P7 переименует сцены — поправить тут.
+func _prologue_scene_title(scene_id: String) -> String:
+	match scene_id:
+		"morning": return "Утро у Ловчего"
+		"idea": return "Идея"
+		"witness": return "Свидетель"
+		"departure": return "Уход"
+	return scene_id
 
 
 func _on_finale_choice_pressed(option_key: String) -> void:
@@ -302,21 +569,253 @@ func _on_finale_choice_pressed(option_key: String) -> void:
 		_refresh_modes()
 
 
+# P6 Задача 3: fade-out + swap + fade-in между сценами.
+# В этот момент _prologue_busy=true (был выставлен в _on_prologue_choice_pressed),
+# ack-карточка уже стояла 1.6с, PrologueManager.choose() инкрементнул индекс.
+# Текущий content (title/prompt/ack-кнопки) уезжает в alpha=0, потом swap, потом
+# новая сцена fade-in + typewriter (через _animate_prologue_scene(true)).
 func _on_prologue_scene_progressed(_scene: Dictionary) -> void:
-	_rebuild_prologue_options()
+	# Fade-out текущего содержимого panel'а (заголовок/prompt/options),
+	# НЕ всей _prologue_panel_card — card-обёртка остаётся видимой.
+	var tw_out: Tween = create_tween()
+	tw_out.tween_property(_prologue_panel, "modulate:a", 0.0, Spacing.MOTION_SLOW).set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_IN)
+	tw_out.tween_callback(func():
+		# Swap: новый content + reset modulate.a панели = 0 (visible_characters=0 уже внутри _animate_prologue_scene).
+		_prologue_panel.modulate.a = 0.0
+		_animate_prologue_scene(true))
+	tw_out.tween_property(_prologue_panel, "modulate:a", 1.0, Spacing.MOTION_SLOW).set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_OUT)
+	tw_out.tween_callback(func():
+		_prologue_busy = false)  # снимаем guard когда новая сцена видима
 
 
+# P6 Задача 2: вместо мгновенного `_refresh_modes()` показываем сцену-сводку
+# (recap 4 выборов + greed-total + кнопка «Начать →»). Card-обёртка та же,
+# меняется содержимое _prologue_panel.
 func _on_prologue_completed(choices: Dictionary) -> void:
 	_log("=== ПРОЛОГ ЗАВЕРШЁН ===")
 	_log("Выборы: %s" % str(choices))
+	# Fade-out текущей сцены (4-й ack-карточки), потом показ summary.
+	_prologue_in_summary = true
+	var tw_out: Tween = create_tween()
+	tw_out.tween_property(_prologue_panel, "modulate:a", 0.0, Spacing.MOTION_SLOW).set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_IN)
+	tw_out.tween_callback(func():
+		_prologue_panel.modulate.a = 0.0
+		_show_prologue_summary(choices))
+	tw_out.tween_property(_prologue_panel, "modulate:a", 1.0, Spacing.MOTION_SLOW).set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_OUT)
+
+
+# Рендерит recap-сводку внутри _prologue_panel. Использует тот же контейнер.
+# Структура:
+#   ПРОЛОГ ЗАВЕРШЁН (caps)
+#   Четыре решения позади. (body)
+#   ──────
+#   ● Утро у Ловчего      (recap-строка 1 — main ack)
+#   ● Идея                (recap-строка 2)
+#   ● Свидетель           (recap-строка 3)
+#   ● Уход                (recap-строка 4)
+#   ──────
+#   Эхо в основную игру:
+#     Жадность N / 50
+#     Стартовая репутация: ... (если был departure choice ≠ argue)
+#     Мораль команды: ... (если был idea choice ≠ silent)
+#                                          [ Начать → ]
+func _show_prologue_summary(choices: Dictionary) -> void:
+	# Чистим panel.
+	for child in _prologue_panel.get_children():
+		child.queue_free()
+	# Заголовок «ПРОЛОГ ЗАВЕРШЁН» (caps).
+	var title := Label.new()
+	title.theme_type_variation = "caps"
+	title.text = "ПРОЛОГ ЗАВЕРШЁН"
+	_prologue_panel.add_child(title)
+	# Intro paragraph.
+	var intro := Label.new()
+	intro.theme_type_variation = "body"
+	intro.text = "Четыре решения позади."
+	_prologue_panel.add_child(intro)
+	# Divider 1.
+	_prologue_panel.add_child(_make_prologue_divider())
+	# Recap 4 сцен.
+	var recap_vbox := VBoxContainer.new()
+	recap_vbox.add_theme_constant_override("separation", Spacing.SPACE_3)
+	_prologue_panel.add_child(recap_vbox)
+	for scene_id in PrologueManager.SCENE_IDS:
+		var option_key: String = String(choices.get(scene_id, ""))
+		if option_key == "":
+			continue
+		var ack: Dictionary = _prologue_ack_data(scene_id, option_key)
+		recap_vbox.add_child(_make_prologue_recap_row(
+			_prologue_scene_title(scene_id),
+			String(ack.get("main", "—")),
+			ack.get("dot_color", Colors.PRO_INK_2)))
+	# Divider 2.
+	_prologue_panel.add_child(_make_prologue_divider())
+	# Summary block.
+	var summary_vbox := VBoxContainer.new()
+	summary_vbox.add_theme_constant_override("separation", Spacing.SPACE_2)
+	_prologue_panel.add_child(summary_vbox)
+	var summary_header := Label.new()
+	summary_header.theme_type_variation = "small"
+	summary_header.text = "Эхо в основную игру:"
+	summary_vbox.add_child(summary_header)
+	# Greed line — всегда. С цветом по диапазону и хинтом.
+	var greed_score: int = GameState.greed_score
+	var greed_color: Color = Colors.PRO_INK
+	var greed_hint: String = ""
+	if greed_score >= MoralityTracker.TOTAL_NEGATIVE_THRESHOLD:
+		greed_color = Colors.MAGENTA
+		greed_hint = "  (порог пройден — финал изменится)"
+	elif greed_score >= 25:
+		greed_color = Colors.PRO_ACCENT
+		greed_hint = "  (скользкая дорожка)"
+	var greed_line := Label.new()
+	greed_line.theme_type_variation = "body"
+	greed_line.text = "  Жадность %d / %d%s" % [greed_score, MoralityTracker.TOTAL_NEGATIVE_THRESHOLD, greed_hint]
+	greed_line.add_theme_color_override("font_color", greed_color)
+	summary_vbox.add_child(greed_line)
+	# Reputation line — если был выбор departure ≠ argue.
+	var dep_choice: String = String(choices.get("departure", ""))
+	if dep_choice == "clean":
+		var rep_line := Label.new()
+		rep_line.theme_type_variation = "body"
+		rep_line.text = "  Стартовая репутация: %.0f (+%.0f за уход)" % [GameState.reputation, PrologueManager.ECHO_REPUTATION_DELTA_CLEAN]
+		summary_vbox.add_child(rep_line)
+	elif dep_choice == "with_prototype":
+		var rep_line := Label.new()
+		rep_line.theme_type_variation = "body"
+		rep_line.text = "  Стартовая репутация: %.0f (%.0f за уход)" % [GameState.reputation, PrologueManager.ECHO_REPUTATION_DELTA_PROTOTYPE]
+		summary_vbox.add_child(rep_line)
+	# Morale line — если был выбор idea ≠ silent.
+	var idea_choice: String = String(choices.get("idea", ""))
+	if idea_choice == "push":
+		var morale_line := Label.new()
+		morale_line.theme_type_variation = "body"
+		morale_line.text = "  Мораль команды: %d (эффект на старте)" % PrologueManager.ECHO_MORALE_DELTA_PUSHY
+		summary_vbox.add_child(morale_line)
+	elif idea_choice == "soft":
+		var morale_line := Label.new()
+		morale_line.theme_type_variation = "body"
+		morale_line.text = "  Мораль команды: +%d (эффект на старте)" % PrologueManager.ECHO_MORALE_DELTA_SOFT
+		summary_vbox.add_child(morale_line)
+	# Close button — выровнен по правому-нижнему углу.
+	var btn_row := HBoxContainer.new()
+	btn_row.add_theme_constant_override("separation", Spacing.SPACE_2)
+	_prologue_panel.add_child(btn_row)
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	btn_row.add_child(spacer)
+	var start_btn := Button.new()
+	start_btn.text = "  Начать →  "
+	start_btn.theme_type_variation = "h3"
+	start_btn.pressed.connect(_on_prologue_summary_close_pressed)
+	btn_row.add_child(start_btn)
+
+
+# Divider helper — горизонтальная линия PRO_INK_2 высотой 1px с padding.
+func _make_prologue_divider() -> Control:
+	var wrap := Control.new()
+	wrap.custom_minimum_size = Vector2(0, Spacing.SPACE_3)
+	var line := ColorRect.new()
+	line.color = Colors.PRO_INK_2
+	line.custom_minimum_size = Vector2(0, 1)
+	line.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	line.set_anchors_preset(Control.PRESET_HCENTER_WIDE)
+	line.offset_top = float(Spacing.SPACE_2)
+	line.offset_bottom = line.offset_top + 1.0
+	wrap.add_child(line)
+	return wrap
+
+
+# Один recap-row — точка + scene title + main ack-string.
+func _make_prologue_recap_row(scene_title: String, ack_main: String, dot_color: Color) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", Spacing.SPACE_3)
+	var dot := ColorRect.new()
+	dot.color = dot_color
+	dot.custom_minimum_size = Vector2(8, 8)
+	dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(dot)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 2)
+	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(col)
+	var title_lbl := Label.new()
+	title_lbl.theme_type_variation = "body"
+	title_lbl.text = scene_title
+	col.add_child(title_lbl)
+	var sub_lbl := Label.new()
+	sub_lbl.theme_type_variation = "small"
+	sub_lbl.text = ack_main
+	col.add_child(sub_lbl)
+	return row
+
+
+# Кнопка «Начать →» — fade-out summary + tween _bg_rect.color PRO_BG → PAPER,
+# потом _refresh_modes(). Длительность fade'а bg — 0.8с (занавес поднимается),
+# по спеке Артдира.
+func _on_prologue_summary_close_pressed() -> void:
+	# Tween содержимого пролога — alpha 1→0 за MOTION_SLOW.
+	var tw_content: Tween = create_tween()
+	tw_content.tween_property(_prologue_panel, "modulate:a", 0.0, Spacing.MOTION_SLOW).set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_IN)
+	# Параллельно — bg фейдится из PRO_BG в PAPER за 0.8с (занавес).
+	var tw_bg: Tween = create_tween()
+	tw_bg.tween_property(_bg_rect, "color", Colors.PAPER, 0.8).set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_IN_OUT)
+	# По завершении — refresh modes (переключение theme + main UI).
+	tw_bg.tween_callback(_finalize_prologue_to_main)
+
+
+# Финализация после fade-summary'а. Здесь вызываем `_refresh_modes()` и
+# показываем onboarding-toast (если ещё не показан). Логика взята из старого
+# `_on_prologue_completed` без изменения.
+func _finalize_prologue_to_main() -> void:
+	_prologue_in_summary = false
+	_prologue_busy = false
 	_refresh_modes()
-	# P5-ревью Редактора (P1-1): после пролога игрок попадает в main UI на паузе,
-	# без подсказки про speed-control. Без этого toast'а первые 30-60с после
-	# пролога — тишина: «куда нажать чтобы время пошло?». Показываем один раз.
+	# P5-ревью Редактора (P1-1): onboarding-toast про speed-control. Один раз.
 	if not _onboarding_speed_shown:
 		_onboarding_speed_shown = true
 		get_tree().create_timer(0.6).timeout.connect(func():
 			_show_toast("Нажми ▶ — время пойдёт. ⏸▶▶▶▶ в HUD — управление скоростью.", "info"))
+
+
+# P6 Задача 2: реактивное обновление greed-chip в HUD.
+# Скрыт когда greed_score == 0. Цвет точки по диапазону.
+# Pulse + warning-toast — только при пересечении порогов 25 и 50 (флаги
+# `_greed_warned_25` / `_greed_warned_50`). Между порогами — обновляется молча.
+func _on_greed_changed(new_value: int, delta: int, _reason: String) -> void:
+	if _hud_greed_chip == null or _hud_greed_label == null or _hud_greed_dot == null:
+		return
+	if new_value <= 0:
+		_hud_greed_chip.visible = false
+		return
+	# Цвет точки по диапазону (спека Артдира).
+	var dot_color: Color = Colors.INK_FAINT  # 1-24
+	if new_value >= MoralityTracker.TOTAL_NEGATIVE_THRESHOLD:
+		dot_color = Colors.MAGENTA
+	elif new_value >= 25:
+		dot_color = Colors.MUSTARD  # 25-49 — yellow-warning в main theme
+	_hud_greed_dot.color = dot_color
+	_hud_greed_label.text = "Жадн %d" % new_value
+	# Первое появление (0 → 1+) — pop-in.
+	var first_appearance: bool = not _hud_greed_chip.visible
+	_hud_greed_chip.visible = true
+	if first_appearance:
+		_hud_greed_chip.modulate.a = 0.0
+		_hud_greed_chip.scale = Vector2(0.94, 0.94)
+		_hud_greed_chip.pivot_offset = _hud_greed_chip.size / 2.0
+		var tw_in: Tween = create_tween().set_parallel(true).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		tw_in.tween_property(_hud_greed_chip, "modulate:a", 1.0, Spacing.MOTION_BASE)
+		tw_in.tween_property(_hud_greed_chip, "scale", Vector2.ONE, Spacing.MOTION_BASE)
+	# Порог 25 — предупреждение «скользкая дорожка».
+	if delta > 0 and new_value >= 25 and not _greed_warned_25:
+		_greed_warned_25 = true
+		_pulse_chip(_hud_greed_chip, _hud_greed_label, float(delta), false)
+		_show_toast("Жадность %d/%d — скользкая дорожка" % [new_value, MoralityTracker.TOTAL_NEGATIVE_THRESHOLD], "warning")
+	# Порог 50 — negative branch достигнут.
+	if delta > 0 and new_value >= MoralityTracker.TOTAL_NEGATIVE_THRESHOLD and not _greed_warned_50:
+		_greed_warned_50 = true
+		_pulse_chip(_hud_greed_chip, _hud_greed_label, float(delta), false)
+		_show_toast("Жадность %d/%d — финал теперь будет иным" % [new_value, MoralityTracker.TOTAL_NEGATIVE_THRESHOLD], "warning")
 
 
 func _on_finale_triggered(branch: String) -> void:
@@ -531,13 +1030,26 @@ func _build_layout() -> void:
 	_build_speed_bar()
 	root_vbox.add_child(_speed_bar)
 
-	# === Эксклюзивные сцены — поверх root_vbox (PRESET_CENTER) ===================
+	# === Эксклюзивные сцены — поверх root_vbox =================================
+	# P6 Задача 5: panel'и пролога/финала живут внутри CenterContainer-обёртки,
+	# которая занимает PRESET_FULL_RECT и центрирует child'а на доступной площади.
+	# Без обёртки custom_minimum_size=(640,0) — это **минимум**, не максимум, и
+	# panel уплывала на широких окнах. С CenterContainer + SHRINK_CENTER — panel
+	# держит ~640px и центрирована и горизонтально, и вертикально.
+	# mouse_filter=IGNORE у обёртки — клики «промахом» проходят сквозь неё.
+
 	# Пролог.
+	_prologue_panel_wrap = CenterContainer.new()
+	_prologue_panel_wrap.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_prologue_panel_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_prologue_panel_wrap.visible = false  # gate на уровне обёртки (вместо card)
+	add_child(_prologue_panel_wrap)
 	_prologue_panel = _make_panel("ПРОЛОГ")
 	_prologue_panel_card = _card_of(_prologue_panel)
-	_prologue_panel_card.set_anchors_preset(Control.PRESET_CENTER)
-	_prologue_panel_card.custom_minimum_size = Vector2(640, 0)
-	add_child(_prologue_panel_card)
+	_prologue_panel_card.custom_minimum_size = Vector2(640, 400)
+	_prologue_panel_card.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_prologue_panel_card.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_prologue_panel_wrap.add_child(_prologue_panel_card)
 	_prologue_title_label = Label.new()
 	_prologue_title_label.theme_type_variation = "h2"
 	_prologue_panel.add_child(_prologue_title_label)
@@ -548,14 +1060,19 @@ func _build_layout() -> void:
 	_prologue_options_list = VBoxContainer.new()
 	_prologue_options_list.add_theme_constant_override("separation", Spacing.SPACE_2)
 	_prologue_panel.add_child(_prologue_options_list)
-	_prologue_panel_card.visible = false
 
 	# Мета-финал.
+	_finale_panel_wrap = CenterContainer.new()
+	_finale_panel_wrap.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_finale_panel_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_finale_panel_wrap.visible = false
+	add_child(_finale_panel_wrap)
 	_finale_panel = _make_panel("ФИНАЛ")
 	_finale_panel_card = _card_of(_finale_panel)
-	_finale_panel_card.set_anchors_preset(Control.PRESET_CENTER)
-	_finale_panel_card.custom_minimum_size = Vector2(640, 0)
-	add_child(_finale_panel_card)
+	_finale_panel_card.custom_minimum_size = Vector2(640, 400)
+	_finale_panel_card.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_finale_panel_card.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_finale_panel_wrap.add_child(_finale_panel_card)
 	_finale_title_label = Label.new()
 	_finale_title_label.theme_type_variation = "h2"
 	_finale_panel.add_child(_finale_title_label)
@@ -566,7 +1083,6 @@ func _build_layout() -> void:
 	_finale_options_list = VBoxContainer.new()
 	_finale_options_list.add_theme_constant_override("separation", Spacing.SPACE_2)
 	_finale_panel.add_child(_finale_options_list)
-	_finale_panel_card.visible = false
 
 	# === Drawer журнала — overlay снизу (PRESET_BOTTOM_WIDE) ====================
 	_build_log_drawer()
@@ -667,6 +1183,29 @@ func _build_hud_bar() -> void:
 	_hud_endgame_chip = _make_chip(_hud_endgame_label)
 	_hud_endgame_chip.visible = false
 	hud_inner.add_child(_hud_endgame_chip)
+
+	# P6 Задача 2: greed-chip — между endgame и spacer'ом. Скрыт пока greed == 0,
+	# точка слева цвета по диапазону. Tooltip объясняет «прозрачную связь» с
+	# мета-финалом. Pulse + warning-toast — только при пересечении порогов
+	# 25 и 50 (флаги _greed_warned_*).
+	_hud_greed_chip = PanelContainer.new()
+	_hud_greed_chip.theme_type_variation = "ChipHUD"
+	_hud_greed_chip.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_hud_greed_chip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var greed_box := HBoxContainer.new()
+	greed_box.add_theme_constant_override("separation", Spacing.SPACE_2)
+	_hud_greed_chip.add_child(greed_box)
+	_hud_greed_dot = ColorRect.new()
+	_hud_greed_dot.custom_minimum_size = Vector2(8, 8)
+	_hud_greed_dot.color = Colors.INK_FAINT  # placeholder; обновляется в _on_greed_changed
+	greed_box.add_child(_hud_greed_dot)
+	_hud_greed_label = Label.new()
+	_hud_greed_label.theme_type_variation = "small"
+	_hud_greed_label.text = "Жадн 0"
+	greed_box.add_child(_hud_greed_label)
+	_hud_greed_chip.tooltip_text = "Жадность — твой счёт «жёстких» решений.\nНакапливается из выборов в прологе и в основной игре.\n\nПорог негативного финала: 50."
+	_hud_greed_chip.visible = false
+	hud_inner.add_child(_hud_greed_chip)
 
 	# Spacer — отталкивает speed-control вправо.
 	var spacer := Control.new()
@@ -1264,8 +1803,8 @@ func _show_setup_panel() -> void:
 	theme = _theme_main
 	_bg_rect.color = Colors.PAPER
 	_root_vbox.visible = true
-	if _prologue_panel_card != null: _prologue_panel_card.visible = false
-	if _finale_panel_card != null: _finale_panel_card.visible = false
+	if _prologue_panel_wrap != null: _prologue_panel_wrap.visible = false
+	if _finale_panel_wrap != null: _finale_panel_wrap.visible = false
 	# P2-ревью Редактора: сбрасываем счётчик непрочитанных в журнале при первом
 	# показе основного UI. Иначе игрок видит badge `5+` от системных _log() и
 	# логов пролога ещё до того как сделал хоть одно действие.

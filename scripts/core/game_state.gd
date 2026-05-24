@@ -28,6 +28,9 @@ signal prologue_scene_progressed(scene: Dictionary)
 signal prologue_completed(choices: Dictionary)
 signal finale_triggered(branch: String)
 signal finale_completed(branch: String)
+# P6: «прозрачная связь» по правилу 7 CLAUDE.md — greed-chip в HUD подписывается
+# на этот сигнал и обновляется реактивно. Эмиттится из MoralityTracker.record.
+signal greed_changed(new_value: int, delta: int, reason: String)
 
 const STARTING_MONEY: float = 50000.0
 const STARTING_TECH_LEVEL: float = 1.0

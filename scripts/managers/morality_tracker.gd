@@ -46,6 +46,8 @@ static func record(amount: int, reason: String) -> void:
 		"value_after": GameState.greed_score,
 		"reason": reason,
 	})
+	# P6: реактивно дёргаем UI (greed-chip + warning-toast на порогах 25/50).
+	GameState.greed_changed.emit(GameState.greed_score, amount, reason)
 
 
 static func is_negative_branch() -> bool:

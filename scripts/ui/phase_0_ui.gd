@@ -19,7 +19,7 @@ const STAGE_LABEL: Dictionary = {
 	"sound": "Звук",
 }
 
-var _status_label: Label
+# P10-C2: var _status_label удалён (declared-but-unused).
 var _log_text: TextEdit
 # P5: speed-control state. 4 кнопки соответствуют SPEED_VALUES (экспоненциально).
 # По умолчанию старт с pause (idx 0) — игрок сам решает когда запустить время.
@@ -166,7 +166,7 @@ var _budget_start_cost_label: Label
 var _budget_status_label: Label
 var _budget_hint_label: Label
 # Debounce пересчёта прогноза при ползунках — 200ms.
-var _budget_dirty: bool = false
+# P10-C4: `_budget_dirty` удалён — set без read, debounce обеспечивает timer.
 var _budget_refresh_timer: Timer
 # P4: money chip state — для restore base stylebox + остановки breathing.
 var _money_chip_state: String = "normal"  # "normal" / "low_runway" / "zero"
@@ -195,8 +195,8 @@ var _hud_rep_chip: PanelContainer
 var _hud_hype_chip: PanelContainer
 var _hud_fan_chip: PanelContainer
 var _team_morale_chips: Dictionary = {}  # emp_id -> PanelContainer (morale chip в строке)
-# Floating delta overlay — спавним поверх HUD (Слой 1).
-var _hud_overlay: Control             # сам HUD для overlay координат
+# P10-C1: declared-but-unused `_hud_overlay` удалён. Floating delta использует
+# `_hud_bar` как parent (`_pulse_chip`), не `_hud_overlay`. Поле было мёртвым.
 # Журнальный badge непрочитанного.
 var _log_button: Button               # кнопка журнала — для wobble + badge
 var _log_button_wrap: HBoxContainer   # обёртка под badge сбоку
@@ -1608,12 +1608,9 @@ func _build_layout() -> void:
 	_build_toast_stack()
 	add_child(_toast_stack)
 
-	# Скрытый _status_label — оставлен только для обратной совместимости со
-	# старым _update_status(). На P1 числа считываются из HUD chip'ов;
-	# _status_label не рендерится.
-	_status_label = Label.new()
-	_status_label.visible = false
-	add_child(_status_label)
+	# P10-C2: declared-but-unused `_status_label` удалён.
+	# Был оставлен для совместимости с Phase 0 — но _update_status его не читает,
+	# числа идут только в HUD chip'ы. Поле было мёртвым.
 
 
 # Внутренняя — собирает HUD-бар (56px) с era-pill, chip'ами money/time/rep/hype/fan,
@@ -3119,15 +3116,18 @@ func _on_morale_changed(employee: Employee, delta: float, reason: String) -> voi
 	# При смене морали обновляем строки сотрудников.
 	if _upgrades_panel_card != null and _upgrades_panel_card.visible:
 		_rebuild_upgrades()
-	_rebuild_team_panel()
+	# P10-B2: incremental update вместо полного rebuild. Раньше каждое morale_changed
+	# дёргало queue_free + recreate всех 6 строк. Теперь — только morale_lbl этого emp.
+	_update_team_panel_morale(employee.id)
 	# P2: на pулсе морали — flash КОМАНДА (border) + pulse строки сотрудника.
 	if absf(delta) >= 1.0:
 		_flash_card(_team_panel_card, false)
-		# Pulse morale chip конкретного сотрудника (восстанавливается после _rebuild).
+		# Pulse morale chip конкретного сотрудника (теперь chip сохраняется, не пересоздаётся).
 		var chip: PanelContainer = _team_morale_chips.get(employee.id)
-		# Найдём морали chip после _rebuild_team_panel (он пересоздаётся).
 		if chip != null and is_instance_valid(chip):
-			var lbl_morale: Label = chip.get_child(0) as Label
+			# P10-B2: morale_lbl теперь стабильный (chip не пересоздаётся),
+			# берём через meta — не зависит от первого child.
+			var lbl_morale: Label = chip.get_meta("morale_lbl") if chip.has_meta("morale_lbl") else (chip.get_child(0) as Label)
 			_pulse_chip(chip, lbl_morale, delta, false)
 		# Большое падение/рост — toast.
 		if absf(delta) >= 10.0:
@@ -3442,8 +3442,10 @@ func _make_shelf_miniature(rg: ReleasedGame, index: int) -> Control:
 	var genre_name: String = String(ContentLoader.get_genre(rg.genre_id).get("name", rg.genre_id))
 	var console_name: String = String(ContentLoader.get_console(rg.console_id).get("name", rg.console_id))
 	var year: int = TimeManager.START_YEAR + int(rg.week_released / TimeManager.WEEKS_PER_YEAR)
-	# Приблизительный подсчёт копий — revenue / price.
-	var copies: int = int(rg.revenue / SalesManager.PRICE_PER_COPY)
+	# P10-E1: единый источник истины — rg.sales_units (выставляется в ReleaseManager
+	# по той же формуле что в release_modal: audience * rating_factor * hype_mult).
+	# Fallback на revenue / price для старых save'ов без sales_units (загрузка legacy).
+	var copies: int = rg.sales_units if rg.sales_units > 0 else int(rg.revenue / SalesManager.PRICE_PER_COPY)
 	btn.tooltip_text = "%s (%d г.)\n%s · %s\nРейтинг: %d/100\nПродано ≈%s · доход $ %s" % [
 		rg.title, year, genre_name, console_name, rg.rating,
 		_group_thousands(copies), _group_thousands(int(rg.revenue)),
@@ -3928,6 +3930,8 @@ func _rebuild_team_panel() -> void:
 		row.flat = true
 		row.focus_mode = Control.FOCUS_NONE
 		row.custom_minimum_size = Vector2(0, 40)
+		# P10-B2: помечаем row через meta для incremental updates по emp_id.
+		row.set_meta("emp_id", emp.id)
 		row.pressed.connect(_on_studio_employee_clicked.bind(emp.id))
 		var hb := HBoxContainer.new()
 		hb.add_theme_constant_override("separation", Spacing.SPACE_2)
@@ -3947,10 +3951,37 @@ func _rebuild_team_panel() -> void:
 		morale_lbl.theme_type_variation = "small"
 		morale_lbl.add_theme_color_override("font_color", _morale_color(emp.morale))
 		morale_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		# P10-B2: метим chip → можем найти morale_lbl без полного teardown.
 		var morale_chip: PanelContainer = _make_chip(morale_lbl)
+		morale_chip.set_meta("morale_lbl", morale_lbl)
 		_team_morale_chips[emp.id] = morale_chip
 		hb.add_child(morale_chip)
 		_team_list.add_child(row)
+
+
+# P10-B2: incremental update строки сотрудника по emp_id вместо полного rebuild.
+# Раньше _on_morale_changed → _rebuild_team_panel пересоздавал ВСЕ row'ы
+# (queue_free + recreate) на каждое изменение морали (2-5 раз/неделя).
+# Теперь обновляем только morale_lbl.text + цвет конкретного сотрудника.
+# Если row отсутствует (например emp ещё не был в panel) — fallback на _rebuild_team_panel.
+func _update_team_panel_morale(emp_id: String) -> void:
+	if _team_list == null:
+		_rebuild_team_panel()
+		return
+	var emp: Employee = GameState.find_employee(emp_id)
+	if emp == null:
+		_rebuild_team_panel()
+		return
+	var chip: PanelContainer = _team_morale_chips.get(emp_id)
+	if chip == null or not is_instance_valid(chip):
+		_rebuild_team_panel()
+		return
+	var morale_lbl: Label = chip.get_meta("morale_lbl") if chip.has_meta("morale_lbl") else null
+	if morale_lbl == null or not is_instance_valid(morale_lbl):
+		_rebuild_team_panel()
+		return
+	morale_lbl.text = "♥ %d" % int(emp.morale)
+	morale_lbl.add_theme_color_override("font_color", _morale_color(emp.morale))
 
 
 # Цвет морали по значению (0..100): красно-зелёная шкала через семантические тинты.
@@ -5195,7 +5226,7 @@ func _refresh_money_chip_state() -> void:
 func _refresh_budget_panel() -> void:
 	if _budget_panel == null or _budget_payroll_label == null:
 		return
-	_budget_dirty = false
+	# P10-C4: _budget_dirty флаг удалён — debounce даёт timer.
 	var payroll: float = TeamManager.weekly_payroll(GameState.team)
 	_budget_payroll_label.text = "$ %s/нед" % _format_money(payroll)
 	_budget_cash_label.text = "$ %s" % _format_money(GameState.money)
@@ -5279,7 +5310,7 @@ func _format_revenue_range(rev: Dictionary) -> String:
 
 # P4: помечаем budget dirty, чтобы пересчёт пошёл через debounce.
 func _mark_budget_dirty() -> void:
-	_budget_dirty = true
+	# P10-C4: debounce через timer достаточен, флаг _budget_dirty был мёртвый.
 	if _budget_refresh_timer != null:
 		_budget_refresh_timer.stop()
 		_budget_refresh_timer.start()
@@ -5335,7 +5366,9 @@ func _show_layoff_picker(event_id: int) -> void:
 		row.add_child(name_lbl)
 		var btn := Button.new()
 		btn.text = "Уволить"
-		btn.disabled = GameState.team.size() <= 1
+		# P10-E2: <= 2 (не <= 1) — нельзя оставить себя с 1 челом, иначе пустая
+		# команда на 4 стадии = катастрофа без game over.
+		btn.disabled = GameState.team.size() <= 2
 		var emp_id: String = emp.id
 		btn.pressed.connect(func():
 			# Применяем layoff и закрываем sub-modal + основное событие.

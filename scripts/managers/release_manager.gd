@@ -45,6 +45,14 @@ static func release(project: Project) -> ReleasedGame:
 		revenue,
 		week,
 	)
+	# P10-E1: единый источник истины для «проданных копий». Формула совпадает с
+	# той, что показывает release_modal на экране ПРОДАНО (audience * rating_factor * hype_mult).
+	# Tooltip миниатюры и release modal теперь читают одно и то же число.
+	var sales_dict: Dictionary = SalesManager.breakdown(project, rating)
+	var audience: float = float(sales_dict.get("audience", 0.0))
+	var rating_factor: float = float(sales_dict.get("rating_factor", 0.0))
+	var hype_mult: float = float(sales_dict.get("hype_mult", 1.0))
+	released.sales_units = max(0, int(roundf(audience * rating_factor * hype_mult)))
 	GameState.record_release(released)
 	GameState.add_money(revenue)
 	# Привязываем релиз к франшизе (рубеж 4): новый IP → создаём, сиквел → добавляем.

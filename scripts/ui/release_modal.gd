@@ -420,15 +420,21 @@ func _build_sales(rg: ReleasedGame, project: Project) -> void:
 	header.text = "ПРОДАНО"
 	header.theme_type_variation = "caps"
 	_content.add_child(header)
-	# Считаем «копии» как audience × rating_factor (более «настоящий» подсчёт).
-	var sales_dict: Dictionary = SalesManager.breakdown(project, rg.rating)
-	var audience: float = float(sales_dict.get("audience", 0.0))
-	var rating_factor: float = float(sales_dict.get("rating_factor", 0.0))
-	var hype_mult: float = float(sales_dict.get("hype_mult", 1.0))
-	var units_raw: float = audience * rating_factor * hype_mult
-	_final_sales_units = int(roundf(units_raw))
-	if _final_sales_units < 0:
-		_final_sales_units = 0
+	# P10-E1: единый источник истины — rg.sales_units (выставлен в ReleaseManager
+	# по той же формуле audience * rating_factor * hype_mult). Tooltip миниатюры
+	# и release modal читают одно и то же число. Fallback на старую формулу если
+	# sales_units не выставлен (legacy save).
+	if rg.sales_units > 0:
+		_final_sales_units = rg.sales_units
+	else:
+		var sales_dict: Dictionary = SalesManager.breakdown(project, rg.rating)
+		var audience: float = float(sales_dict.get("audience", 0.0))
+		var rating_factor: float = float(sales_dict.get("rating_factor", 0.0))
+		var hype_mult: float = float(sales_dict.get("hype_mult", 1.0))
+		var units_raw: float = audience * rating_factor * hype_mult
+		_final_sales_units = int(roundf(units_raw))
+		if _final_sales_units < 0:
+			_final_sales_units = 0
 	_final_revenue = int(roundf(rg.revenue))
 	# Label копий.
 	_sales_units_label = Label.new()

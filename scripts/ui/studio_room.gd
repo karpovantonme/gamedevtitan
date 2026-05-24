@@ -88,6 +88,8 @@ func _ready() -> void:
 	# P3-долг (Редактор P2.2): plaque-layout пересчитывается на resize, не каждый
 	# кадр. _layout_project_poster теперь подписан на resized signal самого StudioRoom.
 	resized.connect(_layout_project_poster)
+	# P10-B1: relayout аватаров/маркеров/бэйджей на resized (раньше каждый кадр в _process).
+	resized.connect(_relayout_seats)
 	_rng.seed = 0xD0117EAA
 	# P3-ревью Редактора (P1.1 z-order): сначала рисуемые слои фона (furniture
 	# overlay + project poster), затем аватары поверх них. Артдир заказал
@@ -108,6 +110,9 @@ func _ready() -> void:
 	if GameState.has_active_project():
 		_ensure_project_poster_visible()
 	_ensure_stage_badges()
+	# P10-B1: первичный layout аватаров — после _draw (когда _origin корректен).
+	# Раньше это делалось в _process автоматически каждый кадр, теперь — один раз.
+	call_deferred("_relayout_seats")
 
 
 func _draw() -> void:
@@ -242,7 +247,11 @@ func _avatar_svg_for(employee_id: String) -> String:
 	return PATHS[h % PATHS.size()]
 
 
-func _process(_delta: float) -> void:
+# P10-B1: позиции аватаров/маркеров/бэйджей пересчитываются только при
+# изменении геометрии (resized signal + team_changed + создание новых маркеров).
+# Раньше _process обходил все три словаря каждый кадр (18 итераций × 60fps =
+# 1080 пересчётов/сек впустую). Теперь _relayout_seats дёргается signal-driven.
+func _relayout_seats() -> void:
 	# Сидушки позиционируем после первого draw (когда _origin корректен).
 	# P2: игнорируем аватары, которые в процессе fade-out (увольнение) —
 	# им tween двигает position.y, не перетираем.
@@ -332,6 +341,8 @@ func _on_team_changed() -> void:
 			_create_stage_badge_for(emp.id)
 	_seen_emp_ids = current_ids
 	queue_redraw()
+	# P10-B1: relayout новых аватаров (раньше делалось в _process автоматически).
+	_relayout_seats()
 
 
 # Pop-in нового аватара + lime «+» glyph над головой.
@@ -579,6 +590,9 @@ func _spawn_random_tick() -> void:
 	#  - bug (12%) — если quality.code < 30 на code/art stage; 4% базово.
 	#  - debug (5%) — если bug на code-stage И quality.code > 50.
 	#  - research (8% на старте, 30% на design в первые 2 недели).
+	# P10-D1: шкала quality НЕ 0-1, а ~0-600+ (DevelopmentSim QUALITY_PER_SKILL=9.0).
+	# Раньше threshold 0.4/0.7 → bug-tick никогда не срабатывал в late-game (quality
+	# уходит за единицы уже на 2-ю неделю). Возвращаем к спеке: 30/50.
 	var weeks_in_dev: int = project.weeks_in_dev(TimeManager.current_week)
 	var quality_code: float = float(project.quality.get("code", 0.0))
 	var tick_type: String = stage
@@ -594,11 +608,11 @@ func _spawn_random_tick() -> void:
 	else:
 		# Bug / debug проверки.
 		var bug_chance: float = 0.04
-		if (stage == "code" or stage == "art") and quality_code < 0.4:
+		if (stage == "code" or stage == "art") and quality_code < 30.0:
 			bug_chance = 0.12
 		if _rng.randf() < bug_chance:
 			# Debug если на code-stage и quality > 50.
-			if stage == "code" and quality_code > 0.7:
+			if stage == "code" and quality_code > 50.0:
 				tick_type = "debug"
 			else:
 				tick_type = "bug"
@@ -626,7 +640,12 @@ func _spawn_tick(employee_id: String, tick_type: String, multiplier: int) -> voi
 	rise.tween_property(tick, "position:y", tick.position.y - WORK_TICK_RISE, WORK_TICK_LIFETIME)
 	var fade := create_tween().set_trans(Tween.TRANS_LINEAR)
 	fade.tween_property(tick, "modulate:a", 0.0, WORK_TICK_LIFETIME * 0.7).set_delay(WORK_TICK_LIFETIME * 0.3)
-	fade.tween_callback(tick.queue_free)
+	# P10-A1: убираем ссылку из _ticks ДО queue_free, иначе массив копит мёртвые
+	# ссылки (250+ за 4-часовую партию).
+	fade.tween_callback(func():
+		_ticks.erase(tick)
+		if is_instance_valid(tick):
+			tick.queue_free())
 	_ticks.append(tick)
 
 

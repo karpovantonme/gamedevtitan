@@ -24,6 +24,9 @@ func play(era_id: String) -> void:
 	tw.tween_callback(_emit_midpoint)
 	tw.tween_property(wash, "position:x", vs.x, Spacing.MOTION_ERA * 0.5)
 	tw.tween_callback(wash.queue_free)
+	# P10-A2: сам EraWash (CanvasLayer) тоже free'ится — иначе за партию
+	# накапливаются пустые висячие слои (~14 смен эпох).
+	tw.tween_callback(queue_free)
 
 
 func _emit_midpoint() -> void:

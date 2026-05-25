@@ -12,6 +12,10 @@ extends Control
 #   - журнал с breakdown'ами рейтинга и продаж, и историей релизов.
 
 const STAGES: Array[String] = ["design", "code", "art", "sound"]
+# Проход 4 / Этап 2: максимальная длина названия игры (символов).
+# 32 хватает для большинства реальных игровых названий и не рвёт kicker-strip
+# в release_modal (720px при h1 + «РЕЛИЗ: «» 8 символов = 24 символа контента).
+const MAX_TITLE_LENGTH: int = 32
 const STAGE_LABEL: Dictionary = {
 	"design": "Дизайн",
 	"code": "Код",
@@ -112,6 +116,8 @@ var _focus_custom_wrap: VBoxContainer    # обёртка-vbox со слайде
 var _focus_custom_toggle_btn: Button     # «⌃ свой выбор ▾» / «▴ скрыть»
 var _focus_custom_visible: bool = false
 var _focus_preset_internal_change: bool = false  # guard от deselect при programmatic-изменении слайдеров
+# Проход 4 / Этап 2: LineEdit для названия игры. Заполнен автогеном как placeholder.
+var _title_input: LineEdit
 var _start_button: Button
 # Проход 2 / Этап 5 (Артдир): обёртка hire-section (title + scroll) — для
 # visibility-toggle через tutorial_hiring_open. Скрывается в Tier 0.
@@ -2646,6 +2652,24 @@ func _build_setup_panel(panel: VBoxContainer) -> void:
 	# Стартовая подсветка пресета «balanced» — он по умолчанию активный.
 	_refresh_focus_preset_styles()
 
+	# Проход 4 / Этап 2: поле названия игры. Дефолт — автоген «Проект #N» как
+	# placeholder_text. Если игрок не вводил ничего — text == "" → берём автоген.
+	# max_length = MAX_TITLE_LENGTH (32) чтобы не рвало kicker-strip.
+	var title_row := HBoxContainer.new()
+	title_row.add_theme_constant_override("separation", Spacing.SPACE_2)
+	var title_lbl := Label.new()
+	title_lbl.text = "Название:"
+	title_lbl.theme_type_variation = "body"
+	title_lbl.custom_minimum_size = Vector2(80, 0)
+	title_row.add_child(title_lbl)
+	_title_input = LineEdit.new()
+	_title_input.max_length = MAX_TITLE_LENGTH
+	_title_input.placeholder_text = "Проект #%d" % (GameState.released_games.size() + 1)
+	_title_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_title_input.tooltip_text = "Название вашей игры. Оставьте пустым — подставится автоматически."
+	title_row.add_child(_title_input)
+	panel.add_child(title_row)
+
 	_start_button = Button.new()
 	_start_button.text = "Начать проект ($ %d)" % int(ProjectManager.PROJECT_START_COST)
 	# P4: tooltip объясняет что это за деньги.
@@ -3423,7 +3447,15 @@ func _on_start_pressed() -> void:
 		_log("Выбор не полный")
 		return
 	var focus: Dictionary = _collect_focus_weights()
-	var title: String = "Проект #%d" % (GameState.released_games.size() + 1)
+	# Проход 4 / Этап 2: читаем название из поля ввода; fallback на автоген если пусто.
+	# Сиквелы именуются через FranchiseManager.next_sequel_title — title здесь
+	# передаётся как «base», но start_project его заменяет через effective_title.
+	var autogen_title: String = "Проект #%d" % (GameState.released_games.size() + 1)
+	var title: String = autogen_title
+	if _title_input != null:
+		var typed: String = _title_input.text.strip_edges()
+		if typed.length() > 0:
+			title = typed
 	var project: Project = ProjectManager.start_project(title, genre_id, theme_id, console_id, focus, parent_franchise_id)
 	if project == null:
 		_log("Не удалось начать проект (%s/%s/%s)" % [genre_id, theme_id, console_id])
@@ -3747,6 +3779,12 @@ func _on_project_started(project: Project) -> void:
 	_last_hype_risk = ""
 	# Проход 4 / Этап 1: сброс single-shot флага auto-pop project_modal на новый проект.
 	_project_finished_modal_shown = false
+	# Проход 4 / Этап 2: сбрасываем поле названия и обновляем placeholder под
+	# следующий номер проекта (GameState.released_games ещё не обновлён на этот,
+	# но released_games.size() + 1 уже = номер следующего).
+	if _title_input != null:
+		_title_input.text = ""
+		_title_input.placeholder_text = "Проект #%d" % (GameState.released_games.size() + 1)
 	_update_studio_caption()
 	# P4 Задача 4: явный toast про стартовый взнос — «прозрачная связь $1000 → $30k».
 	var forecast: Dictionary = EconomyForecast.predict_remaining(project, GameState.team)
@@ -4295,6 +4333,9 @@ func _on_release_modal_dismissed(rg: ReleasedGame) -> void:
 	# читается отдельно. Старый «БЮДЖЕТ слева» убран как неактуальный (БЮДЖЕТ
 	# теперь chip $ в HUD, не панель в левой колонке).
 	var releases: int = GameState.released_games.size()
+	# Проход 4 / Этап 2: обновляем placeholder под следующий проект (#N+1).
+	if _title_input != null and _title_input.text.strip_edges() == "":
+		_title_input.placeholder_text = "Проект #%d" % (releases + 1)
 	if not _onboarding_tier1_unlocks_shown and releases == 1 and not GameState.tutorial_genres_open:
 		_onboarding_tier1_unlocks_shown = true
 		GameState.tutorial_genres_open = true

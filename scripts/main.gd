@@ -75,6 +75,11 @@ func _ready() -> void:
 		_start_ui()
 		_run_node("res://tests/test_p4s3_factors.gd")
 		return
+	if "--p6s3a-click-test" in user_args:
+		# Проход 6 / Этап 3a — click chain test: employee + poster (см. tests/test_p6s3a_click_test.gd).
+		_start_ui()
+		_run_node("res://tests/test_p6s3a_click_test.gd")
+		return
 	_start_ui()
 	# Проход 2 / Этап 1 — dev flag для быстрых итераций по снимкам
 	# основного UI (см. scripts/core/snapshot.gd + бриф P2).

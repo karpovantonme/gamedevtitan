@@ -31,16 +31,20 @@ func _run() -> void:
 	for seed_value in SEEDS:
 		var summary: Dictionary = _run_one(seed_value)
 		_results.append(summary)
-		print("seed=0x%X | money=%d | releases=%d | team=%d | avg=%.1f | reach_endgame=%s | press=%d | prestige=%d | goals=%d" % [
+		print("seed=0x%X | money=%d | rel=%d | team=%d | avg=%.1f | endg=%s | rel_before_collapse=%d | min_money=%d" % [
 			seed_value, summary.money, summary.releases, summary.team, summary.avg_rating,
 			"yes" if summary.endgame else "no",
-			summary.pressure, summary.prestige, summary.goals,
+			summary.releases_before_collapse, summary.min_money,
 		])
 	_print_aggregate()
 	get_tree().quit(0)
 
 
 # Одна партия: сброс state + полный run + сбор метрик.
+# Проход 6 / Этап 1 — расширенные метрики раннего банкротства.
+# В каждом тике трекаем: минимум money за всю партию, дошёл ли player до 3 / 4
+# релизов без потери всей команды и без ухода в -50k. Sweep avg «улетает в
+# небеса» из-за endgame'а; короткие метрики раскрывают, проходима ли *петля*.
 func _run_one(seed_value: int) -> Dictionary:
 	GameState.reset()
 	TimeManager.reset()
@@ -51,10 +55,30 @@ func _run_one(seed_value: int) -> Dictionary:
 	for emp in TeamManager.create_starting_team():
 		GameState.add_employee(emp)
 	var ticks: int = 0
+	# Метрики раннего банкротства (P6/Э1).
+	var min_money: float = GameState.money
+	var min_team_size: int = GameState.team.size()
+	var releases_at_min_team: int = 0          # сколько релизов было когда команда упала до 0
+	var releases_before_first_red: int = -1    # сколько релизов было перед первым money < -10k
+	var bankrupt_event_week: int = -1          # неделя первого money < -10k
+	var released_seen: int = 0
 	while TimeManager.get_year() <= END_YEAR and ticks < TICK_CAP and GameState.finale_state != "completed":
 		_player_turn()
 		TimeManager.advance(1)
 		ticks += 1
+		# Трекинг состояния партии.
+		if GameState.money < min_money:
+			min_money = GameState.money
+		if GameState.team.size() < min_team_size:
+			min_team_size = GameState.team.size()
+			if min_team_size == 0:
+				releases_at_min_team = GameState.released_games.size()
+		# Первый момент когда касса серьёзно (-10k) — фиксируем сколько релизов
+		# успел сделать. Это «как далеко довела игра до первой катастрофы».
+		if bankrupt_event_week < 0 and GameState.money < -10000.0:
+			bankrupt_event_week = TimeManager.current_week
+			releases_before_first_red = GameState.released_games.size()
+		released_seen = GameState.released_games.size()
 	while GameState.finale_state == "in_progress":
 		var lvl: Dictionary = FinaleManager.current_level()
 		if lvl.is_empty():
@@ -74,6 +98,8 @@ func _run_one(seed_value: int) -> Dictionary:
 	for id in EndgameManager.GOAL_IDS:
 		if bool(GameState.endgame_goals.get(id, false)):
 			goals_done += 1
+	# Релизов «до первой катастрофы» — если она не случилась, это полные релизы.
+	var releases_before_collapse: int = releases_before_first_red if releases_before_first_red >= 0 else released_seen
 	return {
 		"seed": seed_value,
 		"money": int(GameState.money),
@@ -87,6 +113,11 @@ func _run_one(seed_value: int) -> Dictionary:
 		"pressure": GameState.endgame_pressure,
 		"prestige": GameState.prestige_points,
 		"goals": goals_done,
+		"min_money": int(min_money),
+		"min_team_size": min_team_size,
+		"releases_at_min_team": releases_at_min_team,
+		"releases_before_collapse": releases_before_collapse,
+		"bankrupt_event_week": bankrupt_event_week,
 	}
 
 
@@ -283,6 +314,12 @@ func _print_aggregate() -> void:
 	var rating_sum: float = 0.0
 	var releases_sum: int = 0
 	var positive: int = 0
+	var releases_list: Array[int] = []
+	var collapse_list: Array[int] = []
+	var ge3_collapse: int = 0
+	var ge4_collapse: int = 0
+	var no_collapse_at_all: int = 0
+	var min_money_sum: float = 0.0
 	for r in _results:
 		money_sum += float(r.money)
 		if float(r.money) < money_min: money_min = float(r.money)
@@ -290,9 +327,35 @@ func _print_aggregate() -> void:
 		rating_sum += float(r.avg_rating)
 		releases_sum += int(r.releases)
 		if int(r.money) > 0: positive += 1
+		releases_list.append(int(r.releases))
+		var rbc: int = int(r.get("releases_before_collapse", 0))
+		collapse_list.append(rbc)
+		if rbc >= 3: ge3_collapse += 1
+		if rbc >= 4: ge4_collapse += 1
+		if int(r.get("bankrupt_event_week", -1)) < 0: no_collapse_at_all += 1
+		min_money_sum += float(r.get("min_money", 0))
 	var n: int = _results.size()
+	releases_list.sort()
+	collapse_list.sort()
+	var median_releases: int = releases_list[n / 2]
+	var median_collapse: int = collapse_list[n / 2]
 	print("\n=== Сводка ===")
 	print("Финал деньги:  avg=%.0f  min=%.0f  max=%.0f" % [money_sum / n, money_min, money_max])
 	print("Рейтинг avg:   %.1f" % (rating_sum / n))
-	print("Релизов/прогон: avg=%.1f" % (float(releases_sum) / n))
+	print("Релизов/прогон: avg=%.1f  median=%d" % [float(releases_sum) / n, median_releases])
 	print("Прогонов в плюс: %d / %d" % [positive, n])
+	# P6/Э1: что хочет видеть Антон — «дожить до 3-4 релизов» — это про петлю,
+	# не про эндгейм. Считаем по «до первой катастрофы» (money < -10k).
+	print("Релизов до первой катастрофы: avg=%.1f median=%d" % [_avg(collapse_list), median_collapse])
+	print("Дожили до ≥3 релизов без катастрофы: %d / %d  (%.0f%%)" % [ge3_collapse, n, 100.0 * ge3_collapse / n])
+	print("Дожили до ≥4 релизов без катастрофы: %d / %d  (%.0f%%)" % [ge4_collapse, n, 100.0 * ge4_collapse / n])
+	print("Без катастрофы вообще: %d / %d" % [no_collapse_at_all, n])
+	print("Минимум кассы за партию: avg=%.0f" % (min_money_sum / n))
+
+
+static func _avg(arr: Array[int]) -> float:
+	if arr.is_empty():
+		return 0.0
+	var s: float = 0.0
+	for v in arr: s += float(v)
+	return s / float(arr.size())

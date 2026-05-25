@@ -439,43 +439,71 @@ func _draw_wall_whiteboard(anchor: Vector2, w: float, h: float) -> void:
 	draw_rect(Rect2(sticker_pos, Vector2(sticker_size, sticker_size)), Colors.MUSTARD_2, false, max(0.8, w * 0.014))
 
 
+# Проход 6 / Этап 4: helper — iso-aligned parallelogram для объектов на стенах.
+# Возвращает 4 точки [tl, tr, br, bl] параллелограмма, вписанного в плоскость стены.
+# anchor — левый-центральный край окна в screen-space.
+# w, h — ширина и высота в screen pixels.
+# wall_slope_y — насколько правый край ниже левого на единицу ширины.
+#   Правая стена: TILE_D / TILE_W (≈0.5 при BASE_TILE_D=40, BASE_TILE_W=80).
+#   Левая стена: -TILE_D / TILE_W (правый край ВЫШЕ — стена идёт влево-вниз).
+func _iso_aligned_rect(anchor: Vector2, w: float, h: float, wall_slope_y: float) -> PackedVector2Array:
+	var slope: float = w * wall_slope_y
+	var tl: Vector2 = anchor + Vector2(0.0, -h * 0.5)
+	var tr: Vector2 = anchor + Vector2(w,   -h * 0.5 + slope)
+	var br: Vector2 = anchor + Vector2(w,    h * 0.5 + slope)
+	var bl: Vector2 = anchor + Vector2(0.0,  h * 0.5)
+	return PackedVector2Array([tl, tr, br, bl])
+
+
 # Окно с видом: голубой фон + переплёт + силуэт дерева/неба.
 # Проход 3 / Этап 2: рамка/переплёт/солнце — доли от w/h.
+# Проход 6 / Этап 4: форма окна — параллелограмм по iso-плоскости правой стены,
+# а не axis-aligned Rect. Anchor — левый-центральный край (сдвинут относительно
+# прежнего «центра» на -w*0.5 — без изменения позиции в сцене).
 func _draw_wall_window(anchor: Vector2, w: float, h: float) -> void:
-	var rect := Rect2(anchor.x - w * 0.5, anchor.y - h * 0.5, w, h)
-	# Рама.
+	# Slope: правая стена идёт в направлении iso(1,0) = (TILE_W/2, TILE_D/2).
+	# На единицу горизонтального пиксела — сдвиг вниз TILE_D/TILE_W.
+	var slope_y: float = TILE_D / TILE_W
+	# anchor передаётся как «центр», сдвигаем на левый край для _iso_aligned_rect.
+	var left_anchor: Vector2 = anchor + Vector2(-w * 0.5, 0.0)
+	var pts: PackedVector2Array = _iso_aligned_rect(left_anchor, w, h, slope_y)
+	# pts = [tl, tr, br, bl]
+	var tl: Vector2 = pts[0]
+	var tr: Vector2 = pts[1]
+	var br: Vector2 = pts[2]
+	var bl: Vector2 = pts[3]
+	# Рама — параллелограмм с отступом fr_pad.
 	var fr_pad: float = max(3.0, w * 0.045)
-	var frame := Rect2(rect.position - Vector2(fr_pad, fr_pad), rect.size + Vector2(fr_pad * 2, fr_pad * 2))
-	draw_rect(frame, Colors.INK_SOFT, true)
+	var frame_pts: PackedVector2Array = _iso_aligned_rect(
+		left_anchor + Vector2(-fr_pad, 0.0), w + fr_pad * 2.0, h + fr_pad * 2.0, slope_y)
+	draw_colored_polygon(frame_pts, Colors.INK_SOFT)
 	# Небо (внутри окна).
-	draw_rect(rect, Colors.BLUE_TINT, true)
-	# Дальние «холмы»/силуэт — простая горизонтальная полоса.
+	draw_colored_polygon(pts, Colors.BLUE_TINT)
+	# Дальние «холмы» — силуэт вдоль нижней части параллелограмма.
 	var hill_pts := PackedVector2Array([
-		Vector2(rect.position.x, rect.position.y + h * 0.65),
-		Vector2(rect.position.x + w * 0.3, rect.position.y + h * 0.55),
-		Vector2(rect.position.x + w * 0.55, rect.position.y + h * 0.62),
-		Vector2(rect.position.x + w * 0.8, rect.position.y + h * 0.50),
-		Vector2(rect.end.x, rect.position.y + h * 0.58),
-		Vector2(rect.end.x, rect.end.y),
-		Vector2(rect.position.x, rect.end.y),
+		tl.lerp(bl, 0.65),
+		tl.lerp(tr, 0.30).lerp(bl.lerp(br, 0.30), 0.55),
+		tl.lerp(tr, 0.55).lerp(bl.lerp(br, 0.55), 0.62),
+		tl.lerp(tr, 0.80).lerp(bl.lerp(br, 0.80), 0.50),
+		tr.lerp(br, 0.58),
+		br,
+		bl,
 	])
 	draw_colored_polygon(hill_pts, Colors.BLUE_2.lerp(Colors.INK, 0.3))
-	# Солнце.
-	draw_circle(rect.position + Vector2(w * 0.78, h * 0.30), max(5.0, min(w, h) * 0.08), Colors.MUSTARD)
-	# Переплёт — крест (vertical + horizontal).
+	# Солнце — верхняя правая зона окна.
+	var sun_center: Vector2 = tl.lerp(tr, 0.78).lerp(bl.lerp(br, 0.78), 0.30)
+	draw_circle(sun_center, max(5.0, min(w, h) * 0.08), Colors.MUSTARD)
+	# Переплёт — крест (vertical + horizontal) в iso-пространстве.
 	var mull_w: float = max(2.5, w * 0.04)
-	draw_line(
-		Vector2(rect.position.x + w * 0.5, rect.position.y),
-		Vector2(rect.position.x + w * 0.5, rect.end.y),
-		Colors.INK_SOFT, mull_w
-	)
-	draw_line(
-		Vector2(rect.position.x, rect.position.y + h * 0.5),
-		Vector2(rect.end.x, rect.position.y + h * 0.5),
-		Colors.INK_SOFT, mull_w
-	)
+	var mid_left: Vector2 = tl.lerp(bl, 0.5)
+	var mid_right: Vector2 = tr.lerp(br, 0.5)
+	var mid_top: Vector2 = tl.lerp(tr, 0.5)
+	var mid_bot: Vector2 = bl.lerp(br, 0.5)
+	draw_line(mid_top, mid_bot, Colors.INK_SOFT, mull_w)
+	draw_line(mid_left, mid_right, Colors.INK_SOFT, mull_w)
 	# Внешняя обводка.
-	draw_rect(rect, Colors.INK, false, max(1.5, w * 0.025))
+	draw_colored_polygon(pts, Color(Colors.INK.r, Colors.INK.g, Colors.INK.b, 0.0))
+	draw_polyline(PackedVector2Array([tl, tr, br, bl, tl]), Colors.INK, max(1.5, w * 0.025))
 
 
 # Полка с книгами: горизонтальный INK_SOFT-«брус» + 5 разноцветных корешков.
@@ -1417,6 +1445,10 @@ func _make_tick(tick_type: String, multiplier: int) -> Control:
 	var diameter: int = 28
 	wrap.custom_minimum_size = Vector2(diameter * 2, diameter)
 	wrap.size = Vector2(diameter * 2, diameter)
+	# P6 Этап 3a (фикс клика): work-tick декоративный, не должен блокировать клики
+	# по аватарам под ним. Default Control.mouse_filter=STOP — это было root-cause
+	# «никуда нажать нельзя» во время активного проекта.
+	wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	# Цвет круга по типу (HANDOFF §9.3).
 	var tick_color: Color = _tick_color(tick_type)
 	# Тень + круг + глиф.
@@ -1713,7 +1745,9 @@ func _ensure_project_poster() -> void:
 	_project_poster.custom_minimum_size = Vector2(POSTER_W, POSTER_H)
 	# Проход 2 / Этап 2 (Артдир правило 8): плакат кликабелен. STOP — съедает
 	# клик, не пропуская дальше. gui_input — детект клика → emit signal.
-	_project_poster.mouse_filter = Control.MOUSE_FILTER_STOP
+	# P6 Этап 3a: стартует с IGNORE (невидим, modulate.a=0) — не блокирует клики
+	# когда скрыт. Переключается в STOP при fade-in (_ensure_project_poster_visible).
+	_project_poster.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_project_poster.gui_input.connect(_on_poster_gui_input)
 	_project_poster.tooltip_text = "Подробности проекта (клик)"
 	_project_poster.modulate.a = 0.0
@@ -1748,6 +1782,8 @@ func _ensure_project_poster_visible() -> void:
 	_ensure_project_poster()
 	# Обновляем содержимое (название/жанр/платформа/stage-strip).
 	(_project_poster as _ProjectPoster).refresh_from_state()
+	# P6 Этап 3a: восстанавливаем STOP чтобы плакат снова ловил клики когда видим.
+	_project_poster.mouse_filter = Control.MOUSE_FILTER_STOP
 	# Fade-in 0.4с.
 	if _project_poster.has_meta("hide_timer"):
 		var t: Variant = _project_poster.get_meta("hide_timer")
@@ -1807,6 +1843,10 @@ func _do_hide_project_poster() -> void:
 		return
 	var tw: Tween = create_tween()
 	tw.tween_property(_project_poster, "modulate:a", 0.0, 0.6)
+	# P6 Этап 3a: скрытый плакат не должен блокировать клики по другим объектам.
+	tw.tween_callback(func():
+		if _project_poster != null and is_instance_valid(_project_poster):
+			_project_poster.mouse_filter = Control.MOUSE_FILTER_IGNORE)
 
 
 # =============================================================================
@@ -3823,6 +3863,10 @@ class _ProjectPoster extends Control:
 class _CircleDraw extends Control:
 	var diameter: int = 28
 	var color: Color = Colors.MUSTARD
+
+	func _ready() -> void:
+		# P6 Этап 3a: декоративный компонент — не блокирует клики.
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 	func _draw() -> void:
 		var r: float = float(diameter) / 2.0

@@ -106,6 +106,9 @@ var _picker_anchor: String = ""
 var _picker_hint_label: Label  # словесная строка под picker'ами
 var _ip_choice_button: OptionButton
 var _ip_status_label: Label
+# Проход 6 / Этап 3c: объяснение «почему жанр залочен» под picker'ом жанра.
+# Виден только при выборе «Сиквел», скрыт при «Новый IP».
+var _genre_lock_label: Label
 var _focus_sliders: Dictionary = {}      # stage -> HSlider
 var _focus_value_labels: Dictionary = {} # stage -> Label
 # P9 Задача 2: preset-кнопки фокуса (3 пресета) + collapsible «свой выбор».
@@ -2732,6 +2735,15 @@ func _build_setup_panel(panel: VBoxContainer) -> void:
 	_picker_hint_label.text = ""
 	_picker_hint_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	panel.add_child(_picker_hint_label)
+	# Проход 6 / Этап 3c: label-объяснение «почему жанр залочен» под picker-блоком.
+	# При «Новый IP» — скрыт. При «Сиквел» — показывает имя франшизы и жанр.
+	# Даёт ответ на «почему я не могу поменять жанр».
+	_genre_lock_label = Label.new()
+	_genre_lock_label.theme_type_variation = "small"
+	_genre_lock_label.add_theme_color_override("font_color", Colors.INK_SOFT)
+	_genre_lock_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_genre_lock_label.visible = false
+	panel.add_child(_genre_lock_label)
 
 	# P9 Задача 2: focus → 3 preset-карточки + collapsible «свой выбор».
 	# Замена 4 одинаковых слайдеров на язык игрока:
@@ -2833,7 +2845,12 @@ func _build_setup_panel(panel: VBoxContainer) -> void:
 	le_focus.content_margin_top = 4.0
 	le_focus.content_margin_bottom = 4.0
 	_title_input.add_theme_stylebox_override("focus", le_focus)
-	_title_input.add_theme_color_override("font_placeholder_color", Colors.INK_FAINT)
+	_title_input.add_theme_color_override("font_placeholder_color", Colors.INK_SOFT)
+	# Проход 6 / Этап 3b: введённый текст — полный INK (было INK_FAINT/default — не читалось).
+	# Плейтест Антона: «шрифт не видно нифига». Размер 18px (FS_H3) — ввод должен
+	# читаться крупнее hint-текстов.
+	_title_input.add_theme_color_override("font_color", Colors.INK)
+	_title_input.add_theme_font_size_override("font_size", Spacing.FS_H3)
 	title_row.add_child(_title_input)
 	panel.add_child(title_row)
 
@@ -3330,22 +3347,36 @@ func _on_ip_choice_changed(_id: int) -> void:
 	if idx < 0:
 		_genre_pick.disabled = false
 		_ip_status_label.text = "Новый IP — жанр на выбор."
+		# Проход 6 / Этап 3c: скрыть объяснение блокировки при «Новый IP».
+		if _genre_lock_label != null:
+			_genre_lock_label.visible = false
 		return
 	if idx >= summaries.size():
 		_genre_pick.disabled = false
 		_ip_status_label.text = "—"
+		if _genre_lock_label != null:
+			_genre_lock_label.visible = false
 		return
 	var s: Dictionary = summaries[idx]
 	_genre_pick.disabled = true
 	# Подсветим жанр серии в picker'е, чтобы было видно.
 	var ids: Array = ContentLoader.genre_ids()
+	var genre_name: String = ""
 	for i in ids.size():
 		if String(ids[i]) == String(s.get("genre_id", "")):
 			_genre_pick.select(i)
+			genre_name = ContentLoader.get_genre(ids[i]).get("name", String(ids[i]))
 			break
 	var weight: float = float(s.get("weight", 0.0))
 	var bonus: float = clampf((weight - 50.0) * 0.5, 0.0, 100.0)
 	_ip_status_label.text = "Сиквел: %s. Жанр зафиксирован. Бонус хайпа: +%.0f" % [s.get("name", "?"), bonus]
+	# Проход 6 / Этап 3c: показать объяснение блокировки под picker'ом жанра.
+	# Игрок должен понять: (а) жанр залочен, (б) почему, (в) как разлочить.
+	if _genre_lock_label != null:
+		var franchise_name: String = s.get("name", "?")
+		var display_genre: String = genre_name if genre_name != "" else String(s.get("genre_id", "?"))
+		_genre_lock_label.text = "Жанр унаследован от франшизы «%s» (%s). Выберите «Новый IP» чтобы сменить жанр." % [franchise_name, display_genre]
+		_genre_lock_label.visible = true
 
 
 func _roman_numeral(n: int) -> String:

@@ -2053,7 +2053,7 @@ func _build_hud_bar() -> void:
 	_log_button_wrap.add_theme_constant_override("separation", Spacing.SPACE_1)
 	hud_inner.add_child(_log_button_wrap)
 	_log_button = Button.new()
-	_log_button.text = "📜"
+	_log_button.text = "📜 Журнал"
 	_log_button.tooltip_text = "Журнал событий — что происходит в студии."
 	_log_button.focus_mode = Control.FOCUS_NONE
 	_log_button.pressed.connect(_on_log_drawer_toggle)
@@ -3082,23 +3082,9 @@ func _build_upgrades_panel(panel: VBoxContainer) -> void:
 	unlocks_notice.name = "Tier0Notice"
 	_studio_unlocks_wrap.add_child(unlocks_notice)
 
-	# Тренировки и мораль — внутренний скролл.
-	var training_title := Label.new()
-	# Проход 3 / Этап 1: вместо «+0.05 к скиллу» — словесная подача стоимости
-	# одного шага развития навыка (число эффекта 0.05 — сырая математика).
-	training_title.text = "Сотрудники — мораль, тренировки (%.0f$ за шаг развития навыка):" % [
-		UpgradesManager.TRAIN_COST,
-	]
-	panel.add_child(training_title)
-	var training_scroll := ScrollContainer.new()
-	training_scroll.custom_minimum_size = Vector2(0, 160)
-	training_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	training_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
-	panel.add_child(training_scroll)
-	_training_list = VBoxContainer.new()
-	_training_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_training_list.add_theme_constant_override("separation", Spacing.SPACE_2)
-	training_scroll.add_child(_training_list)
+	# Проход 5 / Этап 3: тренировочная секция убрана — дубль.
+	# Тренировка живёт только в EmployeeModal (клик по человечку в комнате).
+	# _training_list остаётся null; refresh-функции защищены null-guard'ом.
 
 	# Отношения (компактно)
 	_relationships_label = Label.new()
@@ -5590,45 +5576,48 @@ func _rebuild_upgrades() -> void:
 		row.add_child(btn)
 		_unlocks_list.add_child(row)
 
-	for child in _training_list.get_children():
-		child.queue_free()
-	for emp in GameState.team:
-		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", Spacing.SPACE_3)
-		row.custom_minimum_size = Vector2(0, 56)
-		# Аватар (с stage-точкой если есть активный проект).
-		var stage_dot: String = ""
-		if GameState.has_active_project():
-			stage_dot = GameState.current_project.dominant_stage()
-		row.add_child(_make_avatar(emp.id, emp.employee_name, 48, stage_dot))
-		# P9 Задача 1 + 3a: имя + ♥ морали + статус в первой строке, полоски D/К/А/З во второй.
-		var skills: Dictionary = {
-			"design": emp.skill_for("design"),
-			"code":   emp.skill_for("code"),
-			"art":    emp.skill_for("art"),
-			"sound":  emp.skill_for("sound"),
-		}
-		var availability: String = "доступен" if emp.is_available() else "вне работы до недели %d" % emp.unavailable_until_week
-		var info_col := VBoxContainer.new()
-		info_col.add_theme_constant_override("separation", 4)
-		info_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		info_col.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		info_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		var name_lbl := Label.new()
-		name_lbl.text = "%s · ♥ %d · %s" % [emp.employee_name, int(emp.morale), availability]
-		name_lbl.theme_type_variation = "body"
-		name_lbl.add_theme_color_override("font_color", _morale_color(emp.morale))
-		name_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		info_col.add_child(name_lbl)
-		info_col.add_child(_build_employee_skill_strip(skills))
-		row.add_child(info_col)
-		for stage in STAGES:
-			var btn := Button.new()
-			btn.text = "+%s" % STAGE_LABEL.get(stage, stage)
-			btn.disabled = not UpgradesManager.can_train(emp.id, stage)
-			btn.pressed.connect(_on_train_pressed.bind(emp.id, stage))
-			row.add_child(btn)
-		_training_list.add_child(row)
+	# Проход 5 / Этап 3: тренировочный список убран из drawer'а «Студия».
+	# _training_list == null → весь блок пропускается.
+	if _training_list != null:
+		for child in _training_list.get_children():
+			child.queue_free()
+		for emp in GameState.team:
+			var row := HBoxContainer.new()
+			row.add_theme_constant_override("separation", Spacing.SPACE_3)
+			row.custom_minimum_size = Vector2(0, 56)
+			# Аватар (с stage-точкой если есть активный проект).
+			var stage_dot: String = ""
+			if GameState.has_active_project():
+				stage_dot = GameState.current_project.dominant_stage()
+			row.add_child(_make_avatar(emp.id, emp.employee_name, 48, stage_dot))
+			# P9 Задача 1 + 3a: имя + ♥ морали + статус в первой строке, полоски Д/К/А/З во второй.
+			var skills: Dictionary = {
+				"design": emp.skill_for("design"),
+				"code":   emp.skill_for("code"),
+				"art":    emp.skill_for("art"),
+				"sound":  emp.skill_for("sound"),
+			}
+			var availability: String = "доступен" if emp.is_available() else "вне работы до недели %d" % emp.unavailable_until_week
+			var info_col := VBoxContainer.new()
+			info_col.add_theme_constant_override("separation", 4)
+			info_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			info_col.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			info_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			var name_lbl := Label.new()
+			name_lbl.text = "%s · ♥ %d · %s" % [emp.employee_name, int(emp.morale), availability]
+			name_lbl.theme_type_variation = "body"
+			name_lbl.add_theme_color_override("font_color", _morale_color(emp.morale))
+			name_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			info_col.add_child(name_lbl)
+			info_col.add_child(_build_employee_skill_strip(skills))
+			row.add_child(info_col)
+			for stage in STAGES:
+				var btn := Button.new()
+				btn.text = "+%s" % STAGE_LABEL.get(stage, stage)
+				btn.disabled = not UpgradesManager.can_train(emp.id, stage)
+				btn.pressed.connect(_on_train_pressed.bind(emp.id, stage))
+				row.add_child(btn)
+			_training_list.add_child(row)
 	_refresh_relationships_label()
 	# P3-долг: фиксируем data-hash для upgrades.
 	_upgrades_last_data_hash = _compute_upgrades_data_hash()

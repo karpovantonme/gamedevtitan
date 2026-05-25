@@ -32,6 +32,12 @@ func _ready() -> void:
 		_start_ui()
 		_run_node("res://tests/test_p8_ui_smoke.gd")
 		return
+	if "--p2s4-release-modal" in user_args:
+		# Проход 2 / Этап 4 — disposable injector для скриншота release_modal.
+		# Skip prologue → fake project+ReleasedGame → modal.populate → /tmp/p2s4-release-modal.png.
+		_start_ui()
+		_run_node("res://tests/test_p2s4_release_modal.gd")
+		return
 	_start_ui()
 	# Проход 2 / Этап 1 — dev flag для быстрых итераций по снимкам
 	# основного UI (см. scripts/core/snapshot.gd + бриф P2).
@@ -43,6 +49,64 @@ func _ready() -> void:
 			PrologueManager.force_complete()
 			# Минуем recap-сцену и bg-fade — сразу в main UI.
 			GameState.dev_skip_to_main_ui.emit())
+	# Проход 2 / Этап 2 — dev flag «--open-drawer <name>» для скриншотов drawer'ов
+	# открытыми. name: setup | upgrades | budget. После dev_skip_to_main_ui +
+	# через ~1.0с — toggle drawer. Использование:
+	# --skip-prologue --open-drawer setup --snapshot 3 /tmp/X.png --snapshot-quit
+	# --inject-events N — инжектирует N тестовых life-event'ов в ленту.
+	var i: int = 0
+	while i < user_args.size():
+		if String(user_args[i]) == "--open-drawer" and i + 1 < user_args.size():
+			var which: String = String(user_args[i + 1])
+			var t2: SceneTreeTimer = get_tree().create_timer(1.0)
+			t2.timeout.connect(_open_drawer.bind(which))
+		elif String(user_args[i]) == "--inject-events" and i + 1 < user_args.size():
+			var n: int = int(String(user_args[i + 1]).to_int())
+			var t3: SceneTreeTimer = get_tree().create_timer(1.0)
+			t3.timeout.connect(_inject_test_events.bind(n))
+		i += 1
+
+
+# Хелпер: ищет UI-узел и зовёт нужный toggle.
+func _open_drawer(which: String) -> void:
+	var queue: Array = [get_tree().root]
+	while not queue.is_empty():
+		var node: Node = queue.pop_front()
+		if node.has_method("_on_setup_drawer_toggle"):
+			match which:
+				"setup":    node.call("_on_setup_drawer_toggle")
+				"upgrades": node.call("_on_upgrades_drawer_toggle")
+				"budget":   node.call("_on_budget_chip_pressed")
+			return
+		for c in node.get_children():
+			queue.append(c)
+
+
+# Проход 2 / Этап 2 — dev flag: инжектируем тестовые life-events в GameState.pending_events.
+# Использование: --skip-prologue --inject-events N (N в [1..5]) — добавляет N разнотипных событий.
+func _inject_test_events(count: int) -> void:
+	# Простейший детерминированный набор — burnout / parental / quit / inv / hype.
+	var types: Array[String] = ["burnout", "parental_leave", "quit_offer", "angel_investor", "genre_hype_wave"]
+	for i in min(count, types.size()):
+		var emp_id: String = ""
+		var emp_name: String = ""
+		if i < GameState.team.size():
+			emp_id = GameState.team[i].id
+			emp_name = GameState.team[i].employee_name
+		var ev: Dictionary = {
+			"id": 1000 + i,
+			"type": types[i],
+			"employee_id": emp_id,
+			"summary": "Тест событие %s для %s" % [types[i], emp_name if emp_name != "" else "—"],
+			"deadline_week": TimeManager.current_week + 10 + i,
+			"default": "decline",
+			"options": [
+				{"key": "accept", "label": "Принять", "summary": ""},
+				{"key": "decline", "label": "Отклонить", "summary": ""},
+			],
+		}
+		GameState.pending_events.append(ev)
+		GameState.life_event_pending.emit(ev)
 
 
 func _run_node(script_path: String) -> void:

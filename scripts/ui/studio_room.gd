@@ -15,6 +15,9 @@ extends Control
 # UI открывает модал сотрудника.
 
 signal employee_clicked(employee_id: String)
+# Проход 2 / Этап 2 (Артдир правило 8): клик по плакату проекта → открыть
+# project-modal с детальной информацией о проекте.
+signal project_poster_clicked()
 
 const TILE_W: float = 80.0
 const TILE_D: float = 40.0
@@ -1005,7 +1008,11 @@ func _ensure_project_poster() -> void:
 	(_project_poster as _ProjectPoster).set_room(self)
 	_project_poster.size = Vector2(POSTER_W, POSTER_H)
 	_project_poster.custom_minimum_size = Vector2(POSTER_W, POSTER_H)
-	_project_poster.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# Проход 2 / Этап 2 (Артдир правило 8): плакат кликабелен. STOP — съедает
+	# клик, не пропуская дальше. gui_input — детект клика → emit signal.
+	_project_poster.mouse_filter = Control.MOUSE_FILTER_STOP
+	_project_poster.gui_input.connect(_on_poster_gui_input)
+	_project_poster.tooltip_text = "Подробности проекта (клик)"
 	_project_poster.modulate.a = 0.0
 	# Добавляем ПОСЛЕ furniture overlay, но позже его аватары/бэйджи родятся —
 	# чтобы плакат остался на правой стене, под аватарами по визуальной глубине.
@@ -1014,6 +1021,14 @@ func _ensure_project_poster() -> void:
 	# выше. Это соответствует правилу #6 Артдира (plaque между desks и avatars).
 	add_child(_project_poster)
 	_layout_project_poster()
+
+
+func _on_poster_gui_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton:
+		var mb: InputEventMouseButton = event
+		if mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT:
+			project_poster_clicked.emit()
+			get_viewport().set_input_as_handled()
 
 
 func _layout_project_poster() -> void:

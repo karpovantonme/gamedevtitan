@@ -100,6 +100,10 @@ var _training_list: VBoxContainer
 var _events_panel: VBoxContainer
 var _events_panel_card: PanelContainer
 var _events_list: VBoxContainer
+# Проход 2 / Этап 2 (Артдир): empty-state ленты — caption «Сейчас всё спокойно»
+# над пустым _events_list. Заменяет fallback Label «(нет ожидающих решений)»
+# из Этапа 1, чтобы тишина была «сообщением» (GDT-стиль).
+var _events_caption_label: Label
 var _relationships_label: Label
 var _marketing_button: Button
 var _marketing_status_label: Label
@@ -192,20 +196,43 @@ var _budget_refresh_timer: Timer
 # P4: money chip state — для restore base stylebox + остановки breathing.
 var _money_chip_state: String = "normal"  # "normal" / "low_runway" / "zero"
 var _money_chip_breathing_tween: Tween    # бесконечный slow breathing при zero
-var _speed_bar: PanelContainer
+# Проход 2 / Этап 2 — _speed_bar удалена. Speed-control живёт в HUD-cluster.
 var _speed_buttons: Array[Button] = []
 var _speed_status_label: Label
 var _speed_hint_label: Label          # под тосты P2
 # Проход 2 / Этап 1 (Артдир): подпись словом текущей скорости в speed-cluster.
 var _speed_caption_label: Label
-var _left_column_scroll: ScrollContainer
 var _right_column_scroll: ScrollContainer
-var _left_column_vbox: VBoxContainer
 var _right_column_vbox: VBoxContainer
 var _center_column: VBoxContainer
+# Проход 2 / Этап 2: невидимый Container держит cards (ПРОЕКТ, СТАРТ, БЮДЖЕТ),
+# которые в Этапе 1 жили в _left_column_vbox. Теперь они вызываются из drawer'ов
+# / popup'ов / project-modal'ов — но _flash_card / morale-update / refresh-функции
+# должны находить их в дереве. _hidden_storage решает обе задачи.
+var _hidden_storage: Control
 var _studio_caption_label: Label      # «Студия · неделя N · YYYY г.» под комнатой
 var _log_drawer: PanelContainer       # выдвижная панель журнала
 var _log_drawer_visible: bool = false
+# Проход 2 / Этап 2: drawer'ы (Артдир правило 3). Каждый — left- или right-anchored,
+# visible=false по умолчанию, переключается через HUD-кнопку.
+var _setup_drawer: PanelContainer
+var _setup_drawer_visible: bool = false
+var _upgrades_drawer: PanelContainer
+var _upgrades_drawer_visible: bool = false
+# Проход 2 / Этап 2: budget-popup (Артдир правило 4) — открывается кликом по
+# HUD-chip'у бюджета. Кликабельный chip + popup-window-like Control.
+var _budget_chip: Button
+var _budget_chip_label: Label
+var _budget_popup: PanelContainer
+var _budget_popup_visible: bool = false
+# Проход 2 / Этап 2: HUD-кнопки СТАРТ, РАЗВИТИЕ, журнал. Создаются в _build_hud_bar.
+var _hud_setup_btn: Button         # «📋 СТАРТ» / «📋 НАЙМ»
+var _hud_upgrades_btn: Button      # «⚒ РАЗВИТИЕ»
+var _hud_release_btn: Button       # «Выпустить игру» (видна когда project.is_finished())
+var _hud_log_btn: Button           # «📜 журнал»
+# Проход 2 / Этап 2: project-modal (Артдир правило 8) — открывается кликом по плакату.
+var _project_modal: Control
+var _project_modal_visible: bool = false
 var _root_vbox: VBoxContainer         # видимость гасится в эксклюзивных режимах
 # P2: видимая обратная связь — переменные слоёв.
 var _toast_stack: VBoxContainer       # overlay-контейнер top-center для toast'ов (Слой 2)
@@ -1456,53 +1483,31 @@ func _build_layout() -> void:
 	_build_hud_bar()
 	root_vbox.add_child(_hud_bar)
 
-	# === Главный каркас — три колонки =============================================
+	# === Главный каркас — две зоны: ЦЕНТР (67%) + ПРАВАЯ ЛЕНТА (280px) ===========
+	# Проход 2 / Этап 2 (Артдир): композиция 33/33/33 → 67/0/15. Левая колонка
+	# целиком убрана из постоянного layout — СТАРТ/НАЙМ/БЮДЖЕТ/РАЗВИТИЕ перешли
+	# в drawer'ы и HUD-chip. Центральная колонка занимает всё свободное место.
+	# Правая лента — фиксированные 280px под СОБЫТИЯ + ЭНДГЕЙМ (выше). При
+	# 1920px viewport — центр получает ~1612px (~67%), при 1280px — ~968px.
 	_main_frame = HBoxContainer.new()
 	_main_frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_main_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_main_frame.add_theme_constant_override("separation", Spacing.SPACE_3)
 	root_vbox.add_child(_main_frame)
 
-	# Проход 2 / Этап 1 (Артдир): колонки — stretch_ratio 3:5:3, а не фиксированные
-	# ширины. min'ы понижены до прагматичного нижнего предела (200 / 240 / 360 для центра).
-	# Так main_frame **сжимается** под 1280-окно и ничего не вываливается за viewport.
-
-	# Левая колонка (внешний ScrollContainer, min 200, EXPAND_FILL × 3.0).
-	# Проход 2 / Этап 1 (Внук): horizontal_scroll_mode = SHOW_NEVER чтобы
-	# overflow по ширине **не диктовал** min ScrollContainer'а. При
-	# DISABLED min = content min — и content (длинные labels) тянет колонку
-	# до 700+. При SHOW_NEVER overflow клипается через clip_contents=true,
-	# а ScrollContainer держит свой custom_min (200).
-	_left_column_scroll = ScrollContainer.new()
-	_left_column_scroll.custom_minimum_size = Vector2(200, 0)
-	_left_column_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_left_column_scroll.size_flags_stretch_ratio = 3.0
-	_left_column_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_left_column_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
-	_left_column_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
-	_left_column_scroll.clip_contents = true
-	_main_frame.add_child(_left_column_scroll)
-	_left_column_vbox = VBoxContainer.new()
-	_left_column_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_left_column_vbox.add_theme_constant_override("separation", Spacing.SPACE_3)
-	_left_column_scroll.add_child(_left_column_vbox)
-
-	# Центральная колонка (без скролла, EXPAND_FILL × 5.0). min — задаётся
-	# самим StudioRoom (360 после Фикса 2).
+	# Центральная колонка — EXPAND_FILL без stretch_ratio (одна растущая зона).
 	_center_column = VBoxContainer.new()
 	_center_column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_center_column.size_flags_stretch_ratio = 5.0
 	_center_column.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_center_column.add_theme_constant_override("separation", Spacing.SPACE_2)
 	_main_frame.add_child(_center_column)
 
-	# Правая колонка (внешний ScrollContainer, min 240, EXPAND_FILL × 3.0).
-	# Проход 2 / Этап 1 (Внук): horizontal SHOW_NEVER + clip_contents — см.
-	# комментарий к _left_column_scroll выше. Та же причина.
+	# Правая лента — фиксированные 280px (clamp min 240 на 1280-окне).
+	# SHRINK_END чтобы не растягивалась. ScrollContainer чтобы СОБЫТИЯ могли
+	# вертикально scroll'иться при > 5 карточек.
 	_right_column_scroll = ScrollContainer.new()
-	_right_column_scroll.custom_minimum_size = Vector2(240, 0)
-	_right_column_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_right_column_scroll.size_flags_stretch_ratio = 3.0
+	_right_column_scroll.custom_minimum_size = Vector2(280, 0)
+	_right_column_scroll.size_flags_horizontal = Control.SIZE_SHRINK_END
 	_right_column_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_right_column_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
 	_right_column_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
@@ -1513,25 +1518,35 @@ func _build_layout() -> void:
 	_right_column_vbox.add_theme_constant_override("separation", Spacing.SPACE_3)
 	_right_column_scroll.add_child(_right_column_vbox)
 
-	# === Левая колонка — ПРОЕКТ (dev) + СТАРТ/НАЙМ (setup) =======================
+	# === Скрытые карточки — ПРОЕКТ / СТАРТ-НАЙМ / БЮДЖЕТ ========================
+	# Проход 2 / Этап 2: эти карточки больше НЕ в видимом layout. Их contents
+	# вызываются из drawer'ов / popup'ов / project-modal'а через _build_*_panel().
+	# Здесь — placeholder-storage, чтобы _flash_card/refresh-функции не упали.
+	# Hidden_storage — невидимый Container, держит cards живыми в дереве.
+	_hidden_storage = Control.new()
+	_hidden_storage.visible = false
+	_hidden_storage.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_hidden_storage)
+
+	# ПРОЕКТ — переезжает в project-modal (клик по плакату).
 	_dev_panel = _make_panel("ПРОЕКТ")
 	_dev_panel_card = _card_of(_dev_panel)
 	_dev_panel_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_left_column_vbox.add_child(_dev_panel_card)
+	_hidden_storage.add_child(_dev_panel_card)
 	_build_dev_panel(_dev_panel)
 
+	# СТАРТ ПРОЕКТА / НАЙМ — переезжает в setup-drawer (слева).
 	_setup_panel = _make_panel("СТАРТ ПРОЕКТА / НАЙМ")
 	_setup_panel_card = _card_of(_setup_panel)
 	_setup_panel_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_left_column_vbox.add_child(_setup_panel_card)
+	_hidden_storage.add_child(_setup_panel_card)
 	_build_setup_panel(_setup_panel)
 
-	# P4: карточка БЮДЖЕТ — под СТАРТ. Видна и в setup-режиме (прогноз), и в
-	# dev-режиме (runway/прогресс). Артдир P4 Задача 1.
+	# БЮДЖЕТ — переезжает в HUD-chip + popup.
 	_budget_panel = _make_panel("БЮДЖЕТ")
 	_budget_panel_card = _card_of(_budget_panel)
 	_budget_panel_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_left_column_vbox.add_child(_budget_panel_card)
+	_hidden_storage.add_child(_budget_panel_card)
 	_build_budget_panel(_budget_panel)
 	# Debounce timer для пересчёта при движении слайдеров.
 	_budget_refresh_timer = Timer.new()
@@ -1557,6 +1572,8 @@ func _build_layout() -> void:
 	_studio_room.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_studio_room.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_studio_room.employee_clicked.connect(_on_studio_employee_clicked)
+	# Проход 2 / Этап 2 (Артдир правило 8): клик по плакату → project-modal.
+	_studio_room.project_poster_clicked.connect(_on_project_poster_clicked)
 	_studio_panel.add_child(_studio_room)
 	# P5 Задача 2: полка выпущенных под StudioRoom (над caption).
 	# ScrollContainer auto-горизонтальный для случая 15+ релизов.
@@ -1578,7 +1595,10 @@ func _build_layout() -> void:
 	_studio_caption_label.text = ""
 	_center_column.add_child(_studio_caption_label)
 
-	# === Правая колонка — ЭНДГЕЙМ / СОБЫТИЯ / КОМАНДА / РАЗВИТИЕ =================
+	# === Правая лента — ЭНДГЕЙМ (выше) + СОБЫТИЯ (главный контент) ===============
+	# Проход 2 / Этап 2 (Артдир): КОМАНДА удалена из правой колонки —
+	# читается в комнате через аватары + клик. РАЗВИТИЕ переехала в drawer.
+	# Эндгейм остаётся выше событий, видимый только во время эндгейма.
 	_endgame_panel = _make_panel("ЭНДГЕЙМ")
 	_endgame_panel_card = _card_of(_endgame_panel)
 	_endgame_panel_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -1586,24 +1606,38 @@ func _build_layout() -> void:
 	_build_endgame_panel_contents(_endgame_panel)
 	_endgame_panel_card.visible = false  # видна только в эндгейме
 
+	# Caption «Сейчас всё спокойно» — empty state ленты событий.
+	_events_caption_label = Label.new()
+	_events_caption_label.theme_type_variation = "small"
+	_events_caption_label.text = "Сейчас всё спокойно"
+	_events_caption_label.add_theme_color_override("font_color", Colors.INK_SOFT)
+	_events_caption_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_events_caption_label.visible = false  # включается из _rebuild_events_panel когда лента пуста
+	_right_column_vbox.add_child(_events_caption_label)
+
+	# Лента событий — главный контент правой колонки.
+	# Высота тянется на всё свободное место правой ленты.
 	_events_panel = _make_panel("СОБЫТИЯ")
 	_events_panel_card = _card_of(_events_panel)
 	_events_panel_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_events_panel_card.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_events_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_right_column_vbox.add_child(_events_panel_card)
-	var events_scroll := ScrollContainer.new()
-	events_scroll.custom_minimum_size = Vector2(0, 180)
-	events_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	events_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
-	_events_panel.add_child(events_scroll)
+	# Список карточек (без внешнего scroll — внешний ScrollContainer правой ленты
+	# уже умеет scroll, не дублируем).
 	_events_list = VBoxContainer.new()
 	_events_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_events_list.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_events_list.add_theme_constant_override("separation", Spacing.SPACE_2)
-	events_scroll.add_child(_events_list)
+	_events_panel.add_child(_events_list)
 
+	# КОМАНДА — невидимая card в hidden_storage (см. блок _hidden_storage выше).
+	# Поля _team_panel / _team_panel_card / _team_list нужны для _rebuild_team_panel,
+	# _flash_card, _update_team_panel_morale (incremental обновления).
 	_team_panel = _make_panel("КОМАНДА")
 	_team_panel_card = _card_of(_team_panel)
 	_team_panel_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_right_column_vbox.add_child(_team_panel_card)
+	_hidden_storage.add_child(_team_panel_card)
 	var team_scroll := ScrollContainer.new()
 	team_scroll.custom_minimum_size = Vector2(0, 200)
 	team_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -1614,15 +1648,24 @@ func _build_layout() -> void:
 	_team_list.add_theme_constant_override("separation", Spacing.SPACE_2)
 	team_scroll.add_child(_team_list)
 
+	# РАЗВИТИЕ — в drawer (см. _build_upgrades_drawer). _upgrades_panel создаётся
+	# и собирается через _build_upgrades_panel — а парент задаёт drawer.
 	_upgrades_panel = _make_panel("РАЗВИТИЕ СТУДИИ")
 	_upgrades_panel_card = _card_of(_upgrades_panel)
 	_upgrades_panel_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_right_column_vbox.add_child(_upgrades_panel_card)
+	_hidden_storage.add_child(_upgrades_panel_card)
 	_build_upgrades_panel(_upgrades_panel)
 
-	# === Speed-bar (48px, SHRINK_END) ============================================
-	_build_speed_bar()
-	root_vbox.add_child(_speed_bar)
+	# === Speed-bar 48px удалён в Этапе 2 (Артдир) ================================
+	# Содержимое переехало:
+	#   - speed-control: уже в HUD (Этап 1, speed-cluster)
+	#   - «нед — · — г.»: уже в HUD time-chip + caption под комнатой
+	#   - «📜 журнал»: переехала в HUD-bar (см. _build_hud_bar)
+	#   - toast slot: overlay top-center (_toast_stack)
+	#   - «Выпустить игру»: переедет в project-modal (Блок 6)
+	# Заглушки на _speed_status_label / _speed_hint_label / _release_button —
+	# создаются «free-floating» (не в layout) чтобы старый код не упал на null.
+	_build_speed_bar_offscreen()
 
 	# === Эксклюзивные сцены — поверх root_vbox =================================
 	# P6 Задача 5: panel'и пролога/финала живут внутри CenterContainer-обёртки,
@@ -1686,6 +1729,14 @@ func _build_layout() -> void:
 	# === Drawer журнала — overlay снизу (PRESET_BOTTOM_WIDE) ====================
 	_build_log_drawer()
 	add_child(_log_drawer)
+
+	# === Проход 2 / Этап 2: drawer'ы СТАРТ / РАЗВИТИЕ / БЮДЖЕТ ==================
+	_build_setup_drawer()
+	add_child(_setup_drawer)
+	_build_upgrades_drawer()
+	add_child(_upgrades_drawer)
+	_build_budget_popup()
+	add_child(_budget_popup)
 
 	# === P2: Toast stack — overlay top-center, поверх HUD ========================
 	_build_toast_stack()
@@ -1820,10 +1871,56 @@ func _build_hud_bar() -> void:
 	_hud_greed_chip.visible = false
 	hud_inner.add_child(_hud_greed_chip)
 
-	# Spacer — отталкивает speed-cluster вправо.
+	# Spacer — отталкивает все правые элементы (budget-chip, drawer-кнопки,
+	# release-кнопку, журнал, speed-cluster) к правому краю HUD.
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hud_inner.add_child(spacer)
+
+	# Проход 2 / Этап 2 (Артдир правило 4): budget-chip — кликабельный, показывает
+	# «💼 −N/нед» (текущий payroll). Клик → popup с полным расширением.
+	_build_budget_chip(hud_inner)
+
+	# Проход 2 / Этап 2 (Артдир правило 5): HUD-кнопки drawer'ов.
+	_hud_setup_btn = Button.new()
+	_hud_setup_btn.text = "📋 СТАРТ"
+	_hud_setup_btn.tooltip_text = "Старт проекта и найм команды (Esc — закрыть)."
+	_hud_setup_btn.focus_mode = Control.FOCUS_NONE
+	_hud_setup_btn.pressed.connect(_on_setup_drawer_toggle)
+	hud_inner.add_child(_hud_setup_btn)
+
+	_hud_upgrades_btn = Button.new()
+	_hud_upgrades_btn.text = "⚒ РАЗВИТИЕ"
+	_hud_upgrades_btn.tooltip_text = "Развитие студии: tech, маркетинг, тренировки (Esc — закрыть)."
+	_hud_upgrades_btn.focus_mode = Control.FOCUS_NONE
+	_hud_upgrades_btn.pressed.connect(_on_upgrades_drawer_toggle)
+	hud_inner.add_child(_hud_upgrades_btn)
+
+	# Кнопка «Выпустить игру» — видна только когда project.is_finished() (mute disable).
+	_hud_release_btn = Button.new()
+	_hud_release_btn.text = "Выпустить игру"
+	_hud_release_btn.disabled = true
+	_hud_release_btn.focus_mode = Control.FOCUS_NONE
+	_hud_release_btn.pressed.connect(_on_release_pressed)
+	hud_inner.add_child(_hud_release_btn)
+
+	# Журнал-кнопка — переехала из speed-bar. Со старой логикой badge + wobble.
+	_log_button_wrap = HBoxContainer.new()
+	_log_button_wrap.add_theme_constant_override("separation", Spacing.SPACE_1)
+	hud_inner.add_child(_log_button_wrap)
+	_log_button = Button.new()
+	_log_button.text = "📜"
+	_log_button.tooltip_text = "Журнал событий — что происходит в студии."
+	_log_button.focus_mode = Control.FOCUS_NONE
+	_log_button.pressed.connect(_on_log_drawer_toggle)
+	_log_button_wrap.add_child(_log_button)
+	_log_badge = Label.new()
+	_log_badge.theme_type_variation = "xs"
+	_log_badge.add_theme_color_override("font_color", Colors.MAGENTA_2)
+	_log_badge.text = ""
+	_log_badge.visible = false
+	_log_button_wrap.add_child(_log_badge)
+	_hud_log_btn = _log_button  # alias
 
 	# Проход 2 / Этап 1 (Артдир): speed-control вынесен в отдельный pill-кластер
 	# с SHRINK_END. Даже когда spacer.EXPAND_FILL ужмётся в 0, кластер останется
@@ -1879,39 +1976,215 @@ func _build_speed_cluster(parent: Container) -> void:
 	parent.add_child(cluster)
 
 
-# Speed-bar (48px, SHRINK_END). Содержит статус времени, кнопку «📜 журнал»,
-# slot под тосты P2 и временно — старую кнопку «Следующая неделя» (удалится в P5).
-func _build_speed_bar() -> void:
-	_speed_bar = PanelContainer.new()
-	_speed_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_speed_bar.size_flags_vertical = Control.SIZE_SHRINK_END
-	_speed_bar.custom_minimum_size = Vector2(0, 48)
-	var inner := HBoxContainer.new()
-	inner.add_theme_constant_override("separation", Spacing.SPACE_3)
-	_speed_bar.add_child(inner)
+# Проход 2 / Этап 2 (Артдир правило 4): budget-chip — кликабельный chip
+# в HUD, показывает компактно «💼 −N/нед». Клик → popup с расширенной инфой.
+func _build_budget_chip(parent: Container) -> void:
+	_budget_chip = Button.new()
+	_budget_chip.theme_type_variation = "ChipHUD"
+	_budget_chip.focus_mode = Control.FOCUS_NONE
+	_budget_chip.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_budget_chip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_budget_chip.tooltip_text = "Бюджет студии. Клик — раскрыть подробно."
+	_budget_chip.pressed.connect(_on_budget_chip_pressed)
+	_budget_chip_label = Label.new()
+	_budget_chip_label.theme_type_variation = "small"
+	_budget_chip_label.text = "💼 $ —/нед"
+	_budget_chip_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_budget_chip.add_child(_budget_chip_label)
+	# Button — не PanelContainer; чтобы chip выглядел как chip, нет необходимости
+	# делать дополнительный stylebox: theme_type_variation "ChipHUD" применяется
+	# к Button-стилю в UIThemeBuilder (если переменная определена). Если нет —
+	# fallback на нормальный Button-стиль, тоже читаемо.
+	parent.add_child(_budget_chip)
 
+
+# Проход 2 / Этап 2 (Артдир правило 3): setup-drawer слева, 480px ширина.
+# Open/close — toggle visibility. Внутри: контент _setup_panel (СТАРТ + НАЙМ
+# через вкладку или просто scroll). Делаем простую версию без TabContainer —
+# контент уже структурирован как «выбор IP / жанр / тема / консоль / фокус /
+# Начать проект / список кандидатов» (это и есть проект + найм в одной форме).
+func _build_setup_drawer() -> void:
+	_setup_drawer = PanelContainer.new()
+	# LEFT_WIDE: top/bottom anchored, width fixed by offset_right.
+	_setup_drawer.anchor_left = 0.0
+	_setup_drawer.anchor_right = 0.0
+	_setup_drawer.anchor_top = 0.0
+	_setup_drawer.anchor_bottom = 1.0
+	_setup_drawer.offset_left = float(Spacing.SPACE_4)
+	_setup_drawer.offset_right = float(Spacing.SPACE_4) + 480.0
+	_setup_drawer.offset_top = 56.0 + float(Spacing.SPACE_4) * 2  # под HUD
+	_setup_drawer.offset_bottom = -float(Spacing.SPACE_4)
+	_setup_drawer.visible = false
+	# Inner — header + scroll(setup-card).
+	var inner := VBoxContainer.new()
+	inner.add_theme_constant_override("separation", Spacing.SPACE_2)
+	_setup_drawer.add_child(inner)
+	var header := HBoxContainer.new()
+	inner.add_child(header)
+	var title := Label.new()
+	title.text = "СТАРТ ПРОЕКТА И НАЙМ"
+	title.theme_type_variation = "caps"
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.add_child(title)
+	var close_btn := Button.new()
+	close_btn.text = "✕"
+	close_btn.focus_mode = Control.FOCUS_NONE
+	close_btn.pressed.connect(_on_setup_drawer_toggle)
+	header.add_child(close_btn)
+	# Перемещаем _setup_panel_card из hidden_storage в drawer.
+	if _setup_panel_card != null and _setup_panel_card.get_parent() != null:
+		_setup_panel_card.get_parent().remove_child(_setup_panel_card)
+	# Scroll вокруг setup-card — форма длинная (12 строк + кандидаты).
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	inner.add_child(scroll)
+	_setup_panel_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(_setup_panel_card)
+	_setup_panel_card.visible = true
+
+
+# Проход 2 / Этап 2: upgrades-drawer справа, 480px. Открывается через HUD-кнопку
+# `⚒ РАЗВИТИЕ`. Содержит контент _upgrades_panel.
+func _build_upgrades_drawer() -> void:
+	_upgrades_drawer = PanelContainer.new()
+	_upgrades_drawer.anchor_left = 1.0
+	_upgrades_drawer.anchor_right = 1.0
+	_upgrades_drawer.anchor_top = 0.0
+	_upgrades_drawer.anchor_bottom = 1.0
+	_upgrades_drawer.offset_left = -float(Spacing.SPACE_4) - 480.0
+	_upgrades_drawer.offset_right = -float(Spacing.SPACE_4)
+	_upgrades_drawer.offset_top = 56.0 + float(Spacing.SPACE_4) * 2
+	_upgrades_drawer.offset_bottom = -float(Spacing.SPACE_4)
+	_upgrades_drawer.visible = false
+	var inner := VBoxContainer.new()
+	inner.add_theme_constant_override("separation", Spacing.SPACE_2)
+	_upgrades_drawer.add_child(inner)
+	var header := HBoxContainer.new()
+	inner.add_child(header)
+	var title := Label.new()
+	title.text = "РАЗВИТИЕ СТУДИИ"
+	title.theme_type_variation = "caps"
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.add_child(title)
+	var close_btn := Button.new()
+	close_btn.text = "✕"
+	close_btn.focus_mode = Control.FOCUS_NONE
+	close_btn.pressed.connect(_on_upgrades_drawer_toggle)
+	header.add_child(close_btn)
+	# Перемещаем _upgrades_panel_card в drawer.
+	if _upgrades_panel_card != null and _upgrades_panel_card.get_parent() != null:
+		_upgrades_panel_card.get_parent().remove_child(_upgrades_panel_card)
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	inner.add_child(scroll)
+	_upgrades_panel_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(_upgrades_panel_card)
+	_upgrades_panel_card.visible = true
+
+
+# Проход 2 / Этап 2: budget-popup — компактный popup-окно справа сверху, рядом с HUD.
+# Открывается кликом на budget-chip. Внутри — полный _budget_panel.
+func _build_budget_popup() -> void:
+	_budget_popup = PanelContainer.new()
+	# Anchored к правому верхнему углу под HUD, слева от правой ленты событий (280px).
+	# Ширина 320px, отступ 16px справа + 280px правой ленты = 596px от правого края.
+	_budget_popup.anchor_left = 1.0
+	_budget_popup.anchor_right = 1.0
+	_budget_popup.anchor_top = 0.0
+	_budget_popup.anchor_bottom = 0.0
+	_budget_popup.offset_left = -float(Spacing.SPACE_4) - 280.0 - float(Spacing.SPACE_3) - 320.0
+	_budget_popup.offset_right = -float(Spacing.SPACE_4) - 280.0 - float(Spacing.SPACE_3)
+	_budget_popup.offset_top = 56.0 + float(Spacing.SPACE_4) * 2
+	_budget_popup.offset_bottom = _budget_popup.offset_top + 320.0
+	_budget_popup.visible = false
+	var inner := VBoxContainer.new()
+	inner.add_theme_constant_override("separation", Spacing.SPACE_2)
+	_budget_popup.add_child(inner)
+	var header := HBoxContainer.new()
+	inner.add_child(header)
+	var title := Label.new()
+	title.text = "БЮДЖЕТ"
+	title.theme_type_variation = "caps"
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.add_child(title)
+	var close_btn := Button.new()
+	close_btn.text = "✕"
+	close_btn.focus_mode = Control.FOCUS_NONE
+	close_btn.pressed.connect(_on_budget_chip_pressed)  # тот же toggle
+	header.add_child(close_btn)
+	# Перемещаем _budget_panel_card в popup.
+	if _budget_panel_card != null and _budget_panel_card.get_parent() != null:
+		_budget_panel_card.get_parent().remove_child(_budget_panel_card)
+	_budget_panel_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	inner.add_child(_budget_panel_card)
+	_budget_panel_card.visible = true
+
+
+func _on_setup_drawer_toggle() -> void:
+	_setup_drawer_visible = not _setup_drawer_visible
+	if _setup_drawer != null:
+		_setup_drawer.visible = _setup_drawer_visible
+	# При открытии — закрываем другие drawer'ы (single-drawer-at-a-time policy).
+	if _setup_drawer_visible:
+		_close_other_drawers("setup")
+
+
+func _on_upgrades_drawer_toggle() -> void:
+	_upgrades_drawer_visible = not _upgrades_drawer_visible
+	if _upgrades_drawer != null:
+		_upgrades_drawer.visible = _upgrades_drawer_visible
+	if _upgrades_drawer_visible:
+		_close_other_drawers("upgrades")
+
+
+func _on_budget_chip_pressed() -> void:
+	_budget_popup_visible = not _budget_popup_visible
+	if _budget_popup != null:
+		_budget_popup.visible = _budget_popup_visible
+	if _budget_popup_visible:
+		# Обновляем content перед показом.
+		_refresh_budget_panel()
+
+
+# Закрывает все drawer'ы кроме указанного (по name).
+func _close_other_drawers(except_name: String) -> void:
+	if except_name != "setup" and _setup_drawer_visible:
+		_setup_drawer_visible = false
+		if _setup_drawer != null:
+			_setup_drawer.visible = false
+	if except_name != "upgrades" and _upgrades_drawer_visible:
+		_upgrades_drawer_visible = false
+		if _upgrades_drawer != null:
+			_upgrades_drawer.visible = false
+	if except_name != "budget" and _budget_popup_visible:
+		_budget_popup_visible = false
+		if _budget_popup != null:
+			_budget_popup.visible = false
+
+
+# Проход 2 / Этап 2: speed-bar удалён, _release_button / _speed_status_label /
+# _speed_hint_label создаются как free-floating (не в visible layout). Существующий
+# код обращается к ним по member-name — null-checks не везде, поэтому держим
+# инстансы живыми. _release_button добавим в project-modal в Блоке 6.
+# Wobble timer + log_button_wrap создаются для будущего HUD-журнал-кнопки.
+func _build_speed_bar_offscreen() -> void:
 	_speed_status_label = Label.new()
 	_speed_status_label.theme_type_variation = "small"
-	_speed_status_label.text = "нед — · — г."
-	inner.add_child(_speed_status_label)
+	_speed_status_label.text = ""
+	_hidden_storage.add_child(_speed_status_label)
 
-	# Кнопка журнала — toggle drawer. P2: обёртываем в HBox + badge сбоку.
-	_log_button_wrap = HBoxContainer.new()
-	_log_button_wrap.add_theme_constant_override("separation", Spacing.SPACE_1)
-	inner.add_child(_log_button_wrap)
-	_log_button = Button.new()
-	_log_button.text = "📜 журнал"
-	_log_button.focus_mode = Control.FOCUS_NONE
-	_log_button.pressed.connect(_on_log_drawer_toggle)
-	_log_button_wrap.add_child(_log_button)
-	# Badge непрочитанных (скрыт пока 0).
-	_log_badge = Label.new()
-	_log_badge.theme_type_variation = "xs"
-	_log_badge.add_theme_color_override("font_color", Colors.MAGENTA_2)
-	_log_badge.text = ""
-	_log_badge.visible = false
-	_log_button_wrap.add_child(_log_badge)
-	# Wobble timer — раз в 4 секунды, если есть непрочитанные.
+	_speed_hint_label = Label.new()
+	_speed_hint_label.theme_type_variation = "small"
+	_speed_hint_label.text = ""
+	_hidden_storage.add_child(_speed_hint_label)
+
+	# Wobble timer для будущей HUD-журнал-кнопки.
 	_log_wobble_timer = Timer.new()
 	_log_wobble_timer.wait_time = 4.0
 	_log_wobble_timer.one_shot = false
@@ -1919,19 +2192,13 @@ func _build_speed_bar() -> void:
 	_log_wobble_timer.timeout.connect(_on_log_wobble_tick)
 	add_child(_log_wobble_timer)
 
-	# Тост-slot (P2).
-	_speed_hint_label = Label.new()
-	_speed_hint_label.theme_type_variation = "small"
-	_speed_hint_label.text = ""
-	_speed_hint_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	inner.add_child(_speed_hint_label)
-
-	# P5 Задача 3: «Следующая неделя» удалена. Время идёт через speed-control в HUD.
-	# Кнопка «Релиз» — видна когда проект готов.
+	# _release_button создаётся, но не добавляется — добавит project-modal в Блоке 6.
+	# Сейчас storage'им в _hidden_storage чтобы _release_button.pressed.connect
+	# в _ready не упал.
 	_release_button = Button.new()
 	_release_button.text = "Выпустить игру"
 	_release_button.disabled = true
-	inner.add_child(_release_button)
+	_hidden_storage.add_child(_release_button)
 
 
 # Drawer журнала — overlay снизу, PRESET_BOTTOM_WIDE, по умолчанию скрыт.
@@ -1939,8 +2206,10 @@ func _build_speed_bar() -> void:
 func _build_log_drawer() -> void:
 	_log_drawer = PanelContainer.new()
 	_log_drawer.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	_log_drawer.offset_top = -280.0
-	_log_drawer.offset_bottom = -48.0  # не заезжаем на speed-bar
+	_log_drawer.offset_top = -300.0
+	# Проход 2 / Этап 2: speed-bar 48px удалена, drawer может выезжать до самого
+	# низа экрана с минимальным padding.
+	_log_drawer.offset_bottom = -float(Spacing.SPACE_4)
 	_log_drawer.offset_left = float(Spacing.SPACE_4)
 	_log_drawer.offset_right = -float(Spacing.SPACE_4)
 	_log_drawer.visible = false
@@ -2662,14 +2931,19 @@ func _show_setup_panel() -> void:
 	# логов пролога ещё до того как сделал хоть одно действие.
 	_log_unread_count = 0
 	_refresh_log_badge()
-	# Левая колонка: setup видим, dev скрыт. Правая колонка — все карточки видимы
-	# (эндгейм — отдельно, через _refresh_endgame_panel).
+	# Проход 2 / Этап 2: cards в hidden_storage / drawer'ах — visibility
+	# контролируется через drawer.visible, а не card.visible. Карточки остаются
+	# visible=true для refresh-функций. Events-card — в правой ленте.
 	_setup_panel_card.visible = true
-	_dev_panel_card.visible = false
+	_dev_panel_card.visible = true   # внутри project-modal
 	_events_panel_card.visible = true
 	_team_panel_card.visible = true
 	_upgrades_panel_card.visible = true
 	if _studio_panel_card != null: _studio_panel_card.visible = true
+	# Кнопка «Выпустить игру» в HUD: disabled пока нет активного проекта.
+	if _hud_release_btn != null:
+		_hud_release_btn.disabled = true
+		_hud_release_btn.visible = false
 	_refill_consoles()
 	_refill_ip_choices()
 	_rebuild_hire_list()
@@ -2682,20 +2956,26 @@ func _show_setup_panel() -> void:
 	if not _onboarding_setup_shown and _root_vbox.visible:
 		_onboarding_setup_shown = true
 		get_tree().create_timer(5.0).timeout.connect(func():
-			_show_toast("Реп 30 в HUD — это память о прологе. Выбери жанр, тему, фокус — и Начни проект.", "info"))
+			_show_toast("Реп 30 в HUD — есть проект? Нажми «📋 СТАРТ» в HUD сверху.", "info"))
 
 
 func _show_dev_panel() -> void:
 	_root_vbox.visible = true
-	_setup_panel_card.visible = false
+	# Проход 2 / Этап 2: setup и dev cards живут в drawer / modal, не в layout.
+	# Visible=true чтобы refresh-функции работали. Открытие — через HUD-кнопку.
+	_setup_panel_card.visible = true
 	_dev_panel_card.visible = true
-	# Правая колонка остаётся доступной во время разработки.
 	_events_panel_card.visible = true
 	_team_panel_card.visible = true
 	_upgrades_panel_card.visible = true
 	if _studio_panel_card != null: _studio_panel_card.visible = true
 	_refresh_stage_bars()
 	_release_button.disabled = true
+	# Кнопка «Выпустить игру» в HUD: видна когда есть активный проект.
+	# Disabled пока is_finished — enable'ится в _on_project_progressed.
+	if _hud_release_btn != null:
+		_hud_release_btn.disabled = true
+		_hud_release_btn.visible = true
 	# P5: «Следующая неделя» удалена. _release_button enable'ится из
 	# _on_project_progressed когда project.is_finished().
 
@@ -3068,6 +3348,8 @@ func _on_project_progressed(project: Project) -> void:
 		# каждый tick (release-кнопка слышит готовность).
 		if project.is_finished():
 			_release_button.disabled = false
+			if _hud_release_btn != null:
+				_hud_release_btn.disabled = false
 	_update_studio_caption()
 
 
@@ -3285,10 +3567,18 @@ func _on_morale_changed(employee: Employee, delta: float, reason: String) -> voi
 func _on_life_event_pending(event: Dictionary) -> void:
 	_log("СОБЫТИЕ: %s" % event.get("summary", ""))
 	_rebuild_events_panel()
-	# Полноэкранный модал поверх UI (HANDOFF §5).
-	_show_event_modal(event)
-	# P2: flash СОБЫТИЯ (с bg-pulse — важное событие). Toast НЕ нужен (модал
-	# сам приходит).
+	# Проход 2 / Этап 2 (Артдир правило 7): автоматический полноэкранный модал —
+	# только для 3 типов: crisis (мягкое банкротство), campaign_complete
+	# (вход в эндгейм через EndgameAnnouncementModal), meta_finale_started
+	# (вход в финал через FinaleCurtainModal). Все остальные — только в ленту.
+	# Игрок кликает «Открыть →» сам когда готов.
+	var event_type: String = String(event.get("type", ""))
+	if event_type == "crisis" or event_type == "campaign_complete" or event_type == "meta_finale_started":
+		_show_event_modal(event)
+	else:
+		# Лёгкий toast «новое событие в ленте» — чтобы игрок узнал что справа что-то появилось.
+		_show_toast("Новое событие в ленте справа", "info")
+	# P2: flash СОБЫТИЯ (с bg-pulse — важное событие).
 	_flash_card(_events_panel_card, true)
 	_update_studio_caption()
 
@@ -3403,6 +3693,94 @@ func _on_studio_employee_clicked(employee_id: String) -> void:
 
 
 func _on_employee_modal_dismissed() -> void:
+	TimeManager.pop_modal_pause()
+
+
+# Проход 2 / Этап 2 (Артдир правило 8): клик по плакату → project-modal.
+# Модал содержит _dev_panel_card (info + stage_grid + release-button).
+func _on_project_poster_clicked() -> void:
+	if not GameState.has_active_project():
+		return
+	if _project_modal != null and is_instance_valid(_project_modal) and _project_modal.visible:
+		return
+	_show_project_modal()
+
+
+func _show_project_modal() -> void:
+	# Лениво создаём model, переиспользуем при повторных открытиях.
+	if _project_modal == null or not is_instance_valid(_project_modal):
+		_build_project_modal()
+	_project_modal.visible = true
+	_project_modal_visible = true
+	_refresh_stage_bars()
+	TimeManager.push_modal_pause()
+
+
+func _build_project_modal() -> void:
+	# Полноэкранный scrim + центральная card с _dev_panel_card внутри.
+	_project_modal = Control.new()
+	_project_modal.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_project_modal.mouse_filter = Control.MOUSE_FILTER_STOP
+	_project_modal.visible = false
+	# Scrim.
+	var scrim := ColorRect.new()
+	scrim.color = Color(Colors.INK.r, Colors.INK.g, Colors.INK.b, 0.4)
+	scrim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	scrim.mouse_filter = Control.MOUSE_FILTER_STOP
+	# Клик по scrim'у — закрывает.
+	scrim.gui_input.connect(_on_project_modal_scrim_input)
+	_project_modal.add_child(scrim)
+	# Centered card.
+	var wrap := CenterContainer.new()
+	wrap.set_anchors_preset(Control.PRESET_FULL_RECT)
+	wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_project_modal.add_child(wrap)
+	var card := PanelContainer.new()
+	card.theme_type_variation = "CardLg"
+	card.custom_minimum_size = Vector2(640, 0)
+	wrap.add_child(card)
+	var inner := VBoxContainer.new()
+	inner.add_theme_constant_override("separation", Spacing.SPACE_3)
+	card.add_child(inner)
+	var header := HBoxContainer.new()
+	inner.add_child(header)
+	var title := Label.new()
+	title.text = "ПРОЕКТ — ПОДРОБНОСТИ"
+	title.theme_type_variation = "caps"
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.add_child(title)
+	var close_btn := Button.new()
+	close_btn.text = "✕"
+	close_btn.focus_mode = Control.FOCUS_NONE
+	close_btn.pressed.connect(_close_project_modal)
+	header.add_child(close_btn)
+	# Перемещаем _dev_panel_card сюда. Это переиспользует существующий контент:
+	# _project_info_label + _stage_grid + _release_button.
+	if _dev_panel_card != null and _dev_panel_card.get_parent() != null:
+		_dev_panel_card.get_parent().remove_child(_dev_panel_card)
+	if _dev_panel_card != null:
+		_dev_panel_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		inner.add_child(_dev_panel_card)
+		_dev_panel_card.visible = true
+	# Перемещаем _release_button из _hidden_storage в модал (если ещё не там).
+	if _release_button != null and _release_button.get_parent() != null and not _release_button.is_inside_tree() or (_release_button.get_parent() != _dev_panel.get_parent() and _release_button.get_parent() == _hidden_storage):
+		_release_button.get_parent().remove_child(_release_button)
+		inner.add_child(_release_button)
+	add_child(_project_modal)
+
+
+func _on_project_modal_scrim_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton:
+		var mb: InputEventMouseButton = event
+		if mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT:
+			_close_project_modal()
+
+
+func _close_project_modal() -> void:
+	if _project_modal == null or not is_instance_valid(_project_modal):
+		return
+	_project_modal.visible = false
+	_project_modal_visible = false
 	TimeManager.pop_modal_pause()
 
 
@@ -3813,25 +4191,159 @@ func _rebuild_events_panel() -> void:
 		return
 	for child in _events_list.get_children():
 		child.queue_free()
+	# Проход 2 / Этап 2 (Артдир правило 6): empty-state — «Сейчас всё спокойно»
+	# (caption над пустой лентой), а не fallback Label «(нет ожидающих)».
 	if GameState.pending_events.is_empty():
-		var empty := Label.new()
-		empty.text = "(нет ожидающих решений)"
-		_events_list.add_child(empty)
+		if _events_caption_label != null:
+			_events_caption_label.visible = true
 		return
+	if _events_caption_label != null:
+		_events_caption_label.visible = false
+	# Карточки — color-strip 4px слева, header «нед N · тип», подзаголовок
+	# «♥ имя» или summary, deadline-label, кнопка «Открыть →».
+	# Правый клик по карточке = dismiss (EventsManager.resolve default).
 	for ev in GameState.pending_events:
-		var row := VBoxContainer.new()
-		var title := Label.new()
-		title.text = "[#%d] %s" % [ev.get("id", 0), ev.get("summary", "")]
-		row.add_child(title)
-		var buttons := HBoxContainer.new()
-		for opt in ev.get("options", []):
-			var btn := Button.new()
-			btn.text = String(opt.get("label", opt.get("key", "?")))
-			btn.pressed.connect(_on_event_choice_pressed.bind(int(ev.id), String(opt.get("key", ""))))
-			buttons.add_child(btn)
-		row.add_child(buttons)
-		_events_list.add_child(row)
-		_events_list.add_child(HSeparator.new())
+		var card: PanelContainer = _build_event_card(ev)
+		_events_list.add_child(card)
+
+
+# Создаёт карточку события для правой ленты. ~260×100, color-strip по типу.
+func _build_event_card(ev: Dictionary) -> PanelContainer:
+	var card := PanelContainer.new()
+	card.theme_type_variation = "CardSm"
+	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	card.custom_minimum_size = Vector2(0, 100)
+	# gui_input для правого клика = dismiss.
+	card.gui_input.connect(_on_event_card_gui_input.bind(ev))
+	# HBox: color-strip (4px) + content VBox.
+	var hb := HBoxContainer.new()
+	hb.add_theme_constant_override("separation", Spacing.SPACE_2)
+	hb.mouse_filter = Control.MOUSE_FILTER_PASS
+	card.add_child(hb)
+	# Color-strip — цвет по типу события.
+	var strip := ColorRect.new()
+	strip.custom_minimum_size = Vector2(4, 0)
+	strip.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	strip.color = _event_color(String(ev.get("type", "")))
+	strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hb.add_child(strip)
+	# Content
+	var content := VBoxContainer.new()
+	content.add_theme_constant_override("separation", 2)
+	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	content.mouse_filter = Control.MOUSE_FILTER_PASS
+	hb.add_child(content)
+	# Header «нед N · тип» (короткое название типа на русском)
+	var header_lbl := Label.new()
+	header_lbl.theme_type_variation = "xs"
+	header_lbl.text = "нед %d · %s" % [TimeManager.current_week, _event_type_label(String(ev.get("type", "")))]
+	header_lbl.add_theme_color_override("font_color", Colors.INK_SOFT)
+	header_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	content.add_child(header_lbl)
+	# Подзаголовок — имя сотрудника (если есть) или summary первые 60 chars
+	var emp_id: String = String(ev.get("employee_id", ""))
+	var sub_text: String = ""
+	if emp_id != "":
+		var emp: Employee = GameState.find_employee(emp_id)
+		if emp != null:
+			sub_text = "♥ %s" % emp.employee_name
+	if sub_text == "":
+		var sum: String = String(ev.get("summary", ""))
+		if sum.length() > 60:
+			sub_text = sum.substr(0, 57) + "..."
+		else:
+			sub_text = sum
+	var sub_lbl := Label.new()
+	sub_lbl.theme_type_variation = "body"
+	sub_lbl.text = sub_text
+	sub_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	sub_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	content.add_child(sub_lbl)
+	# Deadline + «Открыть →»
+	var bottom := HBoxContainer.new()
+	bottom.add_theme_constant_override("separation", Spacing.SPACE_2)
+	bottom.mouse_filter = Control.MOUSE_FILTER_PASS
+	content.add_child(bottom)
+	var deadline_lbl := Label.new()
+	deadline_lbl.theme_type_variation = "xs"
+	deadline_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	deadline_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var deadline_week: int = int(ev.get("deadline_week", TimeManager.current_week + 99))
+	var weeks_left: int = max(0, deadline_week - TimeManager.current_week)
+	if weeks_left == 0:
+		deadline_lbl.text = "осталось 0 нед — последняя"
+		deadline_lbl.add_theme_color_override("font_color", Colors.MAGENTA)
+	elif weeks_left <= 2:
+		deadline_lbl.text = "осталось %d нед" % weeks_left
+		deadline_lbl.add_theme_color_override("font_color", Colors.MUSTARD_2)
+	else:
+		deadline_lbl.text = "осталось %d нед" % weeks_left
+		deadline_lbl.add_theme_color_override("font_color", Colors.INK_SOFT)
+	bottom.add_child(deadline_lbl)
+	var open_btn := Button.new()
+	open_btn.text = "Открыть →"
+	open_btn.focus_mode = Control.FOCUS_NONE
+	open_btn.pressed.connect(_on_event_card_open_pressed.bind(ev))
+	bottom.add_child(open_btn)
+	return card
+
+
+# Цвет color-strip по типу события (Артдир §«События в боковую ленту»).
+func _event_color(event_type: String) -> Color:
+	match event_type:
+		"burnout", "quit_offer":
+			return Colors.MAGENTA
+		"parental_leave":
+			return Colors.MUSTARD
+		"crisis":
+			return Colors.MAGENTA
+		"angel_investor", "genre_hype_wave":
+			return Colors.LIME_2
+		"campaign_complete", "meta_finale_started":
+			return Colors.MUSTARD_2
+		"retro_boom":
+			return Colors.LIME_2
+		"market_downturn", "lawsuit", "talent_poach":
+			return Colors.MAGENTA_2
+		"expo_opportunity":
+			return Colors.MUSTARD_2
+		_:
+			return Colors.INK_SOFT
+
+
+# Человеческое название типа события (короткое, для header'а карточки).
+func _event_type_label(event_type: String) -> String:
+	match event_type:
+		"burnout":            return "ВЫГОРАНИЕ"
+		"parental_leave":     return "ДЕКРЕТ"
+		"quit_offer":         return "ПРЕДЛОЖЕНИЕ"
+		"crisis":             return "КРИЗИС"
+		"angel_investor":     return "ИНВЕСТОР"
+		"genre_hype_wave":    return "ХАЙП ЖАНРА"
+		"campaign_complete":  return "ЭНДГЕЙМ"
+		"meta_finale_started":return "ФИНАЛ"
+		"retro_boom":         return "РЕТРО-БУМ"
+		"market_downturn":    return "СПАД РЫНКА"
+		"lawsuit":            return "ИСК"
+		"talent_poach":       return "ХЕДХАНТЕРЫ"
+		"expo_opportunity":   return "ВЫСТАВКА"
+		_:                    return event_type.to_upper()
+
+
+# Клик «Открыть →» — модал.
+func _on_event_card_open_pressed(ev: Dictionary) -> void:
+	_show_event_modal(ev)
+
+
+# Gui input на самой карточке — правый клик = dismiss через default.
+func _on_event_card_gui_input(event: InputEvent, ev: Dictionary) -> void:
+	if event is InputEventMouseButton:
+		var mb: InputEventMouseButton = event
+		if mb.pressed and mb.button_index == MOUSE_BUTTON_RIGHT:
+			var default_key: String = String(ev.get("default", ""))
+			if default_key != "":
+				EventsManager.resolve(int(ev.get("id", -1)), default_key)
+				get_viewport().set_input_as_handled()
 
 
 func _on_tech_level_changed(new_level: float) -> void:

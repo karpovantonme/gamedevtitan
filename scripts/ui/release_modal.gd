@@ -2,13 +2,17 @@ class_name ReleaseModal
 extends Control
 
 # P5 Артдир — Задача 1. Релиз-секвенция «газета».
-# Полноэкранный модал 720×540, paper-эстетика, секции с поэтапным reveal'ом:
-#   t=0.0    pop-in card (TRANS_BACK, scale 0.92→1.0 + alpha 0→1)
-#   t=0.5    critics rows fade-in одна за другой (4 строки, delay 0.15с)
-#   t=0.5    rating box appear (scale 0.7→1.0 + цвет fade)
-#   t=1.0    sales counter — tween_method от 0 до итога за 1.5с
-#   t=2.0    effects list fade-in одна за другой
-#   t=2.6    «Дальше →» fade-in (раньше нажать нельзя — кнопка невидима)
+# Проход 2 / Этап 4 (P2-S4) — газетный treatment: kicker-strip, sales sparkline,
+# stat-cards 2×2 для эффектов, tooltips критиков с quote+archetype.
+# Полноэкранный модал 720×640, paper-эстетика, секции с поэтапным reveal'ом:
+#   t=0.00   pop-in card (TRANS_BACK, scale 0.92→1.0 + alpha 0→1)
+#   t=0.50   kicker strip + mustard rule (caps «РЕЛИЗ» + meta)
+#   t=0.70   press rows fade-in последовательно (4 × 0.35с = 1.40с до t=2.10)
+#   t=1.00   rating box appear (scale 0.7→1.0 + colour fade, 0.60с)
+#   t=1.00   sales sparkline — бары pop-in один за другим параллельно (12 × 0.08с)
+#   t=1.30   sales counter — tween_method от 0 до итога за 1.20с
+#   t=2.00   effects cards pop-in 2×2 grid (4 × 0.35с = 1.40с до t=3.40)
+#   t=3.40   «Дальше →» fade-in (раньше нажать нельзя — кнопка невидима)
 # ESC = skip animation (force complete all tweens), close только по кнопке.
 #
 # Pause-during-modal: push_modal_pause()/pop_modal_pause() в _ready/_dismiss
@@ -25,46 +29,74 @@ extends Control
 signal dismissed()
 
 const MODAL_W: float = 720.0
-const MODAL_H: float = 540.0
+const MODAL_H: float = 640.0  # P2-S4: подняли с 540 для kicker-strip + sparkline + effects-grid
 const SCRIM_ALPHA: float = 0.5  # плотнее чем event_modal (0.4) — событие масштабнее
 
-# Тайминги reveal-секвенции.
+# P2-S4 Артдир: синтетическая release-curve продаж за 12 недель.
+# Форма «pop → peak → длинный tail» типичная для релизов 80-х/90-х.
+# Это НЕ реальная weekly_breakdown (её в SalesManager нет) — это иллюстрация.
+# Если в Phase 2 появится реальная weekly_sales history — заменим, signature
+# `_build_sales_sparkline(rg, project)` future-proof.
+const RELEASE_CURVE: Array[float] = [0.40, 0.85, 1.00, 0.78, 0.55, 0.40, 0.30, 0.22, 0.16, 0.12, 0.09, 0.06]
+const SPARKLINE_BARS: int = 12
+const SPARKLINE_BAR_WIDTH: float = 28.0
+const SPARKLINE_BAR_GAP: float = 4.0
+const SPARKLINE_MAX_HEIGHT: float = 36.0  # P2-S4: компактнее, чтобы modal 640px влезал в 720 viewport
+
+# Тайминги reveal-секвенции (P2-S4 — расширены до 3.4с).
 const POP_IN_DURATION: float = 0.42         # MOTION_SLOW
-const CRITIC_FADE_DURATION: float = 0.20
-const CRITIC_DELAY_STEP: float = 0.15
-const CRITICS_START: float = 0.50
+const KICKER_START: float = 0.50
+const KICKER_FADE_DURATION: float = 0.35
+const CRITIC_FADE_DURATION: float = 0.35
+const CRITIC_DELAY_STEP: float = 0.35
+const CRITICS_START: float = 0.70
 const RATING_BOX_DURATION: float = 0.60
-const SALES_DURATION: float = 1.50
-const SALES_START: float = 1.00
-const EFFECT_FADE_DURATION: float = 0.25
-const EFFECT_DELAY_STEP: float = 0.15
+const RATING_START: float = 1.00
+const SALES_DURATION: float = 1.20  # P2-S4: ускорили с 1.50 — sparkline уже занимает внимание
+const SALES_START: float = 1.30
+const SPARKLINE_START: float = 1.00
+const SPARKLINE_BAR_DURATION: float = 0.20
+const SPARKLINE_BAR_DELAY_STEP: float = 0.06
+const EFFECT_FADE_DURATION: float = 0.35
+const EFFECT_DELAY_STEP: float = 0.35
 const EFFECTS_START: float = 2.00
-const CLOSE_BTN_START: float = 2.60
+const CLOSE_BTN_START: float = 3.40
 const CLOSE_BTN_FADE: float = 0.40
 const FADE_OUT_DURATION: float = 0.30
 
 var _scrim: ColorRect
 var _card: PanelContainer
 var _content: VBoxContainer
+var _kicker_strip: Control  # P2-S4: газетный kicker — caps «РЕЛИЗ» + meta + mustard rule
 var _critic_rows: Array[Control] = []
 var _rating_box: PanelContainer
 var _rating_number_label: Label
 var _sales_units_label: Label
 var _sales_revenue_label: Label
-var _effect_rows: Array[Control] = []
+var _sparkline_bars: Array[ColorRect] = []  # P2-S4: 12 баров sales-curve
+var _effect_cards: Array[Control] = []  # P2-S4: 4 stat-card вместо HBox-rows
 var _close_button: Button
 # Tween'ы reveal'а — храним чтобы убить при skip.
 var _reveal_tweens: Array[Tween] = []
 # Финальные значения для skip — нужно проставить если игрок скипнул.
 var _final_sales_units: int = 0
 var _final_revenue: int = 0
-var _final_effect_deltas: Array = []  # parallel _effect_rows: [{"label","delta","is_zero_dash"}]
+var _final_effect_deltas: Array = []  # parallel _effect_cards: список Dictionary с delta/note
 var _skipped: bool = false
 var _ready_done: bool = false
 
 
 func _ready() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
+	# P2-S4: гарантируем что modal заполнит родителя сразу. Без явного size
+	# CenterContainer не центрирует card — он использует свой минимальный размер
+	# (=size_of_child) и не растягивается. Это особенно заметно при ручной
+	# инжекции через --p2s4-release-modal, но проявлялось и в реальной игре,
+	# просто незаметно из-за reveal animation. set_deferred("size", ...) чтобы
+	# Godot применил после _ready (иначе warning «non-equal anchors override»).
+	var parent_size: Vector2 = get_parent_area_size()
+	if parent_size.x > 0 and parent_size.y > 0:
+		set_deferred("size", parent_size)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	if theme == null and get_parent() is Control:
 		theme = (get_parent() as Control).theme
@@ -93,36 +125,36 @@ func _build_layout() -> void:
 	_card.custom_minimum_size = Vector2(MODAL_W, MODAL_H)
 	card_wrap.add_child(_card)
 	_content = VBoxContainer.new()
-	_content.add_theme_constant_override("separation", Spacing.SPACE_3)
+	# P2-S4: SPACE_2 (8px) вместо SPACE_3 — modal плотнее, помещается в 640.
+	_content.add_theme_constant_override("separation", Spacing.SPACE_2)
 	_card.add_child(_content)
 
 
 # Populate — единственная точка входа. effects содержит {rep_delta, fan_delta,
 # hype_at_release, prestige_delta}.
+# P2-S4: убрали HSeparator-дивайдеры между секциями — mustard rule под caps
+# уже разделяет отделы по-газетному. Двойной разделитель распирал modal за 640.
 func populate(rg: ReleasedGame, project: Project, effects: Dictionary) -> void:
 	# Очищаем content на случай повторного populate.
 	for child in _content.get_children():
 		child.queue_free()
 	_critic_rows.clear()
-	_effect_rows.clear()
+	_effect_cards.clear()
+	_sparkline_bars.clear()
 	_final_effect_deltas.clear()
-	# 1. Header band (заголовок «РЕЛИЗ: Х» + дата).
-	_build_header(rg)
-	_content.add_child(_make_divider())
+	_kicker_strip = null
+	# 1. Kicker strip (caps «РЕЛИЗ» + meta + mustard rule). P2-S4.
+	_build_kicker_strip(rg, project)
 	# 2. Snapshot row (обложка + meta).
 	_build_snapshot(rg, project)
-	_content.add_child(_make_divider())
-	# 3. Press cover (4 строки критиков).
-	_build_press_cover(project)
-	_content.add_child(_make_divider())
+	# 3. Press cover (4 строки критиков + tooltips quote+archetype).
+	_build_press_cover(project, rg)
 	# 4. Final rating box.
 	_build_rating_box(rg)
-	_content.add_child(_make_divider())
-	# 5. Sales counter (animated 0 → итог).
+	# 5. Sales counter + sparkline 12 баров. P2-S4.
 	_build_sales(rg, project)
-	_content.add_child(_make_divider())
-	# 6. Effects list (rep/fan/hype/prestige).
-	_build_effects(effects)
+	# 6. Effects 2×2 grid stat-cards. P2-S4.
+	_build_effects_grid(effects)
 	# 7. Close button row.
 	_build_close_button()
 
@@ -135,21 +167,46 @@ func _make_divider() -> HSeparator:
 	return sep
 
 
-func _build_header(rg: ReleasedGame) -> void:
+# P2-S4: газетный «rule» — тонкая mustard-полоса под caps-заголовком отдела
+# («ПРЕССА», «ПРОДАНО», «ЭФФЕКТ»). Воспроизводит верстку отделов газеты.
+func _make_section_rule() -> ColorRect:
+	var rule := ColorRect.new()
+	rule.color = Colors.MUSTARD_2
+	rule.custom_minimum_size = Vector2(0, 2)
+	rule.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	return rule
+
+
+# P2-S4: газетный kicker — заголовок выпуска. Caps «РЕЛИЗ» крупно, mustard rule,
+# meta-строка «жанр · тема · консоль · нед N · YYYY г.» курсивом мелким INK_SOFT.
+# Это контейнер для управления fade-in анимацией (modulate.a 0→1).
+func _build_kicker_strip(rg: ReleasedGame, project: Project) -> void:
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", Spacing.SPACE_1)
+	box.modulate.a = 0.0  # старт reveal'а
+	# Caps title «РЕЛИЗ: «X»». Сам title — h1, к нему mustard rule под спудом.
 	var title := Label.new()
 	title.text = "РЕЛИЗ: «%s»" % rg.title.to_upper()
 	title.theme_type_variation = "h1"
 	title.add_theme_color_override("font_color", Colors.INK)
 	box.add_child(title)
-	var subtitle := Label.new()
+	# Mustard rule под caps — газетный treatment.
+	box.add_child(_make_section_rule())
+	# Meta — жанр · тема · консоль · неделя · год. INK_SOFT, small.
+	var genre_dict: Dictionary = ContentLoader.get_genre(rg.genre_id)
+	var theme_dict: Dictionary = ContentLoader.get_theme(rg.theme_id)
+	var console_dict: Dictionary = ContentLoader.get_console(rg.console_id)
+	var genre_name: String = String(genre_dict.get("name", rg.genre_id))
+	var theme_name: String = String(theme_dict.get("name", rg.theme_id))
+	var console_name: String = String(console_dict.get("name", rg.console_id))
 	var year: int = TimeManager.START_YEAR + int(rg.week_released / TimeManager.WEEKS_PER_YEAR)
-	subtitle.text = "%d Г. · НЕДЕЛЯ %d" % [year, rg.week_released]
-	subtitle.theme_type_variation = "small"
-	subtitle.add_theme_color_override("font_color", Colors.INK_SOFT)
-	box.add_child(subtitle)
+	var meta := Label.new()
+	meta.text = "%s · %s · %s · нед %d · %d г." % [genre_name, theme_name, console_name, rg.week_released, year]
+	meta.theme_type_variation = "small"
+	meta.add_theme_color_override("font_color", Colors.INK_SOFT)
+	box.add_child(meta)
 	_content.add_child(box)
+	_kicker_strip = box
 
 
 func _build_snapshot(rg: ReleasedGame, project: Project) -> void:
@@ -313,11 +370,13 @@ func _genre_glyph(genre_id: String) -> String:
 	return String(GLYPHS.get(genre_id, "?"))
 
 
-func _build_press_cover(project: Project) -> void:
+func _build_press_cover(project: Project, _rg: ReleasedGame) -> void:
 	var header := Label.new()
 	header.text = "ПРЕССА"
 	header.theme_type_variation = "caps"
 	_content.add_child(header)
+	# P2-S4: mustard rule под caps-заголовком — газетный treatment.
+	_content.add_child(_make_section_rule())
 	# 4 строки критиков.
 	var critics_data: Array = CriticsManager.evaluate(project)
 	for c in critics_data:
@@ -330,12 +389,28 @@ func _build_press_cover(project: Project) -> void:
 func _make_critic_row(critic: Dictionary, project: Project) -> Control:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", Spacing.SPACE_3)
+	# P2-S4: tooltip с цитатой + архетипом критика.
+	# evaluate() уже положил оба поля; archetype может быть пустым (data/critics.json
+	# отсутствует), quote тоже может — тогда tooltip остаётся пустым и Godot его
+	# не показывает. Не падает ни на одной комбинации.
+	var critic_name: String = String(critic.get("name", "?"))
+	var quote_text: String = String(critic.get("quote", ""))
+	var archetype: String = String(critic.get("archetype", ""))
+	var tooltip_lines: Array[String] = []
+	if quote_text != "":
+		tooltip_lines.append(quote_text)
+	if archetype != "":
+		tooltip_lines.append("— %s (%s)" % [critic_name, archetype])
+	if not tooltip_lines.is_empty():
+		row.tooltip_text = "\n\n".join(tooltip_lines)
+		row.mouse_filter = Control.MOUSE_FILTER_STOP  # row должен ловить hover для tooltip
 	# Имя.
 	var name_lbl := Label.new()
-	name_lbl.text = String(critic.get("name", "?"))
+	name_lbl.text = critic_name
 	name_lbl.theme_type_variation = "body"
 	name_lbl.add_theme_color_override("font_color", Colors.INK)
 	name_lbl.custom_minimum_size = Vector2(120, 0)
+	name_lbl.mouse_filter = Control.MOUSE_FILTER_PASS  # пропускаем hover на row
 	row.add_child(name_lbl)
 	# Score.
 	var score: int = int(critic.get("score", 0))
@@ -344,6 +419,7 @@ func _make_critic_row(critic: Dictionary, project: Project) -> Control:
 	score_lbl.theme_type_variation = "h3"
 	score_lbl.add_theme_color_override("font_color", Colors.for_rating_dark(score))
 	score_lbl.custom_minimum_size = Vector2(90, 0)
+	score_lbl.mouse_filter = Control.MOUSE_FILTER_PASS
 	row.add_child(score_lbl)
 	# Hint (если genre_bias выраженный).
 	var bias: float = float(critic.get("genre_bias", 1.0))
@@ -359,6 +435,7 @@ func _make_critic_row(critic: Dictionary, project: Project) -> Control:
 	hint_lbl.theme_type_variation = "small"
 	hint_lbl.add_theme_color_override("font_color", Colors.INK_SOFT)
 	hint_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hint_lbl.mouse_filter = Control.MOUSE_FILTER_PASS
 	row.add_child(hint_lbl)
 	return row
 
@@ -424,6 +501,8 @@ func _build_sales(rg: ReleasedGame, project: Project) -> void:
 	header.text = "ПРОДАНО"
 	header.theme_type_variation = "caps"
 	_content.add_child(header)
+	# P2-S4: mustard rule под caps — газетный treatment.
+	_content.add_child(_make_section_rule())
 	# P10-E1: единый источник истины — rg.sales_units (выставлен в ReleaseManager
 	# по той же формуле audience * rating_factor * hype_mult). Tooltip миниатюры
 	# и release modal читают одно и то же число. Fallback на старую формулу если
@@ -440,56 +519,149 @@ func _build_sales(rg: ReleasedGame, project: Project) -> void:
 		if _final_sales_units < 0:
 			_final_sales_units = 0
 	_final_revenue = int(roundf(rg.revenue))
+	# Top-row: units (LEFT) + revenue (RIGHT). Газетно — в одну линию.
+	var top_row := HBoxContainer.new()
+	top_row.add_theme_constant_override("separation", Spacing.SPACE_4)
 	# Label копий.
 	_sales_units_label = Label.new()
 	_sales_units_label.text = "≈ 0 копий"
 	_sales_units_label.theme_type_variation = "h2"
 	_sales_units_label.add_theme_color_override("font_color", Colors.INK)
-	_content.add_child(_sales_units_label)
+	_sales_units_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top_row.add_child(_sales_units_label)
 	# Label revenue.
 	_sales_revenue_label = Label.new()
 	_sales_revenue_label.text = "Доход: $ 0"
 	_sales_revenue_label.theme_type_variation = "h3"
 	_sales_revenue_label.add_theme_color_override("font_color", Colors.MUSTARD_2)
-	_content.add_child(_sales_revenue_label)
+	_sales_revenue_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	top_row.add_child(_sales_revenue_label)
+	_content.add_child(top_row)
+	# P2-S4: sparkline 12 баров недельных продаж (синтетическая RELEASE_CURVE).
+	_build_sales_sparkline(rg)
 
 
-func _build_effects(effects: Dictionary) -> void:
+# P2-S4: спарклайн продаж — 12 баров через ColorRect, без _draw().
+# Высоты — RELEASE_CURVE × SPARKLINE_MAX_HEIGHT. Цвет — по итоговому rating
+# (тот же что у rating box → визуальная связь). Бары начинают невидимыми и
+# pop-in'ятся в _animate_sparkline_bars(). Подписи под линией: «1-я нед» / «12-я нед».
+func _build_sales_sparkline(rg: ReleasedGame) -> void:
+	var bar_color: Color = Colors.for_rating_dark(rg.rating)
+	var holder := VBoxContainer.new()
+	holder.add_theme_constant_override("separation", Spacing.SPACE_1)
+	# Контейнер баров — HBoxContainer фиксированной высоты.
+	var bars_row := HBoxContainer.new()
+	bars_row.add_theme_constant_override("separation", int(SPARKLINE_BAR_GAP))
+	bars_row.alignment = BoxContainer.ALIGNMENT_BEGIN
+	bars_row.custom_minimum_size = Vector2(0, SPARKLINE_MAX_HEIGHT)
+	# Контейнер-обёртка нужен чтобы каждый бар имел свой fixed-height anchor.
+	# Используем нижнее выравнивание чтобы бары росли снизу вверх.
+	bars_row.size_flags_vertical = Control.SIZE_SHRINK_END
+	for i in SPARKLINE_BARS:
+		var raw: float = RELEASE_CURVE[i] if i < RELEASE_CURVE.size() else 0.05
+		var bar_height: float = max(2.0, raw * SPARKLINE_MAX_HEIGHT)
+		# Wrapper нужен чтобы прижать ColorRect к низу (имитация bottom-anchored bar).
+		var slot := Control.new()
+		slot.custom_minimum_size = Vector2(SPARKLINE_BAR_WIDTH, SPARKLINE_MAX_HEIGHT)
+		slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var bar := ColorRect.new()
+		bar.color = bar_color
+		bar.custom_minimum_size = Vector2(SPARKLINE_BAR_WIDTH, bar_height)
+		bar.size = Vector2(SPARKLINE_BAR_WIDTH, bar_height)
+		bar.position = Vector2(0, SPARKLINE_MAX_HEIGHT - bar_height)
+		# Pivot снизу — pop-in scaleY 0→1 будет «вырастать снизу».
+		bar.pivot_offset = Vector2(SPARKLINE_BAR_WIDTH * 0.5, bar_height)
+		bar.scale = Vector2(1.0, 0.0)
+		bar.modulate.a = 0.0
+		bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		# Сохраняем target height чтобы skip восстановил.
+		bar.set_meta("target_height", bar_height)
+		slot.add_child(bar)
+		bars_row.add_child(slot)
+		_sparkline_bars.append(bar)
+	holder.add_child(bars_row)
+	# Подписи краёв «1-я нед» (LEFT) ... «12-я нед» (RIGHT).
+	var caption_row := HBoxContainer.new()
+	var left_lbl := Label.new()
+	left_lbl.text = "1-я нед"
+	left_lbl.theme_type_variation = "xs"
+	left_lbl.add_theme_color_override("font_color", Colors.INK_FAINT)
+	caption_row.add_child(left_lbl)
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	caption_row.add_child(spacer)
+	var right_lbl := Label.new()
+	right_lbl.text = "12-я нед"
+	right_lbl.theme_type_variation = "xs"
+	right_lbl.add_theme_color_override("font_color", Colors.INK_FAINT)
+	caption_row.add_child(right_lbl)
+	holder.add_child(caption_row)
+	_content.add_child(holder)
+
+
+# P2-S4: GridContainer 2×2 stat-cards вместо HBox-rows. Эффект релиза — главный
+# приз, его надо показывать «крупно как трофеи». Каждая card: paper-2 bg, INK
+# border 1.5px, R_SM corners, h1 delta + caps подпись. API populate не меняется —
+# effects: Dictionary с rep_delta / fan_delta / hype_at_release / prestige_delta.
+func _build_effects_grid(effects: Dictionary) -> void:
 	var header := Label.new()
 	header.text = "ЭФФЕКТ НА СТУДИЮ"
 	header.theme_type_variation = "caps"
 	_content.add_child(header)
-	var rows: Array = [
-		{"label": "Репутация", "delta": float(effects.get("rep_delta", 0.0)), "color": Colors.VIOLET, "note": ""},
-		{"label": "Фанбаза",   "delta": float(effects.get("fan_delta", 0.0)), "color": Colors.LIME, "note": ""},
-		{"label": "Хайп",      "delta": -float(effects.get("hype_at_release", 0.0)), "color": Colors.MAGENTA, "note": "сброшен"},
-		{"label": "Престиж",   "delta": float(effects.get("prestige_delta", 0)), "color": Colors.MUSTARD, "note": ""},
+	# P2-S4: mustard rule под caps — газетный treatment.
+	_content.add_child(_make_section_rule())
+	var card_data: Array = [
+		{"label": "Репутация", "delta": float(effects.get("rep_delta", 0.0)), "note": ""},
+		{"label": "Фанбаза",   "delta": float(effects.get("fan_delta", 0.0)), "note": ""},
+		{"label": "Хайп",      "delta": -float(effects.get("hype_at_release", 0.0)), "note": "сброс"},
+		{"label": "Престиж",   "delta": float(effects.get("prestige_delta", 0)), "note": ""},
 	]
-	for r in rows:
-		var row := _make_effect_row(r)
-		row.modulate.a = 0.0
-		_content.add_child(row)
-		_effect_rows.append(row)
-		_final_effect_deltas.append(r)
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", Spacing.SPACE_3)
+	grid.add_theme_constant_override("v_separation", Spacing.SPACE_3)
+	for d in card_data:
+		var card := _make_effect_card(d)
+		card.modulate.a = 0.0  # старт reveal'а
+		card.scale = Vector2(0.85, 0.85)
+		grid.add_child(card)
+		_effect_cards.append(card)
+		_final_effect_deltas.append(d)
+	_content.add_child(grid)
 
 
-func _make_effect_row(data: Dictionary) -> Control:
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", Spacing.SPACE_3)
-	# Точка цвета.
-	var dot := ColorRect.new()
-	dot.color = Color(data.get("color", Colors.INK))
-	dot.custom_minimum_size = Vector2(10, 10)
-	dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	row.add_child(dot)
-	# Имя.
-	var name_lbl := Label.new()
-	name_lbl.text = String(data.get("label", "?"))
-	name_lbl.theme_type_variation = "body"
-	name_lbl.add_theme_color_override("font_color", Colors.INK)
-	name_lbl.custom_minimum_size = Vector2(120, 0)
-	row.add_child(name_lbl)
-	# Дельта.
+# P2-S4: одна stat-card 2×2 grid. PanelContainer paper-2 + INK border + R_SM
+# corners + content_margin 12px. Inner VBox: h1 delta (large, color по знаку) +
+# caps подпись (label + опциональный note в скобках).
+func _make_effect_card(data: Dictionary) -> Control:
+	var card := PanelContainer.new()
+	# P2-S4: высота 68 (а не 86) — modal 640px не должен распирать viewport 720.
+	card.custom_minimum_size = Vector2(150, 68)
+	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	# Stylebox — газетный stat-card: paper-2 bg, INK border, R_SM corners.
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Colors.PAPER_2
+	sb.border_color = Colors.INK
+	sb.border_width_left = 2
+	sb.border_width_right = 2
+	sb.border_width_top = 2
+	sb.border_width_bottom = 2
+	sb.corner_radius_top_left = Spacing.R_SM
+	sb.corner_radius_top_right = Spacing.R_SM
+	sb.corner_radius_bottom_left = Spacing.R_SM
+	sb.corner_radius_bottom_right = Spacing.R_SM
+	sb.content_margin_left = Spacing.SPACE_3
+	sb.content_margin_right = Spacing.SPACE_3
+	sb.content_margin_top = Spacing.SPACE_1  # 4px — компактнее
+	sb.content_margin_bottom = Spacing.SPACE_1
+	card.add_theme_stylebox_override("panel", sb)
+	# Pivot — центр для scale tween.
+	card.pivot_offset = Vector2(75, 34)
+	# Inner content. separation=0 чтобы h1 + small были плотнее (карточка ниже).
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 0)
+	box.alignment = BoxContainer.ALIGNMENT_CENTER
+	# Дельта — крупное h1 число.
 	var delta: float = float(data.get("delta", 0.0))
 	var delta_lbl := Label.new()
 	if absf(delta) < 0.5:
@@ -499,23 +671,25 @@ func _make_effect_row(data: Dictionary) -> Control:
 		var sign_prefix: String = "+" if delta > 0.0 else "−"
 		var abs_val: int = int(roundf(absf(delta)))
 		delta_lbl.text = "%s%d" % [sign_prefix, abs_val]
-		var color_pos: bool = delta > 0.0
-		delta_lbl.add_theme_color_override("font_color", Colors.LIME_2 if color_pos else Colors.MAGENTA_2)
-	delta_lbl.theme_type_variation = "h3"
-	delta_lbl.custom_minimum_size = Vector2(80, 0)
-	row.add_child(delta_lbl)
-	# Note (если есть).
-	var note_text: String = String(data.get("note", ""))
-	if not note_text.is_empty():
-		var note_lbl := Label.new()
-		note_lbl.text = "(%s)" % note_text
-		note_lbl.theme_type_variation = "small"
-		note_lbl.add_theme_color_override("font_color", Colors.INK_SOFT)
-		row.add_child(note_lbl)
-	# Сохраняем delta_lbl чтобы tween'ить число от 0 до final.
-	row.set_meta("delta_label", delta_lbl)
-	row.set_meta("final_delta", delta)
-	return row
+		delta_lbl.add_theme_color_override("font_color", Colors.LIME_2 if delta > 0.0 else Colors.MAGENTA_2)
+	delta_lbl.theme_type_variation = "h1"
+	delta_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(delta_lbl)
+	# Caps подпись (label + note в скобках если есть).
+	var note: String = String(data.get("note", ""))
+	var label_text: String = String(data.get("label", "?"))
+	if not note.is_empty():
+		label_text = "%s · %s" % [label_text.to_lower(), note]
+	else:
+		label_text = label_text.to_lower()
+	var name_lbl := Label.new()
+	name_lbl.text = label_text
+	name_lbl.theme_type_variation = "small"
+	name_lbl.add_theme_color_override("font_color", Colors.INK_SOFT)
+	name_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(name_lbl)
+	card.add_child(box)
+	return card
 
 
 func _build_close_button() -> void:
@@ -552,7 +726,7 @@ func get_modal_center() -> Vector2:
 	return _card.global_position + _card.size / 2.0
 
 
-# Pop-in + запуск sequenced reveal.
+# Pop-in + запуск sequenced reveal. P2-S4: total 3.4с (был 2.6с).
 func appear() -> void:
 	# Card pop-in.
 	_card.modulate.a = 0.0
@@ -568,11 +742,23 @@ func appear() -> void:
 	tw_scrim.tween_property(_scrim, "modulate:a", 1.0, Spacing.MOTION_BASE)
 	_reveal_tweens.append(tw_scrim)
 	# Запускаем reveal-секвенцию (independent tweens с delays).
-	_animate_critics()
-	_animate_rating_box()
-	_animate_sales()
-	_animate_effects()
-	_animate_close_button()
+	_animate_kicker()         # t=0.50
+	_animate_critics()        # t=0.70..2.10 (4 × 0.35)
+	_animate_rating_box()     # t=1.00..1.60
+	_animate_sparkline_bars() # t=1.00..1.72 (12 × 0.06 + 0.20)
+	_animate_sales()          # t=1.30..2.50
+	_animate_effects()        # t=2.00..3.40 (4 × 0.35)
+	_animate_close_button()   # t=3.40..3.80
+
+
+# P2-S4: kicker strip fade-in одним tween'ом.
+func _animate_kicker() -> void:
+	if _kicker_strip == null or not is_instance_valid(_kicker_strip):
+		return
+	var tw := create_tween()
+	tw.tween_interval(KICKER_START)
+	tw.tween_property(_kicker_strip, "modulate:a", 1.0, KICKER_FADE_DURATION)
+	_reveal_tweens.append(tw)
 
 
 func _animate_critics() -> void:
@@ -593,16 +779,31 @@ func _animate_rating_box() -> void:
 	var final_border: Color = _rating_box.get_meta("final_border")
 	# Fade + scale.
 	var tw := create_tween().set_parallel(true).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	tw.tween_interval(CRITICS_START)
+	tw.tween_interval(RATING_START)
 	tw.chain().tween_property(_rating_box, "modulate:a", 1.0, RATING_BOX_DURATION)
 	tw.parallel().tween_property(_rating_box, "scale", Vector2.ONE, RATING_BOX_DURATION)
 	_reveal_tweens.append(tw)
 	# Цвет фона + border tween.
 	var tw_bg := create_tween().set_parallel(true)
-	tw_bg.tween_interval(CRITICS_START)
+	tw_bg.tween_interval(RATING_START)
 	tw_bg.chain().tween_property(sb, "bg_color", final_bg, RATING_BOX_DURATION)
 	tw_bg.parallel().tween_property(sb, "border_color", final_border, RATING_BOX_DURATION)
 	_reveal_tweens.append(tw_bg)
+
+
+# P2-S4: sparkline bars — pop-in один за другим. scaleY 0→1 + alpha 0→1.
+# Параллельно с rating box (оба запускаются в SPARKLINE_START=1.00с).
+func _animate_sparkline_bars() -> void:
+	for i in _sparkline_bars.size():
+		var bar: ColorRect = _sparkline_bars[i]
+		if not is_instance_valid(bar):
+			continue
+		var delay: float = SPARKLINE_START + float(i) * SPARKLINE_BAR_DELAY_STEP
+		var tw := create_tween().set_parallel(true).set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_OUT)
+		tw.tween_interval(delay)
+		tw.chain().tween_property(bar, "scale", Vector2(1.0, 1.0), SPARKLINE_BAR_DURATION)
+		tw.parallel().tween_property(bar, "modulate:a", 1.0, SPARKLINE_BAR_DURATION)
+		_reveal_tweens.append(tw)
 
 
 func _animate_sales() -> void:
@@ -632,13 +833,17 @@ func _set_sales_revenue_text(value: int) -> void:
 	_sales_revenue_label.text = "Доход: $ %s" % _group_thousands(value)
 
 
+# P2-S4: stat-cards pop-in 2×2 — alpha 0→1 + scale 0.85→1.0 с TRANS_BACK.
 func _animate_effects() -> void:
-	for i in _effect_rows.size():
-		var row: Control = _effect_rows[i]
+	for i in _effect_cards.size():
+		var card: Control = _effect_cards[i]
+		if not is_instance_valid(card):
+			continue
 		var delay: float = EFFECTS_START + float(i) * EFFECT_DELAY_STEP
-		var tw := create_tween()
+		var tw := create_tween().set_parallel(true).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 		tw.tween_interval(delay)
-		tw.tween_property(row, "modulate:a", 1.0, EFFECT_FADE_DURATION)
+		tw.chain().tween_property(card, "modulate:a", 1.0, EFFECT_FADE_DURATION)
+		tw.parallel().tween_property(card, "scale", Vector2.ONE, EFFECT_FADE_DURATION)
 		_reveal_tweens.append(tw)
 
 
@@ -667,6 +872,9 @@ func _skip_reveal() -> void:
 		_card.scale = Vector2.ONE
 	if _scrim != null:
 		_scrim.modulate.a = 1.0
+	# P2-S4: kicker strip — visible.
+	if _kicker_strip != null and is_instance_valid(_kicker_strip):
+		_kicker_strip.modulate.a = 1.0
 	# Critics — все visible.
 	for row in _critic_rows:
 		if is_instance_valid(row):
@@ -679,13 +887,19 @@ func _skip_reveal() -> void:
 		if sb != null:
 			sb.bg_color = _rating_box.get_meta("final_bg")
 			sb.border_color = _rating_box.get_meta("final_border")
+	# P2-S4: sparkline bars — final scale + alpha.
+	for bar in _sparkline_bars:
+		if is_instance_valid(bar):
+			bar.scale = Vector2.ONE
+			bar.modulate.a = 1.0
 	# Sales — final значения.
 	_set_sales_units_text(_final_sales_units)
 	_set_sales_revenue_text(_final_revenue)
-	# Effects — все visible.
-	for row in _effect_rows:
-		if is_instance_valid(row):
-			row.modulate.a = 1.0
+	# P2-S4: effects cards — final scale + alpha.
+	for card in _effect_cards:
+		if is_instance_valid(card):
+			card.modulate.a = 1.0
+			card.scale = Vector2.ONE
 	# Close button — visible (теперь можно закрывать).
 	if _close_button != null and is_instance_valid(_close_button):
 		_close_button.modulate.a = 1.0

@@ -36,12 +36,16 @@ func _build_layout() -> void:
 	dismiss_btn.pressed.connect(_disappear)
 	_scrim.add_child(dismiss_btn)
 	add_child(_scrim)
+	# Проход 2 / Этап 1: CenterContainer-обёртка вместо PRESET_CENTER +
+	# position offset (баг центрирования на auto-grow Control).
+	var card_wrap := CenterContainer.new()
+	card_wrap.set_anchors_preset(Control.PRESET_FULL_RECT)
+	card_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(card_wrap)
 	_card = PanelContainer.new()
 	_card.theme_type_variation = "CardLg"
 	_card.custom_minimum_size = Vector2(MODAL_MAX_WIDTH, 0)
-	_card.set_anchors_preset(Control.PRESET_CENTER)
-	_card.position = -Vector2(MODAL_MAX_WIDTH / 2.0, 0)
-	add_child(_card)
+	card_wrap.add_child(_card)
 
 
 func populate(emp: Employee) -> void:

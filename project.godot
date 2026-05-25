@@ -33,10 +33,10 @@ gdscript/warnings/unsafe_method_access=1
 
 [display]
 
-window/size/viewport_width=1280
-window/size/viewport_height=720
-window/size/window_width_override=1280
-window/size/window_height_override=720
+window/size/viewport_width=1920
+window/size/viewport_height=1080
+window/size/window_width_override=1920
+window/size/window_height_override=1080
 window/stretch/mode="canvas_items"
 window/size/window_min_width=1280
 window/size/window_min_height=720

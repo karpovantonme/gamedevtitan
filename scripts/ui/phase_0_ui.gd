@@ -40,8 +40,8 @@ const SPEED_CAPTIONS: Array[String] = [
 	"×3",
 ]
 var _saved_speed_idx: int = 1  # Проход 2 / Этап 1 (Артдир): дефолт = x1 (▶),
-                                # не pause. Время идёт сразу после пролога.
-                                # Pause доступна — но не дефолт. Анти-паттерн GDT.
+								# не pause. Время идёт сразу после пролога.
+								# Pause доступна — но не дефолт. Анти-паттерн GDT.
 # P5 Задача 2: полка выпущенных. Hbox внутри scrollcontainer между StudioRoom и caption.
 var _studio_shelf: HBoxContainer
 var _studio_shelf_scroll: ScrollContainer
@@ -5446,10 +5446,15 @@ func _mark_budget_dirty() -> void:
 # Тут используем простую реализацию через временный VBox-popup.
 func _show_layoff_picker(event_id: int) -> void:
 	# Простой modal: PanelContainer центром экрана со списком сотрудников.
+	# Проход 2 / Этап 1: CenterContainer-обёртка вместо PRESET_CENTER
+	# (баг центрирования: переписывает абсолютную координату).
+	var modal_wrap := CenterContainer.new()
+	modal_wrap.set_anchors_preset(Control.PRESET_FULL_RECT)
+	modal_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(modal_wrap)
 	var modal := PanelContainer.new()
-	modal.set_anchors_preset(Control.PRESET_CENTER)
 	modal.custom_minimum_size = Vector2(420, 0)
-	add_child(modal)
+	modal_wrap.add_child(modal)
 	# P5 Задача 3: layoff picker тоже паузит время. tree_exited снимает паузу.
 	TimeManager.push_modal_pause()
 	modal.tree_exited.connect(func(): TimeManager.pop_modal_pause())

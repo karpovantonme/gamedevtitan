@@ -64,12 +64,17 @@ func _build_layout() -> void:
 	_scrim.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(_scrim)
 	# Card — центр экрана, max-width 640px.
+	# Проход 2 / Этап 1: было `PRESET_CENTER + position = -size/2` —
+	# баг центрирования (переписывает абсолютную координату вместо
+	# offset от anchor 0.5). CenterContainer-обёртка надёжна.
+	var card_wrap := CenterContainer.new()
+	card_wrap.set_anchors_preset(Control.PRESET_FULL_RECT)
+	card_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(card_wrap)
 	_card = PanelContainer.new()
 	_card.theme_type_variation = "CardLg"
 	_card.custom_minimum_size = Vector2(MODAL_MAX_WIDTH, 0)
-	_card.set_anchors_preset(Control.PRESET_CENTER)
-	_card.position = -Vector2(MODAL_MAX_WIDTH / 2.0, 0)
-	add_child(_card)
+	card_wrap.add_child(_card)
 	# Контент — vignette сверху + paper info снизу.
 	_content = VBoxContainer.new()
 	_content.add_theme_constant_override("separation", Spacing.SPACE_3)

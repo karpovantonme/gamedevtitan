@@ -19,18 +19,36 @@ signal employee_clicked(employee_id: String)
 # project-modal с детальной информацией о проекте.
 signal project_poster_clicked()
 
-const TILE_W: float = 80.0
-const TILE_D: float = 40.0
-const FLOOR_TILES_X: int = 7
-const FLOOR_TILES_Y: int = 5
-const WALL_HEIGHT: float = 180.0
+# Проход 3 / Этап 2 (Внук, продолжение): сцена резиновая — TILE_W/TILE_D и
+# WALL_HEIGHT теперь не const, а dynamic var, пересчитываются в _draw из
+# _compute_scale(). BASE_* — минимальные значения при крошечном Control. IDEAL_*
+# — целевой размер Control'а, при котором scale=1.0. Гибрид: 9×6 клеток + scale
+# upper-bound 2.2 → при панели 1280×900 сцена занимает ~85% площади (бриф «80-90%
+# заполненности»). Раньше: фикс 7×5 × 80px = 480×420 в 1280×900 — 18% площади.
+const BASE_TILE_W: float = 80.0
+const BASE_TILE_D: float = 40.0
+const BASE_WALL_HEIGHT: float = 180.0
+const IDEAL_W: float = 1280.0
+const IDEAL_H: float = 900.0
+const SCALE_MIN: float = 1.0
+const SCALE_MAX: float = 2.2
+const FLOOR_TILES_X: int = 11
+const FLOOR_TILES_Y: int = 6
+# Текущие отрисовочные размеры (пересчитываются в _draw / iso_point).
+var TILE_W: float = BASE_TILE_W
+var TILE_D: float = BASE_TILE_D
+var WALL_HEIGHT: float = BASE_WALL_HEIGHT
+# Проход 3 / Этап 2: 6 SEAT на 11×6 сетке. Раньше (на 7×5): X∈{1,3,5}, Y∈{1,3}.
+# Теперь раздвинули: X∈{1, 5, 9} (3 ряда по 2 = 6), Y∈{1, 4} — между рядами есть
+# свободные тайлы для будущей мебели/прохода, мебель не «слипается» в центре,
+# wide-формат panel'а лучше заполняется.
 const SEAT_POSITIONS: Array[Vector2] = [
 	Vector2(1, 1),
-	Vector2(3, 1),
 	Vector2(5, 1),
-	Vector2(1, 3),
-	Vector2(3, 3),
-	Vector2(5, 3),
+	Vector2(9, 1),
+	Vector2(1, 4),
+	Vector2(5, 4),
+	Vector2(9, 4),
 ]
 const WORK_TICK_INTERVAL_WEEKS: int = 1  # каждый игровой тик
 const WORK_TICK_LIFETIME: float = 1.4
@@ -120,12 +138,60 @@ func _ready() -> void:
 	call_deferred("_relayout_seats")
 
 
+func _compute_scale() -> float:
+	# Проход 3 / Этап 2: scale считается из текущего size Control'а, чтобы пол
+	# + стены заполняли ~85% panel'а. Берём min из (width / native_w, height /
+	# native_h) — сцена помещается, не вылезает. Clamp [SCALE_MIN, SCALE_MAX].
+	# native_w = (FLOOR_TILES_X + FLOOR_TILES_Y) * BASE_TILE_W / 2
+	# native_h = (FLOOR_TILES_X + FLOOR_TILES_Y) * BASE_TILE_D / 2 + BASE_WALL_HEIGHT
+	if size.x <= 0.0 or size.y <= 0.0:
+		return SCALE_MIN
+	var native_w: float = float(FLOOR_TILES_X + FLOOR_TILES_Y) * BASE_TILE_W * 0.5
+	var native_h: float = float(FLOOR_TILES_X + FLOOR_TILES_Y) * BASE_TILE_D * 0.5 + BASE_WALL_HEIGHT
+	# Target = 0.96 of size — 4% padding по краям (рамки/тени не упираются).
+	# 0.92 даёт 65% width fill; 0.96 даёт ~85% width fill — цель брифа 80-90%.
+	var sx: float = (size.x * 0.96) / native_w
+	var sy: float = (size.y * 0.96) / native_h
+	return clampf(min(sx, sy), SCALE_MIN, SCALE_MAX)
+
+
+func _refresh_iso_scale() -> void:
+	var s: float = _compute_scale()
+	TILE_W = BASE_TILE_W * s
+	TILE_D = BASE_TILE_D * s
+	WALL_HEIGHT = BASE_WALL_HEIGHT * s
+
+
 func _draw() -> void:
-	# Origin — центр верха области.
-	_origin = Vector2(size.x / 2.0, 40.0)
+	# Проход 3 / Этап 2: пересчёт scale ПЕРЕД любым iso-расчётом — иначе
+	# floor/walls используют старые TILE_W из предыдущего frame.
+	_refresh_iso_scale()
+	# Origin: y должен быть >= WALL_HEIGHT + padding, иначе декор стен (anchor
+	# = iso_point(x, 0) + (0, -WALL_HEIGHT + small)) уйдёт в отрицательный Y.
+	# При scale 1.0 / WALL=180: origin.y=192 — стены сверху упираются в y=12 (norm).
+	# При scale 2.2 / WALL=396: origin.y=408 — стены сверху ≈ y=12, всё уложится.
+	# Центрируем содержимое по Y дополнительно: вычитаем половину floor-depth от
+	# середины Control, чтобы пол был внизу, стены — наверху, без сдвига в угол.
+	var floor_depth: float = float(FLOOR_TILES_X + FLOOR_TILES_Y) * TILE_D * 0.5
+	var content_h: float = floor_depth + WALL_HEIGHT
+	var top_pad: float = max(12.0, (size.y - content_h) * 0.5)
+	_origin = Vector2(size.x / 2.0, WALL_HEIGHT + top_pad)
 	_draw_floor()
+	# Проход 3 / Этап 2: ковёр поверх пола, под стенами.
+	_draw_floor_rug()
+	_draw_floor_scuffs()
 	_draw_walls()
+	# Проход 3 / Этап 2: декор стен поверх wall-полигонов, под мебелью.
+	_draw_wall_back_left_decor()   # постеры, доска заметок
+	_draw_wall_back_right_decor()  # окно, полка, kanban с тикетами
+	# Проход 3 / Этап 2: углы — мебель НЕ era-specific (нейтральная обжитость).
+	_draw_corner_coffee()     # левый-передний — кофе-уголок
+	_draw_corner_plant()      # левый-задний — растение
+	_draw_corner_sofa()       # правый-передний — диван + торшер
 	_draw_desks()
+	# Проход 3 / Этап 2: кабели/мусорка под столами + мелочи на пустых столах.
+	_draw_floor_cables()
+	_draw_desk_clutter()
 
 
 # Изометрические утилиты.
@@ -135,6 +201,12 @@ func iso(tx: float, ty: float) -> Vector2:
 
 func iso_point(tile: Vector2) -> Vector2:
 	return _origin + iso(tile.x, tile.y)
+
+
+# Проход 3 / Этап 2: scale pixel-сonstants в декор-функциях. Постер 44×56 при
+# scale=1.0 → 82×104 при scale=1.87. Без этого декор «тонет» в крупной сцене.
+func _s(value: float) -> float:
+	return value * (TILE_W / BASE_TILE_W)
 
 
 func _draw_floor() -> void:
@@ -187,6 +259,468 @@ func _draw_desks() -> void:
 		])
 		draw_colored_polygon(pts, Colors.INK_SOFT)
 		draw_polyline(PackedVector2Array([pts[0], pts[1], pts[2], pts[3], pts[0]]), Colors.INK, 1.0)
+
+
+# =============================================================================
+# Проход 3 / Этап 2 (Внук) — обстановка офиса (нейтральная, НЕ era-specific).
+# Цель брифа: «офис выглядит как место, где работают люди», заполнить мёртвые
+# пустоты главного экрана. Этап 3 наполнит столы era-натюрмортом (это есть с
+# Прохода 2 — `_FurnitureOverlay`). Этап 2 — общий слой: пол, стены, углы.
+#
+# Правила Внука:
+# - Все координаты через iso_point(Vector2)/_origin → resize-устойчиво.
+# - Палитра только из Colors.* (PAPER_*/INK_*/era-tints/MUSTARD/ORANGE/...).
+# - Не трогать FLOOR_TILES_X/Y и SEAT_POSITIONS — Этап 3 рассчитывает на ту же
+#   геометрию.
+# - Z-order: floor → rug → scuffs → walls → wall-decor → corners → desks →
+#   cables/clutter → furniture overlay (children) → poster (children) → avatars.
+# =============================================================================
+
+# Ковёр-«дорожка» по центру: между задним (y=1) и передним (y=4) рядами столов.
+# Проход 3 / Этап 2: сдвинуты Y (2.0..3.2) и X (1.5..7.5) под 9×6 сетку.
+func _draw_floor_rug() -> void:
+	var t0: Vector2 = iso_point(Vector2(2.5, 2.1))
+	var t1: Vector2 = iso_point(Vector2(8.5, 2.1))
+	var t2: Vector2 = iso_point(Vector2(8.5, 3.1))
+	var t3: Vector2 = iso_point(Vector2(2.5, 3.1))
+	var pts := PackedVector2Array([t0, t1, t2, t3])
+	draw_colored_polygon(pts, Colors.MUSTARD_TINT)
+	draw_polyline(PackedVector2Array([t0, t1, t2, t3, t0]), Colors.MUSTARD_2, max(1.0, _s(1.0)))
+	# Три тонкие полосы вдоль ковра — стилизация ткани.
+	for i in 3:
+		var f: float = 0.25 + float(i) * 0.25
+		var a: Vector2 = t0.lerp(t3, f)
+		var b: Vector2 = t1.lerp(t2, f)
+		draw_line(a, b, Colors.MUSTARD_2, max(1.0, _s(1.0)))
+
+
+# Тёмные пятна-«затёртость» на полу — обозначают что место живёт.
+# Проход 3 / Этап 2: tile-координаты подстроены под 9×6 сетку и новые SEAT'ы
+# (передний ряд y=4, X={1,4,7}). Размеры пятен через _s() — растут с scale.
+func _draw_floor_scuffs() -> void:
+	var scuff_color: Color = Colors.PAPER_3.darkened(0.12)
+	var spots: Array[Vector2] = [
+		Vector2(1.2, 4.3),  # под передним левым столом (X=1)
+		Vector2(5.3, 4.4),  # под передним средним (X=5)
+		Vector2(9.4, 4.3),  # под передним правым (X=9)
+		Vector2(0.6, 5.4),  # перед кофе-уголком
+	]
+	for tile in spots:
+		var c: Vector2 = iso_point(tile)
+		# Эллипс через draw_colored_polygon из 12 точек (TAU/12 шаг).
+		var pts := PackedVector2Array()
+		var rx: float = _s(14.0)
+		var ry: float = _s(5.5)
+		for i in 16:
+			var ang: float = (float(i) / 16.0) * TAU
+			pts.append(c + Vector2(cos(ang) * rx, sin(ang) * ry))
+		draw_colored_polygon(pts, scuff_color)
+
+
+# Кабели от back-стены к back-row столам. Тонкие чёрные линии-«провода».
+# Проход 3 / Этап 2: tile X={1,4,7} (новые SEAT_POSITIONS), кабель-offset через _s().
+func _draw_floor_cables() -> void:
+	var back_x_anchors: Array[Vector2] = [
+		iso_point(Vector2(1.0, 0.05)),  # начало кабеля у back wall (X=1)
+		iso_point(Vector2(5.0, 0.05)),
+		iso_point(Vector2(9.0, 0.05)),
+	]
+	var back_seats: Array[Vector2] = [
+		iso_point(Vector2(1.0, 1.0)),
+		iso_point(Vector2(5.0, 1.0)),
+		iso_point(Vector2(9.0, 1.0)),
+	]
+	for i in 3:
+		var a: Vector2 = back_x_anchors[i]
+		var d: Vector2 = back_seats[i]
+		# Кабель идёт волной: 3-point bezier через мид-поинт + offset.
+		var mid: Vector2 = a.lerp(d, 0.5) + Vector2((-_s(3.0) if i % 2 == 0 else _s(3.0)), 0.0)
+		var prev: Vector2 = a
+		var steps: int = 8
+		for s in steps:
+			var t: float = float(s + 1) / float(steps)
+			# Quadratic bezier.
+			var inv: float = 1.0 - t
+			var p: Vector2 = inv * inv * a + 2.0 * inv * t * mid + t * t * d
+			draw_line(prev, p, Colors.INK_2, max(1.0, _s(1.2)))
+			prev = p
+
+
+# Постеры и доска заметок на левой стене (back-left).
+# Левая стена идёт от iso_point(0,0) до iso_point(0,FLOOR_TILES_Y), uplift -WALL_HEIGHT.
+# Постеры — paper rectangles с magenta/orange/mustard полосами (стиль 70-х).
+# Проход 3 / Этап 2: размеры/оффсеты через _s(), tile-Y разнесены по 6-длинной стене.
+func _draw_wall_back_left_decor() -> void:
+	# Постер 1 «STUDIO» — у дальнего края (tile y=1, было y=1 — сохраняем).
+	var p1_anchor: Vector2 = iso_point(Vector2(0.0, 1.2)) + Vector2(_s(8.0), -WALL_HEIGHT + _s(30.0))
+	_draw_wall_poster(p1_anchor, _s(44.0), _s(56.0), Colors.MAGENTA, Colors.MUSTARD)
+	# Маркер-доска (whiteboard) — посередине (теперь tile y=3.0 для 6-длинной стены).
+	var w_anchor: Vector2 = iso_point(Vector2(0.0, 3.0)) + Vector2(_s(8.0), -WALL_HEIGHT + _s(38.0))
+	_draw_wall_whiteboard(w_anchor, _s(60.0), _s(40.0))
+	# Постер 2 «GAME» — ближе к переднему углу (tile y=4.8 для 6-длинной стены).
+	var p2_anchor: Vector2 = iso_point(Vector2(0.0, 4.8)) + Vector2(_s(8.0), -WALL_HEIGHT + _s(32.0))
+	_draw_wall_poster(p2_anchor, _s(38.0), _s(52.0), Colors.ORANGE, Colors.LIME_2)
+
+
+# Окно, полка с книгами, доска с тикетами на правой стене (back-right).
+# Проход 3 / Этап 2: tile-X разнесены по 11-длинной стене, размеры через _s().
+func _draw_wall_back_right_decor() -> void:
+	# Окно — крупное, ближе к back-углу (tile x=3.0 для 11-длинной стены).
+	var win_anchor: Vector2 = iso_point(Vector2(3.0, 0.0)) + Vector2(0.0, -WALL_HEIGHT + _s(26.0))
+	_draw_wall_window(win_anchor, _s(70.0), _s(50.0))
+	# Полка с книгами — между окном и kanban (tile x=6.5).
+	var shelf_anchor: Vector2 = iso_point(Vector2(6.5, 0.0)) + Vector2(0.0, -WALL_HEIGHT + _s(70.0))
+	_draw_wall_shelf(shelf_anchor, _s(56.0), _s(14.0))
+	# Mini-kanban — у переднего угла правой стены (tile x=9.4).
+	var kb_anchor: Vector2 = iso_point(Vector2(9.4, 0.0)) + Vector2(0.0, -WALL_HEIGHT + _s(110.0))
+	_draw_wall_kanban(kb_anchor, _s(48.0), _s(36.0))
+
+
+# Постер: paper bg + ink border + 2 цветные полосы (sticker-стиль 70-х).
+# Проход 3 / Этап 2: внутренние оффсеты — доли от w/h, чтобы детали росли вместе
+# с постером при крупном scale (вместо хардкода 4/6/8/20 px).
+func _draw_wall_poster(anchor: Vector2, w: float, h: float, c1: Color, c2: Color) -> void:
+	var rect := Rect2(anchor.x - w * 0.5, anchor.y - h * 0.5, w, h)
+	# Сoft shadow.
+	var sh_off: float = max(2.0, w * 0.04)
+	draw_rect(Rect2(rect.position + Vector2(sh_off, sh_off), rect.size), Color(0, 0, 0, 0.25), true)
+	draw_rect(rect, Colors.PAPER_2, true)
+	draw_rect(rect, Colors.INK, false, max(1.5, w * 0.03))
+	# Верхняя цветная полоса.
+	var px_pad: float = w * 0.09
+	var stripe_h: float = max(4.0, h * 0.11)
+	draw_rect(Rect2(rect.position.x + px_pad, rect.position.y + h * 0.10, rect.size.x - px_pad * 2, stripe_h), c1, true)
+	# Большая буква (через ink-блоки — 3 тонких прямоугольника как «логотип»).
+	for i in 3:
+		var bar_y: float = rect.position.y + h * 0.36 + float(i) * h * 0.10
+		var bar_w: float = rect.size.x * (0.4 + float(i) * 0.15)
+		draw_rect(Rect2(rect.position.x + px_pad, bar_y, bar_w, max(2.0, h * 0.04)), Colors.INK_SOFT, true)
+	# Нижний треугольник-«акцент».
+	var tri := PackedVector2Array([
+		Vector2(rect.position.x + w * 0.14, rect.end.y - h * 0.14),
+		Vector2(rect.position.x + w * 0.42, rect.end.y - h * 0.14),
+		Vector2(rect.position.x + w * 0.28, rect.end.y - h * 0.32),
+	])
+	draw_colored_polygon(tri, c2)
+
+
+# Whiteboard: paper-фон + ink-border + 4 строки «текста» (тонкие линии).
+# Проход 3 / Этап 2: внутренние оффсеты — доли от w/h.
+func _draw_wall_whiteboard(anchor: Vector2, w: float, h: float) -> void:
+	var rect := Rect2(anchor.x - w * 0.5, anchor.y - h * 0.5, w, h)
+	# Рама-«доска».
+	var fr_pad: float = max(2.0, w * 0.035)
+	var frame := Rect2(rect.position - Vector2(fr_pad, fr_pad), rect.size + Vector2(fr_pad * 2, fr_pad * 2))
+	draw_rect(frame, Colors.INK_SOFT, true)
+	draw_rect(rect, Colors.PAPER_2.lerp(Colors.LIME_TINT, 0.18), true)
+	draw_rect(rect, Colors.INK, false, max(1.2, w * 0.022))
+	# 4 строки «маркером» — каждая чуть короче следующей, как настоящий brainstorm.
+	var line_colors: Array[Color] = [Colors.BLUE_2, Colors.MAGENTA_2, Colors.VIOLET_2, Colors.MUSTARD_2]
+	var line_step: float = h * 0.18
+	for i in 4:
+		var ly: float = rect.position.y + h * 0.13 + float(i) * line_step
+		var lw: float = rect.size.x * (0.7 - float(i) * 0.1)
+		draw_rect(Rect2(rect.position.x + w * 0.06, ly, lw, max(1.5, h * 0.035)), line_colors[i], true)
+	# Маленький стикер-«post-it» снизу-справа.
+	var sticker_size: float = max(8.0, min(w, h) * 0.22)
+	var sticker_pos: Vector2 = rect.end - Vector2(sticker_size + w * 0.05, sticker_size + h * 0.10)
+	draw_rect(Rect2(sticker_pos, Vector2(sticker_size, sticker_size)), Colors.MUSTARD, true)
+	draw_rect(Rect2(sticker_pos, Vector2(sticker_size, sticker_size)), Colors.MUSTARD_2, false, max(0.8, w * 0.014))
+
+
+# Окно с видом: голубой фон + переплёт + силуэт дерева/неба.
+# Проход 3 / Этап 2: рамка/переплёт/солнце — доли от w/h.
+func _draw_wall_window(anchor: Vector2, w: float, h: float) -> void:
+	var rect := Rect2(anchor.x - w * 0.5, anchor.y - h * 0.5, w, h)
+	# Рама.
+	var fr_pad: float = max(3.0, w * 0.045)
+	var frame := Rect2(rect.position - Vector2(fr_pad, fr_pad), rect.size + Vector2(fr_pad * 2, fr_pad * 2))
+	draw_rect(frame, Colors.INK_SOFT, true)
+	# Небо (внутри окна).
+	draw_rect(rect, Colors.BLUE_TINT, true)
+	# Дальние «холмы»/силуэт — простая горизонтальная полоса.
+	var hill_pts := PackedVector2Array([
+		Vector2(rect.position.x, rect.position.y + h * 0.65),
+		Vector2(rect.position.x + w * 0.3, rect.position.y + h * 0.55),
+		Vector2(rect.position.x + w * 0.55, rect.position.y + h * 0.62),
+		Vector2(rect.position.x + w * 0.8, rect.position.y + h * 0.50),
+		Vector2(rect.end.x, rect.position.y + h * 0.58),
+		Vector2(rect.end.x, rect.end.y),
+		Vector2(rect.position.x, rect.end.y),
+	])
+	draw_colored_polygon(hill_pts, Colors.BLUE_2.lerp(Colors.INK, 0.3))
+	# Солнце.
+	draw_circle(rect.position + Vector2(w * 0.78, h * 0.30), max(5.0, min(w, h) * 0.08), Colors.MUSTARD)
+	# Переплёт — крест (vertical + horizontal).
+	var mull_w: float = max(2.5, w * 0.04)
+	draw_line(
+		Vector2(rect.position.x + w * 0.5, rect.position.y),
+		Vector2(rect.position.x + w * 0.5, rect.end.y),
+		Colors.INK_SOFT, mull_w
+	)
+	draw_line(
+		Vector2(rect.position.x, rect.position.y + h * 0.5),
+		Vector2(rect.end.x, rect.position.y + h * 0.5),
+		Colors.INK_SOFT, mull_w
+	)
+	# Внешняя обводка.
+	draw_rect(rect, Colors.INK, false, max(1.5, w * 0.025))
+
+
+# Полка с книгами: горизонтальный INK_SOFT-«брус» + 5 разноцветных корешков.
+# Проход 3 / Этап 2: размеры книг и pad — пропорционально h/w.
+func _draw_wall_shelf(anchor: Vector2, w: float, h: float) -> void:
+	# Брус полки.
+	var shelf_t: float = max(3.0, h * 0.18)
+	var shelf_rect := Rect2(anchor.x - w * 0.5, anchor.y, w, shelf_t)
+	draw_rect(shelf_rect, Colors.INK_SOFT, true)
+	# Книги — стоящие корешки. Базовая ширина корешка — доля w.
+	var book_colors: Array[Color] = [Colors.MAGENTA_2, Colors.BLUE_2, Colors.LIME_2, Colors.ORANGE_2, Colors.VIOLET_2]
+	var book_base_w: float = w * 0.11
+	var book_x: float = shelf_rect.position.x + w * 0.06
+	for i in book_colors.size():
+		var bh: float = h + float(i % 3) * (h * 0.10) - h * 0.05
+		var bw: float = book_base_w + float(i % 2) * (w * 0.03)
+		var br := Rect2(book_x, shelf_rect.position.y - bh, bw, bh)
+		draw_rect(br, book_colors[i], true)
+		draw_rect(br, Colors.INK, false, max(0.8, w * 0.013))
+		# Маленькая «полоска» на корешке.
+		draw_rect(Rect2(br.position.x + bw * 0.12, br.position.y + bh * 0.5, bw * 0.76, max(1.0, h * 0.05)), Colors.PAPER_2, true)
+		book_x += bw + w * 0.025
+
+
+# Mini-kanban — 3 колонки × 3 стикера, доска студии.
+# Проход 3 / Этап 2: разделители/стикеры — доли от w/h.
+func _draw_wall_kanban(anchor: Vector2, w: float, h: float) -> void:
+	var rect := Rect2(anchor.x - w * 0.5, anchor.y - h * 0.5, w, h)
+	# Подложка-доска.
+	draw_rect(rect, Colors.PAPER_3, true)
+	draw_rect(rect, Colors.INK, false, max(1.0, w * 0.022))
+	# 3 вертикальных разделителя — границы колонок.
+	var sep_pad: float = h * 0.10
+	for i in range(1, 3):
+		var x: float = rect.position.x + rect.size.x * float(i) / 3.0
+		draw_line(Vector2(x, rect.position.y + sep_pad), Vector2(x, rect.end.y - sep_pad), Colors.INK_SOFT, max(0.8, w * 0.015))
+	# Полоска заголовка наверху.
+	draw_rect(Rect2(rect.position.x, rect.position.y, rect.size.x, max(4.0, h * 0.11)), Colors.INK_SOFT, true)
+	# Стикеры — 3 в каждой колонке. Цвета: TODO=MUSTARD, DOING=BLUE, DONE=LIME.
+	var col_colors: Array[Color] = [Colors.MUSTARD_TINT, Colors.BLUE_TINT, Colors.LIME_TINT]
+	var col_borders: Array[Color] = [Colors.MUSTARD_2, Colors.BLUE_2, Colors.LIME_2]
+	var col_w: float = rect.size.x / 3.0
+	var sticker_h: float = max(7.0, h * 0.19)
+	var sticker_gap: float = max(2.0, h * 0.06)
+	var col_pad: float = max(2.0, col_w * 0.08)
+	for col in 3:
+		var col_x: float = rect.position.x + col_w * float(col)
+		# Сколько стикеров в колонке (имитация загрузки).
+		var n: int = 3 - col  # TODO: 3, DOING: 2, DONE: 1 — типичная картинка
+		for row in n:
+			var sx: float = col_x + col_pad
+			var sy: float = rect.position.y + h * 0.20 + float(row) * (sticker_h + sticker_gap)
+			var sw: float = col_w - col_pad * 2
+			draw_rect(Rect2(sx, sy, sw, sticker_h), col_colors[col], true)
+			draw_rect(Rect2(sx, sy, sw, sticker_h), col_borders[col], false, max(0.6, w * 0.012))
+
+
+# Кофе-уголок — левый-передний угол (вне seat-tiles, на полу за tile 0, FLOOR_Y-0.4).
+# Проход 3 / Этап 2: все pixel-сonstants через _s() — мебель растёт со сценой.
+func _draw_corner_coffee() -> void:
+	var base: Vector2 = iso_point(Vector2(0.0, FLOOR_TILES_Y - 0.4))
+	# Тумба-«стол» (низкая, шире обычного стола).
+	var counter_top: Vector2 = base + Vector2(_s(8.0), _s(-16.0))
+	var counter_w: float = _s(56.0)
+	var counter_d: float = _s(18.0)
+	# Перспектива «вид сверху» — простой ромб (как обычный стол).
+	var top_pts := PackedVector2Array([
+		counter_top + Vector2(0, -counter_d * 0.4),
+		counter_top + Vector2(counter_w * 0.5, -counter_d * 0.08),
+		counter_top + Vector2(counter_w * 0.5, counter_d * 0.3),
+		counter_top + Vector2(0, counter_d * 0.7),
+		counter_top + Vector2(-counter_w * 0.5, counter_d * 0.3),
+		counter_top + Vector2(-counter_w * 0.5, -counter_d * 0.08),
+	])
+	draw_colored_polygon(top_pts, Colors.PAPER_3.darkened(0.10))
+	draw_polyline(top_pts + PackedVector2Array([top_pts[0]]), Colors.INK, max(1.0, _s(1.0)))
+	# Ножка тумбы — небольшой прямоугольник в нижней части.
+	var leg_h: float = _s(14.0)
+	var leg_left: Vector2 = counter_top + Vector2(-counter_w * 0.4, counter_d * 0.3)
+	var leg_right: Vector2 = counter_top + Vector2(counter_w * 0.4, counter_d * 0.3)
+	draw_line(leg_left, leg_left + Vector2(0, leg_h), Colors.INK_SOFT, max(1.0, _s(1.5)))
+	draw_line(leg_right, leg_right + Vector2(0, leg_h), Colors.INK_SOFT, max(1.0, _s(1.5)))
+	draw_line(leg_left + Vector2(0, leg_h), leg_right + Vector2(0, leg_h), Colors.INK_SOFT, max(1.0, _s(1.5)))
+	# Кофеварка на тумбе — двухсекционная коробка.
+	var machine_base: Vector2 = counter_top + Vector2(_s(-10.0), _s(-4.0))
+	var m_w: float = _s(16.0)
+	var m_h: float = _s(18.0)
+	var body_rect := Rect2(machine_base.x - m_w * 0.5, machine_base.y - m_h, m_w, m_h * 0.7)
+	draw_rect(body_rect, Colors.INK_SOFT.darkened(0.10), true)
+	draw_rect(body_rect, Colors.INK, false, max(1.0, _s(1.2)))
+	# Кнопка «вкл».
+	draw_circle(body_rect.position + Vector2(m_w * 0.75, _s(3.0)), max(1.2, _s(1.5)), Colors.LIME_2)
+	# Носик — короткая горизонтальная линия + капля.
+	var spout_y: float = body_rect.end.y - 1
+	draw_line(Vector2(body_rect.position.x + m_w * 0.4, spout_y), Vector2(body_rect.position.x + m_w * 0.4, spout_y + _s(4.0)), Colors.INK_SOFT, max(1.0, _s(1.5)))
+	# Чайник/нижняя секция — стеклянная.
+	var pot_rect := Rect2(body_rect.position.x, body_rect.end.y + _s(2.0), m_w, m_h * 0.35)
+	draw_rect(pot_rect, Colors.ORANGE_2.lerp(Colors.INK, 0.3), true)
+	draw_rect(pot_rect, Colors.INK, false, max(0.8, _s(0.8)))
+	# Чашка рядом с кофеваркой.
+	var cup_center: Vector2 = counter_top + Vector2(_s(14.0), _s(-3.0))
+	var cup_r: float = max(2.5, _s(3.5))
+	draw_circle(cup_center, cup_r, Colors.PAPER_2)
+	draw_arc(cup_center, cup_r, 0, TAU, 18, Colors.INK, max(1.0, _s(1.0)), true)
+	# «Ручка» чашки.
+	draw_arc(cup_center + Vector2(_s(4.0), 0), max(2.0, _s(2.5)), -PI * 0.4, PI * 0.4, 10, Colors.INK, max(1.0, _s(1.0)), true)
+
+
+# Растение у левой стены, между задним и средним рядом столов.
+# Проход 3 / Этап 2: pixel-сonstants через _s().
+# Проход 3 / Этап 2 (fix Прораба): tile был (0.2, 0.2) — совпадал с iso-осью
+# заднего seat (1,1), растение торчало «короной» над головой аватара.
+# Перевод к левой стене (0.3, 2.7) — между рядами Y=1 и Y=4, далеко влево
+# от любого SEAT.
+func _draw_corner_plant() -> void:
+	var base: Vector2 = iso_point(Vector2(0.3, 2.7)) + Vector2(_s(-8.0), _s(-2.0))
+	# Горшок — трапеция.
+	var pot_top_y: float = base.y
+	var pot_pts := PackedVector2Array([
+		base + Vector2(_s(-10.0), 0),
+		base + Vector2(_s(10.0), 0),
+		base + Vector2(_s(7.0), _s(16.0)),
+		base + Vector2(_s(-7.0), _s(16.0)),
+	])
+	draw_colored_polygon(pot_pts, Colors.ORANGE_2.lerp(Colors.INK, 0.20))
+	draw_polyline(PackedVector2Array([pot_pts[0], pot_pts[1], pot_pts[2], pot_pts[3], pot_pts[0]]), Colors.INK, max(1.0, _s(1.0)))
+	# Грунт — тёмная полоска сверху.
+	draw_rect(Rect2(base.x - _s(9.0), pot_top_y - 1, _s(18.0), max(2.0, _s(2.0))), Colors.INK_2, true)
+	# Листья — 3 «капли» эллипсов разных оттенков LIME.
+	var leaf_colors: Array[Color] = [Colors.LIME_2, Colors.LIME_2.darkened(0.10), Colors.LIME.lerp(Colors.INK, 0.15)]
+	var leaf_offsets: Array[Vector2] = [Vector2(_s(-6.0), _s(-10.0)), Vector2(0, _s(-16.0)), Vector2(_s(7.0), _s(-8.0))]
+	for i in 3:
+		var lc: Vector2 = base + leaf_offsets[i]
+		var lpts := PackedVector2Array()
+		var rx: float = _s(5.0 + float(i) * 0.5)
+		var ry: float = _s(8.0 + float(i % 2) * 1.5)
+		for j in 14:
+			var ang: float = (float(j) / 14.0) * TAU
+			lpts.append(lc + Vector2(cos(ang) * rx, sin(ang) * ry - ry * 0.2))
+		draw_colored_polygon(lpts, leaf_colors[i])
+		draw_polyline(lpts + PackedVector2Array([lpts[0]]), Colors.INK_SOFT, max(0.6, _s(0.6)))
+
+
+# Диван + торшер в правом-переднем углу. Низкий «пуф» + спинка + подушка.
+# Проход 3 / Этап 2: pixel-сonstants через _s().
+func _draw_corner_sofa() -> void:
+	var base: Vector2 = iso_point(Vector2(float(FLOOR_TILES_X) - 0.2, float(FLOOR_TILES_Y) - 0.3))
+	# Диван — две части: основание + спинка.
+	var seat_w: float = _s(50.0)
+	var seat_d: float = _s(22.0)
+	var seat_top: Vector2 = base + Vector2(_s(-12.0), _s(-16.0))
+	# Основание (вид сверху — ромб).
+	var seat_pts := PackedVector2Array([
+		seat_top + Vector2(0, -seat_d * 0.45),
+		seat_top + Vector2(seat_w * 0.5, -seat_d * 0.1),
+		seat_top + Vector2(seat_w * 0.5, seat_d * 0.3),
+		seat_top + Vector2(0, seat_d * 0.6),
+		seat_top + Vector2(-seat_w * 0.5, seat_d * 0.3),
+		seat_top + Vector2(-seat_w * 0.5, -seat_d * 0.1),
+	])
+	draw_colored_polygon(seat_pts, Colors.VIOLET_TINT.lerp(Colors.PAPER_3, 0.4))
+	draw_polyline(seat_pts + PackedVector2Array([seat_pts[0]]), Colors.INK, max(1.0, _s(1.0)))
+	# Спинка — вертикальная панель за основанием.
+	var back_top: Vector2 = seat_top + Vector2(-seat_w * 0.5, -seat_d * 0.45)
+	var back_w: float = seat_w
+	var back_h: float = _s(18.0)
+	var back_pts := PackedVector2Array([
+		back_top + Vector2(0, 0),
+		back_top + Vector2(back_w, -seat_d * 0.35),
+		back_top + Vector2(back_w, -back_h - seat_d * 0.35),
+		back_top + Vector2(0, -back_h),
+	])
+	draw_colored_polygon(back_pts, Colors.VIOLET_TINT.lerp(Colors.INK, 0.18))
+	draw_polyline(back_pts + PackedVector2Array([back_pts[0]]), Colors.INK, max(1.0, _s(1.0)))
+	# Подушка — magenta-tint квадратик на основании.
+	var pillow_center: Vector2 = seat_top + Vector2(seat_w * 0.18, -seat_d * 0.08)
+	var pillow_rect := Rect2(pillow_center.x - _s(6.0), pillow_center.y - _s(4.0), _s(12.0), _s(8.0))
+	draw_rect(pillow_rect, Colors.MAGENTA_TINT, true)
+	draw_rect(pillow_rect, Colors.MAGENTA_2, false, max(0.8, _s(0.8)))
+	# Торшер — рядом с диваном (правее, ближе к стене).
+	var lamp_base: Vector2 = base + Vector2(_s(20.0), _s(-4.0))
+	# Подставка.
+	draw_rect(Rect2(lamp_base.x - _s(4.0), lamp_base.y - _s(2.0), _s(8.0), _s(2.0)), Colors.INK_SOFT, true)
+	# Стойка — длинная вертикальная линия.
+	var lamp_h: float = _s(38.0)
+	draw_line(lamp_base, lamp_base + Vector2(0, -lamp_h), Colors.INK_SOFT, max(1.0, _s(1.5)))
+	# Абажур — трапеция MUSTARD.
+	var shade_top: Vector2 = lamp_base + Vector2(0, -lamp_h)
+	var shade_pts := PackedVector2Array([
+		shade_top + Vector2(_s(-5.0), 0),
+		shade_top + Vector2(_s(5.0), 0),
+		shade_top + Vector2(_s(8.0), _s(10.0)),
+		shade_top + Vector2(_s(-8.0), _s(10.0)),
+	])
+	draw_colored_polygon(shade_pts, Colors.MUSTARD)
+	draw_polyline(PackedVector2Array([shade_pts[0], shade_pts[1], shade_pts[2], shade_pts[3], shade_pts[0]]), Colors.MUSTARD_2, max(1.0, _s(1.0)))
+
+
+# Мусорка под одним из задних столов + клатер на пустых столах + банки/коробки.
+# Это слой ПОД furniture overlay (era-specific). Не мешает Этапу 3 — мы
+# рисуем по бокам стола, а overlay — по центру натюрморта.
+# Проход 3 / Этап 2: tile-координаты привязаны к новым SEAT_POSITIONS X={1,4,7},
+# Y={1,4}. Pixel-сonstants — через _s().
+func _draw_desk_clutter() -> void:
+	# Мусорка — под задним левым столом.
+	var bin_tile: Vector2 = Vector2(1.0, 1.6)
+	var bin_center: Vector2 = iso_point(bin_tile)
+	# Трапеция-«ведро».
+	var bin_pts := PackedVector2Array([
+		bin_center + Vector2(_s(-5.0), _s(-6.0)),
+		bin_center + Vector2(_s(5.0), _s(-6.0)),
+		bin_center + Vector2(_s(3.0), _s(6.0)),
+		bin_center + Vector2(_s(-3.0), _s(6.0)),
+	])
+	draw_colored_polygon(bin_pts, Colors.INK_SOFT.darkened(0.10))
+	draw_polyline(PackedVector2Array([bin_pts[0], bin_pts[1], bin_pts[2], bin_pts[3], bin_pts[0]]), Colors.INK, max(1.0, _s(1.0)))
+	# Скомканная бумажка торчит сверху.
+	var paper_r: float = max(2.0, _s(2.5))
+	draw_circle(bin_center + Vector2(_s(-1.0), _s(-7.0)), paper_r, Colors.PAPER_2)
+	draw_arc(bin_center + Vector2(_s(-1.0), _s(-7.0)), paper_r, 0, TAU, 12, Colors.INK_SOFT, max(0.6, _s(0.6)), true)
+	# Стикеры по краю стола tile (5, 1) — задний центральный (новый X=5).
+	var stick_anchor: Vector2 = iso_point(Vector2(5.0, 1.0)) + Vector2(_s(-22.0), _s(-6.0))
+	for i in 2:
+		var sx: float = stick_anchor.x + float(i) * _s(4.0)
+		var sy: float = stick_anchor.y - float(i) * _s(2.0)
+		var sc: Color = Colors.MUSTARD if i % 2 == 0 else Colors.LIME
+		draw_rect(Rect2(sx, sy, _s(4.0), _s(5.0)), sc, true)
+		draw_rect(Rect2(sx, sy, _s(4.0), _s(5.0)), sc.darkened(0.15), false, max(0.4, _s(0.4)))
+	# Пицца-коробка — на переднем центральном столе (tile 5, 4), в углу.
+	var pizza_anchor: Vector2 = iso_point(Vector2(5.0, 4.0)) + Vector2(_s(-26.0), _s(-3.0))
+	var pizza_rect := Rect2(pizza_anchor.x, pizza_anchor.y, _s(16.0), _s(10.0))
+	draw_rect(pizza_rect, Colors.PAPER_3, true)
+	draw_rect(pizza_rect, Colors.ORANGE_2, false, max(1.0, _s(1.0)))
+	# Полоска-сгиб посередине.
+	draw_line(Vector2(pizza_rect.position.x, pizza_rect.position.y + _s(5.0)), Vector2(pizza_rect.end.x, pizza_rect.position.y + _s(5.0)), Colors.ORANGE_2, max(0.5, _s(0.5)))
+	# Банка газировки — на переднем правом столе (tile 9, 4).
+	var can_anchor: Vector2 = iso_point(Vector2(9.0, 4.0)) + Vector2(_s(20.0), _s(-8.0))
+	var can_rect := Rect2(can_anchor.x, can_anchor.y, _s(5.0), _s(10.0))
+	draw_rect(can_rect, Colors.MAGENTA, true)
+	draw_rect(can_rect, Colors.INK, false, max(0.8, _s(0.8)))
+	# «Этикетка».
+	draw_rect(Rect2(can_rect.position.x, can_rect.position.y + _s(3.0), _s(5.0), _s(2.0)), Colors.PAPER_2, true)
+	# Кружка кофе — на переднем левом столе (tile 1, 4).
+	var mug_anchor: Vector2 = iso_point(Vector2(1.0, 4.0)) + Vector2(_s(20.0), _s(-4.0))
+	var mug_r: float = max(2.5, _s(3.5))
+	draw_circle(mug_anchor, mug_r, Colors.PAPER_2)
+	draw_arc(mug_anchor, mug_r, 0, TAU, 16, Colors.INK, max(1.0, _s(1.0)), true)
+	draw_arc(mug_anchor + Vector2(_s(4.0), 0), max(1.5, _s(2.0)), -PI * 0.4, PI * 0.4, 8, Colors.INK, max(1.0, _s(1.0)), true)
+	# Стопка бумаг — на заднем правом столе (tile 9, 1).
+	var pap_anchor: Vector2 = iso_point(Vector2(9.0, 1.0)) + Vector2(_s(-24.0), _s(-2.0))
+	for i in 3:
+		var py: float = pap_anchor.y + float(i) * _s(-1.0)
+		var px: float = pap_anchor.x + float(i % 2) * _s(1.0)
+		var pr := Rect2(px, py, _s(10.0), _s(6.0))
+		draw_rect(pr, Colors.PAPER_2, true)
+		draw_rect(pr, Colors.INK_SOFT, false, max(0.5, _s(0.5)))
 
 
 # --- Сотрудники как Control'ы (аватары) ---
@@ -310,7 +844,15 @@ func _relayout_seats() -> void:
 	# углу карточки СТУДИЯ, не на тайлах. Антон видел это на F5 как
 	# «студия разъезжается». Синхронизируем _origin прямо здесь — тот же
 	# расчёт что в _draw. Гарантия что аватары на тайлах с первого кадра.
-	_origin = Vector2(size.x / 2.0, 40.0)
+	# Проход 3 / Этап 2: re-compute scale здесь тоже — _relayout_seats может быть
+	# вызван до первого _draw (через call_deferred в _ready). Без этого аватары
+	# окажутся на iso_point() со старыми TILE_W=80, не совпадающими с тем что
+	# _draw нарисует на этом же frame. Origin — та же формула что в _draw.
+	_refresh_iso_scale()
+	var floor_depth: float = float(FLOOR_TILES_X + FLOOR_TILES_Y) * TILE_D * 0.5
+	var content_h: float = floor_depth + WALL_HEIGHT
+	var top_pad: float = max(12.0, (size.y - content_h) * 0.5)
+	_origin = Vector2(size.x / 2.0, WALL_HEIGHT + top_pad)
 	# P2: игнорируем аватары, которые в процессе fade-out (увольнение) —
 	# им tween двигает position.y, не перетираем.
 	for emp_id in _avatars.keys():

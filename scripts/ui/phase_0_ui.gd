@@ -6630,6 +6630,7 @@ func _play_era_wash(era_id: String) -> void:
 	add_child(wash)
 	wash.play(era_id)
 	wash.wash_midpoint.connect(_refill_consoles)
+	wash.wash_midpoint.connect(func(): Audio.play_sfx("era_change"))
 	# CanvasLayer cleanup происходит автоматически когда wash.queue_free после анимации.
 
 

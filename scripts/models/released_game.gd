@@ -30,3 +30,40 @@ func _init(p_title: String, p_genre: String, p_theme: String, p_console: String,
 	rating = p_rating
 	revenue = p_revenue
 	week_released = p_week
+
+
+# P8-S1: сериализация для save.json.
+func to_dict() -> Dictionary:
+	return {
+		"title": title,
+		"genre_id": genre_id,
+		"theme_id": theme_id,
+		"console_id": console_id,
+		"rating": rating,
+		"revenue": revenue,
+		"week_released": week_released,
+		"franchise_id": franchise_id,
+		"sequel_number": sequel_number,
+		"remaster_released": remaster_released,
+		"retro_cooldown_until_week": retro_cooldown_until_week,
+		"sales_units": sales_units,
+	}
+
+
+# P8-S1: восстановление выпущенной игры из dict.
+static func from_dict(d: Dictionary) -> ReleasedGame:
+	var rg := ReleasedGame.new(
+		String(d.get("title", "")),
+		String(d.get("genre_id", "")),
+		String(d.get("theme_id", "")),
+		String(d.get("console_id", "")),
+		int(d.get("rating", 0)),
+		float(d.get("revenue", 0.0)),
+		int(d.get("week_released", 0))
+	)
+	rg.franchise_id = String(d.get("franchise_id", ""))
+	rg.sequel_number = int(d.get("sequel_number", 0))
+	rg.remaster_released = bool(d.get("remaster_released", false))
+	rg.retro_cooldown_until_week = int(d.get("retro_cooldown_until_week", 0))
+	rg.sales_units = int(d.get("sales_units", 0))
+	return rg

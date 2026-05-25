@@ -7,11 +7,13 @@ extends Control
 #
 # Signals:
 #   new_game_pressed    — игрок выбрал «Новая игра».
+#   continue_pressed    — игрок выбрал «Продолжить» (P8-S1, активна при наличии save).
 #   quit_pressed        — игрок выбрал «Выход».
 #
-# «Продолжить» и «Настройки» — disabled заглушки (Проход 8).
+# «Настройки» — disabled заглушка до Прохода 8 / Этапа 3.
 
 signal new_game_pressed
+signal continue_pressed
 signal quit_pressed
 
 const CARD_WIDTH  := 480
@@ -97,9 +99,19 @@ func _build_layout() -> void:
 	buttons_box.add_theme_constant_override("separation", Spacing.SPACE_3)
 	vbox.add_child(buttons_box)
 
+	# P8-S1: «Продолжить» активна, если SaveManager видит валидный save-файл.
+	# has_valid_save() — file_exists + JSON parse + version match. Если save
+	# чужой версии или сломан — кнопка остаётся disabled с понятным tooltip'ом.
+	var has_save: bool = SaveManager.has_valid_save()
+	var continue_tooltip: String = ""
+	if not has_save:
+		if SaveManager.has_save():
+			continue_tooltip = "Сохранение от другой версии игры"
+		else:
+			continue_tooltip = "Нет сохранённой партии"
+
 	var btn_new   := _make_button("Новая игра",   true)
-	var btn_cont  := _make_button("Продолжить",   false,
-		"Откроется в Проходе 8 (сохранение)")
+	var btn_cont  := _make_button("Продолжить",   has_save, continue_tooltip)
 	var btn_sett  := _make_button("Настройки",    false,
 		"Откроется в Проходе 8")
 	var btn_quit  := _make_button("Выход",        true)
@@ -110,6 +122,7 @@ func _build_layout() -> void:
 	buttons_box.add_child(btn_quit)
 
 	btn_new.pressed.connect(_on_new_game_pressed)
+	btn_cont.pressed.connect(_on_continue_pressed)
 	btn_quit.pressed.connect(_on_quit_pressed)
 
 	# Подвал — год.
@@ -200,8 +213,17 @@ func _make_button(label_text: String, enabled: bool,
 
 
 func _on_new_game_pressed() -> void:
+	Audio.play_sfx("click")
 	new_game_pressed.emit()
 
 
+# P8-S1: загрузка сохранённой партии. Сам load делает main.gd через
+# SaveManager.load_from_file() уже после удаления меню — там же показывается UI.
+func _on_continue_pressed() -> void:
+	Audio.play_sfx("click")
+	continue_pressed.emit()
+
+
 func _on_quit_pressed() -> void:
+	Audio.play_sfx("click_b")
 	quit_pressed.emit()

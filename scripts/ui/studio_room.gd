@@ -258,18 +258,39 @@ func _draw_walls() -> void:
 
 func _draw_desks() -> void:
 	# Простые изометрические столы под каждой посадкой.
+	# Проход 7 / Этап 3 (Внук, полировка облика): добавлена «толщина» стола —
+	# front-face и right-face (как у деревянного ящика в era-overlay). До правки
+	# стол был плоским ромбом desk_d*0.7 высоты — выглядел как «тонкая лепёшка»,
+	# человечки «висели» на ней. Теперь стол = box: ромб-верх + 2 боковые грани.
+	# Высота вертикальной части ~ TILE_D × 0.65 (выглядит как «обеденный высоты»,
+	# не «журнальный столик»).
 	for tile in SEAT_POSITIONS:
 		var center: Vector2 = iso_point(tile)
 		var desk_w: float = TILE_W * 0.9
 		var desk_d: float = TILE_D * 0.9
-		var pts := PackedVector2Array([
-			center + Vector2(0, -desk_d * 0.4),
-			center + Vector2(desk_w * 0.4, -desk_d * 0.05),
-			center + Vector2(0, desk_d * 0.3),
-			center + Vector2(-desk_w * 0.4, -desk_d * 0.05),
-		])
-		draw_colored_polygon(pts, Colors.INK_SOFT)
-		draw_polyline(PackedVector2Array([pts[0], pts[1], pts[2], pts[3], pts[0]]), Colors.INK, 1.0)
+		var desk_thickness: float = TILE_D * 0.65
+		# Верхняя плоскость стола — ромб.
+		var top_n: Vector2 = center + Vector2(0, -desk_d * 0.4)        # дальний угол
+		var top_e: Vector2 = center + Vector2(desk_w * 0.4, -desk_d * 0.05)  # правый
+		var top_s: Vector2 = center + Vector2(0, desk_d * 0.3)         # передний
+		var top_w: Vector2 = center + Vector2(-desk_w * 0.4, -desk_d * 0.05) # левый
+		var top_pts := PackedVector2Array([top_n, top_e, top_s, top_w])
+		# Передняя грань (front-face): trapezoid от передне-левого до передне-правого
+		# вверху, и вниз на desk_thickness.
+		var front_bl: Vector2 = top_w + Vector2(0, desk_thickness)
+		var front_br: Vector2 = top_s + Vector2(0, desk_thickness)
+		var front_pts := PackedVector2Array([top_w, top_s, front_br, front_bl])
+		# Правая грань (right-face): trapezoid от top_s и top_e вверху, вниз.
+		var right_br: Vector2 = top_e + Vector2(0, desk_thickness)
+		var right_pts := PackedVector2Array([top_s, top_e, right_br, front_br])
+		# Рисуем грани сначала (под верхней плоскостью).
+		draw_colored_polygon(front_pts, Colors.INK_SOFT.darkened(0.18))
+		draw_polyline(PackedVector2Array([top_w, top_s, front_br, front_bl, top_w]), Colors.INK, 1.0)
+		draw_colored_polygon(right_pts, Colors.INK_SOFT.darkened(0.30))
+		draw_polyline(PackedVector2Array([top_s, top_e, right_br, front_br, top_s]), Colors.INK, 1.0)
+		# Верхняя плоскость поверх.
+		draw_colored_polygon(top_pts, Colors.INK_SOFT)
+		draw_polyline(PackedVector2Array([top_n, top_e, top_s, top_w, top_n]), Colors.INK, 1.0)
 
 
 # =============================================================================
@@ -390,53 +411,115 @@ func _draw_wall_back_right_decor() -> void:
 # Постер: paper bg + ink border + 2 цветные полосы (sticker-стиль 70-х).
 # Проход 3 / Этап 2: внутренние оффсеты — доли от w/h, чтобы детали росли вместе
 # с постером при крупном scale (вместо хардкода 4/6/8/20 px).
+# Проход 7 / Этап 3 (Внук, полировка облика): постер на левой стене — параллелограмм
+# по iso-плоскости (slope = -TILE_D/TILE_W). До правки рисовался axis-aligned Rect2
+# поверх iso-параллелограмма стены — был «оторван» (урок CLAUDE.md #40). Все
+# внутренние элементы (полоска, бары, треугольник) тоже сдвигаются вместе через
+# helper-функцию _iso_pt_in_quad(quad, ux, uy) — преобразует (ux,uy) в [0..1]² к
+# точке внутри параллелограмма-постера.
 func _draw_wall_poster(anchor: Vector2, w: float, h: float, c1: Color, c2: Color) -> void:
-	var rect := Rect2(anchor.x - w * 0.5, anchor.y - h * 0.5, w, h)
-	# Сoft shadow.
+	# Slope для левой стены: правый-верхний угол постера ВЫШЕ левого.
+	var slope_y: float = -TILE_D / TILE_W
+	var left_anchor: Vector2 = anchor + Vector2(-w * 0.5, 0.0)
+	var pts: PackedVector2Array = _iso_aligned_rect(left_anchor, w, h, slope_y)
+	# pts = [tl, tr, br, bl]
+	# Тень — сдвинутый параллелограмм.
 	var sh_off: float = max(2.0, w * 0.04)
-	draw_rect(Rect2(rect.position + Vector2(sh_off, sh_off), rect.size), Color(0, 0, 0, 0.25), true)
-	draw_rect(rect, Colors.PAPER_2, true)
-	draw_rect(rect, Colors.INK, false, max(1.5, w * 0.03))
-	# Верхняя цветная полоса.
-	var px_pad: float = w * 0.09
-	var stripe_h: float = max(4.0, h * 0.11)
-	draw_rect(Rect2(rect.position.x + px_pad, rect.position.y + h * 0.10, rect.size.x - px_pad * 2, stripe_h), c1, true)
-	# Большая буква (через ink-блоки — 3 тонких прямоугольника как «логотип»).
+	var shadow_pts := PackedVector2Array()
+	for p in pts:
+		shadow_pts.append(p + Vector2(sh_off, sh_off))
+	draw_colored_polygon(shadow_pts, Color(0, 0, 0, 0.25))
+	# Бумага-фон + контур.
+	draw_colored_polygon(pts, Colors.PAPER_2)
+	draw_polyline(PackedVector2Array([pts[0], pts[1], pts[2], pts[3], pts[0]]), Colors.INK, max(1.5, w * 0.03))
+	# Верхняя цветная полоса — тонкий параллелограмм в верхней части постера.
+	var px_pad: float = 0.09  # доля ширины
+	var stripe_top_y: float = 0.10  # доля высоты от верха
+	var stripe_bot_y: float = stripe_top_y + max(0.07, 4.0 / h)
+	draw_colored_polygon(PackedVector2Array([
+		_iso_pt_in_quad(pts, px_pad, stripe_top_y),
+		_iso_pt_in_quad(pts, 1.0 - px_pad, stripe_top_y),
+		_iso_pt_in_quad(pts, 1.0 - px_pad, stripe_bot_y),
+		_iso_pt_in_quad(pts, px_pad, stripe_bot_y),
+	]), c1)
+	# Большая буква (через ink-блоки — 3 тонких параллелограмма как «логотип»).
 	for i in 3:
-		var bar_y: float = rect.position.y + h * 0.36 + float(i) * h * 0.10
-		var bar_w: float = rect.size.x * (0.4 + float(i) * 0.15)
-		draw_rect(Rect2(rect.position.x + px_pad, bar_y, bar_w, max(2.0, h * 0.04)), Colors.INK_SOFT, true)
+		var bar_y_top: float = 0.36 + float(i) * 0.10
+		var bar_y_bot: float = bar_y_top + max(0.04, 2.0 / h)
+		var bar_w_frac: float = 0.4 + float(i) * 0.15
+		draw_colored_polygon(PackedVector2Array([
+			_iso_pt_in_quad(pts, px_pad, bar_y_top),
+			_iso_pt_in_quad(pts, px_pad + bar_w_frac * (1.0 - px_pad * 2.0), bar_y_top),
+			_iso_pt_in_quad(pts, px_pad + bar_w_frac * (1.0 - px_pad * 2.0), bar_y_bot),
+			_iso_pt_in_quad(pts, px_pad, bar_y_bot),
+		]), Colors.INK_SOFT)
 	# Нижний треугольник-«акцент».
 	var tri := PackedVector2Array([
-		Vector2(rect.position.x + w * 0.14, rect.end.y - h * 0.14),
-		Vector2(rect.position.x + w * 0.42, rect.end.y - h * 0.14),
-		Vector2(rect.position.x + w * 0.28, rect.end.y - h * 0.32),
+		_iso_pt_in_quad(pts, 0.14, 0.86),
+		_iso_pt_in_quad(pts, 0.42, 0.86),
+		_iso_pt_in_quad(pts, 0.28, 0.68),
 	])
 	draw_colored_polygon(tri, c2)
 
 
+# Проход 7 / Этап 3 (Внук): билинейная интерполяция точки (ux, uy) ∈ [0..1]²
+# внутри параллелограмма quad = [tl, tr, br, bl]. Используется чтобы рисовать
+# внутренние элементы (полоски, треугольники, иконки) с тем же iso-наклоном, что
+# и сам параллелограмм-постер.
+func _iso_pt_in_quad(quad: PackedVector2Array, ux: float, uy: float) -> Vector2:
+	var top: Vector2 = quad[0].lerp(quad[1], ux)
+	var bot: Vector2 = quad[3].lerp(quad[2], ux)
+	return top.lerp(bot, uy)
+
+
 # Whiteboard: paper-фон + ink-border + 4 строки «текста» (тонкие линии).
 # Проход 3 / Этап 2: внутренние оффсеты — доли от w/h.
+# Проход 7 / Этап 3 (Внук, полировка): параллелограмм по плоскости левой стены
+# (slope -TILE_D/TILE_W) — был axis-aligned, торчал прямоугольником на iso-стене.
 func _draw_wall_whiteboard(anchor: Vector2, w: float, h: float) -> void:
-	var rect := Rect2(anchor.x - w * 0.5, anchor.y - h * 0.5, w, h)
-	# Рама-«доска».
+	var slope_y: float = -TILE_D / TILE_W
+	var left_anchor: Vector2 = anchor + Vector2(-w * 0.5, 0.0)
+	var pts: PackedVector2Array = _iso_aligned_rect(left_anchor, w, h, slope_y)
+	# Рама-«доска» — тёмный параллелограмм чуть больше.
 	var fr_pad: float = max(2.0, w * 0.035)
-	var frame := Rect2(rect.position - Vector2(fr_pad, fr_pad), rect.size + Vector2(fr_pad * 2, fr_pad * 2))
-	draw_rect(frame, Colors.INK_SOFT, true)
-	draw_rect(rect, Colors.PAPER_2.lerp(Colors.LIME_TINT, 0.18), true)
-	draw_rect(rect, Colors.INK, false, max(1.2, w * 0.022))
-	# 4 строки «маркером» — каждая чуть короче следующей, как настоящий brainstorm.
+	var frame_pts: PackedVector2Array = _iso_aligned_rect(
+		left_anchor + Vector2(-fr_pad, 0.0), w + fr_pad * 2.0, h + fr_pad * 2.0, slope_y)
+	draw_colored_polygon(frame_pts, Colors.INK_SOFT)
+	# Тело доски — paper × lime tint.
+	draw_colored_polygon(pts, Colors.PAPER_2.lerp(Colors.LIME_TINT, 0.18))
+	draw_polyline(PackedVector2Array([pts[0], pts[1], pts[2], pts[3], pts[0]]), Colors.INK, max(1.2, w * 0.022))
+	# 4 строки «маркером» — параллелограммы, каждая чуть короче следующей.
 	var line_colors: Array[Color] = [Colors.BLUE_2, Colors.MAGENTA_2, Colors.VIOLET_2, Colors.MUSTARD_2]
-	var line_step: float = h * 0.18
+	var line_step_uy: float = 0.18
 	for i in 4:
-		var ly: float = rect.position.y + h * 0.13 + float(i) * line_step
-		var lw: float = rect.size.x * (0.7 - float(i) * 0.1)
-		draw_rect(Rect2(rect.position.x + w * 0.06, ly, lw, max(1.5, h * 0.035)), line_colors[i], true)
+		var ly_top: float = 0.13 + float(i) * line_step_uy
+		var ly_bot: float = ly_top + max(0.035, 1.5 / h)
+		var lw_frac: float = 0.7 - float(i) * 0.1
+		draw_colored_polygon(PackedVector2Array([
+			_iso_pt_in_quad(pts, 0.06, ly_top),
+			_iso_pt_in_quad(pts, 0.06 + lw_frac, ly_top),
+			_iso_pt_in_quad(pts, 0.06 + lw_frac, ly_bot),
+			_iso_pt_in_quad(pts, 0.06, ly_bot),
+		]), line_colors[i])
 	# Маленький стикер-«post-it» снизу-справа.
-	var sticker_size: float = max(8.0, min(w, h) * 0.22)
-	var sticker_pos: Vector2 = rect.end - Vector2(sticker_size + w * 0.05, sticker_size + h * 0.10)
-	draw_rect(Rect2(sticker_pos, Vector2(sticker_size, sticker_size)), Colors.MUSTARD, true)
-	draw_rect(Rect2(sticker_pos, Vector2(sticker_size, sticker_size)), Colors.MUSTARD_2, false, max(0.8, w * 0.014))
+	var stick_w_frac: float = max(0.20, 8.0 / w)
+	var stick_h_frac: float = max(0.20, 8.0 / h)
+	# Поскольку post-it маленький — приближённо как параллелограмм.
+	var s_x0: float = 0.95 - stick_w_frac
+	var s_y0: float = 0.90 - stick_h_frac
+	draw_colored_polygon(PackedVector2Array([
+		_iso_pt_in_quad(pts, s_x0, s_y0),
+		_iso_pt_in_quad(pts, s_x0 + stick_w_frac, s_y0),
+		_iso_pt_in_quad(pts, s_x0 + stick_w_frac, s_y0 + stick_h_frac),
+		_iso_pt_in_quad(pts, s_x0, s_y0 + stick_h_frac),
+	]), Colors.MUSTARD)
+	draw_polyline(PackedVector2Array([
+		_iso_pt_in_quad(pts, s_x0, s_y0),
+		_iso_pt_in_quad(pts, s_x0 + stick_w_frac, s_y0),
+		_iso_pt_in_quad(pts, s_x0 + stick_w_frac, s_y0 + stick_h_frac),
+		_iso_pt_in_quad(pts, s_x0, s_y0 + stick_h_frac),
+		_iso_pt_in_quad(pts, s_x0, s_y0),
+	]), Colors.MUSTARD_2, max(0.8, w * 0.014))
 
 
 # Проход 6 / Этап 4: helper — iso-aligned parallelogram для объектов на стенах.
@@ -508,57 +591,102 @@ func _draw_wall_window(anchor: Vector2, w: float, h: float) -> void:
 
 # Полка с книгами: горизонтальный INK_SOFT-«брус» + 5 разноцветных корешков.
 # Проход 3 / Этап 2: размеры книг и pad — пропорционально h/w.
+# Проход 7 / Этап 3 (Внук, полировка): «брус» полки — iso-параллелограмм по
+# плоскости правой стены (slope +TILE_D/TILE_W). Книги-корешки тоже наклонены —
+# стоят перпендикулярно полке (по экрану вертикально), но левый край каждой
+# следующей книги ВЫШЕ предыдущей на slope×bw. Это «полка идёт вглубь», а не
+# axis-aligned горизонтальная палка на iso-стене.
 func _draw_wall_shelf(anchor: Vector2, w: float, h: float) -> void:
-	# Брус полки.
+	var slope_y: float = TILE_D / TILE_W  # правая стена: правый край ниже
 	var shelf_t: float = max(3.0, h * 0.18)
-	var shelf_rect := Rect2(anchor.x - w * 0.5, anchor.y, w, shelf_t)
-	draw_rect(shelf_rect, Colors.INK_SOFT, true)
-	# Книги — стоящие корешки. Базовая ширина корешка — доля w.
+	# Брус полки — параллелограмм. anchor — центр верхнего ребра полки.
+	var left_anchor: Vector2 = anchor + Vector2(-w * 0.5, shelf_t * 0.5)
+	var shelf_quad: PackedVector2Array = _iso_aligned_rect(left_anchor, w, shelf_t, slope_y)
+	draw_colored_polygon(shelf_quad, Colors.INK_SOFT)
+	draw_polyline(PackedVector2Array([shelf_quad[0], shelf_quad[1], shelf_quad[2], shelf_quad[3], shelf_quad[0]]), Colors.INK, max(0.6, w * 0.010))
+	# Книги — стоят корешками вверх. Каждый корешок — параллелограмм. По мере
+	# движения вправо книги «уходят вглубь» = поднимаются по iso-плоскости.
 	var book_colors: Array[Color] = [Colors.MAGENTA_2, Colors.BLUE_2, Colors.LIME_2, Colors.ORANGE_2, Colors.VIOLET_2]
 	var book_base_w: float = w * 0.11
-	var book_x: float = shelf_rect.position.x + w * 0.06
+	var book_x: float = anchor.x - w * 0.5 + w * 0.06
+	# Базовая Y верхнего края полки (откуда «растут» книги вверх).
+	var shelf_top_y_at_left: float = anchor.y - shelf_t * 0.5
 	for i in book_colors.size():
 		var bh: float = h + float(i % 3) * (h * 0.10) - h * 0.05
 		var bw: float = book_base_w + float(i % 2) * (w * 0.03)
-		var br := Rect2(book_x, shelf_rect.position.y - bh, bw, bh)
-		draw_rect(br, book_colors[i], true)
-		draw_rect(br, Colors.INK, false, max(0.8, w * 0.013))
-		# Маленькая «полоска» на корешке.
-		draw_rect(Rect2(br.position.x + bw * 0.12, br.position.y + bh * 0.5, bw * 0.76, max(1.0, h * 0.05)), Colors.PAPER_2, true)
+		# Корешок наклонён вдоль iso-плоскости: левый край ниже на slope×(book_x - anchor_left).
+		var dx_from_left: float = book_x - (anchor.x - w * 0.5)
+		var y_at_book_x: float = shelf_top_y_at_left + dx_from_left * slope_y
+		# Книга — параллелограмм со slope (верх и низ сдвинуты на slope×bw).
+		var b_tl: Vector2 = Vector2(book_x, y_at_book_x - bh)
+		var b_tr: Vector2 = Vector2(book_x + bw, y_at_book_x - bh + bw * slope_y)
+		var b_br: Vector2 = Vector2(book_x + bw, y_at_book_x + bw * slope_y)
+		var b_bl: Vector2 = Vector2(book_x, y_at_book_x)
+		var book_quad := PackedVector2Array([b_tl, b_tr, b_br, b_bl])
+		draw_colored_polygon(book_quad, book_colors[i])
+		draw_polyline(PackedVector2Array([b_tl, b_tr, b_br, b_bl, b_tl]), Colors.INK, max(0.8, w * 0.013))
+		# Маленькая «полоска» на корешке посередине высоты.
+		var mid_uy: float = 0.5
+		var stripe_x_pad: float = 0.12
+		var stripe_h_frac: float = max(0.05, 1.0 / bh)
+		draw_colored_polygon(PackedVector2Array([
+			_iso_pt_in_quad(book_quad, stripe_x_pad, mid_uy),
+			_iso_pt_in_quad(book_quad, 1.0 - stripe_x_pad, mid_uy),
+			_iso_pt_in_quad(book_quad, 1.0 - stripe_x_pad, mid_uy + stripe_h_frac),
+			_iso_pt_in_quad(book_quad, stripe_x_pad, mid_uy + stripe_h_frac),
+		]), Colors.PAPER_2)
 		book_x += bw + w * 0.025
 
 
 # Mini-kanban — 3 колонки × 3 стикера, доска студии.
 # Проход 3 / Этап 2: разделители/стикеры — доли от w/h.
+# Проход 7 / Этап 3 (Внук, полировка): параллелограмм по плоскости правой стены
+# (slope +TILE_D/TILE_W). Стикеры и разделители тоже сдвигаются вдоль iso-наклона
+# через _iso_pt_in_quad — kanban больше не торчит axis-aligned поверх iso-стены.
 func _draw_wall_kanban(anchor: Vector2, w: float, h: float) -> void:
-	var rect := Rect2(anchor.x - w * 0.5, anchor.y - h * 0.5, w, h)
+	var slope_y: float = TILE_D / TILE_W
+	var left_anchor: Vector2 = anchor + Vector2(-w * 0.5, 0.0)
+	var pts: PackedVector2Array = _iso_aligned_rect(left_anchor, w, h, slope_y)
 	# Подложка-доска.
-	draw_rect(rect, Colors.PAPER_3, true)
-	draw_rect(rect, Colors.INK, false, max(1.0, w * 0.022))
-	# 3 вертикальных разделителя — границы колонок.
-	var sep_pad: float = h * 0.10
+	draw_colored_polygon(pts, Colors.PAPER_3)
+	draw_polyline(PackedVector2Array([pts[0], pts[1], pts[2], pts[3], pts[0]]), Colors.INK, max(1.0, w * 0.022))
+	# Полоска заголовка наверху — параллелограмм 11% высоты.
+	var hdr_h_frac: float = max(0.11, 4.0 / h)
+	draw_colored_polygon(PackedVector2Array([
+		_iso_pt_in_quad(pts, 0.0, 0.0),
+		_iso_pt_in_quad(pts, 1.0, 0.0),
+		_iso_pt_in_quad(pts, 1.0, hdr_h_frac),
+		_iso_pt_in_quad(pts, 0.0, hdr_h_frac),
+	]), Colors.INK_SOFT)
+	# 3 вертикальных разделителя — границы колонок (наклонные линии вдоль iso).
+	var sep_pad_uy: float = 0.10
 	for i in range(1, 3):
-		var x: float = rect.position.x + rect.size.x * float(i) / 3.0
-		draw_line(Vector2(x, rect.position.y + sep_pad), Vector2(x, rect.end.y - sep_pad), Colors.INK_SOFT, max(0.8, w * 0.015))
-	# Полоска заголовка наверху.
-	draw_rect(Rect2(rect.position.x, rect.position.y, rect.size.x, max(4.0, h * 0.11)), Colors.INK_SOFT, true)
-	# Стикеры — 3 в каждой колонке. Цвета: TODO=MUSTARD, DOING=BLUE, DONE=LIME.
+		var ux: float = float(i) / 3.0
+		draw_line(_iso_pt_in_quad(pts, ux, sep_pad_uy), _iso_pt_in_quad(pts, ux, 1.0 - sep_pad_uy), Colors.INK_SOFT, max(0.8, w * 0.015))
+	# Стикеры — параллелограммы, 3 в каждой колонке.
 	var col_colors: Array[Color] = [Colors.MUSTARD_TINT, Colors.BLUE_TINT, Colors.LIME_TINT]
 	var col_borders: Array[Color] = [Colors.MUSTARD_2, Colors.BLUE_2, Colors.LIME_2]
-	var col_w: float = rect.size.x / 3.0
-	var sticker_h: float = max(7.0, h * 0.19)
-	var sticker_gap: float = max(2.0, h * 0.06)
-	var col_pad: float = max(2.0, col_w * 0.08)
+	var col_w_frac: float = 1.0 / 3.0
+	var sticker_h_frac: float = max(0.19, 7.0 / h)
+	var sticker_gap_frac: float = max(0.06, 2.0 / h)
+	var col_pad_frac: float = 0.08 / 3.0  # 8% от col_w
 	for col in 3:
-		var col_x: float = rect.position.x + col_w * float(col)
-		# Сколько стикеров в колонке (имитация загрузки).
-		var n: int = 3 - col  # TODO: 3, DOING: 2, DONE: 1 — типичная картинка
+		var col_x_start: float = float(col) * col_w_frac
+		# Сколько стикеров в колонке.
+		var n: int = 3 - col
 		for row in n:
-			var sx: float = col_x + col_pad
-			var sy: float = rect.position.y + h * 0.20 + float(row) * (sticker_h + sticker_gap)
-			var sw: float = col_w - col_pad * 2
-			draw_rect(Rect2(sx, sy, sw, sticker_h), col_colors[col], true)
-			draw_rect(Rect2(sx, sy, sw, sticker_h), col_borders[col], false, max(0.6, w * 0.012))
+			var sx0: float = col_x_start + col_pad_frac
+			var sy0: float = 0.20 + float(row) * (sticker_h_frac + sticker_gap_frac)
+			var sx1: float = col_x_start + col_w_frac - col_pad_frac
+			var sy1: float = sy0 + sticker_h_frac
+			var sticker_quad := PackedVector2Array([
+				_iso_pt_in_quad(pts, sx0, sy0),
+				_iso_pt_in_quad(pts, sx1, sy0),
+				_iso_pt_in_quad(pts, sx1, sy1),
+				_iso_pt_in_quad(pts, sx0, sy1),
+			])
+			draw_colored_polygon(sticker_quad, col_colors[col])
+			draw_polyline(PackedVector2Array([sticker_quad[0], sticker_quad[1], sticker_quad[2], sticker_quad[3], sticker_quad[0]]), col_borders[col], max(0.6, w * 0.012))
 
 
 # Кофе-уголок — левый-передний угол (вне seat-tiles, на полу за tile 0, FLOOR_Y-0.4).
@@ -797,12 +925,17 @@ func _make_seated_avatar(emp: Employee, tile: Vector2) -> Control:
 	# wrap.clip_contents=true — последний рубеж: даже если что-то перебило size,
 	# не выйдет за 48px квадрат.
 	#
+	# Проход 7 / Этап 3 (Внук, полировка облика): размер увеличен до 56px (было 48).
+	# SVG аватары имеют нижнюю треть = «майка» (плечи) — на 48px она терялась под
+	# столом, читалось «голова на колёсах». 56px + offset -32 (был -28) показывают
+	# плечи поверх стола. Аватар на 56px всё ещё помещается в 48-cell footprint
+	# (TILE_W=80 при scale 1.0 даёт ~80px footprint, запас есть).
 	# Проход 3 / Этап 4 (Внук, «человечки глубже»): wrap получает pivot=centre +
 	# мы навешиваем _AvatarOverlay (моргание + детерминированный «шарф») поверх
 	# SVG. Поза определяется в _update_avatar_pose(): working (наклон ~2°),
 	# resting (прямо, дышит), low_morale (съёжен). Состояния переключаются
 	# signals project_started/released, morale_changed, team_changed.
-	var size_px: int = 48
+	var size_px: int = 56
 	var wrap := Button.new()
 	wrap.flat = true
 	wrap.focus_mode = Control.FOCUS_NONE
@@ -1009,10 +1142,11 @@ func _relayout_seats() -> void:
 			continue
 		var tile: Vector2 = ctrl.get_meta("tile")
 		var iso_pos: Vector2 = iso_point(tile)
-		# Проход 2 / Этап 1 (Артдир): offset = -28 ≈ 60% от 48px высоты аватара.
-		# Аватар сидит **за** столом — голова + плечи видны над столом, ноги
-		# скрыты столом. iso_point(tile) даёт центр стола в screen-space.
-		ctrl.position = iso_pos - ctrl.size / 2.0 - Vector2(0, 28)
+		# Проход 2 / Этап 1 (Артдир): offset был -28 (60% от 48px). Проход 7 / Этап 3
+		# (Внук, полировка): аватар поднят до 56px → offset -32 = 57% от 56px.
+		# Аватар сидит **за** столом — голова + плечи (нижняя треть SVG) видны над
+		# столом, ноги скрыты столом. iso_point(tile) даёт центр стола в screen-space.
+		ctrl.position = iso_pos - ctrl.size / 2.0 - Vector2(0, 32)
 	# P2: life event markers следуют за аватарами.
 	for emp_id in _life_event_markers.keys():
 		var marker: Control = _life_event_markers[emp_id]
@@ -2181,6 +2315,31 @@ class _FurnitureOverlay extends Control:
 			return value
 		return parent_room._s(value)
 
+	# Проход 7 / Этап 3 (Внук, полировка облика): фон постера в плоскости левой
+	# стены — параллелограмм со slope -TILE_D/TILE_W. Используется для всех era-
+	# постеров (Pong, Invaders, Mario, DragonWarrior, Sega, Nintendo). Внутренний
+	# контент остаётся axis-aligned (плейсхолдер-уровень), но контур + paper-фон
+	# больше не торчат прямоугольником на iso-стене.
+	# anchor — центр постера в screen-space.
+	# w, h — axis-aligned «номинальные» ширина/высота (как у Rect2).
+	# bg_color — цвет фона постера (paper / ink_2 / blue_tint / ...).
+	func _draw_era_poster_iso_bg(anchor: Vector2, w: float, h: float, bg_color: Color) -> void:
+		if parent_room == null:
+			return
+		var slope_y: float = -parent_room.TILE_D / parent_room.TILE_W
+		var left_anchor: Vector2 = anchor + Vector2(-w * 0.5, 0.0)
+		var pts: PackedVector2Array = parent_room._iso_aligned_rect(left_anchor, w, h, slope_y)
+		# Тень — сдвинутый параллелограмм.
+		var sh_off: float = max(1.5, w * 0.04)
+		var shadow_pts := PackedVector2Array()
+		for p in pts:
+			shadow_pts.append(p + Vector2(sh_off, sh_off))
+		draw_colored_polygon(shadow_pts, Color(0, 0, 0, 0.30))
+		# Фон постера.
+		draw_colored_polygon(pts, bg_color)
+		# Контур INK.
+		draw_polyline(PackedVector2Array([pts[0], pts[1], pts[2], pts[3], pts[0]]), Colors.INK, max(1.0, w * 0.04))
+
 	func _draw() -> void:
 		if parent_room == null:
 			return
@@ -2435,14 +2594,13 @@ class _FurnitureOverlay extends Control:
 
 	# Pong-плакат: paper-фон, INK border, две вертикальные «ракетки» по краям +
 	# маленький точечный «мяч» по центру. Узнаваемо за 1 секунду.
+	# Проход 7 / Этап 3 (Внук, полировка): рамка + фон постера — параллелограмм по
+	# плоскости левой стены, чтобы постер был «приклеен к стене». Внутренний
+	# контент (ракетки/мяч) остаётся axis-aligned внутри bounding rect — приемлемый
+	# компромисс на плейсхолдер-стадии (PO одобрил «не идеал, но не сломанный»).
 	func _draw_dawn_pong_poster(anchor: Vector2, w: float, h: float) -> void:
 		var rect := Rect2(anchor.x - w * 0.5, anchor.y - h * 0.5, w, h)
-		# Тень.
-		var sh_off: float = max(1.5, w * 0.04)
-		draw_rect(Rect2(rect.position + Vector2(sh_off, sh_off), rect.size), Color(0, 0, 0, 0.30), true)
-		# «Чёрный экран» — INK_2.
-		draw_rect(rect, Colors.INK_2, true)
-		draw_rect(rect, Colors.INK, false, max(1.0, w * 0.04))
+		_draw_era_poster_iso_bg(anchor, w, h, Colors.INK_2)
 		# Левая ракетка.
 		var paddle_w: float = max(1.5, w * 0.05)
 		var paddle_h: float = h * 0.30
@@ -2462,14 +2620,10 @@ class _FurnitureOverlay extends Control:
 
 	# Space Invaders плакат: paper-фон, INK border, 3 ряда пиксельных «инвейдеров»
 	# (по 4 в ряд) на чёрном «экране», нижняя ракета-«базы».
+	# Проход 7 / Этап 3 (Внук, полировка): рамка iso-параллелограмм левой стены.
 	func _draw_dawn_invaders_poster(anchor: Vector2, w: float, h: float) -> void:
 		var rect := Rect2(anchor.x - w * 0.5, anchor.y - h * 0.5, w, h)
-		# Тень.
-		var sh_off: float = max(1.5, w * 0.04)
-		draw_rect(Rect2(rect.position + Vector2(sh_off, sh_off), rect.size), Color(0, 0, 0, 0.30), true)
-		# Экран (чёрный).
-		draw_rect(rect, Colors.INK_2, true)
-		draw_rect(rect, Colors.INK, false, max(1.0, w * 0.04))
+		_draw_era_poster_iso_bg(anchor, w, h, Colors.INK_2)
 		# 3 ряда «инвейдеров» — 4×4 пиксельный H-силуэт.
 		# Цвета по рядам: верхний LIME, средний MUSTARD, нижний MAGENTA.
 		var row_colors: Array[Color] = [Colors.LIME, Colors.MUSTARD, Colors.MAGENTA]
@@ -2976,13 +3130,10 @@ class _FurnitureOverlay extends Control:
 		_draw_8bit_dragonwarrior_poster(dw_anchor, pr._s(30.0), pr._s(36.0))
 
 	# Водопроводчик-постер: paper-фон, INK border, крупный pixel-mario (8×10 grid).
+	# Проход 7 / Этап 3 (Внук, полировка): рамка iso-параллелограмм левой стены.
 	func _draw_8bit_mario_poster(anchor: Vector2, w: float, h: float) -> void:
 		var rect := Rect2(anchor.x - w * 0.5, anchor.y - h * 0.5, w, h)
-		var sh_off: float = max(1.5, w * 0.04)
-		draw_rect(Rect2(rect.position + Vector2(sh_off, sh_off), rect.size), Color(0, 0, 0, 0.30), true)
-		# Фон — небо-голубой (mario sky).
-		draw_rect(rect, Colors.BLUE_TINT, true)
-		draw_rect(rect, Colors.INK, false, max(1.0, w * 0.04))
+		_draw_era_poster_iso_bg(anchor, w, h, Colors.BLUE_TINT)
 		# Pixel-герой по центру. 8 ячеек ширины × 10 в высоту.
 		var pad: float = w * 0.10
 		var pcell: float = (w - pad * 2.0) / 8.0
@@ -3023,13 +3174,10 @@ class _FurnitureOverlay extends Control:
 			draw_rect(Rect2(bx, brick_y, pcell - max(0.4, w * 0.005), pcell * 0.6), Colors.ORANGE_2, true)
 
 	# Dragon-warrior постер: paper-фон + крупный pixel-knight + меч-молния.
+	# Проход 7 / Этап 3 (Внук, полировка): рамка iso-параллелограмм левой стены.
 	func _draw_8bit_dragonwarrior_poster(anchor: Vector2, w: float, h: float) -> void:
 		var rect := Rect2(anchor.x - w * 0.5, anchor.y - h * 0.5, w, h)
-		var sh_off: float = max(1.5, w * 0.04)
-		draw_rect(Rect2(rect.position + Vector2(sh_off, sh_off), rect.size), Color(0, 0, 0, 0.30), true)
-		# Фон — тёмно-фиолетовый (dungeon).
-		draw_rect(rect, Colors.VIOLET.lerp(Colors.INK_2, 0.45), true)
-		draw_rect(rect, Colors.INK, false, max(1.0, w * 0.04))
+		_draw_era_poster_iso_bg(anchor, w, h, Colors.VIOLET.lerp(Colors.INK_2, 0.45))
 		# Pixel-knight в шлеме (8×8 grid).
 		var pad: float = w * 0.10
 		var pcell: float = (w - pad * 2.0) / 8.0
@@ -3644,13 +3792,10 @@ class _FurnitureOverlay extends Control:
 
 	# Sega-style постер: тёмно-синий фон, BLUE_2 «спираль»-логотип, «GENESIS»-style
 	# stripe внизу, attitude слоган-полоска.
+	# Проход 7 / Этап 3 (Внук, полировка): рамка iso-параллелограмм левой стены.
 	func _draw_16bit_sega_poster(anchor: Vector2, w: float, h: float) -> void:
 		var rect := Rect2(anchor.x - w * 0.5, anchor.y - h * 0.5, w, h)
-		var sh_off: float = max(1.5, w * 0.04)
-		draw_rect(Rect2(rect.position + Vector2(sh_off, sh_off), rect.size), Color(0, 0, 0, 0.30), true)
-		# Тёмно-синий фон.
-		draw_rect(rect, Colors.BLUE_2.darkened(0.30), true)
-		draw_rect(rect, Colors.INK, false, max(1.0, w * 0.04))
+		_draw_era_poster_iso_bg(anchor, w, h, Colors.BLUE_2.darkened(0.30))
 		# Большой циан-«спираль» — центр (имитация Genesis logo).
 		var spiral_c: Vector2 = rect.position + Vector2(w * 0.5, h * 0.35)
 		var spiral_r: float = min(w, h) * 0.20
@@ -3681,13 +3826,10 @@ class _FurnitureOverlay extends Control:
 
 	# Nintendo-style постер: красный фон, mustard «N»-стиль логотип, нижняя
 	# полоса «SUPER»-style.
+	# Проход 7 / Этап 3 (Внук, полировка): рамка iso-параллелограмм левой стены.
 	func _draw_16bit_nintendo_poster(anchor: Vector2, w: float, h: float) -> void:
 		var rect := Rect2(anchor.x - w * 0.5, anchor.y - h * 0.5, w, h)
-		var sh_off: float = max(1.5, w * 0.04)
-		draw_rect(Rect2(rect.position + Vector2(sh_off, sh_off), rect.size), Color(0, 0, 0, 0.30), true)
-		# Magenta-фон (красный — фирменный SNES box red).
-		draw_rect(rect, Colors.MAGENTA_2, true)
-		draw_rect(rect, Colors.INK, false, max(1.0, w * 0.04))
+		_draw_era_poster_iso_bg(anchor, w, h, Colors.MAGENTA_2)
 		# 4 разноцветных кнопки в крест — отсылка к 4-button SNES face buttons.
 		var btn_c: Vector2 = rect.position + Vector2(w * 0.5, h * 0.32)
 		var br: float = min(w, h) * 0.07

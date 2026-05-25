@@ -7,6 +7,7 @@ extends Node
 #   -- --sweep                  — прогон балансной матрицы по seed'ам (sim/balance_sweep.gd).
 #   -- --p8-smoke               — UI-режим + инжекции эндгейма/финала (test_p8_ui_smoke.gd).
 #   -- --p7s4a-hover-smoke      — hover-сигналы на аватарах, плакате, полке (test_p7s4a_hover_smoke.gd).
+#   -- --p8s1-save-load         — save/load roundtrip (tests/test_p8s1_save_load.gd).
 #   -- --snapshot [delay] [path]
 #                               — Проход 2 / Этап 0. Через `delay` секунд после старта
 #                                  сохраняет PNG-снимок в `path`. См. scripts/core/snapshot.gd.
@@ -86,6 +87,15 @@ func _ready() -> void:
 		# прозрачности разработки» (см. tests/test_p6s2_depth.gd).
 		_start_ui()
 		_run_node("res://tests/test_p6s2_depth.gd")
+		return
+	if "--p8s2-audio-smoke" in user_args:
+		# Проход 8 / Этап 2 — smoke-тест звукового слоя (audio.gd). Headless-only.
+		_run_node("res://tests/test_p8s2_audio_smoke.gd")
+		return
+	if "--p8s1-save-load" in user_args:
+		# Проход 8 / Этап 1 — smoke save/load: подготовить state, save, reset,
+		# load, проверить восстановление полей (см. tests/test_p8s1_save_load.gd).
+		_run_node("res://tests/test_p8s1_save_load.gd")
 		return
 	if "--p7s4a-hover-smoke" in user_args:
 		# Проход 7 / Этап 4a — hover-сигналы на аватарах, плакате, миниатюрах полки.
@@ -233,6 +243,10 @@ func _run_node(script_path: String) -> void:
 
 func _start_ui() -> void:
 	print("GameDevTitan — Фаза 1 — boot OK")
+	# Переключаем на игровую музыку (P8/S2). stop_music + play_music для fade-смены.
+	Audio.stop_music()
+	var t: SceneTreeTimer = get_tree().create_timer(0.9)
+	t.timeout.connect(func(): Audio.play_music("game"))
 	var ui_scene: PackedScene = load("res://scenes/ui/phase_0_ui.tscn")
 	if ui_scene == null:
 		print("UI-сцена не найдена. Используется консольный режим.")
@@ -242,6 +256,7 @@ func _start_ui() -> void:
 
 # Проход 7 / Этап 2 — главное меню при обычном старте (без dev-флагов).
 # Инстанцирует MainMenu; при «Новая игра» удаляет меню и запускает _start_ui().
+# При «Продолжить» (P8-S1) — load save, потом _start_ui() с уже восстановленным GameState.
 # При «Выход» — quit.
 func _start_main_menu() -> void:
 	var menu_scene: PackedScene = load("res://scenes/ui/main_menu.tscn")
@@ -251,8 +266,19 @@ func _start_main_menu() -> void:
 		return
 	var menu: Node = menu_scene.instantiate()
 	add_child(menu)
+	# Фоновая музыка главного меню (P8/S2 звук).
+	Audio.play_music("menu")
 	(menu as MainMenu).new_game_pressed.connect(func():
 		menu.queue_free()
+		_start_ui())
+	(menu as MainMenu).continue_pressed.connect(func():
+		menu.queue_free()
+		# Грузим перед стартом UI. SaveManager.load_from_file() переписывает
+		# GameState/TimeManager и эмитит финальные _changed-сигналы, которые
+		# UI поймает уже на старте _ready (он подписан на эти сигналы).
+		var ok: bool = SaveManager.load_from_file()
+		if not ok:
+			printerr("[main] load_from_file failed — старт новой игры")
 		_start_ui())
 	(menu as MainMenu).quit_pressed.connect(func():
 		get_tree().quit())

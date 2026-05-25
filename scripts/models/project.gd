@@ -78,6 +78,49 @@ func weeks_in_dev(current_week: int) -> int:
 	return max(0, end_week - week_started)
 
 
+# P8-S1: сериализация проекта для save.json.
+# focus_weights/progress/quality — Dictionary[String, float] (JSON-friendly).
+func to_dict() -> Dictionary:
+	return {
+		"title": title,
+		"genre_id": genre_id,
+		"theme_id": theme_id,
+		"console_id": console_id,
+		"parent_franchise_id": parent_franchise_id,
+		"focus_weights": focus_weights.duplicate(),
+		"progress": progress.duplicate(),
+		"quality": quality.duplicate(),
+		"is_released": is_released,
+		"week_started": week_started,
+		"week_released": week_released,
+	}
+
+
+# P8-S1: восстановление проекта из dict.
+static func from_dict(d: Dictionary) -> Project:
+	var p := Project.new(
+		String(d.get("title", "")),
+		String(d.get("genre_id", "")),
+		String(d.get("theme_id", "")),
+		String(d.get("console_id", "")),
+		int(d.get("week_started", 0)),
+		Dictionary(d.get("focus_weights", {})).duplicate(),
+		String(d.get("parent_franchise_id", ""))
+	)
+	# progress/quality перетираем восстановленными значениями (поверх нулей из _init).
+	p.progress = Dictionary(d.get("progress", {})).duplicate()
+	p.quality = Dictionary(d.get("quality", {})).duplicate()
+	# Гарантия: все 4 стадии в обоих словарях.
+	for stage in STAGES:
+		if not p.progress.has(stage):
+			p.progress[stage] = 0.0
+		if not p.quality.has(stage):
+			p.quality[stage] = 0.0
+	p.is_released = bool(d.get("is_released", false))
+	p.week_released = int(d.get("week_released", 0))
+	return p
+
+
 # --- internals ---
 
 static func _normalize_focus(raw: Dictionary) -> Dictionary:

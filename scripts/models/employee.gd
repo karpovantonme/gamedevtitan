@@ -32,6 +32,35 @@ func _init(p_id: String, p_name: String, p_skills: Dictionary, p_salary: float) 
 	morale = STARTING_MORALE
 
 
+# P8-S1: сериализация сотрудника для save.json. skills копируем (Dictionary
+# содержит примитивы — stage→float). Float'ы пишутся как есть, JSON сам поймёт.
+func to_dict() -> Dictionary:
+	return {
+		"id": id,
+		"employee_name": employee_name,
+		"skills": skills.duplicate(),
+		"salary_per_week": salary_per_week,
+		"morale": morale,
+		"unavailable_until_week": unavailable_until_week,
+		"low_morale_streak": low_morale_streak,
+	}
+
+
+# P8-S1: восстановление сотрудника из dict. Возвращает RefCounted-инстанс.
+# Skills копируем через duplicate(), чтобы не делить ссылку с JSON-Dictionary.
+static func from_dict(d: Dictionary) -> Employee:
+	var emp := Employee.new(
+		String(d.get("id", "")),
+		String(d.get("employee_name", "")),
+		Dictionary(d.get("skills", {})).duplicate(),
+		float(d.get("salary_per_week", 0.0))
+	)
+	emp.morale = float(d.get("morale", STARTING_MORALE))
+	emp.unavailable_until_week = int(d.get("unavailable_until_week", 0))
+	emp.low_morale_streak = int(d.get("low_morale_streak", 0))
+	return emp
+
+
 func skill_for(stage: String) -> float:
 	return float(skills.get(stage, 0.0))
 

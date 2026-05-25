@@ -50,6 +50,12 @@ func _ready() -> void:
 		_start_ui()
 		_run_node("res://tests/test_p3s1_employee.gd")
 		return
+	if "--p3s4-working" in user_args:
+		# Проход 3 / Этап 4 — disposable injector для скриншота позы «работает»
+		# (см. tests/test_p3s4_working.gd).
+		_start_ui()
+		_run_node("res://tests/test_p3s4_working.gd")
+		return
 	_start_ui()
 	# Проход 2 / Этап 1 — dev flag для быстрых итераций по снимкам
 	# основного UI (см. scripts/core/snapshot.gd + бриф P2).

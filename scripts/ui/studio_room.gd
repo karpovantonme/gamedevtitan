@@ -107,6 +107,9 @@ func _ready() -> void:
 	GameState.employee_left.connect(_on_employee_left)
 	GameState.life_event_pending.connect(_on_life_event_pending)
 	GameState.life_event_resolved.connect(_on_life_event_resolved)
+	# Проход 3 / Этап 4 (Внук): morale_changed → пересчёт позы конкретного
+	# аватара (low_morale → съёженная поза, восстановление → обычная).
+	GameState.morale_changed.connect(_on_morale_changed)
 	TimeManager.tick.connect(_on_week_tick)
 	# P3-долг (Редактор P2.2): plaque-layout пересчитывается на resize, не каждый
 	# кадр. _layout_project_poster теперь подписан на resized signal самого StudioRoom.
@@ -757,17 +760,31 @@ func _make_seated_avatar(emp: Employee, tile: Vector2) -> Control:
 	# через theme content_margin может уехать до 96px) и аватары наезжают на столы.
 	# wrap.clip_contents=true — последний рубеж: даже если что-то перебило size,
 	# не выйдет за 48px квадрат.
+	#
+	# Проход 3 / Этап 4 (Внук, «человечки глубже»): wrap получает pivot=centre +
+	# мы навешиваем _AvatarOverlay (моргание + детерминированный «шарф») поверх
+	# SVG. Поза определяется в _update_avatar_pose(): working (наклон ~2°),
+	# resting (прямо, дышит), low_morale (съёжен). Состояния переключаются
+	# signals project_started/released, morale_changed, team_changed.
 	var size_px: int = 48
 	var wrap := Button.new()
 	wrap.flat = true
 	wrap.focus_mode = Control.FOCUS_NONE
 	wrap.custom_minimum_size = Vector2(size_px, size_px)
 	wrap.size = Vector2(size_px, size_px)
+	# Проход 3 / Этап 4: pivot = центр-низ (точка опоры — «шея»), чтобы наклон
+	# вращал голову вокруг плечей, а не вокруг угла. Y=size_px (нижний край) —
+	# работает с tilt 0.04 rad без визуального «прыжка» головы вбок.
+	wrap.pivot_offset = Vector2(size_px / 2.0, size_px)
 	wrap.clip_contents = true
 	# Позиционирование: центр над столом, чуть выше. _relayout_seats применит
 	# offset = -(0.6 × size) = -28 (сидит за столом, ноги скрыты столом).
 	wrap.set_meta("tile", tile)
 	wrap.set_meta("emp_id", emp.id)
+	# Проход 3 / Этап 4: meta-флаги для текущей позы (для idempotence). Без них
+	# каждый _on_week_tick применял бы tween поверх tween, тратя CPU и плодя
+	# мерцание. См. _update_avatar_pose.
+	wrap.set_meta("pose", "")
 	wrap.pressed.connect(_on_seat_pressed.bind(emp.id))
 	# Проход 2 / Этап 3 (stretch): tooltip — закрывает known issue Этапа 2.
 	# Игрок hover'ом видит «Имя — роль» без открытия employee_modal.
@@ -795,6 +812,21 @@ func _make_seated_avatar(emp: Employee, tile: Vector2) -> Control:
 		lbl.set_anchors_preset(Control.PRESET_FULL_RECT)
 		lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		wrap.add_child(lbl)
+	# Проход 3 / Этап 4: оверлей поверх SVG — рисует «шарф» (детерм. цвет по
+	# emp.id) и моргание (короткая чёрная полоска по глазам). SVG портреты
+	# уже разные, но шарф разводит цветовое впечатление 6 столов даже если
+	# двое сотрудников разделяют один SVG (4 SVG × 6 seat'ов).
+	var overlay := _AvatarOverlay.new()
+	overlay.size = Vector2(size_px, size_px)
+	overlay.custom_minimum_size = Vector2(size_px, size_px)
+	overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	overlay.scarf_color = _scarf_color_for(emp.id)
+	wrap.add_child(overlay)
+	wrap.set_meta("overlay", overlay)
+	# Запустить blink-loop (раз в 3-5с короткое моргание).
+	_start_blink_loop(overlay)
+	# Установить начальную позу. Без активного проекта — resting (дышит).
+	_update_avatar_pose_for_emp(emp)
 	return wrap
 
 
@@ -809,6 +841,77 @@ func _avatar_svg_for(employee_id: String) -> String:
 	for c in employee_id:
 		h = (h * 31 + c.unicode_at(0)) % 0x7FFFFFFF
 	return PATHS[h % PATHS.size()]
+
+
+# Проход 3 / Этап 4: цвет «шарфа» аватара — детерминированно по emp.id.
+# Разводит цветовое впечатление 6 столов даже если двое разделяют один SVG.
+func _scarf_color_for(employee_id: String) -> Color:
+	var palette: Array[Color] = [Colors.MAGENTA, Colors.BLUE, Colors.LIME, Colors.MUSTARD, Colors.ORANGE, Colors.VIOLET]
+	var h: int = 0
+	for c in employee_id:
+		h = (h * 31 + c.unicode_at(0)) % 0x7FFFFFFF
+	return palette[h % palette.size()]
+
+
+# Проход 3 / Этап 4: blink-loop оверлея. Раз в 3-5 сек короткая чёрная
+# полоска по eye-line на 80мс — «моргает». Рекурсивно перезапускает себя.
+func _start_blink_loop(overlay: Control) -> void:
+	if not is_instance_valid(overlay):
+		return
+	var delay: float = randf_range(3.0, 5.0)
+	var t: SceneTreeTimer = get_tree().create_timer(delay)
+	t.timeout.connect(func() -> void:
+		if not is_instance_valid(overlay):
+			return
+		overlay.set("blinking", true)
+		overlay.queue_redraw()
+		var t2: SceneTreeTimer = get_tree().create_timer(0.08)
+		t2.timeout.connect(func() -> void:
+			if not is_instance_valid(overlay):
+				return
+			overlay.set("blinking", false)
+			overlay.queue_redraw()
+			_start_blink_loop(overlay)))
+
+
+# Проход 3 / Этап 4: поза аватара по состоянию сотрудника.
+# - low_morale (morale < 30): чуть «съёжен», лёгкий наклон назад.
+# - working (есть активный проект): наклон вперёд «печатает».
+# - resting (нет проекта): прямо, без наклона.
+# Meta «pose» хранит текущую позу, чтобы не запускать tween поверх tween
+# (CPU + мерцание). Без изменений — выходим.
+func _update_avatar_pose_for_emp(emp: Employee) -> void:
+	if emp == null or not _avatars.has(emp.id):
+		return
+	var wrap = _avatars[emp.id]
+	if wrap == null or not is_instance_valid(wrap):
+		return
+	var ctrl: Control = wrap as Control
+	var new_pose: String = "resting"
+	if emp.morale < 30.0:
+		new_pose = "low_morale"
+	elif GameState.has_active_project():
+		new_pose = "working"
+	var prev_pose: String = String(ctrl.get_meta("pose", ""))
+	if prev_pose == new_pose:
+		return
+	ctrl.set_meta("pose", new_pose)
+	var tw: Tween = ctrl.create_tween().set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_OUT)
+	match new_pose:
+		"working":
+			tw.tween_property(ctrl, "rotation", 0.04, 0.25)
+			tw.parallel().tween_property(ctrl, "scale", Vector2.ONE, 0.25)
+		"low_morale":
+			tw.tween_property(ctrl, "rotation", -0.05, 0.3)
+			tw.parallel().tween_property(ctrl, "scale", Vector2(0.92, 0.92), 0.3)
+		_:
+			tw.tween_property(ctrl, "rotation", 0.0, 0.25)
+			tw.parallel().tween_property(ctrl, "scale", Vector2.ONE, 0.25)
+
+
+func _update_all_avatar_poses() -> void:
+	for emp in GameState.team:
+		_update_avatar_pose_for_emp(emp)
 
 
 # Проход 2 / Этап 3 (stretch): роль по доминирующему скиллу — для tooltip.
@@ -967,6 +1070,8 @@ func _on_project_started(_project) -> void:
 	_ensure_project_poster_visible()
 	# Сразу спавним stage-бэйджи (если ещё не созданы) и обновляем dominant_stage.
 	_ensure_stage_badges()
+	# Проход 3 / Этап 4: переключаем всех в позу «работает» (лёгкий наклон).
+	_update_all_avatar_poses()
 
 
 func _on_project_progressed(_project) -> void:
@@ -987,6 +1092,19 @@ func _on_project_released(_rg) -> void:
 	_hide_all_stage_badges()
 	# Плакат — fade-out через 1.5с после celebration (даём конфетти долететь).
 	_hide_project_poster_delayed()
+	# Проход 3 / Этап 4: после celebration возвращаем всех в позу «отдыхает».
+	# Небольшая задержка — даём jump-tween в _play_release_celebration отыграть
+	# (он длится ~0.3с), потом переключаем pose. Без задержки rotation-tween
+	# из _update_avatar_pose накатывался бы на jump position-tween и Y-шёл криво.
+	var t := Timer.new()
+	t.one_shot = true
+	t.wait_time = 0.4
+	add_child(t)
+	t.start()
+	t.timeout.connect(func():
+		_update_all_avatar_poses()
+		if is_instance_valid(t):
+			t.queue_free())
 
 
 func _on_employee_left(employee: Employee, _reason: String) -> void:
@@ -1023,6 +1141,14 @@ func _on_employee_left(employee: Employee, _reason: String) -> void:
 	_avatars.erase(employee.id)
 	# Сразу обновляем _seen_emp_ids чтобы _on_team_changed не подумал что emp всё ещё тут.
 	_seen_emp_ids.erase(employee.id)
+
+
+# Проход 3 / Этап 4: morale пересекла порог 30 → переключить позу аватара
+# (low_morale ↔ resting/working). Сигнал из GameState — (employee, delta, reason).
+func _on_morale_changed(employee: Employee, _delta: float, _reason: String) -> void:
+	if employee == null:
+		return
+	_update_avatar_pose_for_emp(employee)
 
 
 func _on_life_event_pending(event: Dictionary) -> void:
@@ -1676,6 +1802,38 @@ func _do_hide_project_poster() -> void:
 # Inner classes: _FurnitureOverlay рисует era-specific натюрморт на каждом столе.
 # _ProjectPoster рисует прямоугольный плакат + текст + stage-strip.
 # =============================================================================
+
+# Проход 3 / Этап 4: оверлей поверх SVG-аватара. Рисует «шарф» (цветовая
+# индивидуализация) + моргание (короткая чёрная полоска на eye-line при
+# blinking=true). Не блокирует click — mouse_filter=IGNORE.
+class _AvatarOverlay extends Control:
+	var scarf_color: Color = Color.WHITE
+	var blinking: bool = false
+
+	func _ready() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		set_anchors_preset(Control.PRESET_FULL_RECT)
+		queue_redraw()
+
+	func _draw() -> void:
+		# Шарф — заметная полоса под лицом, нижняя треть. До правки была 4px на 48 —
+		# почти невидно; теперь ~7px с контуром 2px.
+		var scarf_y: float = size.y * 0.62
+		var scarf_h: float = max(4.0, size.y * 0.14)
+		var scarf_x: float = size.x * 0.12
+		var scarf_w: float = size.x * 0.76
+		draw_rect(Rect2(scarf_x, scarf_y, scarf_w, scarf_h), scarf_color, true)
+		draw_rect(Rect2(scarf_x, scarf_y, scarf_w, scarf_h), Colors.INK, false, max(1.5, size.y * 0.04))
+		# Узелок шарфа — маленький квадратик слева.
+		var knot_size: float = max(3.0, size.y * 0.06)
+		draw_rect(Rect2(scarf_x - knot_size * 0.4, scarf_y + scarf_h * 0.2, knot_size, knot_size * 1.3), scarf_color.darkened(0.15), true)
+		draw_rect(Rect2(scarf_x - knot_size * 0.4, scarf_y + scarf_h * 0.2, knot_size, knot_size * 1.3), Colors.INK, false, max(1.0, size.y * 0.03))
+		# Моргание — чёрная полоска по eye-line, перекрывает глаза SVG на 80мс.
+		if blinking:
+			var eye_y: float = size.y * 0.40
+			var eye_h: float = max(2.0, size.y * 0.06)
+			draw_rect(Rect2(size.x * 0.28, eye_y, size.x * 0.44, eye_h), Colors.INK, true)
+
 
 class _FurnitureOverlay extends Control:
 	var era_id: String = "era_dawn"

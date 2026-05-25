@@ -72,6 +72,12 @@ var _dev_panel_card: PanelContainer
 var _genre_pick: OptionButton
 var _theme_pick: OptionButton
 var _console_pick: OptionButton
+# Проход 2 / Этап 3 (Артдир): цветовая маркировка picker'ов через fit-bias.
+# _picker_anchor — последний явно изменённый picker (genre/theme/console).
+# От него красятся два других по комбинации с его выбором.
+# "" до первого выбора игроком, тогда красим всё относительно жанра-default.
+var _picker_anchor: String = ""
+var _picker_hint_label: Label  # словесная строка под picker'ами
 var _ip_choice_button: OptionButton
 var _ip_status_label: Label
 var _focus_sliders: Dictionary = {}      # stage -> HSlider
@@ -88,8 +94,12 @@ var _start_button: Button
 var _hire_list: VBoxContainer
 var _stage_grid: GridContainer
 var _stage_bars: Dictionary = {}             # stage -> ProgressBar
-var _stage_quality_labels: Dictionary = {}   # stage -> Label
+var _stage_quality_overlays: Dictionary = {} # stage -> ColorRect (thin quality overlay)
+var _stage_bar_wraps: Dictionary = {}        # stage -> Control wrap (для tooltip + ширина overlay)
 var _project_info_label: Label
+# Проход 2 / Этап 3 (Артдир): фокус отдельной строкой — «Фокус: Сбалансированно»
+# вместо «Фокус: Дизайн=0.25, Код=0.25, ...» в _project_info_label.
+var _project_focus_label: Label
 var _release_button: Button
 var _upgrades_panel: VBoxContainer
 var _upgrades_panel_card: PanelContainer
@@ -2446,6 +2456,20 @@ func _build_setup_panel(panel: VBoxContainer) -> void:
 	_genre_pick = _add_labeled_picker(choices, "Жанр:")
 	_theme_pick = _add_labeled_picker(choices, "Тема:")
 	_console_pick = _add_labeled_picker(choices, "Консоль:")
+	# Проход 2 / Этап 3 (Артдир): item_selected → пересчёт цветовой маркировки
+	# двух других picker'ов от выбранного как anchor'а.
+	_genre_pick.item_selected.connect(_on_picker_item_selected.bind("genre"))
+	_theme_pick.item_selected.connect(_on_picker_item_selected.bind("theme"))
+	_console_pick.item_selected.connect(_on_picker_item_selected.bind("console"))
+
+	# Проход 2 / Этап 3 (Артдир): hint-label под picker'ами — словесная оценка
+	# сочетания (без процентов и чисел). Серый INK_SOFT, мелким шрифтом.
+	_picker_hint_label = Label.new()
+	_picker_hint_label.theme_type_variation = "small"
+	_picker_hint_label.add_theme_color_override("font_color", Colors.INK_SOFT)
+	_picker_hint_label.text = ""
+	_picker_hint_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	panel.add_child(_picker_hint_label)
 
 	# P9 Задача 2: focus → 3 preset-карточки + collapsible «свой выбор».
 	# Замена 4 одинаковых слайдеров на язык игрока:
@@ -2694,7 +2718,10 @@ func _build_upgrades_panel(panel: VBoxContainer) -> void:
 	_tech_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	tech_row.add_child(_tech_label)
 	_tech_button = Button.new()
-	_tech_button.text = "Прокачать tech_level (+%.2f)" % UpgradesManager.TECH_LEVEL_STEP
+	# Проход 2 / Этап 3 (Артдир): кнопка показывает стоимость прямо ($ N), без
+	# (+0.10) — игрок не знает что такое 0.10. Tooltip объясняет эффект.
+	_tech_button.text = "Прокачать — $ %s" % _format_money(int(UpgradesManager.TECH_LEVEL_COST))
+	_tech_button.tooltip_text = "Один шаг вверх по технологиям.\nУскоряет разработку всех стадий.\nПотолок зависит от эпохи."
 	_tech_button.pressed.connect(_on_tech_upgrade_pressed)
 	tech_row.add_child(_tech_button)
 
@@ -2809,38 +2836,61 @@ func _make_budget_row(parent: Container, dot_color: Color, label_text: String, i
 func _build_dev_panel(panel: VBoxContainer) -> void:
 	_project_info_label = Label.new()
 	_project_info_label.text = ""
+	_project_info_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	panel.add_child(_project_info_label)
+	# Проход 2 / Этап 3 (Артдир): фокус — отдельной строкой, без сырых чисел.
+	_project_focus_label = Label.new()
+	_project_focus_label.theme_type_variation = "small"
+	_project_focus_label.add_theme_color_override("font_color", Colors.INK_SOFT)
+	_project_focus_label.text = ""
+	panel.add_child(_project_focus_label)
 
 	var stage_title := Label.new()
 	stage_title.text = "Прогресс по стадиям (параллельно):"
 	panel.add_child(stage_title)
 	_stage_grid = GridContainer.new()
-	_stage_grid.columns = 4  # name | bar | quality | focus_share
+	# Проход 2 / Этап 3 (Артдир): columns 4 → 2 (name | bar_wrap).
+	# Quality показывается как тонкая полоса под основным баром в bar_wrap.
+	# Focus_share колонку удалили — игроку bесполезна (share=1.60 ни о чём).
+	_stage_grid.columns = 2
 	panel.add_child(_stage_grid)
 	for stage in STAGES:
 		var name_label := Label.new()
 		name_label.text = STAGE_LABEL.get(stage, stage)
 		name_label.custom_minimum_size = Vector2(100, 0)
 		_stage_grid.add_child(name_label)
+		# bar_wrap — Control 280×20, внутри:
+		#   - основной ProgressBar 280×14 в верхней части
+		#   - тонкая полоса quality 0..N × 3 (на opacity 0.4) под progress'ом
+		var bar_wrap := Control.new()
+		bar_wrap.custom_minimum_size = Vector2(280, 20)
+		bar_wrap.mouse_filter = Control.MOUSE_FILTER_STOP
+		bar_wrap.tooltip_text = ""  # обновляется в _refresh_stage_bars
+		_stage_grid.add_child(bar_wrap)
+		_stage_bar_wraps[stage] = bar_wrap
 		var bar := ProgressBar.new()
 		bar.min_value = 0.0
 		bar.max_value = 1.0
 		bar.step = 0.01
 		bar.custom_minimum_size = Vector2(280, 14)
+		bar.size = Vector2(280, 14)
+		bar.position = Vector2.ZERO
+		bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		# Per-stage fill — цветной stylebox по дизайн-системе (HANDOFF §3.3).
 		bar.add_theme_stylebox_override("fill", UIThemeBuilder.stage_fill(stage))
-		_stage_grid.add_child(bar)
+		bar_wrap.add_child(bar)
 		_stage_bars[stage] = bar
-		var quality_label := Label.new()
-		quality_label.text = "q=0"
-		quality_label.custom_minimum_size = Vector2(80, 0)
-		_stage_grid.add_child(quality_label)
-		_stage_quality_labels[stage] = quality_label
-		var focus_label := Label.new()
-		focus_label.text = ""
-		focus_label.custom_minimum_size = Vector2(110, 0)
-		_stage_grid.add_child(focus_label)
-		# focus_label не нужен по signal-ам — обновляется в _refresh_stage_bars
+		# Quality overlay — ColorRect 0..280 × 3, под основным баром.
+		# Тот же per-stage цвет (Colors.for_stage), opacity 0.4 — мягкий вторичный.
+		# Ширина выставляется в _refresh_stage_bars пропорционально quality/100.
+		var stage_color: Color = Colors.for_stage(stage)
+		var quality_rect := ColorRect.new()
+		quality_rect.color = Color(stage_color.r, stage_color.g, stage_color.b, 0.4)
+		quality_rect.size = Vector2(0, 3)
+		quality_rect.position = Vector2(0, 16)
+		quality_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		bar_wrap.add_child(quality_rect)
+		_stage_quality_overlays[stage] = quality_rect
 
 	# Кнопки «Следующая неделя» / «Выпустить игру» переехали в speed-bar.
 
@@ -2853,6 +2903,9 @@ func _fill_choices() -> void:
 	_fill_option_button(_theme_pick, ContentLoader.theme_ids(), func(id): return ContentLoader.get_theme(id).get("name", id))
 	_refill_consoles()
 	_refill_ip_choices()
+	# Проход 2 / Этап 3 (Артдир): после заполнения picker'ов — раскрасить items
+	# fit-bias точками и обновить hint-label.
+	_refresh_picker_colors()
 
 
 func _refill_ip_choices() -> void:
@@ -2909,6 +2962,143 @@ func _roman_numeral(n: int) -> String:
 func _refill_consoles() -> void:
 	var available: Array[String] = EraManager.available_console_ids(TimeManager.get_year())
 	_fill_option_button(_console_pick, available, func(id): return ContentLoader.get_console(id).get("name", id))
+	# Проход 2 / Этап 3 (Артдир): после era-wash refill console — переcчитать color-dots.
+	if _picker_hint_label != null:
+		_refresh_picker_colors()
+
+
+# =============================================================================
+# Проход 2 / Этап 3 (Артдир): цветовая маркировка комбинаций genre × theme × console.
+# Источник bias'ов: themes.json (genre_fit), consoles.json (genre_bias).
+# Хелпер Colors.for_fit маппит multiplier → LIME_2 / INK_FAINT / MUSTARD_2.
+# =============================================================================
+
+# Фабрика мини-иконки для item'а OptionButton — ColorRect 10×10 → ImageTexture.
+func _make_fit_icon(color: Color) -> ImageTexture:
+	var img: Image = Image.create(10, 10, false, Image.FORMAT_RGBA8)
+	img.fill(color)
+	return ImageTexture.create_from_image(img)
+
+
+# Bias для жанра в комбинации с темой / консолью.
+# Если bias не определён в данных — возвращаем 1.0 (нейтрально).
+func _theme_genre_bias(theme_id: String, genre_id: String) -> float:
+	if theme_id == "" or genre_id == "":
+		return 1.0
+	var theme_data: Dictionary = ContentLoader.get_theme(theme_id)
+	var fit: Dictionary = theme_data.get("genre_fit", {})
+	return float(fit.get(genre_id, 1.0))
+
+
+func _console_genre_bias(console_id: String, genre_id: String) -> float:
+	if console_id == "" or genre_id == "":
+		return 1.0
+	var console_data: Dictionary = ContentLoader.get_console(console_id)
+	var bias: Dictionary = console_data.get("genre_bias", {})
+	return float(bias.get(genre_id, 1.0))
+
+
+# Текущий выбор каждого picker'а — id, либо "" если не выбран / out of range.
+func _current_genre_id() -> String:
+	return _selected_id(_genre_pick, ContentLoader.genre_ids())
+
+
+func _current_theme_id() -> String:
+	return _selected_id(_theme_pick, ContentLoader.theme_ids())
+
+
+func _current_console_id() -> String:
+	var available: Array[String] = EraManager.available_console_ids(TimeManager.get_year())
+	return _selected_id(_console_pick, available)
+
+
+# Callback из OptionButton.item_selected — обновляет anchor и пересчитывает
+# color-dots двух других picker'ов.
+func _on_picker_item_selected(_idx: int, picker_kind: String) -> void:
+	_picker_anchor = picker_kind
+	_refresh_picker_colors()
+	# Перетекание в БЮДЖЕТ — выбор повлияет на прогноз.
+	_mark_budget_dirty()
+
+
+# Главный пересчёт color-dots всех 3 picker'ов по anchor'у. Anchor = тот,
+# который игрок изменил последним. Если anchor пуст — anchor = genre по
+# дефолту (item 0 picker'а уже выбран после _fill_option_button).
+func _refresh_picker_colors() -> void:
+	if _genre_pick == null or _theme_pick == null or _console_pick == null:
+		return
+	var genre_id: String = _current_genre_id()
+	var theme_id: String = _current_theme_id()
+	var console_id: String = _current_console_id()
+	# Anchor decision tree:
+	# - genre — красим themes (по theme×genre) и consoles (по console×genre).
+	# - theme — красим genres (по theme×genre) и consoles (по console×genre, тема не повлияет).
+	# - console — красим genres (по console×genre); темы оставляем серыми.
+	# - "" (старт) — anchor = genre по дефолту.
+	var anchor: String = _picker_anchor if _picker_anchor != "" else "genre"
+	# --- Genres ---
+	var genre_ids: Array = ContentLoader.genre_ids()
+	for i in genre_ids.size():
+		var gid: String = String(genre_ids[i])
+		var bias: float = 1.0
+		match anchor:
+			"theme":
+				bias = _theme_genre_bias(theme_id, gid)
+			"console":
+				bias = _console_genre_bias(console_id, gid)
+			_: # genre — сам себя не красим, нейтрально
+				bias = 1.0
+		_genre_pick.set_item_icon(i, _make_fit_icon(Colors.for_fit(bias)))
+	# --- Themes ---
+	var theme_ids: Array = ContentLoader.theme_ids()
+	for i in theme_ids.size():
+		var tid: String = String(theme_ids[i])
+		var bias: float = 1.0
+		match anchor:
+			"genre", "console":
+				bias = _theme_genre_bias(tid, genre_id)
+			_: # theme — нейтрально
+				bias = 1.0
+		_theme_pick.set_item_icon(i, _make_fit_icon(Colors.for_fit(bias)))
+	# --- Consoles ---
+	var available_consoles: Array[String] = EraManager.available_console_ids(TimeManager.get_year())
+	for i in available_consoles.size():
+		var cid: String = String(available_consoles[i])
+		var bias: float = 1.0
+		match anchor:
+			"genre", "theme":
+				bias = _console_genre_bias(cid, genre_id)
+			_:
+				bias = 1.0
+		_console_pick.set_item_icon(i, _make_fit_icon(Colors.for_fit(bias)))
+	# Hint-label обновляется после раскраски.
+	_update_picker_hint()
+
+
+# Словесная подсказка под picker'ами — без чисел и процентов.
+# Тон — инструкция, не упрёк («Выберите …»), и без слова «плохо» — в данных
+# отрицательных bias'ов нет, серый = нейтрально, не «плохо».
+func _update_picker_hint() -> void:
+	if _picker_hint_label == null:
+		return
+	var genre_id: String = _current_genre_id()
+	var theme_id: String = _current_theme_id()
+	var console_id: String = _current_console_id()
+	if genre_id == "" or theme_id == "" or console_id == "":
+		_picker_hint_label.text = "Выберите жанр, тему и платформу — UI подсветит сочетание."
+		return
+	var theme_bias: float = _theme_genre_bias(theme_id, genre_id)
+	var console_bias: float = _console_genre_bias(console_id, genre_id)
+	var theme_good: bool = theme_bias >= 1.10
+	var console_good: bool = console_bias >= 1.10
+	if theme_good and console_good:
+		_picker_hint_label.text = "Жанр, тема и платформа — в моду эпохи."
+	elif theme_good:
+		_picker_hint_label.text = "Жанр и тема работают вместе. Платформа — нейтрально."
+	elif console_good:
+		_picker_hint_label.text = "Жанр и платформа сильны. Тема — нейтрально."
+	else:
+		_picker_hint_label.text = "Сочетание нейтральное."
 
 
 func _seed_team_if_empty() -> void:
@@ -3245,30 +3435,49 @@ func _refresh_stage_bars() -> void:
 	var project: Project = GameState.current_project
 	if project == null:
 		return
-	_project_info_label.text = "Проект: «%s» — %s / %s / %s | Фокус: %s" % [
+	# Проход 2 / Этап 3 (Артдир): _project_info_label — только название и сочетание,
+	# без сырого фокуса. Фокус — в _project_focus_label отдельной строкой как
+	# имя пресета («Сбалансированно», «Геймплей-фокус», «свой расклад»).
+	_project_info_label.text = "«%s» · %s / %s / %s" % [
 		project.title,
 		ContentLoader.get_genre(project.genre_id).get("name", project.genre_id),
 		ContentLoader.get_theme(project.theme_id).get("name", project.theme_id),
 		ContentLoader.get_console(project.console_id).get("name", project.console_id),
-		_format_focus(project.focus_weights),
 	]
-	# Перебираем строки grid: 4 виджета на стадию.
-	var children: Array = _stage_grid.get_children()
-	var bd: Dictionary = DevelopmentSim.tick_breakdown(project, GameState.team)
+	if _project_focus_label != null:
+		_project_focus_label.text = "Фокус: %s" % _format_focus_preset_label(project.focus_weights)
+	# Stage rows — основной progress + тонкий quality overlay.
 	for i in STAGES.size():
 		var stage: String = STAGES[i]
 		var bar: ProgressBar = _stage_bars.get(stage)
 		if bar != null:
 			bar.value = float(project.progress.get(stage, 0.0))
-		var ql: Label = _stage_quality_labels.get(stage)
-		if ql != null:
-			ql.text = "q=%.0f" % float(project.quality.get(stage, 0.0))
-		# 4-й виджет в ряду — focus_share-ярлык
-		var focus_widget_index: int = i * 4 + 3
-		if focus_widget_index < children.size():
-			var focus_label: Label = children[focus_widget_index]
-			var bd_stage: Dictionary = bd.get(stage, {})
-			focus_label.text = "share=%.2f" % float(bd_stage.get("focus_share", 1.0))
+		# Quality overlay — ширина пропорциональна quality/100. Шкала quality
+		# 0..~100 (QUALITY_PER_SKILL=9.0 × stage_weight × N тиков). Clamp 0..1.
+		var q_rect: ColorRect = _stage_quality_overlays.get(stage)
+		if q_rect != null:
+			var quality_ratio: float = clampf(float(project.quality.get(stage, 0.0)) / 100.0, 0.0, 1.0)
+			q_rect.size = Vector2(280.0 * quality_ratio, 3)
+		# Tooltip на bar_wrap — человеческая фраза, не цифра.
+		var wrap: Control = _stage_bar_wraps.get(stage)
+		if wrap != null:
+			var prog_pct: int = int(float(project.progress.get(stage, 0.0)) * 100.0)
+			var q_phrase: String = _quality_phrase(float(project.quality.get(stage, 0.0)))
+			wrap.tooltip_text = "%s\nПрогресс: %d%%\nКачество: %s" % [
+				STAGE_LABEL.get(stage, stage), prog_pct, q_phrase,
+			]
+
+
+# Словесная оценка quality 0..N → «слабо/средне/хорошо/отлично».
+# Шкала quality в этом проекте: 0..~100 (QUALITY_PER_SKILL × stage_weight × ticks).
+func _quality_phrase(q: float) -> String:
+	if q >= 75.0:
+		return "отлично"
+	if q >= 50.0:
+		return "хорошо"
+	if q >= 25.0:
+		return "средне"
+	return "слабо"
 
 
 # --- signals ---
@@ -4418,9 +4627,12 @@ func _on_employee_modal_train(employee_id: String, stage: String) -> void:
 func _rebuild_upgrades() -> void:
 	if _tech_label == null:
 		return
-	_tech_label.text = "Tech level: %.2f / потолок эпохи: %.2f (стоимость: %.0f$)" % [
-		GameState.tech_level, UpgradesManager.tech_level_cap(), UpgradesManager.TECH_LEVEL_COST,
-	]
+	# Проход 2 / Этап 3 (Артдир): убрана сырая математика «Tech level: 1.00 / 1.20
+	# (стоимость: 10000$)». Словесная фраза + стоимость на кнопке.
+	_tech_label.text = _tech_phrase()
+	if _tech_button != null:
+		_tech_button.text = "Прокачать — $ %s" % _format_money(int(UpgradesManager.TECH_LEVEL_COST))
+		_tech_button.tooltip_text = "Один шаг вверх по технологиям.\nУскоряет разработку всех стадий.\nПотолок зависит от эпохи."
 	_tech_button.disabled = not UpgradesManager.can_upgrade_tech()
 
 	# Маркетинг — показываем риск пузыря для прозрачности (уточнение PO к рубежу 3).
@@ -4525,9 +4737,10 @@ func _compute_upgrades_data_hash() -> int:
 # Не пересоздаём строки — только обновляем disabled-state по новым money/hype.
 func _refresh_upgrades_button_states() -> void:
 	if _tech_button != null:
-		_tech_label.text = "Tech level: %.2f / потолок эпохи: %.2f (стоимость: %.0f$)" % [
-			GameState.tech_level, UpgradesManager.tech_level_cap(), UpgradesManager.TECH_LEVEL_COST,
-		]
+		# Проход 2 / Этап 3 (Артдир): словесная фраза вместо сырых чисел.
+		_tech_label.text = _tech_phrase()
+		_tech_button.text = "Прокачать — $ %s" % _format_money(int(UpgradesManager.TECH_LEVEL_COST))
+		_tech_button.tooltip_text = "Один шаг вверх по технологиям.\nУскоряет разработку всех стадий.\nПотолок зависит от эпохи."
 		_tech_button.disabled = not UpgradesManager.can_upgrade_tech()
 	if _marketing_button != null:
 		_marketing_button.disabled = not HypeManager.can_buy_marketing()
@@ -5258,10 +5471,50 @@ func _team_names() -> String:
 
 
 func _format_focus(focus: Dictionary) -> String:
+	# P10 lesson: оставлено для journal log'а ("Фокус: ..."), не для UI.
+	# Игроку на экране показываем _format_focus_preset_label вместо этого.
 	var parts: Array[String] = []
 	for stage in STAGES:
 		parts.append("%s=%.2f" % [STAGE_LABEL.get(stage, stage), float(focus.get(stage, 0.0))])
 	return ", ".join(parts)
+
+
+# Проход 2 / Этап 3 (Артдир): словесное описание tech level вместо «1.00 / 1.20».
+# Шкала current/cap. < 0.55 — молодые, 0.55..0.84 — средние, 0.85..0.99 — близко
+# к потолку, == cap — на потолке эпохи.
+func _tech_phrase() -> String:
+	var current: float = GameState.tech_level
+	var cap: float = UpgradesManager.tech_level_cap()
+	var ratio: float = current / cap if cap > 0.0 else 1.0
+	if ratio >= 0.999:
+		return "Технологии: на потолке эпохи"
+	if ratio >= 0.85:
+		return "Технологии: подбираемся к потолку"
+	if ratio >= 0.55:
+		return "Технологии: средние, есть запас"
+	return "Технологии: молодые, расти и расти"
+
+
+# Проход 2 / Этап 3 (Артдир): обратное соответствие weights → preset_id. Если
+# веса (приближённо) совпадают с balanced/gameplay/art_sound — возвращаем имя
+# пресета по-русски. Иначе — «свой расклад».
+func _format_focus_preset_label(weights: Dictionary) -> String:
+	# Расстояние L1 между weights и каждым пресетом — если < 0.05 (5%), считаем
+	# weights совпадающими с пресетом. Иначе — кастом.
+	const EPS: float = 0.05
+	const NAMES: Dictionary = {
+		"balanced": "Сбалансированно",
+		"gameplay": "Геймплей-фокус",
+		"art_sound": "Картинка и звук",
+	}
+	for preset_id in _FOCUS_PRESETS.keys():
+		var preset: Dictionary = _FOCUS_PRESETS[preset_id]
+		var dist: float = 0.0
+		for stage in STAGES:
+			dist += abs(float(weights.get(stage, 0.0)) - float(preset.get(stage, 0.0)))
+		if dist <= EPS:
+			return NAMES.get(preset_id, preset_id)
+	return "свой расклад"
 
 
 func _fill_option_button(btn: OptionButton, ids: Array, name_fn: Callable) -> void:

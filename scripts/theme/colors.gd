@@ -142,6 +142,22 @@ func for_rating_tint(rating: int) -> Color:
 	return MAGENTA_TINT
 
 
+# Проход 2 / Этап 3 (Артдир): fit-color по multiplier'у bias из themes.json
+# (genre_fit) и consoles.json (genre_bias). 1.0 = нейтрально, отсутствие = 1.0.
+#   >= 1.10 → LIME_2 (хорошо подходит)
+#   1.0  - 1.09 → INK_FAINT (нейтрально, без бонуса)
+#   <  0.95 → MUSTARD_2 (субоптимально, нет бонуса и риск)
+# Magenta НЕ используем — в данных отрицательных bias'ов нет; «нет бонуса» =
+# серый, не красный. Только для era-конфликта magenta уместна (но он жёстко
+# фильтруется ProjectManager.start_project + EraManager.is_console_available).
+func for_fit(bias: float) -> Color:
+	if bias >= 1.10:
+		return LIME_2
+	if bias < 0.95:
+		return MUSTARD_2
+	return INK_FAINT
+
+
 # Money / hype / fanbase / reputation / tech / rating / prestige — семантика из CSS.
 func for_meta(kind: String) -> Color:
 	match kind:

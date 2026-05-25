@@ -235,6 +235,9 @@ func _make_seated_avatar(emp: Employee, tile: Vector2) -> Control:
 	wrap.set_meta("tile", tile)
 	wrap.set_meta("emp_id", emp.id)
 	wrap.pressed.connect(_on_seat_pressed.bind(emp.id))
+	# Проход 2 / Этап 3 (stretch): tooltip — закрывает known issue Этапа 2.
+	# Игрок hover'ом видит «Имя — роль» без открытия employee_modal.
+	wrap.tooltip_text = "%s — %s" % [emp.employee_name, _role_hint_for(emp)]
 	# Аватар-изображение — переиспользуем глобальный helper из родительского UI
 	# (но StudioRoom самостоятелен, поэтому создаём здесь).
 	var svg_path: String = _avatar_svg_for(emp.id)
@@ -272,6 +275,27 @@ func _avatar_svg_for(employee_id: String) -> String:
 	for c in employee_id:
 		h = (h * 31 + c.unicode_at(0)) % 0x7FFFFFFF
 	return PATHS[h % PATHS.size()]
+
+
+# Проход 2 / Этап 3 (stretch): роль по доминирующему скиллу — для tooltip.
+# Дублирует _role_hint_for_employee из phase_0_ui.gd, чтобы StudioRoom оставался
+# самостоятельной сценой (не тянет родителя через get_parent()).
+func _role_hint_for(emp: Employee) -> String:
+	var best_stage: String = ""
+	var best_value: float = -1.0
+	for stage in ["design", "code", "art", "sound"]:
+		var v: float = emp.skill_for(stage)
+		if v > best_value:
+			best_value = v
+			best_stage = stage
+	if best_value < 0.55:
+		return "универсал"
+	match best_stage:
+		"design": return "дизайнер"
+		"code":   return "программист"
+		"art":    return "художник"
+		"sound":  return "звуковик"
+	return "член команды"
 
 
 # P10-B1: позиции аватаров/маркеров/бэйджей пересчитываются только при

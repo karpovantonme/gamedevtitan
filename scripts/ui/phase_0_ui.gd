@@ -131,6 +131,13 @@ var _project_info_label: Label
 # Проход 2 / Этап 3 (Артдир): фокус отдельной строкой — «Фокус: Сбалансированно»
 # вместо «Фокус: Дизайн=0.25, Код=0.25, ...» в _project_info_label.
 var _project_focus_label: Label
+# Проход 4 / Этап 3 (прозрачность): блок «Что влияет на результат» в project_modal.
+# 3 строки — фокус ↔ жанр / навыки команды / тренд платформы. Без сырых чисел.
+# Обновляется в _refresh_project_factors при показе модала и project_progressed.
+var _factors_title_label: Label
+var _factor_focus_label: Label
+var _factor_team_label: Label
+var _factor_market_label: Label
 var _release_button: Button
 var _upgrades_panel: VBoxContainer
 var _upgrades_panel_card: PanelContainer
@@ -3038,6 +3045,38 @@ func _build_dev_panel(panel: VBoxContainer) -> void:
 		bar_wrap.add_child(quality_rect)
 		_stage_quality_overlays[stage] = quality_rect
 
+	# Проход 4 / Этап 3 (прозрачность): блок «Что влияет на результат» — 3 строки
+	# словесных подсказок под прогресс-барами стадий. Видимый только когда есть
+	# активный проект — управляется через _refresh_project_factors (text=""). Без
+	# сырых чисел: фокус ↔ жанр / сильные-слабые стадии команды / тренд платформы.
+	# Источник истины: focus_weights vs genre.stage_weights (LIME если согласованы),
+	# TeamManager.team_skill_sum по 4 стадиям (сильные / слабые относительно среднего),
+	# ContentLoader.get_console.genre_bias (1.10 — «в моде», 0.95 — «редок»).
+	# Сам блок — отдельный VBox под stage_grid, появляется в project-modal вместе с _dev_panel.
+	var factors_separator := HSeparator.new()
+	factors_separator.add_theme_constant_override("separation", 1)
+	panel.add_child(factors_separator)
+	_factors_title_label = Label.new()
+	_factors_title_label.text = "Что влияет на результат"
+	_factors_title_label.theme_type_variation = "caps"
+	_factors_title_label.add_theme_color_override("font_color", Colors.INK)
+	panel.add_child(_factors_title_label)
+	_factor_focus_label = Label.new()
+	_factor_focus_label.theme_type_variation = "small"
+	_factor_focus_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_factor_focus_label.text = ""
+	panel.add_child(_factor_focus_label)
+	_factor_team_label = Label.new()
+	_factor_team_label.theme_type_variation = "small"
+	_factor_team_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_factor_team_label.text = ""
+	panel.add_child(_factor_team_label)
+	_factor_market_label = Label.new()
+	_factor_market_label.theme_type_variation = "small"
+	_factor_market_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_factor_market_label.text = ""
+	panel.add_child(_factor_market_label)
+
 	# Кнопки «Следующая неделя» / «Выпустить игру» переехали в speed-bar.
 
 
@@ -3394,6 +3433,9 @@ func _show_dev_panel() -> void:
 	_upgrades_panel_card.visible = true
 	if _studio_panel_card != null: _studio_panel_card.visible = true
 	_refresh_stage_bars()
+	# Проход 4 / Этап 3: обновляем факторы влияния «за что» — фокус ↔ жанр,
+	# навыки команды, тренд платформы. Видно в project_modal вместе со стадиями.
+	_refresh_project_factors()
 	_release_button.disabled = true
 	# Кнопка «Выпустить игру» в HUD: видна когда есть активный проект.
 	# Disabled пока is_finished — enable'ится в _on_project_progressed.
@@ -3730,6 +3772,109 @@ func _quality_phrase(q: float) -> String:
 	return "слабо"
 
 
+# Проход 4 / Этап 3 (прозрачность): обновляет 3 строки «Что влияет на результат»
+# в project_modal. Без сырых чисел — словесные пометки + цвет (LIME / MUSTARD).
+# Вызывается из _show_dev_panel и _on_project_progressed. Если current_project null —
+# чистит строки (модал скрыт всё равно).
+func _refresh_project_factors() -> void:
+	if _factor_focus_label == null or _factor_team_label == null or _factor_market_label == null:
+		return
+	var project: Project = GameState.current_project
+	if project == null:
+		_factor_focus_label.text = ""
+		_factor_team_label.text = ""
+		_factor_market_label.text = ""
+		return
+	# --- 1. Фокус ↔ жанр ----------------------------------------------------
+	# Логика: смотрим какая стадия у жанра самая «требовательная» (max stage_weight)
+	# и какая стадия у игрока в фокусе (max focus_weights). Если они совпадают
+	# или близки по «сильным двум» — фокус подходит. Иначе — нет.
+	var genre_data: Dictionary = ContentLoader.get_genre(project.genre_id)
+	var stage_weights: Dictionary = genre_data.get("stage_weights", {})
+	var focus: Dictionary = project.focus_weights
+	var genre_top_stage: String = ""
+	var genre_top_value: float = -1.0
+	for stage in STAGES:
+		var w: float = float(stage_weights.get(stage, 1.0))
+		if w > genre_top_value:
+			genre_top_value = w
+			genre_top_stage = stage
+	var focus_top_stage: String = ""
+	var focus_top_value: float = -1.0
+	for stage in STAGES:
+		var w: float = float(focus.get(stage, 0.25))
+		if w > focus_top_value:
+			focus_top_value = w
+			focus_top_stage = stage
+	# focus considered «aligned» если max focus попадает в верхнюю половину stage_weights
+	# (т.е. focus идёт на стадию, которая важна жанру).
+	var focus_stage_genre_weight: float = float(stage_weights.get(focus_top_stage, 1.0))
+	var focus_aligned: bool = focus_stage_genre_weight >= 1.05  # жанр явно требует этой стадии
+	# Сбалансированный preset (все по 0.25) считаем «нейтрально-подходящим» если у жанра
+	# нет явной доминанты (max < 1.15). Иначе — несовпадение есть.
+	var focus_is_balanced: bool = absf(focus_top_value - 0.25) < 0.05
+	if focus_is_balanced and genre_top_value < 1.15:
+		_factor_focus_label.text = "✓ Сбалансированный фокус хорошо ложится на этот жанр"
+		_factor_focus_label.add_theme_color_override("font_color", Colors.LIME_2)
+	elif focus_aligned:
+		_factor_focus_label.text = "✓ Фокус подходит жанру — упор на %s" % String(STAGE_LABEL.get(focus_top_stage, focus_top_stage)).to_lower()
+		_factor_focus_label.add_theme_color_override("font_color", Colors.LIME_2)
+	else:
+		# Фокус смещён в сторону, неважную жанру. Подсказываем какую стадию жанр любит.
+		var genre_label: String = String(genre_data.get("name", project.genre_id))
+		var top_label: String = String(STAGE_LABEL.get(genre_top_stage, genre_top_stage)).to_lower()
+		_factor_focus_label.text = "⚠ Фокус не попадает в жанр — %s важнее всего для «%s»" % [top_label, genre_label]
+		_factor_focus_label.add_theme_color_override("font_color", Colors.MUSTARD_2)
+	# --- 2. Навыки команды --------------------------------------------------
+	# Считаем team_skill_sum по 4 стадиям. Среднее → сравниваем каждую стадию.
+	# Сильные = выше среднего × 1.15; слабые = ниже среднего × 0.85.
+	var team_sums: Dictionary = {}
+	var avg_sum: float = 0.0
+	for stage in STAGES:
+		var s: float = TeamManager.team_skill_sum(GameState.team, stage)
+		team_sums[stage] = s
+		avg_sum += s
+	avg_sum /= float(STAGES.size())
+	var strong: Array[String] = []
+	var weak: Array[String] = []
+	for stage in STAGES:
+		var s: float = float(team_sums.get(stage, 0.0))
+		var label_l: String = String(STAGE_LABEL.get(stage, stage)).to_lower()
+		if avg_sum > 0.01 and s >= avg_sum * 1.15:
+			strong.append(label_l)
+		elif avg_sum > 0.01 and s <= avg_sum * 0.85:
+			weak.append(label_l)
+	if strong.is_empty() and weak.is_empty():
+		_factor_team_label.text = "Команда: ровная, без явных сильных и слабых сторон"
+		_factor_team_label.add_theme_color_override("font_color", Colors.INK_SOFT)
+	elif weak.is_empty():
+		_factor_team_label.text = "Команда: сильно вытянет %s" % ", ".join(strong)
+		_factor_team_label.add_theme_color_override("font_color", Colors.LIME_2)
+	elif strong.is_empty():
+		_factor_team_label.text = "Команда: слабо подтянет %s" % ", ".join(weak)
+		_factor_team_label.add_theme_color_override("font_color", Colors.MUSTARD_2)
+	else:
+		_factor_team_label.text = "Команда: сильна в %s, слаба в %s" % [", ".join(strong), ", ".join(weak)]
+		_factor_team_label.add_theme_color_override("font_color", Colors.MUSTARD_2)
+	# --- 3. Тренд платформы (genre_bias консоли) ----------------------------
+	# Используем consoles[console_id].genre_bias[genre_id]. 1.10+ — «в моде»,
+	# 0.95- — «редок». Иначе — нейтрально.
+	var console_data: Dictionary = ContentLoader.get_console(project.console_id)
+	var console_bias_map: Dictionary = console_data.get("genre_bias", {})
+	var console_bias: float = float(console_bias_map.get(project.genre_id, 1.0))
+	var genre_name_lc: String = String(genre_data.get("name", project.genre_id)).to_lower()
+	var console_name: String = String(console_data.get("name", project.console_id))
+	if console_bias >= 1.10:
+		_factor_market_label.text = "Жанр «%s» сейчас в моде на этой платформе" % genre_name_lc
+		_factor_market_label.add_theme_color_override("font_color", Colors.LIME_2)
+	elif console_bias < 0.95:
+		_factor_market_label.text = "Жанр «%s» редок на этой платформе" % genre_name_lc
+		_factor_market_label.add_theme_color_override("font_color", Colors.MUSTARD_2)
+	else:
+		_factor_market_label.text = "Тренд платформы «%s» к жанру — нейтральный" % console_name
+		_factor_market_label.add_theme_color_override("font_color", Colors.INK_SOFT)
+
+
 # --- signals ---
 
 func _on_money_changed(value: float) -> void:
@@ -3796,6 +3941,10 @@ func _on_project_started(project: Project) -> void:
 
 func _on_project_progressed(project: Project) -> void:
 	_refresh_stage_bars()
+	# Проход 4 / Этап 3: «за что» — пересчёт каждый tick: команда могла поменяться,
+	# фокус игрок мог переключить пресет, тренд платформы стабилен но кнопка
+	# к нему привязана. Тяжёлой работы нет — 3 dict-чтения и 4 cycle по стадиям.
+	_refresh_project_factors()
 	_update_status()
 	# P2: milestone flash на 25%/50%/75%/100%. Считаем средний progress.
 	if project != null:
@@ -3873,6 +4022,8 @@ func _on_team_changed() -> void:
 	_update_status()
 	if _dev_panel_card.visible:
 		_refresh_stage_bars()
+		# Проход 4 / Этап 3: смена состава команды меняет «сильные/слабые стороны».
+		_refresh_project_factors()
 	if _upgrades_panel_card != null and _upgrades_panel_card.visible:
 		_rebuild_upgrades()
 	_rebuild_team_panel()
@@ -4215,6 +4366,9 @@ func _show_project_modal() -> void:
 	_project_modal.visible = true
 	_project_modal_visible = true
 	_refresh_stage_bars()
+	# Проход 4 / Этап 3 (прозрачность): обновляем факторы при каждом показе модала.
+	# Игрок открыл модал — увидел сразу, ЗА ЧТО будет результат, до релиза.
+	_refresh_project_factors()
 	TimeManager.push_modal_pause()
 
 

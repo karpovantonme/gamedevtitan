@@ -69,6 +69,12 @@ func _ready() -> void:
 		_start_ui()
 		_run_node("res://tests/test_p4s1_auto_release.gd")
 		return
+	if "--p4s3-factors" in user_args:
+		# Проход 4 / Этап 3 — disposable injector для проверки блока «Что влияет
+		# на результат» в project_modal (см. tests/test_p4s3_factors.gd).
+		_start_ui()
+		_run_node("res://tests/test_p4s3_factors.gd")
+		return
 	_start_ui()
 	# Проход 2 / Этап 1 — dev flag для быстрых итераций по снимкам
 	# основного UI (см. scripts/core/snapshot.gd + бриф P2).

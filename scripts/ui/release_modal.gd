@@ -380,6 +380,19 @@ func _build_press_cover(project: Project, _rg: ReleasedGame) -> void:
 		row.modulate.a = 0.0  # старт reveal'а
 		_content.add_child(row)
 		_critic_rows.append(row)
+	# Проход 4 / Этап 3 (прозрачность): один общий итоговый абзац — «Рейтинг
+	# определила сильная команда программистов / слабый дизайн / нейтральный
+	# тренд жанра». Связывает оценки 4 критиков с реальными причинами в студии.
+	var summary_lbl := Label.new()
+	summary_lbl.text = _build_press_summary(project)
+	summary_lbl.theme_type_variation = "small"
+	summary_lbl.add_theme_color_override("font_color", Colors.INK_SOFT)
+	summary_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	# Итог появляется вместе с последней строкой критиков (последний reveal
+	# в этой секции). Записываем как critic_row чтобы анимация общая.
+	summary_lbl.modulate.a = 0.0
+	_content.add_child(summary_lbl)
+	_critic_rows.append(summary_lbl)
 
 
 func _make_critic_row(critic: Dictionary, project: Project) -> Control:
@@ -417,15 +430,11 @@ func _make_critic_row(critic: Dictionary, project: Project) -> Control:
 	score_lbl.custom_minimum_size = Vector2(90, 0)
 	score_lbl.mouse_filter = Control.MOUSE_FILTER_PASS
 	row.add_child(score_lbl)
-	# Hint (если genre_bias выраженный).
-	var bias: float = float(critic.get("genre_bias", 1.0))
-	var hint_text: String = ""
-	if project != null:
-		var genre_name: String = String(ContentLoader.get_genre(project.genre_id).get("name", project.genre_id))
-		if bias > 1.05:
-			hint_text = "(любит %s)" % genre_name.to_lower()
-		elif bias < 0.95:
-			hint_text = "(не любит %s)" % genre_name.to_lower()
+	# Проход 4 / Этап 3 (прозрачность): hint-строка — «коротко за что». Раньше
+	# было только «(любит экшн)» / «(не любит экшн)». Теперь — конкретный фактор
+	# (доминанта по quality стадий проекта × tone критика). Источник истины —
+	# data/critics.json factor_blurbs. In-code fallback ниже на случай отсутствия.
+	var hint_text: String = _build_critic_blurb(critic, project, score)
 	var hint_lbl := Label.new()
 	hint_lbl.text = hint_text
 	hint_lbl.theme_type_variation = "small"
@@ -434,6 +443,115 @@ func _make_critic_row(critic: Dictionary, project: Project) -> Control:
 	hint_lbl.mouse_filter = Control.MOUSE_FILTER_PASS
 	row.add_child(hint_lbl)
 	return row
+
+
+# Проход 4 / Этап 3 (прозрачность): короткое «за что» для строки критика.
+# Логика:
+#   • Сильно положительный/отрицательный genre_bias критика к жанру (>1.10 / <0.90):
+#     возвращаем genre_love / genre_dislike (отношение перевешивает фактор).
+#   • Иначе ищем стадию-фактор: при score >= 60 это самая сильная стадия проекта
+#     (max quality) → «отметил/похвалил X». При score < 50 — самая слабая стадия
+#     (min quality) → «холодно встретил/поморщился от X». Между 50..60 — neutral.
+# Источник blurb'ов — data/critics.json factor_blurbs. Если массив отсутствует
+# (старая critics.json или нет файла) — in-code fallback: общая фраза без цвета.
+# data-driven подмена при появлении полного pool в Phase 2.
+func _build_critic_blurb(critic: Dictionary, project: Project, score: int) -> String:
+	if project == null:
+		return ""
+	var critic_id: String = String(critic.get("id", ""))
+	var critic_data: Dictionary = ContentLoader.get_critic(critic_id)
+	var factor_blurbs: Dictionary = critic_data.get("factor_blurbs", {})
+	var genre_name_lc: String = String(ContentLoader.get_genre(project.genre_id).get("name", project.genre_id)).to_lower()
+	# 1. Отношение к жанру — самый сильный сигнал.
+	var bias: float = float(critic.get("genre_bias", 1.0))
+	if bias >= 1.10:
+		var raw_love: String = String(factor_blurbs.get("genre_love", ""))
+		if raw_love != "":
+			return "— %s" % raw_love.replace("{genre}", genre_name_lc)
+		return "— любит %s" % genre_name_lc
+	if bias <= 0.90:
+		var raw_dislike: String = String(factor_blurbs.get("genre_dislike", ""))
+		if raw_dislike != "":
+			return "— %s" % raw_dislike.replace("{genre}", genre_name_lc)
+		return "— не любит %s" % genre_name_lc
+	# 2. Фактор по стадии проекта — самая сильная (при score≥60) или самая слабая (при score<50).
+	var key: String = ""
+	if score >= 60:
+		var top_stage: String = _project_top_quality_stage(project)
+		if top_stage != "":
+			key = "praise_%s" % top_stage
+	elif score < 50:
+		var weak_stage: String = _project_weak_quality_stage(project)
+		if weak_stage != "":
+			key = "dismiss_%s" % weak_stage
+	else:
+		key = "neutral"
+	if key != "":
+		var raw: String = String(factor_blurbs.get(key, ""))
+		if raw != "":
+			return "— %s" % raw.replace("{genre}", genre_name_lc)
+	# Fallback (no factor_blurbs): просто отношение к жанру или пусто.
+	if bias > 1.05:
+		return "— любит %s" % genre_name_lc
+	if bias < 0.95:
+		return "— не любит %s" % genre_name_lc
+	return ""
+
+
+# Стадия с максимальным накопленным качеством — «что вышло крепко».
+func _project_top_quality_stage(project: Project) -> String:
+	var best: String = ""
+	var best_v: float = -1.0
+	for stage in Project.STAGES:
+		var q: float = float(project.quality.get(stage, 0.0))
+		if q > best_v:
+			best_v = q
+			best = stage
+	return best
+
+
+# Стадия с минимальным накопленным качеством — «слабое место».
+func _project_weak_quality_stage(project: Project) -> String:
+	var worst: String = ""
+	var worst_v: float = INF
+	for stage in Project.STAGES:
+		var q: float = float(project.quality.get(stage, 0.0))
+		if q < worst_v:
+			worst_v = q
+			worst = stage
+	return worst
+
+
+# Проход 4 / Этап 3 (прозрачность): итог пресс-блока — словесная связка
+# «Рейтинг определила сильная команда программистов / слабый дизайн / нейтральный
+# тренд жанра». 3 факторные точки одной фразой. Без чисел.
+func _build_press_summary(project: Project) -> String:
+	if project == null:
+		return ""
+	# 1. Какая стадия проекта вытянула / подвела — по quality.
+	var top: String = _project_top_quality_stage(project)
+	var weak: String = _project_weak_quality_stage(project)
+	# 2. Тренд платформы под жанр.
+	var console_data: Dictionary = ContentLoader.get_console(project.console_id)
+	var console_bias_map: Dictionary = console_data.get("genre_bias", {})
+	var console_bias: float = float(console_bias_map.get(project.genre_id, 1.0))
+	var market_phrase: String = ""
+	if console_bias >= 1.10:
+		market_phrase = "тренд платформы — в плюс"
+	elif console_bias < 0.95:
+		market_phrase = "тренд платформы — в минус"
+	else:
+		market_phrase = "тренд платформы нейтрален"
+	# Собираем итог.
+	const STAGE_LABEL_LC: Dictionary = {
+		"design": "дизайн", "code": "программа", "art": "арт", "sound": "звук",
+	}
+	var top_l: String = String(STAGE_LABEL_LC.get(top, top))
+	var weak_l: String = String(STAGE_LABEL_LC.get(weak, weak))
+	# Если top == weak (все стадии равны или проект пуст) — без сильных-слабых.
+	if top == weak:
+		return "Рейтинг сложился из ровной работы команды; %s." % market_phrase
+	return "Рейтинг вытянул %s; %s подвёл; %s." % [top_l, weak_l, market_phrase]
 
 
 func _build_rating_box(rg: ReleasedGame) -> void:

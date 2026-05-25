@@ -289,6 +289,10 @@ var _hud_log_btn: Button           # «📜 журнал»
 # Проход 2 / Этап 2: project-modal (Артдир правило 8) — открывается кликом по плакату.
 var _project_modal: Control
 var _project_modal_visible: bool = false
+# Проход 5 / Этап 4: модал «Все выпущенные игры» — клик по миниатюре полки.
+# Inline Control по паттерну project_modal (scrim + card).
+var _shelf_modal: Control
+var _shelf_modal_visible: bool = false
 # Проход 4 / Этап 1: auto-pop project_modal когда проект достиг 100%.
 # Сбрасывается на _on_project_started — single-shot per project. Без флага
 # модал бы поднимался каждый tick после готовности.
@@ -666,6 +670,11 @@ func _unhandled_input(event: InputEvent) -> void:
 		var key: InputEventKey = event
 		if key.keycode == KEY_ESCAPE and _project_modal_visible:
 			_close_project_modal()
+			get_viewport().set_input_as_handled()
+			return
+		# Проход 5 / Этап 4: ESC закрывает shelf_modal.
+		if key.keycode == KEY_ESCAPE and _shelf_modal_visible:
+			_close_shelf_modal()
 			get_viewport().set_input_as_handled()
 			return
 	# Skip typewriter on ESC/Space/Enter or LMB-click. Только в prologue + typewriter активен.
@@ -5093,7 +5102,155 @@ func _make_shelf_miniature(rg: ReleasedGame, index: int) -> Control:
 	btn.mouse_exited.connect(func():
 		var tw := create_tween()
 		tw.tween_property(btn, "scale", Vector2.ONE, Spacing.MOTION_FAST))
+	# Проход 5 / Этап 4 (Priority 3): клик → модал «Все выпущенные игры».
+	# Открывает список релизов; index — порядковый номер кликнутой миниатюры
+	# (прокрутка внутри модала к нему не реализована — список короткий).
+	btn.pressed.connect(func(): _show_shelf_modal(index))
 	return btn
+
+
+# =============================================================================
+# Проход 5 / Этап 4: «Выпущенные игры» — модал клика по миниатюре полки.
+# Паттерн: inline Control с scrim + centered card, как project_modal.
+# Список всех релизов; при каждом открытии пересоздаётся (released_games растёт).
+# =============================================================================
+
+func _show_shelf_modal(focus_index: int = -1) -> void:
+	# Если уже открыт — закрываем и возвращаем (toggle).
+	if _shelf_modal != null and is_instance_valid(_shelf_modal) and _shelf_modal_visible:
+		_close_shelf_modal()
+		return
+	# Пересоздаём каждый раз — список мог пополниться новым релизом.
+	if _shelf_modal != null and is_instance_valid(_shelf_modal):
+		_shelf_modal.queue_free()
+		_shelf_modal = null
+	_build_shelf_modal()
+	_shelf_modal.visible = true
+	_shelf_modal_visible = true
+	TimeManager.push_modal_pause()
+
+
+func _build_shelf_modal() -> void:
+	_shelf_modal = Control.new()
+	_shelf_modal.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_shelf_modal.mouse_filter = Control.MOUSE_FILTER_STOP
+	_shelf_modal.visible = false
+	# Scrim.
+	var scrim := ColorRect.new()
+	scrim.color = Color(Colors.INK.r, Colors.INK.g, Colors.INK.b, 0.4)
+	scrim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	scrim.mouse_filter = Control.MOUSE_FILTER_STOP
+	scrim.gui_input.connect(_on_shelf_modal_scrim_input)
+	_shelf_modal.add_child(scrim)
+	# Centered card.
+	var wrap := CenterContainer.new()
+	wrap.set_anchors_preset(Control.PRESET_FULL_RECT)
+	wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_shelf_modal.add_child(wrap)
+	var card := PanelContainer.new()
+	card.theme_type_variation = "CardLg"
+	card.custom_minimum_size = Vector2(560, 0)
+	wrap.add_child(card)
+	var inner := VBoxContainer.new()
+	inner.add_theme_constant_override("separation", Spacing.SPACE_3)
+	card.add_child(inner)
+	# Заголовок + кнопка закрытия.
+	var header := HBoxContainer.new()
+	inner.add_child(header)
+	var title_lbl := Label.new()
+	title_lbl.text = "ВЫПУЩЕННЫЕ ИГРЫ"
+	title_lbl.theme_type_variation = "caps"
+	title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.add_child(title_lbl)
+	var close_btn := Button.new()
+	close_btn.text = "✕"
+	close_btn.focus_mode = Control.FOCUS_NONE
+	close_btn.pressed.connect(_close_shelf_modal)
+	header.add_child(close_btn)
+	# Список релизов — ScrollContainer для большого количества.
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(0, 200)
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	inner.add_child(scroll)
+	var list := VBoxContainer.new()
+	list.add_theme_constant_override("separation", Spacing.SPACE_2)
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(list)
+	if GameState.released_games.is_empty():
+		var empty_lbl := Label.new()
+		empty_lbl.text = "Ещё нет выпущенных игр."
+		empty_lbl.add_theme_color_override("font_color", Colors.INK_FAINT)
+		list.add_child(empty_lbl)
+	else:
+		for i in GameState.released_games.size():
+			var rg: ReleasedGame = GameState.released_games[i]
+			var row := _make_shelf_modal_row(rg, i)
+			list.add_child(row)
+	add_child(_shelf_modal)
+
+
+func _make_shelf_modal_row(rg: ReleasedGame, index: int) -> Control:
+	var row := PanelContainer.new()
+	var row_sb := StyleBoxFlat.new()
+	row_sb.bg_color = Colors.PAPER_2
+	row_sb.border_color = Colors.for_rating(rg.rating)
+	row_sb.border_width_left = 3
+	row_sb.set_corner_radius_all(Spacing.R_SM)
+	row.add_theme_stylebox_override("panel", row_sb)
+	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var hbox := HBoxContainer.new()
+	hbox.add_theme_constant_override("separation", Spacing.SPACE_3)
+	row.add_child(hbox)
+	# Номер + рейтинг.
+	var num_lbl := Label.new()
+	num_lbl.text = "#%d" % (index + 1)
+	num_lbl.theme_type_variation = "small"
+	num_lbl.add_theme_color_override("font_color", Colors.INK_FAINT)
+	num_lbl.custom_minimum_size = Vector2(28, 0)
+	num_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hbox.add_child(num_lbl)
+	# Название + год.
+	var genre_name: String = String(ContentLoader.get_genre(rg.genre_id).get("name", rg.genre_id))
+	var console_name: String = String(ContentLoader.get_console(rg.console_id).get("name", rg.console_id))
+	var year: int = TimeManager.START_YEAR + int(rg.week_released / TimeManager.WEEKS_PER_YEAR)
+	var main_lbl := Label.new()
+	main_lbl.text = "%s (%d г.) · %s · %s" % [rg.title, year, genre_name, console_name]
+	main_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hbox.add_child(main_lbl)
+	# Рейтинг.
+	var rating_lbl := Label.new()
+	rating_lbl.text = "%d/100" % rg.rating
+	rating_lbl.add_theme_color_override("font_color", Colors.for_rating(rg.rating))
+	rating_lbl.custom_minimum_size = Vector2(52, 0)
+	rating_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	hbox.add_child(rating_lbl)
+	# Доход.
+	var copies: int = rg.sales_units if rg.sales_units > 0 else int(rg.revenue / SalesManager.PRICE_PER_COPY)
+	var rev_lbl := Label.new()
+	rev_lbl.text = "$ %s" % _group_thousands(int(rg.revenue))
+	rev_lbl.theme_type_variation = "small"
+	rev_lbl.add_theme_color_override("font_color", Colors.INK_2)
+	rev_lbl.custom_minimum_size = Vector2(80, 0)
+	rev_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	hbox.add_child(rev_lbl)
+	return row
+
+
+func _on_shelf_modal_scrim_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton:
+		var mb: InputEventMouseButton = event
+		if mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT:
+			_close_shelf_modal()
+
+
+func _close_shelf_modal() -> void:
+	if _shelf_modal == null or not is_instance_valid(_shelf_modal):
+		return
+	_shelf_modal.visible = false
+	_shelf_modal_visible = false
+	TimeManager.pop_modal_pause()
 
 
 # P5 Задача 5: 5-7 «купюр» летят от modal_center к money chip по bezier-дуге.

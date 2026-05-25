@@ -126,9 +126,9 @@ func _build_layout() -> void:
 	btn_sett.pressed.connect(_on_settings_pressed)
 	btn_quit.pressed.connect(_on_quit_pressed)
 
-	# Подвал — год.
+	# Подвал — версия + год.
 	var footer := Label.new()
-	footer.text = "2026"
+	footer.text = "v0.1.0 · pre-alpha · 2026"
 	footer.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	footer.add_theme_font_size_override("font_size", Spacing.FS_XS)
 	footer.add_theme_color_override("font_color", Colors.INK_FAINT)

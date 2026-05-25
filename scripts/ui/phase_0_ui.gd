@@ -2427,6 +2427,23 @@ func _refresh_new_project_btn_state() -> void:
 		_hud_new_project_btn.tooltip_text = "Начать новую игру: тип, жанр, тема, консоль, фокус, название.\n\nEsc — закрыть."
 
 
+# Проход 8 / Этап 4: обновляет disabled-состояние кнопки «Команда» в HUD.
+# Disabled в Tier 0 (до первого релиза), когда найм ещё не открыт и штат пуст.
+# После первого релиза tutorial_hiring_open = true → кнопка всегда активна.
+func _refresh_team_btn_state() -> void:
+	if _hud_team_btn == null:
+		return
+	var hiring_open: bool = GameState.tutorial_hiring_open
+	var has_team: bool = GameState.team.size() > 0
+	# Enabled если: найм уже открыт ИЛИ в команде уже есть кто-то (стартовый сотрудник).
+	var enabled: bool = hiring_open or has_team
+	_hud_team_btn.disabled = not enabled
+	if not enabled:
+		_hud_team_btn.tooltip_text = "Найм откроется после первого релиза.\nТы сам пока справляешься."
+	else:
+		_hud_team_btn.tooltip_text = "Вся команда: список сотрудников, мораль.\nЗдесь же — найм новых кандидатов.\n\nEsc — закрыть."
+
+
 # Проход 5 / Этап 1: перемещает _hire_section_wrap из _setup_panel в team-drawer.
 # Вызывается после _build_setup_drawer + _build_team_drawer.
 # _hire_section_wrap создаётся в _build_setup_panel → добавляется как child в _setup_panel
@@ -3599,6 +3616,8 @@ func _refresh_tutorial_unlocks() -> void:
 		_hud_upgrades_btn.visible = true
 	# 3. Кнопка «Новый проект» — disabled/enabled по наличию активного проекта.
 	_refresh_new_project_btn_state()
+	# 3b. Кнопка «Команда» — disabled в Tier 0, enabled после первого релиза.
+	_refresh_team_btn_state()
 	# 4. Focus preset cards: balanced всегда виден; gameplay/art_sound — только
 	#    если genres_open (Tier 1+). В Tier 0 — только «Сбалансированно».
 	if _focus_preset_buttons.has("gameplay"):

@@ -3,7 +3,7 @@
   "themes": [
     {
       "id": "sci_fi",
-      "name": "Sci-Fi",
+      "name": "Фантастика",
       "genre_fit": { "shooter": 1.15, "rpg": 1.1, "strategy": 1.1, "adventure": 1.05 }
     },
     {

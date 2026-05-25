@@ -2861,8 +2861,10 @@ func _build_upgrades_panel(panel: VBoxContainer) -> void:
 
 	# Тренировки и мораль — внутренний скролл.
 	var training_title := Label.new()
-	training_title.text = "Сотрудники — мораль, тренировки (%.0f$/шаг, +%.2f к скиллу):" % [
-		UpgradesManager.TRAIN_COST, UpgradesManager.TRAIN_SKILL_STEP,
+	# Проход 3 / Этап 1: вместо «+0.05 к скиллу» — словесная подача стоимости
+	# одного шага развития навыка (число эффекта 0.05 — сырая математика).
+	training_title.text = "Сотрудники — мораль, тренировки (%.0f$ за шаг развития навыка):" % [
+		UpgradesManager.TRAIN_COST,
 	]
 	panel.add_child(training_title)
 	var training_scroll := ScrollContainer.new()

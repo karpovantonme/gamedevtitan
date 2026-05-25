@@ -44,6 +44,12 @@ func _ready() -> void:
 		_start_ui()
 		_run_node("res://tests/test_p2s5_onboarding.gd")
 		return
+	if "--p3s1-employee" in user_args:
+		# Проход 3 / Этап 1 — disposable injector для скриншота employee_modal
+		# после UX-доводки (см. tests/test_p3s1_employee.gd).
+		_start_ui()
+		_run_node("res://tests/test_p3s1_employee.gd")
+		return
 	_start_ui()
 	# Проход 2 / Этап 1 — dev flag для быстрых итераций по снимкам
 	# основного UI (см. scripts/core/snapshot.gd + бриф P2).

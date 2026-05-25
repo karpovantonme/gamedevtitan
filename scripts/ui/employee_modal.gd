@@ -1,9 +1,14 @@
 class_name EmployeeModal
 extends Control
 
-# Модал сотрудника (HANDOFF §9.4): аватар, имя, скиллы, мораль, отношения,
+# Модал сотрудника (HANDOFF §9.4): аватар, имя, навыки, мораль, отношения,
 # последние тики, кнопки. Реализован как layout-вариация EventModal'а
 # (та же сетка scrim + paper card + pop-in).
+#
+# Проход 3 / Этап 1 (UX-доводка): ESC закрывает модал; клик по scrim снаружи
+# карточки тоже закрывает (через прозрачную кнопку на scrim — уже работает).
+# Сырые числа навыков (0.30, 0.55) и морали (♥61/100) убраны — игрок видит
+# полоски и сердечко без чисел, как и в карточках кандидатов.
 
 signal dismissed()
 signal train_pressed(employee_id: String, stage: String)
@@ -22,6 +27,20 @@ func _ready() -> void:
 	if theme == null and get_parent() is Control:
 		theme = (get_parent() as Control).theme
 	_build_layout()
+	# Проход 3 / Этап 1: тот же фикс что в release_modal — без него
+	# CenterContainer не центрирует, карточка прилипает к (0,0). PRESET_FULL_RECT
+	# на самом Control не успевает рассчитать size за один кадр.
+	set_deferred("size", get_parent_area_size())
+
+
+# Проход 3 / Этап 1: ESC — закрыть модал. _unhandled_input, чтобы при focused
+# элементах (кнопки тренировки) не перехватывать ESC раньше них; модал получит
+# ESC только если фокус-владелец не съел его сам.
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo:
+		if (event as InputEventKey).keycode == KEY_ESCAPE:
+			_disappear()
+			get_viewport().set_input_as_handled()
 
 
 func _build_layout() -> void:
@@ -72,9 +91,11 @@ func populate(emp: Employee) -> void:
 	header.add_child(name_box)
 	box.add_child(header)
 	box.add_child(HSeparator.new())
-	# Скиллы — 4 progress-bar по стадиям.
+	# Навыки — 4 progress-bar по стадиям. Проход 3 / Этап 1: убрали сырые
+	# значения (0.30, 0.55) — игрок видит только полоску, как в карточках
+	# кандидатов после Этапа 3 Прохода 2.
 	var skills_label := Label.new()
-	skills_label.text = "Скиллы"
+	skills_label.text = "Навыки"
 	skills_label.theme_type_variation = "caps"
 	box.add_child(skills_label)
 	for stage in ["design", "code", "art", "sound"]:
@@ -92,12 +113,10 @@ func populate(emp: Employee) -> void:
 		bar.custom_minimum_size = Vector2(280, 14)
 		bar.add_theme_stylebox_override("fill", UIThemeBuilder.stage_fill(stage))
 		row.add_child(bar)
-		var val_lbl := Label.new()
-		val_lbl.theme_type_variation = "mono"
-		val_lbl.text = "%.2f" % emp.skill_for(stage)
-		row.add_child(val_lbl)
 		box.add_child(row)
-	# Мораль — отдельная полоса. P9 Задача 3a: «♥ N / 100» вместо «Мораль» + число отдельно.
+	# Мораль — сердечко + цветная полоса, без числа. Проход 3 / Этап 1: убрали
+	# «♥ N / 100» — посредник делает всю работу, цвет (lime/mustard/magenta)
+	# показывает зону, длина полоски — глубину.
 	var morale_row := HBoxContainer.new()
 	morale_row.add_theme_constant_override("separation", Spacing.SPACE_3)
 	# Цвет — lime/mustard/magenta в зависимости от значения.
@@ -107,7 +126,7 @@ func populate(emp: Employee) -> void:
 	elif emp.morale < 60.0:
 		morale_color = Colors.MUSTARD
 	var morale_lbl := Label.new()
-	morale_lbl.text = "♥ %d / 100" % int(emp.morale)
+	morale_lbl.text = "♥ Мораль"
 	morale_lbl.add_theme_color_override("font_color", morale_color)
 	morale_lbl.custom_minimum_size = Vector2(120, 0)
 	morale_row.add_child(morale_lbl)

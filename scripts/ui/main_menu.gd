@@ -112,8 +112,8 @@ func _build_layout() -> void:
 
 	var btn_new   := _make_button("Новая игра",   true)
 	var btn_cont  := _make_button("Продолжить",   has_save, continue_tooltip)
-	var btn_sett  := _make_button("Настройки",    false,
-		"Откроется в Проходе 8")
+	# P8-S3: кнопка «Настройки» теперь активна. Открывает SettingsModal.
+	var btn_sett  := _make_button("Настройки",    true)
 	var btn_quit  := _make_button("Выход",        true)
 
 	buttons_box.add_child(btn_new)
@@ -123,6 +123,7 @@ func _build_layout() -> void:
 
 	btn_new.pressed.connect(_on_new_game_pressed)
 	btn_cont.pressed.connect(_on_continue_pressed)
+	btn_sett.pressed.connect(_on_settings_pressed)
 	btn_quit.pressed.connect(_on_quit_pressed)
 
 	# Подвал — год.
@@ -215,6 +216,15 @@ func _make_button(label_text: String, enabled: bool,
 func _on_new_game_pressed() -> void:
 	Audio.play_sfx("click")
 	new_game_pressed.emit()
+
+
+# P8-S3: открываем SettingsModal поверх главного меню.
+func _on_settings_pressed() -> void:
+	Audio.play_sfx("click")
+	var modal := SettingsModal.new()
+	# Унаследовать тему от главного меню.
+	modal.theme = theme
+	add_child(modal)
 
 
 # P8-S1: загрузка сохранённой партии. Сам load делает main.gd через

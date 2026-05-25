@@ -108,6 +108,27 @@ func _ready() -> void:
 		_start_ui()
 		_run_node("res://tests/test_p7s1_cover.gd")
 		return
+	# P8-S3: --p8s3-settings — показываем главное меню и сразу открываем SettingsModal
+	# через 0.5с для скриншота. Snapshot → studio/p8s3-settings.png.
+	if "--p8s3-settings" in user_args:
+		_start_main_menu()
+		var t_sett: SceneTreeTimer = get_tree().create_timer(0.5)
+		t_sett.timeout.connect(func():
+			var snap_node := get_node_or_null("/root/Main")
+			# Ищем MainMenu в дереве и открываем settings_modal.
+			for child in get_children():
+				if child is MainMenu:
+					(child as MainMenu)._on_settings_pressed()
+					break)
+		# После settings открыт — snapshot через 1.5с.
+		var snap_path: String = "/Users/antonkarpov/Vaults/MEDIATiger/GameDev/studio/p8s3-settings.png"
+		var t_snap: SceneTreeTimer = get_tree().create_timer(1.5)
+		t_snap.timeout.connect(func():
+			var img := get_viewport().get_texture().get_image()
+			img.save_png(snap_path)
+			print("[P8S3] settings snapshot → ", snap_path))
+		return
+
 	# Проход 7 / Этап 2 — главное меню при обычном старте.
 	# Если нет dev-флагов — показываем MainMenu перед игрой.
 	# Dev-флаги --skip-prologue / --open-drawer / --inject-events / --era

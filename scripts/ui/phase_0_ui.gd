@@ -197,6 +197,8 @@ var _prologue_typewriter_tween: Tween
 # чтобы они появились мгновенно. Раньше tw_buttons была локальной — kill невозможен.
 var _prologue_buttons_tween: Tween
 var _prologue_in_summary: bool = false
+# P8-S3: pause overlay — открывается по ESC когда нет других активных модалов.
+var _pause_overlay: PauseOverlay = null
 var _finale_panel: VBoxContainer
 var _finale_panel_card: PanelContainer
 var _finale_panel_wrap: CenterContainer    # P6 Задача 5 (попутный fix)
@@ -684,6 +686,14 @@ func _unhandled_input(event: InputEvent) -> void:
 			_close_shelf_modal()
 			get_viewport().set_input_as_handled()
 			return
+		# P8-S3: ESC открывает pause-overlay когда нет других модалов и
+		# игра уже запущена (пролог завершён). Если overlay уже открыт —
+		# PauseOverlay.handle_escape сам его закроет; до нас не дойдёт.
+		if key.keycode == KEY_ESCAPE and GameState.prologue_state == "completed":
+			if _pause_overlay == null and not TimeManager.is_paused_by_modal():
+				_open_pause_overlay()
+				get_viewport().set_input_as_handled()
+				return
 	# Skip typewriter on ESC/Space/Enter or LMB-click. Только в prologue + typewriter активен.
 	if not _can_skip_prologue_typewriter():
 		return
@@ -705,6 +715,28 @@ func _unhandled_input(event: InputEvent) -> void:
 # consume'ят клик и до _unhandled_input он не доходит; gui_input на самой card
 # срабатывает раньше (event-propagation Godot 4: gui_input от target вверх к
 # parent'ам, потом _unhandled_input на корневом Control).
+# P8-S3: создаём и показываем pause-overlay.
+func _open_pause_overlay() -> void:
+	if _pause_overlay != null:
+		return
+	TimeManager.push_modal_pause()
+	_pause_overlay = PauseOverlay.new()
+	add_child(_pause_overlay)
+	_pause_overlay.appear()
+	# «В главное меню» — перезапускаем через перезагрузку сцены (main.gd делает меню).
+	_pause_overlay.to_main_menu.connect(_on_pause_to_main_menu)
+	_pause_overlay.tree_exited.connect(_on_pause_overlay_closed)
+
+
+func _on_pause_overlay_closed() -> void:
+	_pause_overlay = null
+
+
+func _on_pause_to_main_menu() -> void:
+	# Перезагружаем главную сцену — main.gd снова запустит _start_main_menu().
+	get_tree().reload_current_scene()
+
+
 func _on_prologue_panel_gui_input(event: InputEvent) -> void:
 	if not _can_skip_prologue_typewriter():
 		return

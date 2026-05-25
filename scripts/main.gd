@@ -63,6 +63,12 @@ func _ready() -> void:
 		_start_ui()
 		_run_node("res://tests/test_p3s4_working.gd")
 		return
+	if "--p4s1-auto-release" in user_args:
+		# Проход 4 / Этап 1 — disposable injector для проверки auto-pop
+		# project_modal при достижении 100% (см. tests/test_p4s1_auto_release.gd).
+		_start_ui()
+		_run_node("res://tests/test_p4s1_auto_release.gd")
+		return
 	_start_ui()
 	# Проход 2 / Этап 1 — dev flag для быстрых итераций по снимкам
 	# основного UI (см. scripts/core/snapshot.gd + бриф P2).

@@ -1,5 +1,5 @@
 class_name EndgameAnnouncementModal
-extends Control
+extends ModalBase
 
 # P8 Артдир — Задача 1, «звон эпохи».
 # Полноэкранный takeover-модал на ~4.8 секунд при входе в эндгейм
@@ -25,7 +25,6 @@ extends Control
 # EndgameManager.GOAL_IDS. Тексты берутся из EndgameManager — P7 уже наполнил.
 
 signal choice_selected(event_id: int, choice_key: String)
-signal dismissed()
 
 const MODAL_W: float = 640.0
 const SCRIM_ALPHA: float = 0.7    # плотнее event_modal — это главный момент
@@ -65,12 +64,10 @@ var _ready_done: bool = false
 
 
 func _ready() -> void:
-	set_anchors_preset(Control.PRESET_FULL_RECT)
-	mouse_filter = Control.MOUSE_FILTER_STOP
-	# Поднаследуем тему от parent (main theme — paper). Финал-тема НЕ применяется
-	# здесь: это объявление эндгейма, ещё в основной игре.
-	if theme == null and get_parent() is Control:
-		theme = (get_parent() as Control).theme
+	super._ready()  # mouse_filter + theme inherit
+	# Проход 4 / Этап 1: ESC двухтактный (skip-then-close) — стартуем в режиме skip.
+	_escape_arms_close = false
+	_attach_full_rect()
 	_build_layout()
 	TimeManager.push_modal_pause()
 	_ready_done = true
@@ -83,6 +80,8 @@ func _build_layout() -> void:
 	_scrim.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_scrim.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(_scrim)
+	# Проход 4 / Этап 1: scrim-click тоже закрывает.
+	_install_scrim_click(_scrim)
 	# Card — центр экрана, MODAL_W min-width (высота auto).
 	# Проход 2 / Этап 1: CenterContainer-обёртка вместо PRESET_CENTER +
 	# position offset (баг центрирования на auto-grow Control).
@@ -369,12 +368,14 @@ func _skip_reveal() -> void:
 		_close_button.modulate.a = 1.0
 
 
-func _input(event: InputEvent) -> void:
-	if event is InputEventKey and event.pressed:
-		var key_event := event as InputEventKey
-		if key_event.keycode == KEY_ESCAPE:
-			_skip_reveal()
-			get_viewport().set_input_as_handled()
+# Проход 4 / Этап 1: ESC двухтактный. Первое нажатие скипает reveal;
+# второе — закрытие.
+func _handle_escape() -> void:
+	if not _skipped:
+		_skip_reveal()
+		_escape_arms_close = true
+	else:
+		_dismiss()
 
 
 func _on_close_pressed() -> void:

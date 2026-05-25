@@ -1,5 +1,5 @@
 class_name EmployeeModal
-extends Control
+extends ModalBase
 
 # Модал сотрудника (HANDOFF §9.4): аватар, имя, навыки, мораль, отношения,
 # последние тики, кнопки. Реализован как layout-вариация EventModal'а
@@ -9,8 +9,11 @@ extends Control
 # карточки тоже закрывает (через прозрачную кнопку на scrim — уже работает).
 # Сырые числа навыков (0.30, 0.55) и морали (♥61/100) убраны — игрок видит
 # полоски и сердечко без чисел, как и в карточках кандидатов.
+#
+# Проход 4 / Этап 1: переехал на ModalBase — ESC, scrim-click, full-rect+deferred
+# теперь общие. Сам файл оставляет только специфический layout (avatar, skills,
+# morale, relationships, train/fire).
 
-signal dismissed()
 signal train_pressed(employee_id: String, stage: String)
 signal fire_pressed(employee_id: String)
 
@@ -22,25 +25,9 @@ var _employee_id: String = ""
 
 
 func _ready() -> void:
-	set_anchors_preset(Control.PRESET_FULL_RECT)
-	mouse_filter = Control.MOUSE_FILTER_STOP
-	if theme == null and get_parent() is Control:
-		theme = (get_parent() as Control).theme
+	super._ready()  # mouse_filter + theme inherit
+	_attach_full_rect()  # FULL_RECT + deferred size (фикс employee Прохода 3)
 	_build_layout()
-	# Проход 3 / Этап 1: тот же фикс что в release_modal — без него
-	# CenterContainer не центрирует, карточка прилипает к (0,0). PRESET_FULL_RECT
-	# на самом Control не успевает рассчитать size за один кадр.
-	set_deferred("size", get_parent_area_size())
-
-
-# Проход 3 / Этап 1: ESC — закрыть модал. _unhandled_input, чтобы при focused
-# элементах (кнопки тренировки) не перехватывать ESC раньше них; модал получит
-# ESC только если фокус-владелец не съел его сам.
-func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventKey and event.pressed and not event.echo:
-		if (event as InputEventKey).keycode == KEY_ESCAPE:
-			_disappear()
-			get_viewport().set_input_as_handled()
 
 
 func _build_layout() -> void:
@@ -48,13 +35,9 @@ func _build_layout() -> void:
 	_scrim.color = Color(Colors.INK.r, Colors.INK.g, Colors.INK.b, 0.4)
 	_scrim.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_scrim.mouse_filter = Control.MOUSE_FILTER_STOP
-	# Клик по scrim — закрыть.
-	var dismiss_btn := Button.new()
-	dismiss_btn.flat = true
-	dismiss_btn.set_anchors_preset(Control.PRESET_FULL_RECT)
-	dismiss_btn.pressed.connect(_disappear)
-	_scrim.add_child(dismiss_btn)
 	add_child(_scrim)
+	# Проход 4 / Этап 1: scrim-click через общий helper из ModalBase.
+	_install_scrim_click(_scrim)
 	# Проход 2 / Этап 1: CenterContainer-обёртка вместо PRESET_CENTER +
 	# position offset (баг центрирования на auto-grow Control).
 	var card_wrap := CenterContainer.new()
@@ -179,7 +162,7 @@ func populate(emp: Employee) -> void:
 	btns_box.add_child(train_row)
 	var close_btn := Button.new()
 	close_btn.text = "Закрыть"
-	close_btn.pressed.connect(_disappear)
+	close_btn.pressed.connect(_dismiss)
 	btns_box.add_child(close_btn)
 	box.add_child(btns_box)
 
@@ -237,9 +220,4 @@ func appear() -> void:
 	tw2.tween_property(_scrim, "modulate:a", 1.0, Spacing.MOTION_BASE * 0.7)
 
 
-func _disappear() -> void:
-	var tw := create_tween().set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_IN)
-	tw.tween_property(self, "modulate:a", 0.0, Spacing.MOTION_FAST)
-	tw.tween_callback(func():
-		dismissed.emit()
-		queue_free())
+# _dismiss наследуется из ModalBase (тот же fade + free). Override не нужен.

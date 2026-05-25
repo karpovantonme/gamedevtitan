@@ -1,5 +1,5 @@
 class_name FinaleCurtainModal
-extends Control
+extends ModalBase
 
 # P8 Артдир — Задача 2, «занавес перед финалом».
 # Промежуточный модал при pending_event type=`meta_finale_started`.
@@ -22,7 +22,6 @@ extends Control
 #   modal.appear()
 
 signal choice_selected(event_id: int, choice_key: String)
-signal dismissed()
 
 const MODAL_W: float = 560.0
 const SCRIM_ALPHA: float = 0.85   # почти чёрный — пред-финальный момент
@@ -49,11 +48,10 @@ var _ready_done: bool = false
 
 
 func _ready() -> void:
-	set_anchors_preset(Control.PRESET_FULL_RECT)
-	mouse_filter = Control.MOUSE_FILTER_STOP
-	# Тема — main (paper). Финал-палитра включится после dismiss этого модала.
-	if theme == null and get_parent() is Control:
-		theme = (get_parent() as Control).theme
+	super._ready()  # mouse_filter + theme inherit
+	# Проход 4 / Этап 1: ESC двухтактный (skip-then-close).
+	_escape_arms_close = false
+	_attach_full_rect()
 	_build_layout()
 	TimeManager.push_modal_pause()
 	_ready_done = true
@@ -65,6 +63,8 @@ func _build_layout() -> void:
 	_scrim.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_scrim.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(_scrim)
+	# Проход 4 / Этап 1: scrim-click — закрывает (после skip-reveal).
+	_install_scrim_click(_scrim)
 	# Проход 2 / Этап 1: CenterContainer-обёртка вместо PRESET_CENTER +
 	# position offset (баг центрирования на auto-grow Control).
 	var card_wrap := CenterContainer.new()
@@ -193,12 +193,13 @@ func _skip_reveal() -> void:
 		_close_button.modulate.a = 1.0
 
 
-func _input(event: InputEvent) -> void:
-	if event is InputEventKey and event.pressed:
-		var key_event := event as InputEventKey
-		if key_event.keycode == KEY_ESCAPE:
-			_skip_reveal()
-			get_viewport().set_input_as_handled()
+# Проход 4 / Этап 1: ESC двухтактный — skip → close.
+func _handle_escape() -> void:
+	if not _skipped:
+		_skip_reveal()
+		_escape_arms_close = true
+	else:
+		_dismiss()
 
 
 func _on_close_pressed() -> void:

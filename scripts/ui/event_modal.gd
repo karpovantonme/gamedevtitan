@@ -1,9 +1,12 @@
 class_name EventModal
-extends Control
+extends ModalBase
 
 # Полноэкранный модал с painted vignette сверху + paper info-strip снизу.
 # Дизайн-агент HANDOFF §5: scrim + PanelContainer (vignette + info paper).
 # Pop-in анимация при появлении (TRANS_BACK, EASE_OUT — см. §6.4).
+#
+# Проход 4 / Этап 1: переехал на ModalBase. ESC + scrim-click работают из базы;
+# выбор опции (`choice_selected.emit + _dismiss`) — это auto-close-after-action.
 #
 # Использование:
 #   var modal := EventModal.new()
@@ -13,7 +16,6 @@ extends Control
 #   modal.appear()  # запустит анимацию
 
 signal choice_selected(event_id: int, choice_key: String)
-signal dismissed()
 
 const VIGNETTE_HEIGHT: int = 180
 const MODAL_MAX_WIDTH: int = 640
@@ -48,11 +50,8 @@ const VIGNETTE_MAP: Dictionary = {
 
 
 func _ready() -> void:
-	set_anchors_preset(Control.PRESET_FULL_RECT)
-	mouse_filter = Control.MOUSE_FILTER_STOP  # ловим клики (не пропускаем сквозь)
-	# Применяем главную тему — модал сам наследует от parent, но защитимся.
-	if theme == null and get_parent() is Control:
-		theme = (get_parent() as Control).theme
+	super._ready()  # mouse_filter + theme inherit
+	_attach_full_rect()
 	_build_layout()
 
 
@@ -63,6 +62,8 @@ func _build_layout() -> void:
 	_scrim.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_scrim.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(_scrim)
+	# Проход 4 / Этап 1: scrim-click — клик в пустое место закрывает модал.
+	_install_scrim_click(_scrim)
 	# Card — центр экрана, max-width 640px.
 	# Проход 2 / Этап 1: было `PRESET_CENTER + position = -size/2` —
 	# баг центрирования (переписывает абсолютную координату вместо
@@ -129,8 +130,9 @@ func populate(event: Dictionary) -> void:
 
 
 func _on_choice_pressed(choice_key: String) -> void:
+	# Проход 4 / Этап 1: auto-close-after-action — нажатие опции закрывает модал.
 	choice_selected.emit(_event_id, choice_key)
-	_disappear()
+	_dismiss()
 
 
 # Pop-in анимация (HANDOFF §6.4).
@@ -147,9 +149,5 @@ func appear() -> void:
 	tw2.tween_property(_scrim, "modulate:a", 1.0, Spacing.MOTION_BASE * 0.7)
 
 
-func _disappear() -> void:
-	var tw := create_tween().set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_IN)
-	tw.tween_property(self, "modulate:a", 0.0, Spacing.MOTION_FAST)
-	tw.tween_callback(func():
-		dismissed.emit()
-		queue_free())
+# _dismiss наследуется из ModalBase. EventModal не делает modal_pause — это
+# зона ответственности parent'а (phase_0_ui pushes/pops при show_event_modal).

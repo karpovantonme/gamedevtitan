@@ -268,6 +268,10 @@ var _hud_log_btn: Button           # «📜 журнал»
 # Проход 2 / Этап 2: project-modal (Артдир правило 8) — открывается кликом по плакату.
 var _project_modal: Control
 var _project_modal_visible: bool = false
+# Проход 4 / Этап 1: auto-pop project_modal когда проект достиг 100%.
+# Сбрасывается на _on_project_started — single-shot per project. Без флага
+# модал бы поднимался каждый tick после готовности.
+var _project_finished_modal_shown: bool = false
 var _root_vbox: VBoxContainer         # видимость гасится в эксклюзивных режимах
 # P2: видимая обратная связь — переменные слоёв.
 var _toast_stack: VBoxContainer       # overlay-контейнер top-center для toast'ов (Слой 2)
@@ -632,6 +636,17 @@ func _skip_prologue_typewriter() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	# Проход 4 / Этап 1: правило ESC для project_modal. ESC закрывает project_modal
+	# если он видим. Project_modal — Control inline в phase_0_ui (не отдельный
+	# класс), поэтому ESC ловим на уровне корневого UI. ModalBase-наследники
+	# (employee/event/release/endgame/finale) сами обрабатывают ESC через свой
+	# _unhandled_input — событие до сюда не доходит когда они активны.
+	if event is InputEventKey and event.pressed and not event.echo:
+		var key: InputEventKey = event
+		if key.keycode == KEY_ESCAPE and _project_modal_visible:
+			_close_project_modal()
+			get_viewport().set_input_as_handled()
+			return
 	# Skip typewriter on ESC/Space/Enter or LMB-click. Только в prologue + typewriter активен.
 	if not _can_skip_prologue_typewriter():
 		return
@@ -3478,6 +3493,12 @@ func _on_release_pressed() -> void:
 		sales.get("fanbase_revenue", 0.0),
 		sales.get("weeks_in_dev", 0),
 	])
+	# Проход 4 / Этап 1: правило auto-close-after-action. После нажатия «Выпустить
+	# игру» закрываем project_modal перед тем как открыть release_modal. Раньше
+	# project_modal оставался поверх release_modal'а (жалоба Антона — «окно не
+	# закрылось, только крестик»).
+	if _project_modal_visible:
+		_close_project_modal()
 	# P5 Задача 1: открываем release-modal с собранными эффектами.
 	var effects: Dictionary = {
 		"rep_delta": GameState.reputation - rep_before,
@@ -3724,6 +3745,8 @@ func _on_project_started(project: Project) -> void:
 	_flash_card(_dev_panel_card, false)
 	_last_progress_milestone = 0.0
 	_last_hype_risk = ""
+	# Проход 4 / Этап 1: сброс single-shot флага auto-pop project_modal на новый проект.
+	_project_finished_modal_shown = false
 	_update_studio_caption()
 	# P4 Задача 4: явный toast про стартовый взнос — «прозрачная связь $1000 → $30k».
 	var forecast: Dictionary = EconomyForecast.predict_remaining(project, GameState.team)
@@ -3756,7 +3779,42 @@ func _on_project_progressed(project: Project) -> void:
 			_release_button.disabled = false
 			if _hud_release_btn != null:
 				_hud_release_btn.disabled = false
+			# Проход 4 / Этап 1: значимый модал всплывает сам. Проект готов к релизу
+			# (все 4 стадии >= 1.0) — поднимаем project_modal автоматически. Игра
+			# подсказывает момент релиза, а не ждёт пока игрок догадается кликать
+			# по плакату («режиссёр темпа» из p2-produmka-opyta).
+			_maybe_auto_pop_project_modal()
 	_update_studio_caption()
+
+
+# Проход 4 / Этап 1: ловит момент готовности проекта и автоподнимает project_modal.
+# Гарды:
+#   • _project_finished_modal_shown — single-shot за партию проекта (сбрасывается
+#     в _on_project_started). Если игрок закрыл модал — не лезем повторно.
+#   • уже открытый project_modal — повторно не открываем.
+#   • открыт другой полноэкранный модал (event/release/endgame/finale) — не
+#     перебиваем его, ждём пока он закроется (release не происходит когда такие
+#     модалы открыты — у них modal-pause, project_progressed не эмитится; но
+#     EmployeeModal не паузит время, его перебивать тоже не стоит).
+func _maybe_auto_pop_project_modal() -> void:
+	if _project_finished_modal_shown:
+		return
+	if _project_modal != null and is_instance_valid(_project_modal) and _project_modal.visible:
+		_project_finished_modal_shown = true
+		return
+	for child in get_children():
+		if child is EmployeeModal or child is EventModal or child is ReleaseModal \
+				or child is EndgameAnnouncementModal or child is FinaleCurtainModal:
+			# Откладываем — подключимся когда тот закроется. Возвращаемся без
+			# выставления флага, чтобы следующий tick попробовал снова. (В реальной
+			# игре project_progressed эмитится только в tick'е, а модалы с pause
+			# tick'и блокируют — значит другой модал быстро закроется и проект
+			# вернётся в _on_project_progressed уже без перебивки.)
+			return
+	_project_finished_modal_shown = true
+	_show_project_modal()
+	# Поясняющий toast — игрок сразу понимает «почему окно само открылось».
+	_show_toast("Проект готов. Выпускай.", "success")
 
 
 func _on_project_released(rg: ReleasedGame) -> void:

@@ -1,5 +1,5 @@
 class_name ReleaseModal
-extends Control
+extends ModalBase
 
 # P5 Артдир — Задача 1. Релиз-секвенция «газета».
 # Проход 2 / Этап 4 (P2-S4) — газетный treatment: kicker-strip, sales sparkline,
@@ -13,7 +13,9 @@ extends Control
 #   t=1.30   sales counter — tween_method от 0 до итога за 1.20с
 #   t=2.00   effects cards pop-in 2×2 grid (4 × 0.35с = 1.40с до t=3.40)
 #   t=3.40   «Дальше →» fade-in (раньше нажать нельзя — кнопка невидима)
-# ESC = skip animation (force complete all tweens), close только по кнопке.
+# ESC = skip animation (force complete all tweens). Проход 4 / Этап 1:
+# второе нажатие ESC — закрывает модал (через ModalBase _handle_escape).
+# Scrim-click тоже закрывает (после reveal-секвенции — игрок готов идти дальше).
 #
 # Pause-during-modal: push_modal_pause()/pop_modal_pause() в _ready/_dismiss
 # через TimeManager. Игрок не теряет выбранную скорость — модал перекрывает
@@ -25,8 +27,6 @@ extends Control
 #   modal.dismissed.connect(_on_release_modal_dismissed)
 #   parent.add_child(modal)
 #   modal.appear()
-
-signal dismissed()
 
 const MODAL_W: float = 720.0
 const MODAL_H: float = 640.0  # P2-S4: подняли с 540 для kicker-strip + sparkline + effects-grid
@@ -87,19 +87,12 @@ var _ready_done: bool = false
 
 
 func _ready() -> void:
-	set_anchors_preset(Control.PRESET_FULL_RECT)
-	# P2-S4: гарантируем что modal заполнит родителя сразу. Без явного size
-	# CenterContainer не центрирует card — он использует свой минимальный размер
-	# (=size_of_child) и не растягивается. Это особенно заметно при ручной
-	# инжекции через --p2s4-release-modal, но проявлялось и в реальной игре,
-	# просто незаметно из-за reveal animation. set_deferred("size", ...) чтобы
-	# Godot применил после _ready (иначе warning «non-equal anchors override»).
-	var parent_size: Vector2 = get_parent_area_size()
-	if parent_size.x > 0 and parent_size.y > 0:
-		set_deferred("size", parent_size)
-	mouse_filter = Control.MOUSE_FILTER_STOP
-	if theme == null and get_parent() is Control:
-		theme = (get_parent() as Control).theme
+	super._ready()  # mouse_filter + theme inherit
+	# Проход 4 / Этап 1: ESC ведёт себя двухтактно — первое нажатие skip, второе close.
+	# До первого ESC _escape_arms_close=false → _handle_escape ничего не сделает,
+	# но мы перехватим всё в _handle_escape сами.
+	_escape_arms_close = false  # начинаем в режиме «reveal не пропущен»
+	_attach_full_rect()
 	_build_layout()
 	# P5: захват времени пока модал виден.
 	TimeManager.push_modal_pause()
@@ -113,6 +106,9 @@ func _build_layout() -> void:
 	_scrim.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_scrim.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(_scrim)
+	# Проход 4 / Этап 1: scrim-click — закрывает модал. Кнопка-листенер ловит клики
+	# поверх scrim'а; reveal-tween самого scrim'а её не задевает.
+	_install_scrim_click(_scrim)
 	# Card — центр экрана, 720×540 fixed (не auto-grow).
 	# Проход 2 / Этап 1: CenterContainer-обёртка вместо PRESET_CENTER +
 	# position offset (баг центрирования: переписывает абсолют вместо offset).
@@ -905,13 +901,14 @@ func _skip_reveal() -> void:
 		_close_button.modulate.a = 1.0
 
 
-# Input — ESC скипает анимацию, НЕ закрывает модал.
-func _input(event: InputEvent) -> void:
-	if event is InputEventKey and event.pressed:
-		var key_event := event as InputEventKey
-		if key_event.keycode == KEY_ESCAPE:
-			_skip_reveal()
-			get_viewport().set_input_as_handled()
+# Проход 4 / Этап 1: ESC двухтактный. Первое нажатие — skip reveal; второе —
+# закрытие. ModalBase зовёт _handle_escape, мы переопределяем под reveal-логику.
+func _handle_escape() -> void:
+	if not _skipped:
+		_skip_reveal()
+		_escape_arms_close = true  # следующий ESC закроет
+	else:
+		_dismiss()
 
 
 func _on_close_pressed() -> void:

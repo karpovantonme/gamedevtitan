@@ -35,8 +35,8 @@ func _run() -> void:
 	var project := Project.new(
 		"Космическая Карамель",  # title
 		"adventure",              # genre — даст «любит/не любит» bias в press cover
-		"space",                  # theme
-		"atari_st",               # console
+		"sci_fi",                 # theme — Проход 7 Этап 1: корректный id (не «space»)
+		"home_pc",                # console — Проход 7 Этап 1: корректный id (был «atari_st»)
 		1,                        # week_started
 		{"design": 0.4, "code": 0.3, "art": 0.2, "sound": 0.1},
 		""                        # new IP

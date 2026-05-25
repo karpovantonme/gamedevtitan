@@ -863,6 +863,9 @@ func _make_seated_avatar(emp: Employee, tile: Vector2) -> Control:
 	_start_blink_loop(overlay)
 	# Установить начальную позу. Без активного проекта — resting (дышит).
 	_update_avatar_pose_for_emp(emp)
+	# Проход 7 / Этап 4a: hover-подсветка. Button уже даёт CURSOR_POINTING_HAND,
+	# дополнительно подключаем scale/modulate tween.
+	_install_hover_feedback(wrap, 1.05)
 	return wrap
 
 
@@ -1920,6 +1923,8 @@ func _ensure_project_poster() -> void:
 	# avatars и бэйджи добавляются после ready через _on_team_changed — они окажутся
 	# выше. Это соответствует правилу #6 Артдира (plaque между desks и avatars).
 	add_child(_project_poster)
+	# Проход 7 / Этап 4a: hover-подсветка плаката + CURSOR_POINTING_HAND.
+	_install_hover_feedback(_project_poster, 1.02)
 	_layout_project_poster()
 
 
@@ -2093,6 +2098,38 @@ func _do_hide_project_poster() -> void:
 	tw.tween_callback(func():
 		if _project_poster != null and is_instance_valid(_project_poster):
 			_project_poster.mouse_filter = Control.MOUSE_FILTER_IGNORE)
+
+
+# =============================================================================
+# Проход 7 / Этап 4a: hover-подсветка интерактивных объектов сцены.
+# Общий helper для аватаров, плаката и (при необходимости) будущих объектов.
+# Подключает mouse_entered/exited → Tween scale + modulate, 0.15с EASE_OUT.
+# Cursor POINTING_HAND выставляется явно — для Control'ов без Button.
+# =============================================================================
+
+func _install_hover_feedback(ctrl: Control, scale_to: float = 1.05) -> void:
+	ctrl.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	# Запоминаем базовый pivot как центр (если ещё не выставлен).
+	ctrl.pivot_offset = ctrl.size / 2.0
+	var base_modulate: Color = ctrl.modulate
+	ctrl.mouse_entered.connect(func():
+		if not is_instance_valid(ctrl):
+			return
+		var tw := create_tween().set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_OUT)
+		tw.set_parallel(true)
+		tw.tween_property(ctrl, "scale", Vector2(scale_to, scale_to), 0.15)
+		tw.tween_property(ctrl, "modulate:r", minf(ctrl.modulate.r * 1.12, 1.0), 0.15)
+		tw.tween_property(ctrl, "modulate:g", minf(ctrl.modulate.g * 1.08, 1.0), 0.15)
+		tw.tween_property(ctrl, "modulate:b", minf(ctrl.modulate.b * 0.96, 1.0), 0.15))
+	ctrl.mouse_exited.connect(func():
+		if not is_instance_valid(ctrl):
+			return
+		var tw := create_tween().set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_OUT)
+		tw.set_parallel(true)
+		tw.tween_property(ctrl, "scale", Vector2.ONE, 0.15)
+		tw.tween_property(ctrl, "modulate:r", base_modulate.r, 0.15)
+		tw.tween_property(ctrl, "modulate:g", base_modulate.g, 0.15)
+		tw.tween_property(ctrl, "modulate:b", base_modulate.b, 0.15))
 
 
 # =============================================================================

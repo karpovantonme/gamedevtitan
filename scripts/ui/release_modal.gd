@@ -256,114 +256,15 @@ func _build_snapshot(rg: ReleasedGame, project: Project) -> void:
 	_content.add_child(row)
 
 
-func _make_cover_placeholder(rg: ReleasedGame, project: Project) -> Control:
-	var wrap := PanelContainer.new()
-	wrap.custom_minimum_size = Vector2(96, 96)
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Colors.PAPER_3
-	sb.border_color = Colors.INK
-	sb.border_width_left = 2
-	sb.border_width_right = 2
-	sb.border_width_top = 2
-	sb.border_width_bottom = 2
-	sb.corner_radius_top_left = Spacing.R_SM
-	sb.corner_radius_top_right = Spacing.R_SM
-	sb.corner_radius_bottom_left = Spacing.R_SM
-	sb.corner_radius_bottom_right = Spacing.R_SM
-	wrap.add_theme_stylebox_override("panel", sb)
-	# Stage-цветной inset.
-	var dominant_stage: String = project.dominant_stage() if project != null else "design"
-	var inset := ColorRect.new()
-	inset.color = Colors.for_stage(dominant_stage).lerp(Colors.PAPER_3, 0.4)
-	inset.custom_minimum_size = Vector2(88, 88)
-	inset.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	inset.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	wrap.add_child(inset)
-	# Поверх — Label с буквенным glyph'ом жанра.
-	var glyph := Label.new()
-	var glyph_text: String = _genre_glyph(rg.genre_id)
-	glyph.text = glyph_text
-	glyph.theme_type_variation = "h1"
-	glyph.add_theme_color_override("font_color", Colors.INK)
-	glyph.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	glyph.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	glyph.set_anchors_preset(Control.PRESET_FULL_RECT)
-	glyph.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	# Glyph поверх inset — нужен как brother (Children order). Простой подход:
-	# inset уже добавлен; glyph поверх как absolute через позиционирование.
-	# PanelContainer держит только один child VBox обычно; обходим через Control wrap.
-	wrap.queue_free()
-	# Перестроим через Control + manual layout (PanelContainer заменяем).
-	var root := Control.new()
-	root.custom_minimum_size = Vector2(96, 96)
-	# Sticker shadow imitation через ColorRect под основным.
-	var shadow := ColorRect.new()
-	shadow.color = Color(0, 0, 0, 0.35)
-	shadow.size = Vector2(96, 96)
-	shadow.position = Vector2(2, 2)
-	root.add_child(shadow)
-	# Основной paper-3 фон.
-	var bg := ColorRect.new()
-	bg.color = Colors.PAPER_3
-	bg.size = Vector2(96, 96)
-	bg.position = Vector2.ZERO
-	root.add_child(bg)
-	# Stage inset 88×88 центрировано.
-	var inset2 := ColorRect.new()
-	inset2.color = Colors.for_stage(dominant_stage).lerp(Colors.PAPER_3, 0.4)
-	inset2.size = Vector2(88, 88)
-	inset2.position = Vector2(4, 4)
-	root.add_child(inset2)
-	# Glyph центрировано.
-	var glyph2 := Label.new()
-	glyph2.text = glyph_text
-	glyph2.theme_type_variation = "h1"
-	glyph2.add_theme_color_override("font_color", Colors.INK)
-	glyph2.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	glyph2.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	glyph2.size = Vector2(96, 96)
-	glyph2.position = Vector2.ZERO
-	glyph2.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	root.add_child(glyph2)
-	# Ink border — 4 ColorRect полоски (т.к. это Control, не PanelContainer).
-	var top_border := ColorRect.new()
-	top_border.color = Colors.INK
-	top_border.size = Vector2(96, 1.5)
-	top_border.position = Vector2.ZERO
-	root.add_child(top_border)
-	var bot_border := ColorRect.new()
-	bot_border.color = Colors.INK
-	bot_border.size = Vector2(96, 1.5)
-	bot_border.position = Vector2(0, 94.5)
-	root.add_child(bot_border)
-	var l_border := ColorRect.new()
-	l_border.color = Colors.INK
-	l_border.size = Vector2(1.5, 96)
-	l_border.position = Vector2.ZERO
-	root.add_child(l_border)
-	var r_border := ColorRect.new()
-	r_border.color = Colors.INK
-	r_border.size = Vector2(1.5, 96)
-	r_border.position = Vector2(94.5, 0)
-	root.add_child(r_border)
-	return root
-
-
-func _genre_glyph(genre_id: String) -> String:
-	# Двухбуквенный glyph жанра для обложки-эскиза.
-	const GLYPHS: Dictionary = {
-		"action": "Эк",
-		"rpg": "РПГ",
-		"strategy": "Ст",
-		"puzzle": "Уз",
-		"simulation": "Им",
-		"racing": "Гс",
-		"sports": "Сп",
-		"shooter": "Шт",
-		"adventure": "Пр",
-		"platformer": "Пл",
-	}
-	return String(GLYPHS.get(genre_id, "?"))
+func _make_cover_placeholder(rg: ReleasedGame, _project: Project) -> Control:
+	# Проход 7 / Этап 1 — процедурная обложка GameCover вместо буквенного glyph'а.
+	# Размер 96×128 (3:4 бокс-арт пропорция) — газетный модал релиза показывает
+	# полноценное «лицо» игры с темой/жанром/эпохой.
+	var cover := GameCover.new()
+	cover.custom_minimum_size = Vector2(96, 128)
+	cover.size = Vector2(96, 128)
+	cover.populate(rg.title, rg.genre_id, rg.theme_id, rg.console_id)
+	return cover
 
 
 func _build_press_cover(project: Project, _rg: ReleasedGame) -> void:

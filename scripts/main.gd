@@ -6,12 +6,13 @@ extends Node
 #   -- --sim                    — реалистичный прогон одной партии (sim/headless_run.gd).
 #   -- --sweep                  — прогон балансной матрицы по seed'ам (sim/balance_sweep.gd).
 #   -- --p8-smoke               — UI-режим + инжекции эндгейма/финала (test_p8_ui_smoke.gd).
+#   -- --p7s4a-hover-smoke      — hover-сигналы на аватарах, плакате, полке (test_p7s4a_hover_smoke.gd).
 #   -- --snapshot [delay] [path]
 #                               — Проход 2 / Этап 0. Через `delay` секунд после старта
 #                                  сохраняет PNG-снимок в `path`. См. scripts/core/snapshot.gd.
 #                                  Хоткей F12 — снимок в любой момент.
 #   -- --snapshot-quit          — после --snapshot выходит из игры (CI-style захват).
-#   -- --skip-prologue          — dev flag: пропускает пролог программно.
+#   -- --skip-prologue          — dev flag: пропускает пролог программно + обходит главное меню.
 #                                  Удобно для снимков основного UI без 60с автопрогона.
 #   -- --era 8bit | 16bit       — Проход 3 / Этап 3: dev-инжектор смены эпохи.
 #                                  После dev_skip_to_main_ui сдвигает TimeManager.current_week
@@ -86,38 +87,61 @@ func _ready() -> void:
 		_start_ui()
 		_run_node("res://tests/test_p6s2_depth.gd")
 		return
-	_start_ui()
-	# Проход 2 / Этап 1 — dev flag для быстрых итераций по снимкам
-	# основного UI (см. scripts/core/snapshot.gd + бриф P2).
-	if "--skip-prologue" in user_args:
-		# Через таймер 0с (= следующий кадр), чтобы UI _ready отработал
-		# и подписался на сигналы раньше чем мы их эмиттим.
-		var t: SceneTreeTimer = get_tree().create_timer(0.0)
-		t.timeout.connect(func():
-			PrologueManager.force_complete()
-			# Минуем recap-сцену и bg-fade — сразу в main UI.
-			GameState.dev_skip_to_main_ui.emit())
-	# Проход 2 / Этап 2 — dev flag «--open-drawer <name>» для скриншотов drawer'ов
-	# открытыми. name: setup | upgrades | budget. После dev_skip_to_main_ui +
-	# через ~1.0с — toggle drawer. Использование:
-	# --skip-prologue --open-drawer setup --snapshot 3 /tmp/X.png --snapshot-quit
-	# --inject-events N — инжектирует N тестовых life-event'ов в ленту.
-	# Проход 3 / Этап 3 — --era <key> для смены эпохи на снимках облика.
-	var i: int = 0
-	while i < user_args.size():
-		if String(user_args[i]) == "--open-drawer" and i + 1 < user_args.size():
-			var which: String = String(user_args[i + 1])
-			var t2: SceneTreeTimer = get_tree().create_timer(1.0)
-			t2.timeout.connect(_open_drawer.bind(which))
-		elif String(user_args[i]) == "--inject-events" and i + 1 < user_args.size():
-			var n: int = int(String(user_args[i + 1]).to_int())
-			var t3: SceneTreeTimer = get_tree().create_timer(1.0)
-			t3.timeout.connect(_inject_test_events.bind(n))
-		elif String(user_args[i]) == "--era" and i + 1 < user_args.size():
-			var era_key: String = String(user_args[i + 1])
-			var t4: SceneTreeTimer = get_tree().create_timer(0.5)
-			t4.timeout.connect(_inject_era.bind(era_key))
-		i += 1
+	if "--p7s4a-hover-smoke" in user_args:
+		# Проход 7 / Этап 4a — hover-сигналы на аватарах, плакате, миниатюрах полки.
+		_start_ui()
+		_run_node("res://tests/test_p7s4a_hover_smoke.gd")
+		return
+	if "--p7s1-cover" in user_args:
+		# Проход 7 / Этап 1 — grid процедурных обложек 4×3 для era_dawn/8bit/16bit.
+		# Snapshot /tmp/p7s1-cover.png. См. tests/test_p7s1_cover.gd.
+		_start_ui()
+		_run_node("res://tests/test_p7s1_cover.gd")
+		return
+	# Проход 7 / Этап 2 — главное меню при обычном старте.
+	# Если нет dev-флагов — показываем MainMenu перед игрой.
+	# Dev-флаги --skip-prologue / --open-drawer / --inject-events / --era
+	# идут прямо в _start_ui() минуя меню (нужен UI в дереве сразу).
+	var has_dev_skip: bool = (
+		"--skip-prologue" in user_args or
+		"--open-drawer" in user_args or
+		"--inject-events" in user_args or
+		"--era" in user_args
+	)
+	if has_dev_skip:
+		_start_ui()
+		# Проход 2 / Этап 1 — пропустить пролог программно.
+		if "--skip-prologue" in user_args:
+			# Через таймер 0с (= следующий кадр), чтобы UI _ready отработал
+			# и подписался на сигналы раньше чем мы их эмиттим.
+			var t: SceneTreeTimer = get_tree().create_timer(0.0)
+			t.timeout.connect(func():
+				PrologueManager.force_complete()
+				# Минуем recap-сцену и bg-fade — сразу в main UI.
+				GameState.dev_skip_to_main_ui.emit())
+		# Проход 2 / Этап 2 — dev flag «--open-drawer <name>» для скриншотов drawer'ов
+		# открытыми. name: setup | upgrades | budget. После dev_skip_to_main_ui +
+		# через ~1.0с — toggle drawer. Использование:
+		# --skip-prologue --open-drawer setup --snapshot 3 /tmp/X.png --snapshot-quit
+		# --inject-events N — инжектирует N тестовых life-event'ов в ленту.
+		# Проход 3 / Этап 3 — --era <key> для смены эпохи на снимках облика.
+		var i: int = 0
+		while i < user_args.size():
+			if String(user_args[i]) == "--open-drawer" and i + 1 < user_args.size():
+				var which: String = String(user_args[i + 1])
+				var t2: SceneTreeTimer = get_tree().create_timer(1.0)
+				t2.timeout.connect(_open_drawer.bind(which))
+			elif String(user_args[i]) == "--inject-events" and i + 1 < user_args.size():
+				var n: int = int(String(user_args[i + 1]).to_int())
+				var t3: SceneTreeTimer = get_tree().create_timer(1.0)
+				t3.timeout.connect(_inject_test_events.bind(n))
+			elif String(user_args[i]) == "--era" and i + 1 < user_args.size():
+				var era_key: String = String(user_args[i + 1])
+				var t4: SceneTreeTimer = get_tree().create_timer(0.5)
+				t4.timeout.connect(_inject_era.bind(era_key))
+			i += 1
+	else:
+		_start_main_menu()
 
 
 # Хелпер: ищет UI-узел и зовёт нужный toggle.
@@ -214,3 +238,21 @@ func _start_ui() -> void:
 		print("UI-сцена не найдена. Используется консольный режим.")
 		return
 	add_child(ui_scene.instantiate())
+
+
+# Проход 7 / Этап 2 — главное меню при обычном старте (без dev-флагов).
+# Инстанцирует MainMenu; при «Новая игра» удаляет меню и запускает _start_ui().
+# При «Выход» — quit.
+func _start_main_menu() -> void:
+	var menu_scene: PackedScene = load("res://scenes/ui/main_menu.tscn")
+	if menu_scene == null:
+		printerr("[main] main_menu.tscn не найдена — fallback в _start_ui()")
+		_start_ui()
+		return
+	var menu: Node = menu_scene.instantiate()
+	add_child(menu)
+	(menu as MainMenu).new_game_pressed.connect(func():
+		menu.queue_free()
+		_start_ui())
+	(menu as MainMenu).quit_pressed.connect(func():
+		get_tree().quit())

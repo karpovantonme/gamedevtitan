@@ -1731,7 +1731,9 @@ func _build_layout() -> void:
 	# P5 Задача 2: полка выпущенных под StudioRoom (над caption).
 	# ScrollContainer auto-горизонтальный для случая 15+ релизов.
 	_studio_shelf_scroll = ScrollContainer.new()
-	_studio_shelf_scroll.custom_minimum_size = Vector2(0, 44)
+	# Проход 7 / Этап 1: подняли высоту полки с 44 до 60 — миниатюры стали обложками
+	# 36×48 + 4px стрип-зазор + 8px на padding/тень.
+	_studio_shelf_scroll.custom_minimum_size = Vector2(0, 60)
 	_studio_shelf_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
 	_studio_shelf_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_studio_shelf_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -4681,11 +4683,28 @@ func _build_project_modal() -> void:
 	inner.add_theme_constant_override("separation", Spacing.SPACE_3)
 	card.add_child(inner)
 	var header := HBoxContainer.new()
+	header.add_theme_constant_override("separation", Spacing.SPACE_3)
 	inner.add_child(header)
+	# Проход 7 / Этап 1: обложка разрабатываемой игры рядом с заголовком —
+	# даёт «лицо» проекту ДО релиза. 48×64 хватает чтобы прочесть мотив и эпоху,
+	# не распирая модал.
+	if GameState.current_project != null:
+		var cover := GameCover.new()
+		cover.custom_minimum_size = Vector2(48, 64)
+		cover.size = Vector2(48, 64)
+		cover.populate(
+			GameState.current_project.title,
+			GameState.current_project.genre_id,
+			GameState.current_project.theme_id,
+			GameState.current_project.console_id
+		)
+		cover.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		header.add_child(cover)
 	var title := Label.new()
 	title.text = "ПРОЕКТ — ПОДРОБНОСТИ"
 	title.theme_type_variation = "caps"
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	header.add_child(title)
 	var close_btn := Button.new()
 	close_btn.text = "✕"
@@ -5118,50 +5137,45 @@ func _rebuild_studio_shelf() -> void:
 		_studio_shelf.add_child(mini)
 
 
-# P5 Задача 2: миниатюра-стикер 40×30. Stage-strip 4px вверху по rating,
-# номер релиза в центре, hover scale 1.08, tooltip 4 строки с rg-данными.
+# P5 Задача 2 (Проход 7 / Этап 1): миниатюра — процедурная обложка GameCover 36×48.
+# Раньше была paper-плашка 40×30 с «#N» и rating-strip — безликая. Теперь у каждой
+# выпущенной игры на полке своё лицо (тема + жанр + эпоха через консоль).
+# Rating-strip 4px сверху сохранён как индикатор «зелёный/жёлтый/красный релиз».
 func _make_shelf_miniature(rg: ReleasedGame, index: int) -> Control:
 	var btn := Button.new()
 	btn.flat = true
-	btn.custom_minimum_size = Vector2(40, 30)
+	# Размер 40×52 — обложка 36×48 + 4px стрип сверху + 4px sticker-shadow space.
+	btn.custom_minimum_size = Vector2(40, 52)
 	btn.focus_mode = Control.FOCUS_NONE
 	btn.mouse_filter = Control.MOUSE_FILTER_STOP
-	# Inline stylebox для всех состояний.
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Colors.PAPER_2
-	sb.border_color = Colors.INK
-	sb.border_width_left = 1
-	sb.border_width_right = 1
-	sb.border_width_top = 1
-	sb.border_width_bottom = 1
-	sb.corner_radius_top_left = Spacing.R_SM
-	sb.corner_radius_top_right = Spacing.R_SM
-	sb.corner_radius_bottom_left = Spacing.R_SM
-	sb.corner_radius_bottom_right = Spacing.R_SM
-	sb.shadow_color = Color(0, 0, 0, 0.4)
-	sb.shadow_offset = Vector2(2, 2)
-	sb.shadow_size = 0
+	# Прозрачный stylebox — кнопка лишь как hit-target, видимое = обложка.
+	var sb := StyleBoxEmpty.new()
 	btn.add_theme_stylebox_override("normal", sb)
 	btn.add_theme_stylebox_override("hover", sb)
 	btn.add_theme_stylebox_override("pressed", sb)
-	# Stage-strip 40×4 наверху — цвет по rating.
+	btn.add_theme_stylebox_override("focus", sb)
+	# Sticker shadow — лёгкая тень под обложкой.
+	var shadow := ColorRect.new()
+	shadow.color = Color(0, 0, 0, 0.30)
+	shadow.size = Vector2(36, 48)
+	shadow.position = Vector2(2, 6)
+	shadow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	btn.add_child(shadow)
+	# Процедурная обложка 36×48.
+	var cover := GameCover.new()
+	cover.custom_minimum_size = Vector2(36, 48)
+	cover.size = Vector2(36, 48)
+	cover.position = Vector2(0, 4)
+	cover.populate(rg.title, rg.genre_id, rg.theme_id, rg.console_id)
+	cover.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	btn.add_child(cover)
+	# Rating-strip 36×3 сверху — цвет по rating. Узкая полоса как «оценка прессы».
 	var strip := ColorRect.new()
 	strip.color = Colors.for_rating(rg.rating)
-	strip.size = Vector2(40, 4)
+	strip.size = Vector2(36, 3)
 	strip.position = Vector2(0, 0)
 	strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	btn.add_child(strip)
-	# Label с номером релиза.
-	var lbl := Label.new()
-	lbl.text = "#%d" % (index + 1)
-	lbl.theme_type_variation = "xs"
-	lbl.add_theme_color_override("font_color", Colors.INK)
-	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	lbl.position = Vector2(0, 6)
-	lbl.size = Vector2(40, 22)
-	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	btn.add_child(lbl)
 	# Tooltip — 4 строки данных релиза.
 	var genre_name: String = String(ContentLoader.get_genre(rg.genre_id).get("name", rg.genre_id))
 	var console_name: String = String(ContentLoader.get_console(rg.console_id).get("name", rg.console_id))
@@ -5175,7 +5189,7 @@ func _make_shelf_miniature(rg: ReleasedGame, index: int) -> Control:
 		_group_thousands(copies), _group_thousands(int(rg.revenue)),
 	]
 	# Hover — scale 1.08.
-	btn.pivot_offset = Vector2(20, 15)
+	btn.pivot_offset = Vector2(20, 26)
 	btn.mouse_entered.connect(func():
 		var tw := create_tween()
 		tw.tween_property(btn, "scale", Vector2(1.08, 1.08), Spacing.MOTION_FAST))
@@ -5283,6 +5297,14 @@ func _make_shelf_modal_row(rg: ReleasedGame, index: int) -> Control:
 	var hbox := HBoxContainer.new()
 	hbox.add_theme_constant_override("separation", Spacing.SPACE_3)
 	row.add_child(hbox)
+	# Проход 7 / Этап 1: обложка-лицо слева (32×42). Шире текста — игрок видит
+	# не только название, но и узнаёт игру визуально (тема/жанр/эпоха).
+	var cover := GameCover.new()
+	cover.custom_minimum_size = Vector2(32, 42)
+	cover.size = Vector2(32, 42)
+	cover.populate(rg.title, rg.genre_id, rg.theme_id, rg.console_id)
+	cover.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hbox.add_child(cover)
 	# Номер + рейтинг.
 	var num_lbl := Label.new()
 	num_lbl.text = "#%d" % (index + 1)

@@ -21,23 +21,26 @@ const STAGE_LABEL: Dictionary = {
 
 # P10-C2: var _status_label удалён (declared-but-unused).
 var _log_text: TextEdit
-# P5: speed-control state. 4 кнопки соответствуют SPEED_VALUES (экспоненциально).
-# По умолчанию старт с pause (idx 0) — игрок сам решает когда запустить время.
-const SPEED_VALUES: Array[float] = [0.0, 1.0, 2.0, 4.0]
+# P5: speed-control state. 4 кнопки соответствуют SPEED_VALUES.
+# Проход 2 / Этап 1 (Антон F5 фидбек): время на x1 (1 неделя в секунду)
+# слишком быстро для начала игры — игрок не успевает прочитать события.
+# Все скорости поделены на 2: x1 → x0.5 default, x2 → x1, x3 → x2.
+# Если игрок захочет ещё быстрее — нажмёт ▶▶▶. Базовая скорость комфортная.
+const SPEED_VALUES: Array[float] = [0.0, 0.5, 1.0, 2.0]
 const SPEED_GLYPHS: Array[String] = ["⏸", "▶", "▶▶", "▶▶▶"]
 const SPEED_TOOLTIPS: Array[String] = [
 	"Пауза\nВремя стоит — игрок может всё прочитать.",
-	"Обычная скорость (×1)\n1 неделя в секунду.",
+	"Спокойная скорость (×0.5)\n2 секунды на неделю. Дефолт после пролога.",
+	"Обычная скорость (×1)\n1 секунда на неделю.",
 	"Быстро (×2)\n0.5 секунды на неделю.",
-	"Очень быстро (×3)\n0.25 секунды на неделю.",
 ]
 # Проход 2 / Этап 1 (Артдир): caption под speed-кнопками — словесная подпись
 # текущей скорости. Под кластером в HUD.
 const SPEED_CAPTIONS: Array[String] = [
 	"пауза",
+	"×0.5",
 	"×1",
 	"×2",
-	"×3",
 ]
 var _saved_speed_idx: int = 1  # Проход 2 / Этап 1 (Артдир): дефолт = x1 (▶),
 								# не pause. Время идёт сразу после пролога.
@@ -48,6 +51,10 @@ var _studio_shelf_scroll: ScrollContainer
 # P5 Задача 6: onboarding-toast после первого релиза показывается один раз.
 var _onboarding_first_release_shown: bool = false
 var _onboarding_speed_shown: bool = false  # P5-ревью P1-1: показать «нажми ▶» раз после пролога
+# Проход 2 / Этап 1: пролог паузит время через TimeManager.push_modal_pause.
+# Флаг чтобы не push'ить дважды при reentry в _show_prologue_mode и поп нуть
+# в _finalize_prologue_to_main / _on_dev_skip_to_main_ui.
+var _prologue_pause_pushed: bool = false
 # P9 Задача 4 — этапы 2/3/4 онбординга. Single-shot флаги.
 var _onboarding_setup_shown: bool = false                    # этап 2 — первое касание setup
 var _onboarding_hire_hover_shown: bool = false               # этап 3 — первый hover/click на кандидата
@@ -309,6 +316,13 @@ func _show_prologue_mode() -> void:
 	_root_vbox.visible = false
 	_finale_panel_wrap.visible = false
 	_log_drawer.visible = false
+	# Проход 2 / Этап 1 (Антон F5 фидбек): время идёт пока игрок читает пролог —
+	# на фоне капает payroll, неделя тает, может прилететь КРИЗИС. Жёстко.
+	# Паузим время через modal-pause counter (тот же механизм что у event_modal).
+	# Pop'нется в `_finalize_prologue_to_main` / `_on_dev_skip_to_main_ui`.
+	if not _prologue_pause_pushed:
+		TimeManager.push_modal_pause()
+		_prologue_pause_pushed = true
 	# P6: гарантируем чистый state при входе в пролог (флаги от прошлой партии).
 	_prologue_busy = false
 	_prologue_in_summary = false
@@ -1294,7 +1308,7 @@ func _on_dev_skip_to_main_ui() -> void:
 	_prologue_in_summary = false
 	_prologue_busy = false
 	_bg_rect.color = Colors.PAPER
-	# Проход 2 / Этап 1 (Артдир): после `--skip-prologue` стартуем со скоростью x1.
+	# Проход 2 / Этап 1 (Артдир): после `--skip-prologue` стартуем со скоростью x0.5.
 	# Игрок видит что время идёт сразу, без отдельного клика по ▶.
 	_saved_speed_idx = 1
 	TimeManager.set_speed(SPEED_VALUES[1])
@@ -1308,8 +1322,14 @@ func _on_dev_skip_to_main_ui() -> void:
 func _finalize_prologue_to_main() -> void:
 	_prologue_in_summary = false
 	_prologue_busy = false
+	# Проход 2 / Этап 1 (Антон F5): pop pause которую поставил _show_prologue_mode.
+	# Без этого main UI запустится в паузе.
+	if _prologue_pause_pushed:
+		TimeManager.pop_modal_pause()
+		_prologue_pause_pushed = false
 	_refresh_modes()
-	# Проход 2 / Этап 1 (Артдир): после пролога время идёт со скоростью x1.
+	# Проход 2 / Этап 1 (Артдир): после пролога время идёт со спокойной скоростью
+	# x0.5 (после фидбека Антона - вдвое медленнее чем было).
 	# Pause — не дефолт основной игры. Игрок видит ход времени с первого кадра.
 	if TimeManager.weeks_per_second <= 0.0:
 		_saved_speed_idx = 1

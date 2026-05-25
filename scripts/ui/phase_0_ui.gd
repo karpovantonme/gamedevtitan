@@ -42,8 +42,12 @@ const SPEED_CAPTIONS: Array[String] = [
 	"×1",
 	"×2",
 ]
-var _saved_speed_idx: int = 1  # Проход 2 / Этап 1 (Артдир): дефолт = x1 (▶),
-								# не pause. Время идёт сразу после пролога.
+var _saved_speed_idx: int = 1  # Проход 2 / Этап 1 (Антон F5 фидбек 2026-05-25):
+								# дефолт = ×0.5 (▶), не pause. SPEED_VALUES[1]=0.5.
+								# Бриф Артдира писал «x1», но F5 показал что x1 (1 нед/сек)
+								# слишком быстро для начала игры — игрок не успевает
+								# прочитать события. Поэтому ВСЕ скорости поделены на 2:
+								# x1→×0.5 (default), x2→×1, x3→×2.
 								# Pause доступна — но не дефолт. Анти-паттерн GDT.
 # P5 Задача 2: полка выпущенных. Hbox внутри scrollcontainer между StudioRoom и caption.
 var _studio_shelf: HBoxContainer
@@ -1542,6 +1546,12 @@ func _build_layout() -> void:
 	_studio_panel_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_studio_panel_card.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_studio_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	# Проход 2 / Этап 1 ревью (P0-1): аватары торчали за границы карточки на
+	# 1280-окне. StudioRoom уже clip_contents=true, но PanelContainer-обёртка
+	# (card) и VBox-content (panel) — нет. Двойной clip на родителях = аватар
+	# никогда не вылезет за визуальную границу карточки «СТУДИЯ».
+	_studio_panel_card.clip_contents = true
+	_studio_panel.clip_contents = true
 	_center_column.add_child(_studio_panel_card)
 	_studio_room = StudioRoom.new()
 	_studio_room.size_flags_horizontal = Control.SIZE_EXPAND_FILL

@@ -27,8 +27,15 @@ extends RefCounted
 const STAGES: Array[String] = ["design", "code", "art", "sound"]
 const STAGES_COUNT: int = 4
 
-const BASE_RATE: float = 0.008
-const RATE_PER_SKILL: float = 0.010
+# Проход 3 / Этап 5 — экономика первой игры (2026-05-25).
+# До правки: BASE_RATE=0.008 + RATE_PER_SKILL=0.010 → стартовый прогноз ~68 нед,
+# cost ~105k при бюджете 50k → status=shortfall, первую игру не на что сделать.
+# После: гаражный темп +50% / +30% по навыкам — стартовый прогноз ~48 нед,
+# cost ~37k при тех же 50k → tight (впритык, но проходимо). См. также
+# уменьшенные salary стартовой команды в team_manager.gd. Совокупно — гаражная
+# студия 1977 года, а не корпоративная зарплата (B-вариант по брифу Антона).
+const BASE_RATE: float = 0.012
+const RATE_PER_SKILL: float = 0.013
 const QUALITY_PER_SKILL: float = 9.0
 const MIN_FOCUS_FRACTION: float = 0.2  # доля усилий на «забытую» фокусом стадию
 

@@ -71,6 +71,7 @@ func _run_main_body() -> void:
 	_cover_p4_economy()
 	_cover_p7_narrative()
 	_cover_p2s5_onboarding()
+	_cover_p3s5_first_game_affordable()
 
 	# 3 цикла — каждый в своей эпохе, чтобы покрыть весь путь временной линии.
 	# Между циклами двигаем время до старта нужной эпохи: payroll списывается,
@@ -1534,6 +1535,38 @@ func _cover_p2s5_onboarding() -> void:
 		_assert(not ContentLoader.get_console(String(cid)).is_empty(), "TIER0 консоль '%s' должна существовать в consoles.json" % cid)
 
 	# --- 4) Ничего восстанавливать не нужно — мы не меняли state. ---
+
+
+# Проход 3 / Этап 5 — экономика первой игры (2026-05-25).
+# Проверка: стартовая партия (50k бюджет, дефолтная стартовая команда из 2,
+# равный фокус 0.25/0.25/0.25/0.25 — то что игрок видит при первом проекте) →
+# pre-game forecast.cost <= GameState.money. cash_ratio >= 1.0 — «впритык,
+# но хватит». Это «direction B» по брифу Антона: гаражная стартовая команда,
+# первая игра проходима без 500k стартового капитала.
+func _cover_p3s5_first_game_affordable() -> void:
+	# Сохраняем money/team для восстановления — тест внутри 3-cycle loop ниже.
+	var saved_money: float = GameState.money
+	# Сценарий: чистый старт партии. money == STARTING_MONEY, стартовая команда.
+	GameState.money = GameState.STARTING_MONEY
+	# Дефолтный равный фокус — то, что новичок видит, не двигая слайдеры.
+	var default_focus: Dictionary = {"design": 0.25, "code": 0.25, "art": 0.25, "sound": 0.25}
+	# Берём первый TIER0 жанр (action) — он же дефолт для онбординга.
+	var forecast: Dictionary = EconomyForecast.predict_project(GameState.team, default_focus, "action")
+	_assert(forecast.has("cost") and int(forecast.cost) > 0, "forecast.cost > 0")
+	_assert(forecast.has("cash_ratio"), "forecast.cash_ratio задан")
+	var cash_ratio: float = float(forecast.cash_ratio)
+	# Главное условие задачи: денег хватает на первую игру (ratio >= 1.0).
+	_assert(cash_ratio >= 1.0,
+		"стартовая первая игра должна быть проходимой: forecast.cost=%d при money=%d, cash_ratio=%.2f" %
+		[int(forecast.cost), int(GameState.money), cash_ratio])
+	# Sanity: статус не shortfall.
+	_assert(String(forecast.status) != "shortfall",
+		"стартовый forecast.status не должен быть shortfall, факт %s" % forecast.status)
+	# Sanity: стоимость заметно ниже доплейтестовых 105k — иначе правка зря.
+	_assert(int(forecast.cost) <= 60000,
+		"после правки экономики стартовая игра должна стоить ≤ 60k, факт %d" % int(forecast.cost))
+	# Восстанавливаем money — дальше идут 3-cycle тесты, им нужен прежний state.
+	GameState.money = saved_money
 
 
 func _assert(cond: bool, msg: String) -> void:

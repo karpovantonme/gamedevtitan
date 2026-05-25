@@ -2674,6 +2674,30 @@ func _build_setup_panel(panel: VBoxContainer) -> void:
 	_title_input.placeholder_text = "Проект #%d" % (GameState.released_games.size() + 1)
 	_title_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_title_input.tooltip_text = "Название вашей игры. Оставьте пустым — подставится автоматически."
+	# Проход 4 / Этап 4: стилизация LineEdit под design-систему (paper+ink).
+	# Дефолтный системный вид LineEdit не вписывается в warm-paper фон drawer'а.
+	# PAPER_2 фон + INK_FAINT border 1px + R_MD corner — согласован с card-стилем panel.
+	var le_normal := StyleBoxFlat.new()
+	le_normal.bg_color = Colors.PAPER_2
+	le_normal.border_color = Colors.INK_FAINT
+	le_normal.set_border_width_all(1)
+	le_normal.set_corner_radius_all(Spacing.R_MD)
+	le_normal.content_margin_left = 8.0
+	le_normal.content_margin_right = 8.0
+	le_normal.content_margin_top = 4.0
+	le_normal.content_margin_bottom = 4.0
+	_title_input.add_theme_stylebox_override("normal", le_normal)
+	var le_focus := StyleBoxFlat.new()
+	le_focus.bg_color = Colors.PAPER_2
+	le_focus.border_color = Colors.MUSTARD
+	le_focus.set_border_width_all(2)
+	le_focus.set_corner_radius_all(Spacing.R_MD)
+	le_focus.content_margin_left = 8.0
+	le_focus.content_margin_right = 8.0
+	le_focus.content_margin_top = 4.0
+	le_focus.content_margin_bottom = 4.0
+	_title_input.add_theme_stylebox_override("focus", le_focus)
+	_title_input.add_theme_color_override("font_placeholder_color", Colors.INK_FAINT)
 	title_row.add_child(_title_input)
 	panel.add_child(title_row)
 

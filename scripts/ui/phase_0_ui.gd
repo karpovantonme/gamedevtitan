@@ -19,6 +19,14 @@ const STAGE_LABEL: Dictionary = {
 	"sound": "Звук",
 }
 
+# Проход 2 / Этап 5 (Артдир): TIER 0 — узкий старт по модели GDT. До 1-го релиза
+# picker'ы фильтруются этими whitelists. После 1-го релиза 4 флага открываются и
+# фильтры снимаются (см. _on_release_modal_dismissed). Источник истины — спека
+# `studio/phase-1-p2-stage5-artdir-onboarding.md`.
+const TIER0_GENRES: Array[String] = ["action", "rpg", "puzzle"]
+const TIER0_THEMES: Array[String] = ["sci_fi", "fantasy", "mystery"]
+const TIER0_CONSOLES: Array[String] = ["home_pc"]
+
 # P10-C2: var _status_label удалён (declared-but-unused).
 var _log_text: TextEdit
 # P5: speed-control state. 4 кнопки соответствуют SPEED_VALUES.
@@ -55,6 +63,20 @@ var _studio_shelf_scroll: ScrollContainer
 # P5 Задача 6: onboarding-toast после первого релиза показывается один раз.
 var _onboarding_first_release_shown: bool = false
 var _onboarding_speed_shown: bool = false  # P5-ревью P1-1: показать «нажми ▶» раз после пролога
+# Проход 2 / Этап 5 (Артдир): splash «это пролог» — single-shot за сессию (не за
+# партию). Если игрок начнёт новую партию из меню (Phase 2) — splash покажется
+# снова. Это намеренно: новая партия = новый игрок (даже если за компом тот же).
+var _prologue_splash_shown: bool = false
+# Проход 2 / Этап 5 (Артдир): tutorial-unlocks toast'ы — single-shot после 1-го
+# релиза. Каскад 1.5/4/7/10 секунд из _on_release_modal_dismissed. Флаг —
+# чтобы при restart'е партии не дёргался повторно если первый релиз уже был.
+var _onboarding_tier1_unlocks_shown: bool = false
+# Проход 2 / Этап 5 (Артдир): Game Report — обычная карточка в правой ленте
+# между ЭНДГЕЙМ и СОБЫТИЯ. Не модал. Auto-dismiss через 3 week-tick'а или клик
+# «Понял →». _game_report_dismiss_ticks_left == 0 — карточка не активна.
+var _game_report_panel_card: PanelContainer
+var _game_report_panel: VBoxContainer
+var _game_report_dismiss_ticks_left: int = 0
 # Проход 2 / Этап 1: пролог паузит время через TimeManager.push_modal_pause.
 # Флаг чтобы не push'ить дважды при reentry в _show_prologue_mode и поп нуть
 # в _finalize_prologue_to_main / _on_dev_skip_to_main_ui.
@@ -91,6 +113,9 @@ var _focus_custom_toggle_btn: Button     # «⌃ свой выбор ▾» / «�
 var _focus_custom_visible: bool = false
 var _focus_preset_internal_change: bool = false  # guard от deselect при programmatic-изменении слайдеров
 var _start_button: Button
+# Проход 2 / Этап 5 (Артдир): обёртка hire-section (title + scroll) — для
+# visibility-toggle через tutorial_hiring_open. Скрывается в Tier 0.
+var _hire_section_wrap: VBoxContainer
 var _hire_list: VBoxContainer
 var _stage_grid: GridContainer
 var _stage_bars: Dictionary = {}             # stage -> ProgressBar
@@ -383,7 +408,69 @@ func _show_prologue_mode() -> void:
 	# _rebuild_prologue_options упадёт на null.text = ...
 	if _prologue_title_label == null or _prologue_prompt_label == null or _prologue_options_list == null:
 		_recreate_prologue_panel_children()
+	# Проход 2 / Этап 5 (Артдир): splash «ЭТО ПРОЛОГ» — отдельная paper-card перед
+	# первой сценой. Закрывает P6 ревью P0-2 («игрок не понимает что сидит в прологе»).
+	# Single-shot за СЕССИЮ (не за партию): локальный флаг `_prologue_splash_shown`.
+	# Skip-prologue dev flag — splash пропускается (он сам по себе скип, обработка в
+	# _on_dev_skip_to_main_ui).
+	if not _prologue_splash_shown:
+		_show_prologue_splash()
+		return
 	_animate_prologue_scene(false)
+
+
+# Проход 2 / Этап 5 (Артдир): splash «ЭТО ПРОЛОГ» — одна paper-card с заголовком
+# + body + кнопкой «Начать →». При клике — card удаляется, _prologue_splash_shown
+# выставляется true, далее обычный поток _animate_prologue_scene.
+func _show_prologue_splash() -> void:
+	# Скрываем основной prologue-card и показываем splash в той же обёртке-CenterContainer.
+	_prologue_panel_card.visible = false
+	var splash := PanelContainer.new()
+	splash.custom_minimum_size = Vector2(480, 280)
+	splash.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	splash.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	_prologue_panel_wrap.add_child(splash)
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", Spacing.SPACE_5)
+	splash.add_child(vb)
+	var title := Label.new()
+	title.text = "ЭТО ПРОЛОГ"
+	title.theme_type_variation = "h2"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vb.add_child(title)
+	var body := Label.new()
+	body.text = "4 решения определят, какой станет твоя студия.\nВремя остановлено, деньги не списываются. Думай."
+	body.theme_type_variation = "body"
+	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	body.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	body.custom_minimum_size = Vector2(400, 0)
+	vb.add_child(body)
+	# Кнопка «Начать» в центре снизу.
+	var btn_row := HBoxContainer.new()
+	btn_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	vb.add_child(btn_row)
+	var begin_btn := Button.new()
+	begin_btn.text = "Начать →"
+	begin_btn.theme_type_variation = "h3"
+	begin_btn.focus_mode = Control.FOCUS_NONE
+	begin_btn.pressed.connect(_on_prologue_splash_begin.bind(splash))
+	btn_row.add_child(begin_btn)
+	# Fade-in splash (был alpha=1 по умолчанию, но делаем эффектно).
+	splash.modulate.a = 0.0
+	var tw: Tween = create_tween()
+	tw.tween_property(splash, "modulate:a", 1.0, Spacing.MOTION_SLOW)
+
+
+func _on_prologue_splash_begin(splash: PanelContainer) -> void:
+	_prologue_splash_shown = true
+	# Фейдим splash и показываем основной prologue-card.
+	var tw: Tween = create_tween()
+	tw.tween_property(splash, "modulate:a", 0.0, Spacing.MOTION_BASE)
+	tw.tween_callback(func():
+		if is_instance_valid(splash):
+			splash.queue_free()
+		_prologue_panel_card.visible = true
+		_animate_prologue_scene(false))
 
 
 # P6-ревью P0-3 sequel: пересоздаёт три член-Label/VBox внутри _prologue_panel
@@ -1349,6 +1436,9 @@ func _on_dev_skip_to_main_ui() -> void:
 	_prologue_in_summary = false
 	_prologue_busy = false
 	_bg_rect.color = Colors.PAPER
+	# Проход 2 / Этап 5 (Артдир): skip-prologue это сам по себе скип — splash
+	# тоже считается «показанным» (для повторного входа в prologue mode).
+	_prologue_splash_shown = true
 	# Проход 2 / Этап 1 (Артдир): после `--skip-prologue` стартуем со скоростью x0.5.
 	# Игрок видит что время идёт сразу, без отдельного клика по ▶.
 	_saved_speed_idx = 1
@@ -1381,11 +1471,13 @@ func _finalize_prologue_to_main() -> void:
 	# дёргаем pop-in вручную чтобы игрок увидел момент появления.
 	if GameState.greed_score > 0:
 		_on_greed_changed(GameState.greed_score, GameState.greed_score, "deferred_first_appearance")
-	# P5-ревью Редактора (P1-1): onboarding-toast про speed-control. Один раз.
+	# Проход 2 / Этап 5 (Артдир): «Нажми ▶ — время пойдёт» убран — время УЖЕ идёт
+	# на дефолтной скорости ×0.5 после пролога (см. блок выше). Прежний toast
+	# обманывал игрока. Заменён на честную инструкцию про паузу.
 	if not _onboarding_speed_shown:
 		_onboarding_speed_shown = true
 		get_tree().create_timer(0.6).timeout.connect(func():
-			_show_toast("Нажми ▶ — время пойдёт. ⏸▶▶▶▶ в HUD — управление скоростью.", "info"))
+			_show_toast("Время идёт ×0.5. ⏸ — пауза, если хочешь подумать.", "info"))
 
 
 # P6 Задача 2: реактивное обновление greed-chip в HUD.
@@ -1901,9 +1993,15 @@ func _build_hud_bar() -> void:
 
 	_hud_upgrades_btn = Button.new()
 	_hud_upgrades_btn.text = "⚒ РАЗВИТИЕ"
-	_hud_upgrades_btn.tooltip_text = "Развитие студии: tech, маркетинг, тренировки (Esc — закрыть)."
+	# Проход 2 / Этап 5 (Артдир): tooltip — намёк на прогрессию.
+	# До 1-го релиза кнопка скрыта целиком (см. _refresh_tutorial_unlocks).
+	# После — tooltip объясняет что unlocks-апгрейды активируются после 5 релизов.
+	_hud_upgrades_btn.tooltip_text = "Развитие студии: tech, маркетинг, тренировки.\nUnlock-апгрейды (2D-движок, звуковой тулчейн)\nактивируются после 5 релизов и роста репутации.\n\nEsc — закрыть."
 	_hud_upgrades_btn.focus_mode = Control.FOCUS_NONE
 	_hud_upgrades_btn.pressed.connect(_on_upgrades_drawer_toggle)
+	# Tier 0: HUD-кнопка скрыта до 1-го релиза. Будет включена в
+	# _refresh_tutorial_unlocks после release-каскада.
+	_hud_upgrades_btn.visible = false
 	hud_inner.add_child(_hud_upgrades_btn)
 
 	# Кнопка «Выпустить игру» — видна только когда project.is_finished() (mute disable).
@@ -2539,15 +2637,22 @@ func _build_setup_panel(panel: VBoxContainer) -> void:
 	_start_button.tooltip_text = "Стартовый взнос покрывает первичные расходы:\nдизайн-концепт, прототип, пейпер-работы.\n\nОсновная стоимость проекта — payroll команды\nза время разработки (см. карточку БЮДЖЕТ)."
 	panel.add_child(_start_button)
 
+	# Проход 2 / Этап 5 (Артдир): НАЙМ-секция в отдельной обёртке.
+	# Tier 0 — visibility=false (только TYPE/GENRE/THEME/CONSOLE/FOCUS/START_BTN).
+	# Tier 1 (после 1-го релиза) — открывается через `_refresh_tutorial_unlocks`.
+	_hire_section_wrap = VBoxContainer.new()
+	_hire_section_wrap.add_theme_constant_override("separation", Spacing.SPACE_2)
+	_hire_section_wrap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	panel.add_child(_hire_section_wrap)
 	var hire_title := Label.new()
 	hire_title.text = "Кандидаты на найм:"
-	panel.add_child(hire_title)
+	_hire_section_wrap.add_child(hire_title)
 	# Внутренний скролл — листает только список (P1 §«ScrollContainer policy»).
 	var hire_scroll := ScrollContainer.new()
 	hire_scroll.custom_minimum_size = Vector2(0, 240)
 	hire_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	hire_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
-	panel.add_child(hire_scroll)
+	_hire_section_wrap.add_child(hire_scroll)
 	_hire_list = VBoxContainer.new()
 	_hire_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_hire_list.add_theme_constant_override("separation", Spacing.SPACE_2)
@@ -2899,13 +3004,53 @@ var _last_era_id: String = ""
 
 
 func _fill_choices() -> void:
-	_fill_option_button(_genre_pick, ContentLoader.genre_ids(), func(id): return ContentLoader.get_genre(id).get("name", id))
-	_fill_option_button(_theme_pick, ContentLoader.theme_ids(), func(id): return ContentLoader.get_theme(id).get("name", id))
+	# Проход 2 / Этап 5 (Артдир): TIER 0 фильтр — до 1-го релиза показываем только
+	# 3 жанра и 3 темы. После 1-го релиза `tutorial_*_open == true` и фильтр
+	# снимается (все 10 жанров/тем). Источник истины — TIER0_GENRES / TIER0_THEMES.
+	var genre_ids: Array = _visible_genre_ids()
+	var theme_ids: Array = _visible_theme_ids()
+	_fill_option_button(_genre_pick, genre_ids, func(id): return ContentLoader.get_genre(id).get("name", id))
+	_fill_option_button(_theme_pick, theme_ids, func(id): return ContentLoader.get_theme(id).get("name", id))
 	_refill_consoles()
 	_refill_ip_choices()
 	# Проход 2 / Этап 3 (Артдир): после заполнения picker'ов — раскрасить items
 	# fit-bias точками и обновить hint-label.
 	_refresh_picker_colors()
+
+
+# Проход 2 / Этап 5 (Артдир): отфильтрованный список жанров с учётом Tier 0.
+func _visible_genre_ids() -> Array:
+	if GameState.tutorial_genres_open:
+		return ContentLoader.genre_ids()
+	var out: Array = []
+	for gid in ContentLoader.genre_ids():
+		if String(gid) in TIER0_GENRES:
+			out.append(gid)
+	return out
+
+
+# Проход 2 / Этап 5 (Артдир): отфильтрованный список тем с учётом Tier 0.
+func _visible_theme_ids() -> Array:
+	if GameState.tutorial_themes_open:
+		return ContentLoader.theme_ids()
+	var out: Array = []
+	for tid in ContentLoader.theme_ids():
+		if String(tid) in TIER0_THEMES:
+			out.append(tid)
+	return out
+
+
+# Проход 2 / Этап 5 (Артдир): отфильтрованный список консолей. До Tier 1 — только
+# home_pc (Tier 0 == «гараж 1977»).
+func _visible_console_ids() -> Array[String]:
+	var available: Array[String] = EraManager.available_console_ids(TimeManager.get_year())
+	if GameState.tutorial_genres_open:
+		return available  # genres_open == первое разблокирование (Tier 1)
+	var out: Array[String] = []
+	for cid in available:
+		if String(cid) in TIER0_CONSOLES:
+			out.append(cid)
+	return out
 
 
 func _refill_ip_choices() -> void:
@@ -2960,7 +3105,8 @@ func _roman_numeral(n: int) -> String:
 
 
 func _refill_consoles() -> void:
-	var available: Array[String] = EraManager.available_console_ids(TimeManager.get_year())
+	# Проход 2 / Этап 5 (Артдир): Tier 0 — только home_pc.
+	var available: Array[String] = _visible_console_ids()
 	_fill_option_button(_console_pick, available, func(id): return ContentLoader.get_console(id).get("name", id))
 	# Проход 2 / Этап 3 (Артдир): после era-wash refill console — переcчитать color-dots.
 	if _picker_hint_label != null:
@@ -3000,16 +3146,15 @@ func _console_genre_bias(console_id: String, genre_id: String) -> float:
 
 # Текущий выбор каждого picker'а — id, либо "" если не выбран / out of range.
 func _current_genre_id() -> String:
-	return _selected_id(_genre_pick, ContentLoader.genre_ids())
+	return _selected_id(_genre_pick, _visible_genre_ids())
 
 
 func _current_theme_id() -> String:
-	return _selected_id(_theme_pick, ContentLoader.theme_ids())
+	return _selected_id(_theme_pick, _visible_theme_ids())
 
 
 func _current_console_id() -> String:
-	var available: Array[String] = EraManager.available_console_ids(TimeManager.get_year())
-	return _selected_id(_console_pick, available)
+	return _selected_id(_console_pick, _visible_console_ids())
 
 
 # Callback из OptionButton.item_selected — обновляет anchor и пересчитывает
@@ -3037,7 +3182,10 @@ func _refresh_picker_colors() -> void:
 	# - "" (старт) — anchor = genre по дефолту.
 	var anchor: String = _picker_anchor if _picker_anchor != "" else "genre"
 	# --- Genres ---
-	var genre_ids: Array = ContentLoader.genre_ids()
+	# Проход 2 / Этап 5 (Артдир): item-индексы в OptionButton — это отфильтрованный
+	# Tier 0 список. Iterate по той же выборке что и в _fill_choices, иначе
+	# set_item_icon уйдёт за границы и упадёт.
+	var genre_ids: Array = _visible_genre_ids()
 	for i in genre_ids.size():
 		var gid: String = String(genre_ids[i])
 		var bias: float = 1.0
@@ -3050,7 +3198,7 @@ func _refresh_picker_colors() -> void:
 				bias = 1.0
 		_genre_pick.set_item_icon(i, _make_fit_icon(Colors.for_fit(bias)))
 	# --- Themes ---
-	var theme_ids: Array = ContentLoader.theme_ids()
+	var theme_ids: Array = _visible_theme_ids()
 	for i in theme_ids.size():
 		var tid: String = String(theme_ids[i])
 		var bias: float = 1.0
@@ -3061,7 +3209,7 @@ func _refresh_picker_colors() -> void:
 				bias = 1.0
 		_theme_pick.set_item_icon(i, _make_fit_icon(Colors.for_fit(bias)))
 	# --- Consoles ---
-	var available_consoles: Array[String] = EraManager.available_console_ids(TimeManager.get_year())
+	var available_consoles: Array[String] = _visible_console_ids()
 	for i in available_consoles.size():
 		var cid: String = String(available_consoles[i])
 		var bias: float = 1.0
@@ -3107,6 +3255,46 @@ func _seed_team_if_empty() -> void:
 			GameState.add_employee(emp)
 
 
+# Проход 2 / Этап 5 (Артдир): применяет 5 tutorial-флагов к visibility'и UI-узлов.
+# Вызывается из _show_setup_panel (вход на main UI) и после release-unlock каскада.
+# Безопасно вызывать многократно — все операции идемпотентны.
+func _refresh_tutorial_unlocks() -> void:
+	# 1. НАЙМ-секция — скрыта в Tier 0.
+	if _hire_section_wrap != null:
+		_hire_section_wrap.visible = GameState.tutorial_hiring_open
+	# 2. HUD-кнопка «⚒ РАЗВИТИЕ» — скрыта в Tier 0.
+	if _hud_upgrades_btn != null:
+		_hud_upgrades_btn.visible = GameState.tutorial_upgrades_open
+	# 3. Focus preset cards: balanced всегда виден; gameplay/art_sound — только
+	#    если genres_open (Tier 1+). В Tier 0 — только «Сбалансированно».
+	if _focus_preset_buttons.has("gameplay"):
+		var gp_card: PanelContainer = _focus_preset_buttons["gameplay"]
+		if gp_card != null:
+			gp_card.visible = GameState.tutorial_genres_open
+	if _focus_preset_buttons.has("art_sound"):
+		var as_card: PanelContainer = _focus_preset_buttons["art_sound"]
+		if as_card != null:
+			as_card.visible = GameState.tutorial_genres_open
+	# 4. Toggle «свой выбор» — visible только в Tier 2 (после 3-го релиза).
+	if _focus_custom_toggle_btn != null:
+		_focus_custom_toggle_btn.visible = GameState.tutorial_custom_focus_open
+	# Если toggle скрыт и custom-wrap был открыт — схлопываем (защита от
+	# ситуации «toggle спрятан, а ползунки видны»).
+	if not GameState.tutorial_custom_focus_open and _focus_custom_visible:
+		_focus_custom_visible = false
+		if _focus_custom_wrap != null:
+			_focus_custom_wrap.visible = false
+		if _focus_custom_toggle_btn != null:
+			_focus_custom_toggle_btn.text = "⌃ свой выбор ▾"
+	# 5. Если активный пресет (gameplay/art_sound) только что был скрыт —
+	#    откатываемся на balanced. Иначе игрок останется на скрытом пресете и
+	#    UI выглядит будто пресета нет, а веса странные.
+	if not GameState.tutorial_genres_open and (_focus_preset_active == "gameplay" or _focus_preset_active == "art_sound"):
+		_focus_preset_active = "balanced"
+		_apply_focus_preset("balanced")
+		_refresh_focus_preset_styles()
+
+
 # --- панели ---
 
 func _show_setup_panel() -> void:
@@ -3134,11 +3322,16 @@ func _show_setup_panel() -> void:
 	if _hud_release_btn != null:
 		_hud_release_btn.disabled = true
 		_hud_release_btn.visible = false
-	_refill_consoles()
+	# Проход 2 / Этап 5 (Артдир): полный rebuild picker'ов через _fill_choices,
+	# а не только _refill_consoles. _fill_choices учитывает все 3 фильтра (genres,
+	# themes, console) — после релиза снимет TIER 0 целиком одним вызовом.
+	_fill_choices()
 	_refill_ip_choices()
 	_rebuild_hire_list()
 	_rebuild_upgrades()
 	_rebuild_team_panel()
+	# Проход 2 / Этап 5 (Артдир): применить tutorial-visibility ко всем секциям.
+	_refresh_tutorial_unlocks()
 	# P9 Задача 4 этап 2: первое касание setup-формы после пролога — onboarding hint.
 	# Задержка 5с — после этапа 1 (`Нажми ▶ — время пойдёт`) даём пройти.
 	# Single-shot. Не показывается если игрок дошёл сюда не через пролог (но тогда
@@ -3193,9 +3386,11 @@ func _collect_focus_weights() -> Dictionary:
 
 
 func _on_start_pressed() -> void:
-	var genre_id: String = _selected_id(_genre_pick, ContentLoader.genre_ids())
-	var theme_id: String = _selected_id(_theme_pick, ContentLoader.theme_ids())
-	var available_consoles: Array[String] = EraManager.available_console_ids(TimeManager.get_year())
+	# Проход 2 / Этап 5 (Артдир): index'ы _genre_pick/_theme_pick/_console_pick
+	# соотносятся с _visible_* списками (Tier 0 фильтр), не с полным ContentLoader.
+	var genre_id: String = _selected_id(_genre_pick, _visible_genre_ids())
+	var theme_id: String = _selected_id(_theme_pick, _visible_theme_ids())
+	var available_consoles: Array[String] = _visible_console_ids()
 	var console_id: String = _selected_id(_console_pick, available_consoles)
 	# Определяем тип проекта: новый IP или сиквел.
 	var summaries: Array = FranchiseManager.owned_franchises_summary()
@@ -4034,13 +4229,271 @@ func _on_release_modal_dismissed(rg: ReleasedGame) -> void:
 	_animate_poster_to_shelf(rg)
 	# P5 Задача 5: купюры от modal_center к money chip.
 	_animate_money_flight(modal_center)
-	# P5 Задача 6: onboarding-toast при первом релизе. P5-ревью Редактора (P1-2):
-	# укорочен — кризис игрок сам увидит через runway-chip когда касса упадёт,
-	# не надо грузить пост-релизный момент 18-словным toast'ом про две механики.
-	if not _onboarding_first_release_shown and GameState.released_games.size() == 1:
-		_onboarding_first_release_shown = true
+	# Проход 2 / Этап 5 (Артдир): каскад tutorial-unlocks toast'ов после 1-го
+	# релиза. Поднимаем 4 флага и растягиваем поясняющие toast'ы по времени
+	# (1.5/4.0/7.0/10.0с) — toast-стек 3 не переполняется, каждое сообщение
+	# читается отдельно. Старый «БЮДЖЕТ слева» убран как неактуальный (БЮДЖЕТ
+	# теперь chip $ в HUD, не панель в левой колонке).
+	var releases: int = GameState.released_games.size()
+	if not _onboarding_tier1_unlocks_shown and releases == 1 and not GameState.tutorial_genres_open:
+		_onboarding_tier1_unlocks_shown = true
+		GameState.tutorial_genres_open = true
+		GameState.tutorial_themes_open = true
+		GameState.tutorial_hiring_open = true
+		GameState.tutorial_upgrades_open = true
+		_refresh_tutorial_unlocks()
 		get_tree().create_timer(1.5).timeout.connect(func():
-			_show_toast("БЮДЖЕТ слева — твой контроль над деньгами.", "info"))
+			_show_toast("Открылись все жанры и темы. Экспериментируй.", "info"))
+		get_tree().create_timer(4.0).timeout.connect(func():
+			_show_toast("НАЙМ — теперь можешь собирать команду.", "info"))
+		get_tree().create_timer(7.0).timeout.connect(func():
+			_show_toast("⚒ РАЗВИТИЕ — апгрейд студии.", "info"))
+		get_tree().create_timer(10.0).timeout.connect(func():
+			_show_toast("Готов взять контроль фокуса? «Свой выбор» появится позже.", "info"))
+	# Проход 2 / Этап 5 (Артдир): после 3-го релиза — Tier 2, открывается toggle
+	# «свой выбор». Без toast'а — тихое раскрытие, опытный игрок сам заметит.
+	if releases == 3 and not GameState.tutorial_custom_focus_open:
+		GameState.tutorial_custom_focus_open = true
+		_refresh_tutorial_unlocks()
+	# Проход 2 / Этап 5 (Артдир): Game Report после релиза. Не модал — обычная
+	# карточка в правой ленте. Решение «показывать ли» — по game_reports_shown_count.
+	# 1-й релиз: всегда. 2-й релиз: всегда. 3-й: только если rating < 60. 4+: нет.
+	var should_show_report: bool = false
+	if GameState.game_reports_shown_count < 2:
+		should_show_report = true
+	elif GameState.game_reports_shown_count == 2 and rg != null and rg.rating < 60:
+		should_show_report = true
+	if should_show_report and rg != null:
+		get_tree().create_timer(2.0).timeout.connect(func():
+			_show_game_report(rg))
+
+
+# =============================================================================
+# Проход 2 / Этап 5 (Артдир): Game Report — обычная карточка в правой ленте между
+# ЭНДГЕЙМ и СОБЫТИЯ. НЕ модал — не перехватывает экран, не push_modal_pause.
+# Структура:
+#   GAME REPORT: «<title>»  (caps, INK)
+#   ──────  (MUSTARD rule)
+#   Сработало:  (если есть точки)
+#    · ... (LIME_2 точка)
+#    · ...
+#   Что попробовать:  (если есть точки)
+#    · ... (MUSTARD точка)
+#    · ...
+#   [Понял →]  (мелкая кнопка в углу)
+# Auto-dismiss через 3 week-tick'а ИЛИ клик «Понял →».
+# =============================================================================
+
+func _show_game_report(rg: ReleasedGame) -> void:
+	if rg == null:
+		return
+	# Если уже есть открытый Game Report — закрываем перед показом нового.
+	if _game_report_panel_card != null and is_instance_valid(_game_report_panel_card):
+		_dismiss_game_report()
+	# Собираем содержание.
+	var what_worked: Array[String] = _collect_what_worked(rg)
+	var what_to_try: Array[String] = _collect_what_to_try(rg)
+	# Если совсем нечего сказать — карточку не показываем (защита от пустой).
+	if what_worked.is_empty() and what_to_try.is_empty():
+		return
+	# Создаём карточку. Заголовок собираем вручную (нужен autowrap т.к. правая
+	# лента 280px и длинный title режется).
+	_game_report_panel = _make_panel("GAME REPORT")
+	_game_report_panel_card = _card_of(_game_report_panel)
+	_game_report_panel_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	# Subtitle с title игры — отдельной строкой, autowrap.
+	var subtitle := Label.new()
+	subtitle.text = "«%s»" % rg.title
+	subtitle.theme_type_variation = "h3"
+	subtitle.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	subtitle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_game_report_panel.add_child(subtitle)
+	# Mustard rule под заголовком (1px MUSTARD ColorRect).
+	var rule := ColorRect.new()
+	rule.color = Colors.MUSTARD
+	rule.custom_minimum_size = Vector2(0, 1)
+	rule.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_game_report_panel.add_child(rule)
+	# Раздел «Сработало:».
+	if not what_worked.is_empty():
+		var worked_h := Label.new()
+		worked_h.text = "Сработало:"
+		worked_h.theme_type_variation = "body"
+		_game_report_panel.add_child(worked_h)
+		for line in what_worked:
+			_game_report_panel.add_child(_make_game_report_bullet(line, Colors.LIME_2))
+	# Раздел «Что попробовать:».
+	if not what_to_try.is_empty():
+		var try_h := Label.new()
+		try_h.text = "Что попробовать:"
+		try_h.theme_type_variation = "body"
+		_game_report_panel.add_child(try_h)
+		for line in what_to_try:
+			_game_report_panel.add_child(_make_game_report_bullet(line, Colors.MUSTARD))
+	# Кнопка «Понял →» в правом углу.
+	var btn_row := HBoxContainer.new()
+	btn_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_game_report_panel.add_child(btn_row)
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	btn_row.add_child(spacer)
+	var dismiss_btn := Button.new()
+	dismiss_btn.text = "Понял →"
+	dismiss_btn.flat = true
+	dismiss_btn.focus_mode = Control.FOCUS_NONE
+	dismiss_btn.add_theme_color_override("font_color", Colors.INK_SOFT)
+	dismiss_btn.pressed.connect(_dismiss_game_report)
+	btn_row.add_child(dismiss_btn)
+	# Вставляем между ЭНДГЕЙМ и СОБЫТИЯ.
+	# По умолчанию children в _right_column_vbox: [endgame_card, events_caption,
+	# events_card, ...]. Вставляем _game_report_card сразу после endgame_card.
+	# Иначе add_child — в конец, но move_child вернёт в нужное место.
+	_right_column_vbox.add_child(_game_report_panel_card)
+	var endgame_idx: int = _endgame_panel_card.get_index() if _endgame_panel_card != null else -1
+	if endgame_idx >= 0:
+		_right_column_vbox.move_child(_game_report_panel_card, endgame_idx + 1)
+	# Fade-in карточки.
+	_game_report_panel_card.modulate.a = 0.0
+	var tw: Tween = create_tween()
+	tw.tween_property(_game_report_panel_card, "modulate:a", 1.0, Spacing.MOTION_SLOW)
+	# Auto-dismiss таймер по week-tick'ам: 3 тика после появления.
+	_game_report_dismiss_ticks_left = 3
+	# Учёт показа — для решения «показывать ли следующий».
+	GameState.game_reports_shown_count += 1
+
+
+func _dismiss_game_report() -> void:
+	if _game_report_panel_card == null:
+		_game_report_dismiss_ticks_left = 0
+		return
+	if not is_instance_valid(_game_report_panel_card):
+		_game_report_panel_card = null
+		_game_report_panel = null
+		_game_report_dismiss_ticks_left = 0
+		return
+	var card: PanelContainer = _game_report_panel_card
+	_game_report_panel_card = null
+	_game_report_panel = null
+	_game_report_dismiss_ticks_left = 0
+	var tw: Tween = create_tween()
+	tw.tween_property(card, "modulate:a", 0.0, Spacing.MOTION_SLOW)
+	tw.tween_callback(card.queue_free)
+
+
+# Строка-bullet для Game Report: цветная точка 8×8 + Label autowrap.
+func _make_game_report_bullet(text: String, dot_color: Color) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", Spacing.SPACE_2)
+	var dot := ColorRect.new()
+	dot.custom_minimum_size = Vector2(8, 8)
+	dot.color = dot_color
+	dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(dot)
+	var lbl := Label.new()
+	lbl.text = text
+	lbl.theme_type_variation = "small"
+	lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(lbl)
+	return row
+
+
+# «Сработало» — словесно (без чисел), 0-2 пункта по приоритету. Источники
+# (см. спеку Артдира):
+#   1. жанр-тема fit (themes.json[theme].genre_fit[genre] > 1.0)
+#   2. фокус совпал — preset gameplay/art_sound и stage_weights жанра подтверждают
+#   3. хайп без пузыря (hype_at_release <= rating + 5)
+# Если ничего не сработало (rating < 30) — возвращаем пустой массив.
+func _collect_what_worked(rg: ReleasedGame) -> Array[String]:
+	var out: Array[String] = []
+	if rg == null:
+		return out
+	if rg.rating < 30:
+		return out
+	var genre_data: Dictionary = ContentLoader.get_genre(rg.genre_id)
+	var theme_data: Dictionary = ContentLoader.get_theme(rg.theme_id)
+	# 1. fit жанр×тема.
+	var fit_map: Dictionary = theme_data.get("genre_fit", {})
+	var theme_fit: float = float(fit_map.get(rg.genre_id, 1.0))
+	if theme_fit > 1.0:
+		out.append("Связка «%s» + «%s» — сильная." % [
+			String(theme_data.get("name", rg.theme_id)),
+			String(genre_data.get("name", rg.genre_id)),
+		])
+	# 2. console-bias жанра (как «правильное железо для жанра»).
+	var console_data: Dictionary = ContentLoader.get_console(rg.console_id)
+	var console_bias_map: Dictionary = console_data.get("genre_bias", {})
+	var console_bias: float = float(console_bias_map.get(rg.genre_id, 1.0))
+	if console_bias > 1.0 and out.size() < 2:
+		out.append("Платформа «%s» подходит этому жанру." % String(console_data.get("name", rg.console_id)))
+	# 3. высокий рейтинг сам по себе.
+	if out.size() < 2 and rg.rating >= 75:
+		out.append("Команда сильна там где важно для жанра.")
+	return out
+
+
+# «Что попробовать» — словесно, 0-2 пункта. Источники:
+#   1. rating < 70 и тема не fit'овала: «Попробуй <suggested_theme>».
+#   2. жанр с явной stage_weights доминантой и baseline-фокус → намёк на фокус.
+#   3. слабый рейтинг (<50) — общий намёк.
+func _collect_what_to_try(rg: ReleasedGame) -> Array[String]:
+	var out: Array[String] = []
+	if rg == null:
+		return out
+	# Триумф (≥85) и нечего советовать — пропускаем (Артдир: «триумф не нужен совет»).
+	if rg.rating >= 85:
+		return out
+	var genre_data: Dictionary = ContentLoader.get_genre(rg.genre_id)
+	var theme_data: Dictionary = ContentLoader.get_theme(rg.theme_id)
+	# 1. если тема не fit'овала — предложить ту, где fit выше.
+	var fit_map: Dictionary = theme_data.get("genre_fit", {})
+	var theme_fit: float = float(fit_map.get(rg.genre_id, 1.0))
+	if rg.rating < 70 and theme_fit < 1.05:
+		var best_theme_id: String = _find_best_theme_for_genre(rg.genre_id, rg.theme_id)
+		if best_theme_id != "":
+			var best_theme_name: String = String(ContentLoader.get_theme(best_theme_id).get("name", best_theme_id))
+			out.append("Тема «%s» не идеально к жанру «%s». В следующий раз попробуй «%s»." % [
+				String(theme_data.get("name", rg.theme_id)),
+				String(genre_data.get("name", rg.genre_id)),
+				best_theme_name,
+			])
+	# 2. жанр с явной stage_weights доминантой → намёк на фокус.
+	var stage_weights: Dictionary = genre_data.get("stage_weights", {})
+	var dominant_stage: String = ""
+	var dom_weight: float = 0.0
+	var min_weight: float = 999.0
+	for stage in STAGES:
+		var w: float = float(stage_weights.get(stage, 1.0))
+		if w > dom_weight:
+			dom_weight = w
+			dominant_stage = stage
+		if w < min_weight:
+			min_weight = w
+	if out.size() < 2 and dominant_stage != "" and (dom_weight - min_weight) > 0.3:
+		var dom_label: String = String(STAGE_LABEL.get(dominant_stage, dominant_stage))
+		out.append("Жанр «%s» любит когда «%s» в приоритете. Попробуй соответствующий фокус." % [
+			String(genre_data.get("name", rg.genre_id)),
+			dom_label,
+		])
+	# 3. провал — общий намёк.
+	if out.size() < 2 and rg.rating < 40:
+		out.append("Команде нужно расти — апгрейды и тренировки в «РАЗВИТИИ».")
+	return out
+
+
+# Лучшая тема для жанра по genre_fit. Возвращает "" если ничего лучше нет.
+func _find_best_theme_for_genre(genre_id: String, exclude_theme_id: String) -> String:
+	var best_id: String = ""
+	var best_fit: float = 1.0
+	for tid in ContentLoader.theme_ids():
+		var tid_s: String = String(tid)
+		if tid_s == exclude_theme_id:
+			continue
+		var fit: float = float(ContentLoader.get_theme(tid_s).get("genre_fit", {}).get(genre_id, 1.0))
+		if fit > best_fit:
+			best_fit = fit
+			best_id = tid_s
+	return best_id
 
 
 # P5 Задача 2: клон плаката летит к новой миниатюре полки. Полка переcobирается
@@ -5431,13 +5884,20 @@ func _on_endgame_goal_completed(goal_id: String, summary: String) -> void:
 func _on_week_tick(_week: int) -> void:
 	# P4: weekly tick — еженедельный пересчёт runway/budget.
 	_refresh_economy_ui()
+	# Проход 2 / Этап 5 (Артдир): Game Report auto-dismiss через 3 week-tick'а.
+	if _game_report_panel_card != null and is_instance_valid(_game_report_panel_card):
+		_game_report_dismiss_ticks_left -= 1
+		if _game_report_dismiss_ticks_left <= 0:
+			_dismiss_game_report()
 	# P9 Задача 4 этап 4: первый week-tick после старта проекта — onboarding hint.
 	# Single-shot. Условие — есть активный проект, прогресс минимальный (<5%),
 	# флаг ещё не сработал. Цель — объяснить связь «время идёт → payroll списывается».
 	if not _onboarding_first_week_after_start_shown and GameState.has_active_project():
 		if _last_progress_milestone < 0.05:
 			_onboarding_first_week_after_start_shown = true
-			_show_toast("Каждая неделя — payroll списывается. БЮДЖЕТ слева показывает запас.", "info")
+			# Проход 2 / Этап 5 (Артдир): chip 💼 в HUD, не «БЮДЖЕТ слева» —
+			# карточка переехала в popup ещё в Этапе 2.
+			_show_toast("Каждая неделя — payroll списывается. Нажми 💼 в HUD для прогноза бюджета.", "info")
 	var era: Dictionary = EraManager.current_era()
 	var era_id: String = String(era.get("id", ""))
 	if _last_era_id != "" and era_id != _last_era_id:

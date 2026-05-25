@@ -87,6 +87,20 @@ var consecutive_weeks_in_red: int = 0
 var crisis_endure_active: bool = false
 # last_crisis_week — для cooldown 8 недель между КРИЗИС-событиями.
 var last_crisis_week: int = -999
+# Проход 2 / Этап 5 (Артдир): онбординг по модели GDT — узкий старт + прогрессивное
+# раскрытие. Tier 0 (старт партии) — все 5 флагов = false → урезанные picker'ы +
+# скрытые карточки. После 1-го релиза 4 из 5 поднимаются (genres/themes/hiring/
+# upgrades). После 3-го релиза — focus_custom. После 5-го — апгрейды-unlocks
+# (это уже работает через UpgradesManager.can_buy_unlock). См. бриф
+# `studio/phase-1-p2-stage5-artdir-onboarding.md`.
+var tutorial_genres_open: bool = false        # все 10 жанров доступны (false → action/rpg/puzzle)
+var tutorial_themes_open: bool = false        # все 10 тем (false → sci_fi/fantasy/mystery)
+var tutorial_hiring_open: bool = false        # НАЙМ-секция в setup-drawer
+var tutorial_upgrades_open: bool = false      # HUD-кнопка «⚒ РАЗВИТИЕ» + drawer
+var tutorial_custom_focus_open: bool = false  # toggle «свой выбор» в фокус-секции
+# Счётчик показов Game Report — для решения «показывать ли ещё». Условие:
+# < 2 — всегда; == 2 и rating < 60 — показ; иначе — пропуск.
+var game_reports_shown_count: int = 0
 
 
 func _ready() -> void:
@@ -137,6 +151,13 @@ func reset() -> void:
 	consecutive_weeks_in_red = 0
 	crisis_endure_active = false
 	last_crisis_week = -999
+	# Проход 2 / Этап 5 (Артдир): онбординг-флаги — все в false на новую партию.
+	tutorial_genres_open = false
+	tutorial_themes_open = false
+	tutorial_hiring_open = false
+	tutorial_upgrades_open = false
+	tutorial_custom_focus_open = false
+	game_reports_shown_count = 0
 	# Пролог стартует автоматически при новой партии (рубеж 7, C).
 	PrologueManager.start()
 	money_changed.emit(money)

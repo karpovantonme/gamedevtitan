@@ -70,6 +70,7 @@ func _run_main_body() -> void:
 	_cover_prologue_and_finale()
 	_cover_p4_economy()
 	_cover_p7_narrative()
+	_cover_p2s5_onboarding()
 
 	# 3 цикла — каждый в своей эпохе, чтобы покрыть весь путь временной линии.
 	# Между циклами двигаем время до старта нужной эпохи: payroll списывается,
@@ -1480,6 +1481,59 @@ func _cover_p7_narrative() -> void:
 		var era: Dictionary = ContentLoader.get_era(String(era_id))
 		_assert(era.has("tagline"), "эпоха '%s' должна иметь tagline" % era_id)
 		_assert(String(era["tagline"]) != "", "tagline эпохи '%s' не должен быть пустым" % era_id)
+
+
+# Проход 2 / Этап 5 (Артдир): онбординг по модели GDT — узкий старт + прогрессия.
+# Проверяем:
+#   1. tutorial_*_open поля существуют на GameState и инициализируются false.
+#   2. game_reports_shown_count существует и инициализируется 0.
+#   3. После reset() флаги возвращаются в false.
+# Filter-функции _visible_genre_ids/_visible_theme_ids живут в UI и проверяются
+# через скриншоты (см. отчёт Прораба) — здесь только data-уровень.
+func _cover_p2s5_onboarding() -> void:
+	# --- 1) Поля существуют на GameState ---
+	_assert(GameState.get("tutorial_genres_open") != null or "tutorial_genres_open" in GameState, "GameState должен иметь tutorial_genres_open")
+	_assert("tutorial_themes_open" in GameState, "GameState должен иметь tutorial_themes_open")
+	_assert("tutorial_hiring_open" in GameState, "GameState должен иметь tutorial_hiring_open")
+	_assert("tutorial_upgrades_open" in GameState, "GameState должен иметь tutorial_upgrades_open")
+	_assert("tutorial_custom_focus_open" in GameState, "GameState должен иметь tutorial_custom_focus_open")
+	_assert("game_reports_shown_count" in GameState, "GameState должен иметь game_reports_shown_count")
+
+	# --- 2) Стартовые значения = false / 0 (после reset в _ready) ---
+	# НЕ вызываем reset здесь — тест внутри 3-cycle loop ниже, reset стёр бы прогресс.
+	# Просто проверяем что после старта (GameState._ready уже вызвал reset)
+	# все флаги в дефолте.
+	_assert(not GameState.tutorial_genres_open, "стартовое tutorial_genres_open должно быть false")
+	_assert(not GameState.tutorial_themes_open, "стартовое tutorial_themes_open должно быть false")
+	_assert(not GameState.tutorial_hiring_open, "стартовое tutorial_hiring_open должно быть false")
+	_assert(not GameState.tutorial_upgrades_open, "стартовое tutorial_upgrades_open должно быть false")
+	_assert(not GameState.tutorial_custom_focus_open, "стартовое tutorial_custom_focus_open должно быть false")
+	_assert(GameState.game_reports_shown_count == 0, "стартовое game_reports_shown_count должно быть 0")
+
+	# --- 3) TIER0 константы корректны (через path-load главного UI script'а) ---
+	var ui_script: GDScript = load("res://scripts/ui/phase_0_ui.gd")
+	_assert(ui_script != null, "phase_0_ui.gd должен загружаться")
+	var tier0_g = ui_script.get_script_constant_map().get("TIER0_GENRES", null)
+	var tier0_t = ui_script.get_script_constant_map().get("TIER0_THEMES", null)
+	var tier0_c = ui_script.get_script_constant_map().get("TIER0_CONSOLES", null)
+	_assert(tier0_g != null and tier0_g.size() == 3, "TIER0_GENRES должен иметь ровно 3 элемента")
+	_assert(tier0_t != null and tier0_t.size() == 3, "TIER0_THEMES должен иметь ровно 3 элемента")
+	_assert(tier0_c != null and tier0_c.size() == 1, "TIER0_CONSOLES должен иметь 1 элемент")
+	# Жанры — action / rpg / puzzle (классические архетипы).
+	_assert("action" in tier0_g and "rpg" in tier0_g and "puzzle" in tier0_g, "TIER0_GENRES должны быть action/rpg/puzzle")
+	# Темы — sci_fi / fantasy / mystery.
+	_assert("sci_fi" in tier0_t and "fantasy" in tier0_t and "mystery" in tier0_t, "TIER0_THEMES должны быть sci_fi/fantasy/mystery")
+	# Консоль — home_pc.
+	_assert("home_pc" in tier0_c, "TIER0_CONSOLES должна содержать home_pc")
+	# Каждый TIER0 жанр существует в genres.json.
+	for gid in tier0_g:
+		_assert(not ContentLoader.get_genre(String(gid)).is_empty(), "TIER0 жанр '%s' должен существовать в genres.json" % gid)
+	for tid in tier0_t:
+		_assert(not ContentLoader.get_theme(String(tid)).is_empty(), "TIER0 тема '%s' должна существовать в themes.json" % tid)
+	for cid in tier0_c:
+		_assert(not ContentLoader.get_console(String(cid)).is_empty(), "TIER0 консоль '%s' должна существовать в consoles.json" % cid)
+
+	# --- 4) Ничего восстанавливать не нужно — мы не меняли state. ---
 
 
 func _assert(cond: bool, msg: String) -> void:

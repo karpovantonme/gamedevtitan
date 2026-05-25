@@ -38,6 +38,12 @@ func _ready() -> void:
 		_start_ui()
 		_run_node("res://tests/test_p2s4_release_modal.gd")
 		return
+	if "--p2s5-onboarding" in user_args:
+		# Проход 2 / Этап 5 — disposable injector для скриншотов tutorial-unlocks
+		# и Game Report (см. tests/test_p2s5_onboarding.gd).
+		_start_ui()
+		_run_node("res://tests/test_p2s5_onboarding.gd")
+		return
 	_start_ui()
 	# Проход 2 / Этап 1 — dev flag для быстрых итераций по снимкам
 	# основного UI (см. scripts/core/snapshot.gd + бриф P2).

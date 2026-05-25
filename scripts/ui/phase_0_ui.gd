@@ -283,7 +283,8 @@ var _budget_popup_visible: bool = false
 var _hud_new_project_btn: Button   # «📋 Новый проект» — только старт проекта
 var _hud_team_btn: Button          # «👥 Команда» — штат + найм
 var _hud_upgrades_btn: Button      # «🏢 Студия» — tech/маркетинг/разблокировки
-var _hud_release_btn: Button       # «Выпустить игру» (видна когда project.is_finished())
+# _hud_release_btn удалена (Проход 5 / Этап 2): кнопка «Выпустить игру» перенесена
+# исключительно в project_modal — один путь к релизу.
 var _hud_log_btn: Button           # «📜 журнал»
 # Проход 2 / Этап 2: project-modal (Артдир правило 8) — открывается кликом по плакату.
 var _project_modal: Control
@@ -2044,13 +2045,8 @@ func _build_hud_bar() -> void:
 	_hud_upgrades_btn.pressed.connect(_on_upgrades_drawer_toggle)
 	hud_inner.add_child(_hud_upgrades_btn)
 
-	# Кнопка «Выпустить игру» — видна только когда project.is_finished() (mute disable).
-	_hud_release_btn = Button.new()
-	_hud_release_btn.text = "Выпустить игру"
-	_hud_release_btn.disabled = true
-	_hud_release_btn.focus_mode = Control.FOCUS_NONE
-	_hud_release_btn.pressed.connect(_on_release_pressed)
-	hud_inner.add_child(_hud_release_btn)
+	# Кнопка «Выпустить игру» удалена из HUD (Проход 5 / Этап 2 — один путь к релизу).
+	# Релиз доступен только через project_modal (клик по плакату или авто-всплытие).
 
 	# Журнал-кнопка — переехала из speed-bar. Со старой логикой badge + wobble.
 	_log_button_wrap = HBoxContainer.new()
@@ -3610,10 +3606,6 @@ func _show_setup_panel() -> void:
 	_team_panel_card.visible = true
 	_upgrades_panel_card.visible = true
 	if _studio_panel_card != null: _studio_panel_card.visible = true
-	# Кнопка «Выпустить игру» в HUD: disabled пока нет активного проекта.
-	if _hud_release_btn != null:
-		_hud_release_btn.disabled = true
-		_hud_release_btn.visible = false
 	# Проход 2 / Этап 5 (Артдир): полный rebuild picker'ов через _fill_choices,
 	# а не только _refill_consoles. _fill_choices учитывает все 3 фильтра (genres,
 	# themes, console) — после релиза снимет TIER 0 целиком одним вызовом.
@@ -3649,13 +3641,8 @@ func _show_dev_panel() -> void:
 	# навыки команды, тренд платформы. Видно в project_modal вместе со стадиями.
 	_refresh_project_factors()
 	_release_button.disabled = true
-	# Кнопка «Выпустить игру» в HUD: видна когда есть активный проект.
-	# Disabled пока is_finished — enable'ится в _on_project_progressed.
-	if _hud_release_btn != null:
-		_hud_release_btn.disabled = true
-		_hud_release_btn.visible = true
-	# P5: «Следующая неделя» удалена. _release_button enable'ится из
-	# _on_project_progressed когда project.is_finished().
+	# _release_button в project_modal enable'ится в _on_project_progressed
+	# когда project.is_finished().
 
 
 # --- старт проекта ---
@@ -4184,8 +4171,6 @@ func _on_project_progressed(project: Project) -> void:
 		# каждый tick (release-кнопка слышит готовность).
 		if project.is_finished():
 			_release_button.disabled = false
-			if _hud_release_btn != null:
-				_hud_release_btn.disabled = false
 			# Проход 4 / Этап 1: значимый модал всплывает сам. Проект готов к релизу
 			# (все 4 стадии >= 1.0) — поднимаем project_modal автоматически. Игра
 			# подсказывает момент релиза, а не ждёт пока игрок догадается кликать

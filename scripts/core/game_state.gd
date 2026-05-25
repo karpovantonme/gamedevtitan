@@ -267,6 +267,12 @@ func _on_week_tick(week: int) -> void:
 	if has_active_project() and not current_project.is_finished():
 		DevelopmentSim.tick_project(current_project, team)
 		HypeManager.weekly_accumulate()
+	# Проход 5 / Этап 2: project_progressed эмитится всегда при активном проекте —
+	# включая момент когда is_finished() стало true на этом тике. Иначе
+	# _maybe_auto_pop_project_modal в phase_0_ui никогда не срабатывает:
+	# условие (not is_finished()) блокировало emit именно в тот тик,
+	# когда модал должен всплыть. Emit безопасен — получатели сами гвардятся.
+	if has_active_project():
 		project_progressed.emit(current_project)
 	# Ежегодные события — drift mood критиков + проверка ретро-бума.
 	if week % TimeManager.WEEKS_PER_YEAR == 0 and week > 0:

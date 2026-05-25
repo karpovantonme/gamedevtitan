@@ -155,6 +155,10 @@ var _events_caption_label: Label
 var _relationships_label: Label
 var _marketing_button: Button
 var _marketing_status_label: Label
+# Проход 5 / Этап 1: контейнеры для маркетинга и разблокировок в drawer «Студия».
+# В Tier 0 показывают заглушку «откроется после первого релиза» вместо content.
+var _studio_marketing_wrap: VBoxContainer  # обёртка: либо mk_row, либо заглушка
+var _studio_unlocks_wrap: VBoxContainer    # обёртка: либо unlocks list, либо заглушка
 var _endgame_panel: VBoxContainer
 var _endgame_panel_card: PanelContainer
 # P8 Задача 1 — переделанная endgame-card. Старые labels (status/goals) удалены,
@@ -265,6 +269,8 @@ var _log_drawer_visible: bool = false
 # visible=false по умолчанию, переключается через HUD-кнопку.
 var _setup_drawer: PanelContainer
 var _setup_drawer_visible: bool = false
+var _team_drawer: PanelContainer           # Проход 5 / Этап 1: drawer «Команда»
+var _team_drawer_visible: bool = false
 var _upgrades_drawer: PanelContainer
 var _upgrades_drawer_visible: bool = false
 # Проход 2 / Этап 2: budget-popup (Артдир правило 4) — открывается кликом по
@@ -273,9 +279,10 @@ var _budget_chip: Button
 var _budget_chip_label: Label
 var _budget_popup: PanelContainer
 var _budget_popup_visible: bool = false
-# Проход 2 / Этап 2: HUD-кнопки СТАРТ, РАЗВИТИЕ, журнал. Создаются в _build_hud_bar.
-var _hud_setup_btn: Button         # «📋 СТАРТ» / «📋 НАЙМ»
-var _hud_upgrades_btn: Button      # «⚒ РАЗВИТИЕ»
+# Проход 5 / Этап 1: три HUD-кнопки сущностей вместо двух загадок-иконок.
+var _hud_new_project_btn: Button   # «📋 Новый проект» — только старт проекта
+var _hud_team_btn: Button          # «👥 Команда» — штат + найм
+var _hud_upgrades_btn: Button      # «🏢 Студия» — tech/маркетинг/разблокировки
 var _hud_release_btn: Button       # «Выпустить игру» (видна когда project.is_finished())
 var _hud_log_btn: Button           # «📜 журнал»
 # Проход 2 / Этап 2: project-modal (Артдир правило 8) — открывается кликом по плакату.
@@ -1648,10 +1655,9 @@ func _build_layout() -> void:
 	_right_column_vbox.add_theme_constant_override("separation", Spacing.SPACE_3)
 	_right_column_scroll.add_child(_right_column_vbox)
 
-	# === Скрытые карточки — ПРОЕКТ / СТАРТ-НАЙМ / БЮДЖЕТ ========================
-	# Проход 2 / Этап 2: эти карточки больше НЕ в видимом layout. Их contents
+	# === Скрытые карточки — ПРОЕКТ / НОВЫЙ ПРОЕКТ / БЮДЖЕТ =======================
+	# Проход 2 / Этап 2: эти карточки НЕ в видимом layout. Их contents
 	# вызываются из drawer'ов / popup'ов / project-modal'а через _build_*_panel().
-	# Здесь — placeholder-storage, чтобы _flash_card/refresh-функции не упали.
 	# Hidden_storage — невидимый Container, держит cards живыми в дереве.
 	_hidden_storage = Control.new()
 	_hidden_storage.visible = false
@@ -1665,8 +1671,8 @@ func _build_layout() -> void:
 	_hidden_storage.add_child(_dev_panel_card)
 	_build_dev_panel(_dev_panel)
 
-	# СТАРТ ПРОЕКТА / НАЙМ — переезжает в setup-drawer (слева).
-	_setup_panel = _make_panel("СТАРТ ПРОЕКТА / НАЙМ")
+	# НОВЫЙ ПРОЕКТ — переезжает в setup-drawer «Новый проект» (слева). Найм убран.
+	_setup_panel = _make_panel("НОВЫЙ ПРОЕКТ")
 	_setup_panel_card = _card_of(_setup_panel)
 	_setup_panel_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_hidden_storage.add_child(_setup_panel_card)
@@ -1860,13 +1866,17 @@ func _build_layout() -> void:
 	_build_log_drawer()
 	add_child(_log_drawer)
 
-	# === Проход 2 / Этап 2: drawer'ы СТАРТ / РАЗВИТИЕ / БЮДЖЕТ ==================
+	# === Проход 5 / Этап 1: drawer'ы «Новый проект» / «Команда» / «Студия» + БЮДЖЕТ
 	_build_setup_drawer()
 	add_child(_setup_drawer)
+	_build_team_drawer()
+	add_child(_team_drawer)
 	_build_upgrades_drawer()
 	add_child(_upgrades_drawer)
 	_build_budget_popup()
 	add_child(_budget_popup)
+	# Перемещаем hire-секцию из _setup_panel в team-drawer (после обоих build'ов).
+	_relocate_hire_section()
 
 	# === P2: Toast stack — overlay top-center, поверх HUD ========================
 	_build_toast_stack()
@@ -2011,25 +2021,27 @@ func _build_hud_bar() -> void:
 	# «💼 −N/нед» (текущий payroll). Клик → popup с полным расширением.
 	_build_budget_chip(hud_inner)
 
-	# Проход 2 / Этап 2 (Артдир правило 5): HUD-кнопки drawer'ов.
-	_hud_setup_btn = Button.new()
-	_hud_setup_btn.text = "📋 СТАРТ"
-	_hud_setup_btn.tooltip_text = "Старт проекта и найм команды (Esc — закрыть)."
-	_hud_setup_btn.focus_mode = Control.FOCUS_NONE
-	_hud_setup_btn.pressed.connect(_on_setup_drawer_toggle)
-	hud_inner.add_child(_hud_setup_btn)
+	# Проход 5 / Этап 1: три кнопки сущностей вместо двух иконок-загадок.
+	# «Новый проект» / «Команда» / «Студия» — ясные слова, не emoji-загадки.
+	_hud_new_project_btn = Button.new()
+	_hud_new_project_btn.text = "📋 Новый проект"
+	_hud_new_project_btn.tooltip_text = "Начать новую игру: тип, жанр, тема, консоль, фокус, название.\nАктивна только когда нет активного проекта.\n\nEsc — закрыть."
+	_hud_new_project_btn.focus_mode = Control.FOCUS_NONE
+	_hud_new_project_btn.pressed.connect(_on_setup_drawer_toggle)
+	hud_inner.add_child(_hud_new_project_btn)
+
+	_hud_team_btn = Button.new()
+	_hud_team_btn.text = "👥 Команда"
+	_hud_team_btn.tooltip_text = "Вся команда: список сотрудников, мораль.\nЗдесь же — найм новых кандидатов.\n\nEsc — закрыть."
+	_hud_team_btn.focus_mode = Control.FOCUS_NONE
+	_hud_team_btn.pressed.connect(_on_team_drawer_toggle)
+	hud_inner.add_child(_hud_team_btn)
 
 	_hud_upgrades_btn = Button.new()
-	_hud_upgrades_btn.text = "⚒ РАЗВИТИЕ"
-	# Проход 2 / Этап 5 (Артдир): tooltip — намёк на прогрессию.
-	# До 1-го релиза кнопка скрыта целиком (см. _refresh_tutorial_unlocks).
-	# После — tooltip объясняет что unlocks-апгрейды активируются после 5 релизов.
-	_hud_upgrades_btn.tooltip_text = "Развитие студии: tech, маркетинг, тренировки.\nUnlock-апгрейды (2D-движок, звуковой тулчейн)\nактивируются после 5 релизов и роста репутации.\n\nEsc — закрыть."
+	_hud_upgrades_btn.text = "🏢 Студия"
+	_hud_upgrades_btn.tooltip_text = "Развитие студии: tech-апгрейды, маркетинг, разблокировки.\nНедоступные разделы откроются после первого релиза.\n\nEsc — закрыть."
 	_hud_upgrades_btn.focus_mode = Control.FOCUS_NONE
 	_hud_upgrades_btn.pressed.connect(_on_upgrades_drawer_toggle)
-	# Tier 0: HUD-кнопка скрыта до 1-го релиза. Будет включена в
-	# _refresh_tutorial_unlocks после release-каскада.
-	_hud_upgrades_btn.visible = false
 	hud_inner.add_child(_hud_upgrades_btn)
 
 	# Кнопка «Выпустить игру» — видна только когда project.is_finished() (mute disable).
@@ -2134,11 +2146,9 @@ func _build_budget_chip(parent: Container) -> void:
 	parent.add_child(_budget_chip)
 
 
-# Проход 2 / Этап 2 (Артдир правило 3): setup-drawer слева, 480px ширина.
-# Open/close — toggle visibility. Внутри: контент _setup_panel (СТАРТ + НАЙМ
-# через вкладку или просто scroll). Делаем простую версию без TabContainer —
-# контент уже структурирован как «выбор IP / жанр / тема / консоль / фокус /
-# Начать проект / список кандидатов» (это и есть проект + найм в одной форме).
+# Проход 5 / Этап 1: «Новый проект» — drawer только со стартом проекта.
+# Найм убран — переехал в drawer «Команда» (_build_team_drawer).
+# Активна только когда нет активного проекта (disabled + tooltip при наличии).
 func _build_setup_drawer() -> void:
 	_setup_drawer = PanelContainer.new()
 	# LEFT_WIDE: top/bottom anchored, width fixed by offset_right.
@@ -2158,7 +2168,7 @@ func _build_setup_drawer() -> void:
 	var header := HBoxContainer.new()
 	inner.add_child(header)
 	var title := Label.new()
-	title.text = "СТАРТ ПРОЕКТА И НАЙМ"
+	title.text = "НОВЫЙ ПРОЕКТ"
 	title.theme_type_variation = "caps"
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(title)
@@ -2170,7 +2180,7 @@ func _build_setup_drawer() -> void:
 	# Перемещаем _setup_panel_card из hidden_storage в drawer.
 	if _setup_panel_card != null and _setup_panel_card.get_parent() != null:
 		_setup_panel_card.get_parent().remove_child(_setup_panel_card)
-	# Scroll вокруг setup-card — форма длинная (12 строк + кандидаты).
+	# Scroll вокруг setup-card — форма длинная (тип/жанр/тема/консоль/фокус/название/старт).
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -2182,8 +2192,9 @@ func _build_setup_drawer() -> void:
 	_setup_panel_card.visible = true
 
 
-# Проход 2 / Этап 2: upgrades-drawer справа, 480px. Открывается через HUD-кнопку
-# `⚒ РАЗВИТИЕ`. Содержит контент _upgrades_panel.
+# Проход 5 / Этап 1: «Студия» — drawer развития справа, 480px.
+# Видна с самого начала (Tier 0). Недоступные разделы (маркетинг, разблокировки)
+# показывают заглушку «откроется после первого релиза» внутри _build_upgrades_panel.
 func _build_upgrades_drawer() -> void:
 	_upgrades_drawer = PanelContainer.new()
 	_upgrades_drawer.anchor_left = 1.0
@@ -2201,7 +2212,7 @@ func _build_upgrades_drawer() -> void:
 	var header := HBoxContainer.new()
 	inner.add_child(header)
 	var title := Label.new()
-	title.text = "РАЗВИТИЕ СТУДИИ"
+	title.text = "СТУДИЯ"
 	title.theme_type_variation = "caps"
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(title)
@@ -2222,6 +2233,59 @@ func _build_upgrades_drawer() -> void:
 	_upgrades_panel_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(_upgrades_panel_card)
 	_upgrades_panel_card.visible = true
+
+
+# Проход 5 / Этап 1: «Команда» — drawer слева (под «Новый проект»), 480px.
+# Сверху — список всех сотрудников (оживлённый _team_panel_card).
+# Снизу — секция найма кандидатов (_hire_section_wrap, переехала из _setup_panel).
+# Активна всегда. Клик по строке → EmployeeModal (через _on_studio_employee_clicked).
+func _build_team_drawer() -> void:
+	_team_drawer = PanelContainer.new()
+	_team_drawer.anchor_left = 0.0
+	_team_drawer.anchor_right = 0.0
+	_team_drawer.anchor_top = 0.0
+	_team_drawer.anchor_bottom = 1.0
+	_team_drawer.offset_left = float(Spacing.SPACE_4)
+	_team_drawer.offset_right = float(Spacing.SPACE_4) + 480.0
+	_team_drawer.offset_top = 56.0 + float(Spacing.SPACE_4) * 2
+	_team_drawer.offset_bottom = -float(Spacing.SPACE_4)
+	_team_drawer.visible = false
+	var inner := VBoxContainer.new()
+	inner.add_theme_constant_override("separation", Spacing.SPACE_2)
+	_team_drawer.add_child(inner)
+	var header := HBoxContainer.new()
+	inner.add_child(header)
+	var title := Label.new()
+	title.text = "КОМАНДА"
+	title.theme_type_variation = "caps"
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.add_child(title)
+	var close_btn := Button.new()
+	close_btn.text = "✕"
+	close_btn.focus_mode = Control.FOCUS_NONE
+	close_btn.pressed.connect(_on_team_drawer_toggle)
+	header.add_child(close_btn)
+	# Scroll общий — оба блока (команда + найм) внутри одного скролла.
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	inner.add_child(scroll)
+	var content := VBoxContainer.new()
+	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	content.add_theme_constant_override("separation", Spacing.SPACE_3)
+	scroll.add_child(content)
+	# Блок «Сотрудники» — оживлённый _team_panel_card из hidden_storage.
+	if _team_panel_card != null and _team_panel_card.get_parent() != null:
+		_team_panel_card.get_parent().remove_child(_team_panel_card)
+	_team_panel_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	content.add_child(_team_panel_card)
+	_team_panel_card.visible = true
+	# Блок «Найм» — _hire_section_wrap переехал из _setup_panel.
+	# Если секция ещё не построена — она будет добавлена в _build_setup_panel
+	# и потом перемещена сюда через _relocate_hire_section().
+	# Перемещение происходит в _relocate_hire_section (вызов после обоих build'ов).
 
 
 # Проход 2 / Этап 2: budget-popup — компактный popup-окно справа сверху, рядом с HUD.
@@ -2263,12 +2327,28 @@ func _build_budget_popup() -> void:
 
 
 func _on_setup_drawer_toggle() -> void:
+	# Проход 5 / Этап 1: disabled когда есть активный проект.
+	if not _setup_drawer_visible and GameState.has_active_project():
+		_show_toast("Активный проект уже есть. Завершите его перед стартом нового.", "info")
+		return
 	_setup_drawer_visible = not _setup_drawer_visible
 	if _setup_drawer != null:
 		_setup_drawer.visible = _setup_drawer_visible
 	# При открытии — закрываем другие drawer'ы (single-drawer-at-a-time policy).
 	if _setup_drawer_visible:
 		_close_other_drawers("setup")
+	# Обновляем disabled-состояние HUD-кнопки.
+	_refresh_new_project_btn_state()
+
+
+func _on_team_drawer_toggle() -> void:
+	_team_drawer_visible = not _team_drawer_visible
+	if _team_drawer != null:
+		_team_drawer.visible = _team_drawer_visible
+	if _team_drawer_visible:
+		_close_other_drawers("team")
+		_rebuild_team_panel()
+		_rebuild_hire_list()
 
 
 func _on_upgrades_drawer_toggle() -> void:
@@ -2288,12 +2368,63 @@ func _on_budget_chip_pressed() -> void:
 		_refresh_budget_panel()
 
 
+# Проход 5 / Этап 1: обновляет disabled-состояние кнопки «Новый проект» в HUD.
+# Disabled + tooltip когда есть активный проект.
+func _refresh_new_project_btn_state() -> void:
+	if _hud_new_project_btn == null:
+		return
+	var has_project: bool = GameState.has_active_project()
+	_hud_new_project_btn.disabled = has_project
+	if has_project:
+		_hud_new_project_btn.tooltip_text = "Активный проект уже есть.\nЗавершите его перед стартом нового."
+	else:
+		_hud_new_project_btn.tooltip_text = "Начать новую игру: тип, жанр, тема, консоль, фокус, название.\n\nEsc — закрыть."
+
+
+# Проход 5 / Этап 1: перемещает _hire_section_wrap из _setup_panel в team-drawer.
+# Вызывается после _build_setup_drawer + _build_team_drawer.
+# _hire_section_wrap создаётся в _build_setup_panel → добавляется как child в _setup_panel
+# → здесь мы его забираем и кладём в content-vbox team_drawer.
+func _relocate_hire_section() -> void:
+	if _hire_section_wrap == null or _team_drawer == null:
+		return
+	# Находим content VBoxContainer в team_drawer (3-й child: VBoxContainer → ScrollContainer → VBoxContainer).
+	var scroll: ScrollContainer = null
+	for child in _team_drawer.get_children():
+		if child is VBoxContainer:
+			for sub in child.get_children():
+				if sub is ScrollContainer:
+					scroll = sub
+					break
+	if scroll == null:
+		return
+	var content: VBoxContainer = null
+	for child in scroll.get_children():
+		if child is VBoxContainer:
+			content = child
+			break
+	if content == null:
+		return
+	# Разделитель между командой и наймом.
+	var sep := HSeparator.new()
+	content.add_child(sep)
+	# Переносим _hire_section_wrap.
+	if _hire_section_wrap.get_parent() != null:
+		_hire_section_wrap.get_parent().remove_child(_hire_section_wrap)
+	_hire_section_wrap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	content.add_child(_hire_section_wrap)
+
+
 # Закрывает все drawer'ы кроме указанного (по name).
 func _close_other_drawers(except_name: String) -> void:
 	if except_name != "setup" and _setup_drawer_visible:
 		_setup_drawer_visible = false
 		if _setup_drawer != null:
 			_setup_drawer.visible = false
+	if except_name != "team" and _team_drawer_visible:
+		_team_drawer_visible = false
+		if _team_drawer != null:
+			_team_drawer.visible = false
 	if except_name != "upgrades" and _upgrades_drawer_visible:
 		_upgrades_drawer_visible = false
 		if _upgrades_drawer != null:
@@ -2900,12 +3031,18 @@ func _build_upgrades_panel(panel: VBoxContainer) -> void:
 	_tech_button.pressed.connect(_on_tech_upgrade_pressed)
 	tech_row.add_child(_tech_button)
 
-	# Маркетинговая кампания (рубеж 3): доступна только во время активного проекта.
+	# Маркетинговая кампания — обёртка-wrap; в Tier 0 заглушка, после релиза — content.
+	_studio_marketing_wrap = VBoxContainer.new()
+	_studio_marketing_wrap.add_theme_constant_override("separation", Spacing.SPACE_2)
+	panel.add_child(_studio_marketing_wrap)
+	var mk_title_lbl := Label.new()
+	mk_title_lbl.text = "МАРКЕТИНГ"
+	mk_title_lbl.theme_type_variation = "caps"
+	_studio_marketing_wrap.add_child(mk_title_lbl)
 	var mk_row := HBoxContainer.new()
-	panel.add_child(mk_row)
+	_studio_marketing_wrap.add_child(mk_row)
 	_marketing_status_label = Label.new()
 	_marketing_status_label.text = ""
-	# Проход 2 / Этап 1 (Артдир): min 360 → 160 + autowrap + EXPAND_FILL.
 	_marketing_status_label.custom_minimum_size = Vector2(160, 0)
 	_marketing_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_marketing_status_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -2914,20 +3051,40 @@ func _build_upgrades_panel(panel: VBoxContainer) -> void:
 	_marketing_button.text = "Маркетинг (+%.0f хайпа за %.0f$)" % [HypeManager.MARKETING_HYPE_BOOST, HypeManager.MARKETING_COST]
 	_marketing_button.pressed.connect(_on_marketing_pressed)
 	mk_row.add_child(_marketing_button)
+	# Заглушка Tier 0 для маркетинга — Label с пометкой. Видна когда upgrades не открыты.
+	var mk_notice := Label.new()
+	mk_notice.text = "Маркетинговые кампании откроются после первого релиза."
+	mk_notice.theme_type_variation = "small"
+	mk_notice.add_theme_color_override("font_color", Colors.INK_SOFT)
+	mk_notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	mk_notice.name = "Tier0Notice"
+	_studio_marketing_wrap.add_child(mk_notice)
 
-	# Разблокировки — внутренний скролл (P1 §«ScrollContainer policy»).
+	# Разблокировки — обёртка-wrap; в Tier 0 заглушка.
+	_studio_unlocks_wrap = VBoxContainer.new()
+	_studio_unlocks_wrap.add_theme_constant_override("separation", Spacing.SPACE_2)
+	panel.add_child(_studio_unlocks_wrap)
 	var unlocks_title := Label.new()
-	unlocks_title.text = "Разблокировки:"
-	panel.add_child(unlocks_title)
+	unlocks_title.text = "РАЗБЛОКИРОВКИ"
+	unlocks_title.theme_type_variation = "caps"
+	_studio_unlocks_wrap.add_child(unlocks_title)
 	var unlocks_scroll := ScrollContainer.new()
 	unlocks_scroll.custom_minimum_size = Vector2(0, 160)
 	unlocks_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	unlocks_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
-	panel.add_child(unlocks_scroll)
+	_studio_unlocks_wrap.add_child(unlocks_scroll)
 	_unlocks_list = VBoxContainer.new()
 	_unlocks_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_unlocks_list.add_theme_constant_override("separation", Spacing.SPACE_2)
 	unlocks_scroll.add_child(_unlocks_list)
+	# Заглушка Tier 0 для разблокировок.
+	var unlocks_notice := Label.new()
+	unlocks_notice.text = "Разблокировки откроются после первого релиза."
+	unlocks_notice.theme_type_variation = "small"
+	unlocks_notice.add_theme_color_override("font_color", Colors.INK_SOFT)
+	unlocks_notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	unlocks_notice.name = "Tier0Notice"
+	_studio_unlocks_wrap.add_child(unlocks_notice)
 
 	# Тренировки и мораль — внутренний скролл.
 	var training_title := Label.new()
@@ -3359,17 +3516,22 @@ func _seed_team_if_empty() -> void:
 			GameState.add_employee(emp)
 
 
-# Проход 2 / Этап 5 (Артдир): применяет 5 tutorial-флагов к visibility'и UI-узлов.
-# Вызывается из _show_setup_panel (вход на main UI) и после release-unlock каскада.
-# Безопасно вызывать многократно — все операции идемпотентны.
+# Проход 5 / Этап 1: применяет tutorial-флаги к visibility'и UI-узлов.
+# «Студия» (кнопка) — видна всегда с Tier 0; внутри drawer'а недоступные разделы
+# показывают заглушку «откроется после первого релиза».
+# Найм в «Команде» открывается через tutorial_hiring_open — секция visible/hidden.
+# Вызывается из _show_setup_panel и после release-unlock каскада.
 func _refresh_tutorial_unlocks() -> void:
-	# 1. НАЙМ-секция — скрыта в Tier 0.
+	# 1. НАЙМ-секция в drawer «Команда» — скрыта в Tier 0, открывается через tutorial_hiring_open.
 	if _hire_section_wrap != null:
 		_hire_section_wrap.visible = GameState.tutorial_hiring_open
-	# 2. HUD-кнопка «⚒ РАЗВИТИЕ» — скрыта в Tier 0.
+	# 2. HUD-кнопка «Студия» — видна всегда (Проход 5 Этап 1: не прячем, недоступные
+	#    разделы показываем с пометкой внутри drawer'а).
 	if _hud_upgrades_btn != null:
-		_hud_upgrades_btn.visible = GameState.tutorial_upgrades_open
-	# 3. Focus preset cards: balanced всегда виден; gameplay/art_sound — только
+		_hud_upgrades_btn.visible = true
+	# 3. Кнопка «Новый проект» — disabled/enabled по наличию активного проекта.
+	_refresh_new_project_btn_state()
+	# 4. Focus preset cards: balanced всегда виден; gameplay/art_sound — только
 	#    если genres_open (Tier 1+). В Tier 0 — только «Сбалансированно».
 	if _focus_preset_buttons.has("gameplay"):
 		var gp_card: PanelContainer = _focus_preset_buttons["gameplay"]
@@ -3397,6 +3559,32 @@ func _refresh_tutorial_unlocks() -> void:
 		_focus_preset_active = "balanced"
 		_apply_focus_preset("balanced")
 		_refresh_focus_preset_styles()
+	# 6. Студия: заглушки Tier 0 для маркетинга и разблокировок.
+	_refresh_studio_tier0_notices()
+
+
+# Проход 5 / Этап 1: показывает/скрывает заглушки «откроется после первого релиза»
+# в drawer «Студия» для маркетинга и разблокировок.
+func _refresh_studio_tier0_notices() -> void:
+	var upgrades_open: bool = GameState.tutorial_upgrades_open
+	if _studio_marketing_wrap != null:
+		var notice: Node = _studio_marketing_wrap.find_child("Tier0Notice", false, false)
+		if notice != null:
+			notice.visible = not upgrades_open
+		# mk_row — 2-й child (index 1); показываем только когда upgrades открыты.
+		if _studio_marketing_wrap.get_child_count() > 1:
+			var mk_row: Node = _studio_marketing_wrap.get_child(1)
+			if mk_row != null:
+				mk_row.visible = upgrades_open
+	if _studio_unlocks_wrap != null:
+		var notice: Node = _studio_unlocks_wrap.find_child("Tier0Notice", false, false)
+		if notice != null:
+			notice.visible = not upgrades_open
+		# unlocks_scroll — 2-й child (index 1).
+		if _studio_unlocks_wrap.get_child_count() > 1:
+			var unlocks_scroll: Node = _studio_unlocks_wrap.get_child(1)
+			if unlocks_scroll != null:
+				unlocks_scroll.visible = upgrades_open
 
 
 # --- панели ---
@@ -3443,7 +3631,7 @@ func _show_setup_panel() -> void:
 	if not _onboarding_setup_shown and _root_vbox.visible:
 		_onboarding_setup_shown = true
 		get_tree().create_timer(5.0).timeout.connect(func():
-			_show_toast("Реп 30 в HUD — есть проект? Нажми «📋 СТАРТ» в HUD сверху.", "info"))
+			_show_toast("Реп 30 в HUD — нажми «📋 Новый проект» в HUD сверху.", "info"))
 
 
 func _show_dev_panel() -> void:
@@ -3912,15 +4100,16 @@ func _on_money_changed(value: float) -> void:
 	_update_status()
 	# P4: пересчёт runway/money state/budget при каждом изменении денег.
 	_refresh_economy_ui()
-	if _setup_panel_card.visible:
-		# P3-долг: incremental update. Если набор кандидатов / апгрейдов не
-		# изменился — только обновляем disable/enable кнопок, не пересоздаём
-		# строки (сохраняет hover/анимации, дешевле на каждой неделе payroll).
+	# Проход 5 / Этап 1: hire переехал в team_drawer; upgrades — в upgrades_drawer.
+	# Incremental update только когда соответствующий drawer открыт.
+	if _team_drawer_visible:
+		# P3-долг: incremental update найм-секции.
 		var new_hire_hash: int = _compute_hire_data_hash()
 		if new_hire_hash == _hire_last_data_hash:
 			_refresh_hire_button_states()
 		else:
 			_rebuild_hire_list()  # обновит _hire_last_data_hash внутри
+	if _upgrades_drawer_visible:
 		var new_upg_hash: int = _compute_upgrades_data_hash()
 		if new_upg_hash == _upgrades_last_data_hash:
 			_refresh_upgrades_button_states()
@@ -3938,6 +4127,13 @@ func _on_money_changed(value: float) -> void:
 
 func _on_project_started(project: Project) -> void:
 	_show_dev_panel()
+	# Проход 5 / Этап 1: проект начат — кнопка «Новый проект» становится disabled.
+	_refresh_new_project_btn_state()
+	# Закрываем drawer «Новый проект» если он открыт.
+	if _setup_drawer_visible:
+		_setup_drawer_visible = false
+		if _setup_drawer != null:
+			_setup_drawer.visible = false
 	# P2: toast info + flash ПРОЕКТ + reset milestone-кэш + caption.
 	var genre_name: String = ContentLoader.get_genre(project.genre_id).get("name", project.genre_id)
 	var theme_name: String = ContentLoader.get_theme(project.theme_id).get("name", project.theme_id)
@@ -4030,6 +4226,8 @@ func _maybe_auto_pop_project_modal() -> void:
 
 func _on_project_released(rg: ReleasedGame) -> void:
 	_update_status()
+	# Проход 5 / Этап 1: игра выпущена — проекта нет, кнопка «Новый проект» снова активна.
+	_refresh_new_project_btn_state()
 	# P5 §«Передача Внуку»: success toast убран — релиз-модал теперь сам несёт
 	# отрисованный момент-выплату (rating + sales + effects + плакат → полка
 	# + купюры). Flash на ПРОЕКТ остаётся как «закрыли карточку».
@@ -4524,9 +4722,9 @@ func _on_release_modal_dismissed(rg: ReleasedGame) -> void:
 		get_tree().create_timer(1.5).timeout.connect(func():
 			_show_toast("Открылись все жанры и темы. Экспериментируй.", "info"))
 		get_tree().create_timer(4.0).timeout.connect(func():
-			_show_toast("НАЙМ — теперь можешь собирать команду.", "info"))
+			_show_toast("👥 Команда — теперь можешь нанимать сотрудников.", "info"))
 		get_tree().create_timer(7.0).timeout.connect(func():
-			_show_toast("⚒ РАЗВИТИЕ — апгрейд студии.", "info"))
+			_show_toast("🏢 Студия — апгрейды и разблокировки.", "info"))
 		get_tree().create_timer(10.0).timeout.connect(func():
 			_show_toast("Готов взять контроль фокуса? «Свой выбор» появится позже.", "info"))
 	# Проход 2 / Этап 5 (Артдир): после 3-го релиза — Tier 2, открывается toggle

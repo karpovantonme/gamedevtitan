@@ -110,15 +110,20 @@ func _ready() -> void:
 
 
 # Хелпер: ищет UI-узел и зовёт нужный toggle.
+# Проход 5 / Этап 1: алиасы для трёх новых drawer'ов.
+# "setup" / "new_project" → _on_setup_drawer_toggle (drawer «Новый проект»)
+# "team"                  → _on_team_drawer_toggle (drawer «Команда»)
+# "upgrades" / "studio"   → _on_upgrades_drawer_toggle (drawer «Студия»)
 func _open_drawer(which: String) -> void:
 	var queue: Array = [get_tree().root]
 	while not queue.is_empty():
 		var node: Node = queue.pop_front()
 		if node.has_method("_on_setup_drawer_toggle"):
 			match which:
-				"setup":    node.call("_on_setup_drawer_toggle")
-				"upgrades": node.call("_on_upgrades_drawer_toggle")
-				"budget":   node.call("_on_budget_chip_pressed")
+				"setup", "new_project": node.call("_on_setup_drawer_toggle")
+				"team":                 node.call("_on_team_drawer_toggle")
+				"upgrades", "studio":   node.call("_on_upgrades_drawer_toggle")
+				"budget":               node.call("_on_budget_chip_pressed")
 			return
 		for c in node.get_children():
 			queue.append(c)

@@ -80,6 +80,12 @@ func _ready() -> void:
 		_start_ui()
 		_run_node("res://tests/test_p6s3a_click_test.gd")
 		return
+	if "--p6s2-depth" in user_args:
+		# Проход 6 / Этап 2 — disposable injector для скриншот-проверки «глубины и
+		# прозрачности разработки» (см. tests/test_p6s2_depth.gd).
+		_start_ui()
+		_run_node("res://tests/test_p6s2_depth.gd")
+		return
 	_start_ui()
 	# Проход 2 / Этап 1 — dev flag для быстрых итераций по снимкам
 	# основного UI (см. scripts/core/snapshot.gd + бриф P2).

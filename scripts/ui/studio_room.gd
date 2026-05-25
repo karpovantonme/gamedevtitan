@@ -1111,17 +1111,29 @@ func _on_project_started(_project) -> void:
 	_ensure_stage_badges()
 	# Проход 3 / Этап 4: переключаем всех в позу «работает» (лёгкий наклон).
 	_update_all_avatar_poses()
+	# Проход 6 / Этап 2 (Внук): hot-stage подсветку и pulse-line обновляем сразу
+	# на старте, чтобы игрок видел «дыхание проекта» не дожидаясь первого тика.
+	_pulse_line_tick_counter = PULSE_LINE_EVERY_TICKS - 1  # на следующем tick'е сразу обновится
+	_refresh_poster_hot_stage()
+	_refresh_poster_pulse_line()
 
 
 func _on_project_progressed(_project) -> void:
-	# Каждую неделю случайному сотруднику — work-tick.
-	_spawn_random_tick()
+	# Проход 6 / Этап 2 (Внук): не один tick случайному, а 2-3 tick'а с
+	# окраской по «качеству этого тика» (LIME = эффективный, MUSTARD = средний,
+	# MAGENTA = слабый). Скудный 1 tick/неделя был причиной «непонятно от чего
+	# рейтинг» — расплодили и подсветили качество.
+	_spawn_quality_ticks()
 	# P3: проверяем смену dominant_stage — если изменилась, fade-перекраска бэйджей.
 	_refresh_stage_badges()
 	# Плакат — обновляем stage-полоску под текущую dominant_stage.
 	_refresh_poster_stage_strip()
 	# P5: обновляем 4 мини-полоски прогресса на плакате (анимированный fill).
 	_refresh_poster_stage_bars()
+	# Проход 6 / Этап 2: «дыхание проекта» — hot/cold подсветка горящей стадии +
+	# смена словесной строки на плакате.
+	_refresh_poster_hot_stage()
+	_refresh_poster_pulse_line()
 
 
 func _on_project_released(_rg) -> void:
@@ -1366,6 +1378,122 @@ func _play_idle_microanim() -> void:
 
 # --- Work-ticks (HANDOFF §9.3 + P2 §«Расширение work-ticks») ---
 
+# Проход 6 / Этап 2 (Внук) — плотные «дышащие» work-ticks с цветом качества.
+# До: 1 случайный tick на случайного сотрудника в неделю → игрок не успевал
+# увязать «фокус + команда → стадия». Антон в плейтесте: «непонятно, от чего
+# зависят рейтинги». Эталон GDT — пузыри Дизайн/Технология над человечками
+# (ekran-etalon-tycoon.md §5).
+#
+# Логика:
+# 1. Каждую неделю спавним N тиков (2-3 в зависимости от размера команды).
+# 2. Сотрудника выбираем со смещением к тем, кто СИЛЬНО тащит активную стадию
+#    (skill_for(dominant_stage) > 0.5). Слабого иногда тоже — пусть видно, что
+#    отстаёт.
+# 3. Цвет тика берётся по «качеству тика» (employee skill × focus_share стадии,
+#    относительно среднего по команде): LIME = выше среднего на 20%, MUSTARD =
+#    в группе, MAGENTA = ниже среднего на 20%. Stage-цвет тика по-прежнему есть
+#    через тип (Д/К/А/З), но круг получает «качественную окантовку».
+# 4. Multiplier — sizing работает как раньше (skill_for × 4), но видна логика:
+#    кто сильнее по стадии — ×3-×4, слабее — ×1.
+func _spawn_quality_ticks() -> void:
+	if GameState.team.is_empty() or not GameState.has_active_project():
+		return
+	var project: Project = GameState.current_project
+	var team: Array[Employee] = GameState.team
+	# Сколько спавнить: 2 при команде до 3, 3 при 4+. Не слишком — чтобы не «комариный рой».
+	var burst: int = 2 if team.size() <= 3 else 3
+	# Подсчитываем средний skill_for(dominant_stage) — отсюда оцениваем «качество тика».
+	var dominant: String = project.dominant_stage()
+	var skills_dom: Array[float] = []
+	for emp in team:
+		skills_dom.append(emp.skill_for(dominant))
+	var avg_skill_dom: float = 0.0
+	for v in skills_dom:
+		avg_skill_dom += v
+	if not skills_dom.is_empty():
+		avg_skill_dom /= float(skills_dom.size())
+	for i in burst:
+		# Выбор сотрудника со смещением к «сильным по доминантной стадии».
+		var emp_idx: int = _pick_weighted_employee_idx(team, dominant)
+		var emp: Employee = team[emp_idx]
+		if not emp.is_available():
+			continue
+		var emp_skill: float = emp.skill_for(dominant)
+		# Тип тика — как в _spawn_random_tick: research/bug/debug/stage.
+		var weeks_in_dev: int = project.weeks_in_dev(TimeManager.current_week)
+		var quality_code: float = float(project.quality.get("code", 0.0))
+		var tick_type: String = dominant
+		# Random: на каждом тике этого burst — отдельный stage из 4, не только dominant.
+		# Это создаёт ощущение «команда работает над всем сразу», как в фокус-модели.
+		# При первом тике burst показываем dominant, при следующих — случайные.
+		if i > 0:
+			tick_type = Project.STAGES[_rng.randi() % Project.STAGES.size()] if Project.STAGES.size() > 0 else dominant
+		var multiplier: int = max(1, int(emp_skill * 4.0))
+		# Research priority (start phase) — на dominant_stage'е design.
+		if weeks_in_dev < 2 and tick_type == "design":
+			if _rng.randf() < 0.30:
+				tick_type = "research"
+				multiplier = 1
+		elif _rng.randf() < 0.08 and weeks_in_dev < 2:
+			tick_type = "research"
+			multiplier = 1
+		else:
+			var bug_chance: float = 0.04
+			if (tick_type == "code" or tick_type == "art") and quality_code < 30.0:
+				bug_chance = 0.12
+			if _rng.randf() < bug_chance:
+				if tick_type == "code" and quality_code > 50.0:
+					tick_type = "debug"
+				else:
+					tick_type = "bug"
+				multiplier = 1
+		# Quality label тика: «hot/warm/cold» для рамки.
+		var quality_label: String = _tick_quality_label(emp_skill, avg_skill_dom, tick_type)
+		_spawn_tick_with_quality(emp.id, tick_type, multiplier, quality_label)
+
+
+# Выбираем сотрудника со смещением: чем больше skill_for(stage), тем выше вес.
+# Минимальный вес 0.25 (даже слабый иногда «отметится»).
+func _pick_weighted_employee_idx(team: Array[Employee], stage: String) -> int:
+	if team.is_empty():
+		return 0
+	var weights: Array[float] = []
+	var total: float = 0.0
+	for emp in team:
+		var w: float = max(0.25, emp.skill_for(stage))
+		weights.append(w)
+		total += w
+	if total <= 0.0:
+		return _rng.randi() % team.size()
+	var r: float = _rng.randf() * total
+	var acc: float = 0.0
+	for i in weights.size():
+		acc += weights[i]
+		if r <= acc:
+			return i
+	return weights.size() - 1
+
+
+# Quality label по skill сотрудника vs avg + тип тика.
+# bug/debug — всегда тип-specific (рамка слабая), research — нейтральная.
+# stage-тики: hot если skill ≥ avg × 1.20, cold если ≤ avg × 0.80, иначе warm.
+func _tick_quality_label(emp_skill: float, avg_skill: float, tick_type: String) -> String:
+	if tick_type == "bug":
+		return "cold"  # bag всегда «слабо тащит»
+	if tick_type == "debug":
+		return "warm"  # debug — работа над качеством, ровно
+	if tick_type == "research":
+		return "warm"  # ресёрч — нейтрально
+	if avg_skill <= 0.01:
+		return "warm"
+	var ratio: float = emp_skill / avg_skill
+	if ratio >= 1.20:
+		return "hot"
+	if ratio <= 0.80:
+		return "cold"
+	return "warm"
+
+
 func _spawn_random_tick() -> void:
 	if GameState.team.is_empty():
 		return
@@ -1412,13 +1540,22 @@ func _spawn_random_tick() -> void:
 
 
 func _spawn_tick(employee_id: String, tick_type: String, multiplier: int) -> void:
+	_spawn_tick_with_quality(employee_id, tick_type, multiplier, "warm")
+
+
+# Проход 6 / Этап 2: версия с quality_label («hot|warm|cold»). Делает то же что
+# _spawn_tick, но передаёт quality_label в _make_tick — рамка круга подсвечивается
+# в LIME / MUSTARD / MAGENTA соответственно.
+func _spawn_tick_with_quality(employee_id: String, tick_type: String, multiplier: int, quality_label: String) -> void:
 	if not _avatars.has(employee_id):
 		return
 	var anchor: Control = _avatars[employee_id]
-	var tick := _make_tick(tick_type, multiplier)
+	var tick := _make_tick(tick_type, multiplier, quality_label)
 	add_child(tick)
-	# Старт — над головой, случайный horizontal offset.
-	var jitter: Vector2 = Vector2(_rng.randf_range(-8, 8), 0)
+	# Старт — над головой, случайный horizontal + vertical offset. До правки P6/S2
+	# jitter был ±8px по X — при burst-режиме (2-3 тика подряд) они слипались
+	# друг в друга. Расширили до ±16 X / 0..-10 Y — каждый ищет свою точку.
+	var jitter: Vector2 = Vector2(_rng.randf_range(-16, 16), _rng.randf_range(-10, 0))
 	tick.position = anchor.position + Vector2(anchor.size.x / 2.0 - tick.size.x / 2.0, -24) + jitter
 	# Анимация: pop-in scale, поднимаемся вверх, fade out.
 	tick.modulate.a = 0.0
@@ -1440,9 +1577,15 @@ func _spawn_tick(employee_id: String, tick_type: String, multiplier: int) -> voi
 	_ticks.append(tick)
 
 
-func _make_tick(tick_type: String, multiplier: int) -> Control:
+func _make_tick(tick_type: String, multiplier: int, quality_label: String = "warm") -> Control:
 	var wrap := Control.new()
+	# Проход 6 / Этап 2 (Внук): размер зависит от quality_label — hot увеличиваем
+	# до 34px, cold уменьшаем до 24px. «Сильный» тик заметнее, «слабый» меньше.
 	var diameter: int = 28
+	if quality_label == "hot":
+		diameter = 34
+	elif quality_label == "cold":
+		diameter = 24
 	wrap.custom_minimum_size = Vector2(diameter * 2, diameter)
 	wrap.size = Vector2(diameter * 2, diameter)
 	# P6 Этап 3a (фикс клика): work-tick декоративный, не должен блокировать клики
@@ -1455,6 +1598,11 @@ func _make_tick(tick_type: String, multiplier: int) -> Control:
 	var circle := _CircleDraw.new()
 	circle.diameter = diameter
 	circle.color = tick_color
+	# Проход 6 / Этап 2: рамка круга подсвечивается по «качеству тика»:
+	# LIME = «эффективная стадия», MUSTARD = «средне», MAGENTA = «слабо/баг».
+	# Цвет рамки виден игроку (под глифом) — сразу читается «что-то идёт хорошо/плохо».
+	circle.outline_color = _tick_outline_color(quality_label)
+	circle.outline_width = 3.0
 	circle.position = Vector2(0, 0)
 	circle.size = Vector2(diameter, diameter)
 	wrap.add_child(circle)
@@ -1491,6 +1639,17 @@ func _tick_color(tick_type: String) -> Color:
 			return Colors.MUSTARD
 		_:
 			return Colors.MUSTARD
+
+
+# Проход 6 / Этап 2 (Внук): цвет рамки work-tick по «качеству тика».
+# hot   → LIME_2 (выше среднего: эффективная стадия + сильный сотрудник)
+# warm  → INK    (в группе, нейтральная подача)
+# cold  → MAGENTA_2 (ниже среднего: слабый сотрудник на стадии / bug)
+func _tick_outline_color(quality_label: String) -> Color:
+	match quality_label:
+		"hot":  return Colors.LIME_2
+		"cold": return Colors.MAGENTA_2
+		_:      return Colors.INK
 
 
 func _tick_glyph(tick_type: String) -> String:
@@ -1732,7 +1891,11 @@ func _hide_all_stage_badges() -> void:
 # =============================================================================
 
 const POSTER_W: float = 120.0
-const POSTER_H: float = 80.0
+# Проход 6 / Этап 2 (Внук): расширили высоту с 80 → 102, чтобы вместить
+# pulse-line (динамическая словесная подсказка «Сильно идёт дизайн / Тонко с
+# звуком / Команда в потоке») под mini-bars. До правки: stage_strip y=76 (size.y-4),
+# места для текста под bars не было. После: pulse_line y=80, stage_strip y=98.
+const POSTER_H: float = 102.0
 const POSTER_PADDING: float = 8.0
 
 
@@ -1814,6 +1977,89 @@ func _refresh_poster_stage_bars() -> void:
 	for stage in Project.STAGES:
 		progresses[stage] = float(project.progress.get(stage, 0.0))
 	(_project_poster as _ProjectPoster).set_stage_progress(progresses)
+
+
+# Проход 6 / Этап 2 (Внук): «горячая стадия» на плакате — рамка вокруг самой
+# сильной mini-bar (та, что даёт больше всех quality_per_tick). Помогает игроку
+# понять «вот эта стадия сейчас тянет», даже без открытия project_modal.
+func _refresh_poster_hot_stage() -> void:
+	if _project_poster == null or not is_instance_valid(_project_poster):
+		return
+	if not GameState.has_active_project():
+		return
+	var hot: String = DevelopmentSim.hottest_stage(GameState.current_project, GameState.team)
+	(_project_poster as _ProjectPoster).set_hot_stage(hot)
+
+
+# Проход 6 / Этап 2 (Внук): «пульс проекта» — динамическая словесная подсказка
+# на плакате под mini-bars. Меняется каждые ~3 тика, чтобы игрок не упускал
+# из виду «что сейчас происходит» (эталон GDT §5: «обратная связь на действия»).
+# Тексты: «Дизайн в потоке», «Код буксует», «Команда выровнена», «Звук тянем»…
+# Игнорируем сырые числа — только словесная пометка с цветом-проводником.
+var _pulse_line_tick_counter: int = 0
+const PULSE_LINE_EVERY_TICKS: int = 3
+
+
+func _refresh_poster_pulse_line() -> void:
+	if _project_poster == null or not is_instance_valid(_project_poster):
+		return
+	if not GameState.has_active_project():
+		return
+	_pulse_line_tick_counter += 1
+	if _pulse_line_tick_counter < PULSE_LINE_EVERY_TICKS:
+		return
+	_pulse_line_tick_counter = 0
+	var project: Project = GameState.current_project
+	var team: Array[Employee] = GameState.team
+	var health: Dictionary = DevelopmentSim.stage_health(project, team)
+	# Считаем «диспропорцию» — сколько hot/cold.
+	var hot_stages: Array[String] = []
+	var cold_stages: Array[String] = []
+	for stage in Project.STAGES:
+		var label: String = String(health.get(stage, {}).get("label", "warm"))
+		if label == "hot":
+			hot_stages.append(stage)
+		elif label == "cold":
+			cold_stages.append(stage)
+	# Формируем строку.
+	var line_text: String = ""
+	var line_color: Color = Colors.INK_SOFT
+	if hot_stages.is_empty() and cold_stages.is_empty():
+		# Команда выровнена — нет явных перекосов.
+		var phrases: Array[String] = [
+			"В потоке",
+			"Идёт ровно",
+			"Темп ровный",
+		]
+		line_text = phrases[_rng.randi() % phrases.size()]
+		line_color = Colors.LIME_2
+	elif hot_stages.size() >= 1 and cold_stages.is_empty():
+		# Только сильные стадии — подсвечиваем самую горячую.
+		var stage_label: String = _stage_label_ru(hot_stages[0])
+		line_text = "↑ %s тащит" % stage_label
+		line_color = Colors.LIME_2
+	elif cold_stages.size() >= 1 and hot_stages.is_empty():
+		# Только слабые стадии — игрок видит что подтянуть.
+		var stage_label: String = _stage_label_ru(cold_stages[0])
+		line_text = "↓ %s буксует" % stage_label
+		line_color = Colors.MAGENTA_2
+	else:
+		# Смешанное: показываем «сильное + слабое». На плакате 120px места очень
+		# мало — берём короткие формы с эмодзи-стрелками вместо длинного текста.
+		var hot_label: String = _stage_label_ru(hot_stages[0])
+		var cold_label: String = _stage_label_ru(cold_stages[0])
+		line_text = "↑%s ↓%s" % [hot_label, cold_label]
+		line_color = Colors.MUSTARD_2
+	(_project_poster as _ProjectPoster).set_pulse_line(line_text, line_color)
+
+
+func _stage_label_ru(stage: String) -> String:
+	match stage:
+		"design": return "Дизайн"
+		"code":   return "Код"
+		"art":    return "Арт"
+		"sound":  return "Звук"
+		_:        return stage
 
 
 # P5 Задача 2: возвращает текущий плакат для клонирования в shelf-flight.
@@ -3717,6 +3963,8 @@ class _ProjectPoster extends Control:
 	const MINI_BAR_SEP: float = 2.0
 	const MINI_BAR_Y: float = 62.0
 	const MINI_LABEL_Y: float = 70.0
+	# Проход 6 / Этап 2 (Внук): pulse_line под mini-bars, динамический текст.
+	const PULSE_LINE_Y: float = 82.0
 	const STAGE_LETTERS: Dictionary = {
 		"design": "Д",
 		"code":   "К",
@@ -3725,6 +3973,9 @@ class _ProjectPoster extends Control:
 	}
 	var _stage_bar_fills: Dictionary = {}  # stage -> ColorRect (fill, его size.x tween'ится)
 	var _stage_bar_frames: Dictionary = {} # stage -> ColorRect (frame, фон)
+	# Проход 6 / Этап 2 (Внук): hot stage glow + pulse_line.
+	var _pulse_line_label: Label = null
+	var _hot_stage: String = ""
 
 	func set_room(room: StudioRoom) -> void:
 		_room = room
@@ -3732,6 +3983,7 @@ class _ProjectPoster extends Control:
 	func _ready() -> void:
 		_build_text()
 		_build_stage_bars()
+		_build_pulse_line()
 
 	func _build_text() -> void:
 		# Заголовок — название проекта.
@@ -3814,6 +4066,46 @@ class _ProjectPoster extends Control:
 			fill.set_meta("active_tween", tw)
 			tw.tween_property(fill, "size:x", target_w, Spacing.MOTION_FAST)
 
+	# Проход 6 / Этап 2 (Внук): pulse-line (динамическая словесная подсказка) под
+	# mini-bars. Раз в ~3 тика подменяется текстом «Сильно идёт дизайн / Тонко с
+	# звуком / Команда в потоке» — игрок видит «дыхание проекта» прямо на плакате.
+	func _build_pulse_line() -> void:
+		_pulse_line_label = Label.new()
+		_pulse_line_label.theme_type_variation = "xs"
+		_pulse_line_label.add_theme_color_override("font_color", Colors.INK_SOFT)
+		_pulse_line_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_pulse_line_label.vertical_alignment = VERTICAL_ALIGNMENT_TOP
+		_pulse_line_label.text = ""
+		_pulse_line_label.position = Vector2(4.0, PULSE_LINE_Y)
+		_pulse_line_label.size = Vector2(StudioRoom.POSTER_W - 8.0, 12.0)
+		_pulse_line_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_pulse_line_label.clip_text = true
+		add_child(_pulse_line_label)
+
+	# Проход 6 / Этап 2 (Внук): подсветка «горячей стадии» — рамка вокруг mini-bar
+	# той стадии, которая даёт больше всех quality_per_tick. queue_redraw() —
+	# рамка рисуется в _draw поверх ColorRect'ов.
+	func set_hot_stage(stage: String) -> void:
+		if stage == _hot_stage:
+			return
+		_hot_stage = stage
+		queue_redraw()
+
+	# Проход 6 / Этап 2 (Внук): обновляет текст pulse-line с цветом. Игрок видит
+	# «что сейчас тащит / буксует» прямо на плакате, не заходя в project_modal.
+	# Fade'ом сглаживаем смену текста, чтобы не «мигало».
+	func set_pulse_line(text: String, color: Color) -> void:
+		if _pulse_line_label == null or not is_instance_valid(_pulse_line_label):
+			return
+		_pulse_line_label.add_theme_color_override("font_color", color)
+		# Fade-out → text swap → fade-in.
+		var tw: Tween = create_tween()
+		tw.tween_property(_pulse_line_label, "modulate:a", 0.0, 0.15)
+		tw.tween_callback(func():
+			if is_instance_valid(_pulse_line_label):
+				_pulse_line_label.text = text)
+		tw.tween_property(_pulse_line_label, "modulate:a", 1.0, 0.15)
+
 	func _draw() -> void:
 		# Sticker shadow.
 		var shadow_rect := Rect2(Vector2(3, 3), size)
@@ -3826,6 +4118,12 @@ class _ProjectPoster extends Control:
 		# Stage-полоска внизу — 4px высотой, на всю ширину.
 		var strip_rect := Rect2(Vector2(0, size.y - 4.0), Vector2(size.x, 4.0))
 		draw_rect(strip_rect, _stage_strip_color, true)
+		# Проход 6 / Этап 2 (Внук): рамка вокруг «горячей» mini-bar.
+		if _hot_stage != "":
+			var frame: ColorRect = _stage_bar_frames.get(_hot_stage)
+			if frame != null and is_instance_valid(frame):
+				var hot_rect := Rect2(frame.position - Vector2(2, 2), frame.size + Vector2(4, 4))
+				draw_rect(hot_rect, Colors.LIME_2, false, 2.0)
 
 	func refresh_from_state() -> void:
 		if not GameState.has_active_project():
@@ -3841,6 +4139,11 @@ class _ProjectPoster extends Control:
 		for stage in Project.STAGES:
 			fresh_progresses[stage] = float(project.progress.get(stage, 0.0))
 		set_stage_progress(fresh_progresses)
+		# Проход 6 / Этап 2 (Внук): сброс «дыхания» проекта на старте.
+		_hot_stage = ""
+		if _pulse_line_label != null and is_instance_valid(_pulse_line_label):
+			_pulse_line_label.text = ""
+		queue_redraw()
 
 	func refresh_stage_strip() -> void:
 		if not GameState.has_active_project():
@@ -3863,6 +4166,12 @@ class _ProjectPoster extends Control:
 class _CircleDraw extends Control:
 	var diameter: int = 28
 	var color: Color = Colors.MUSTARD
+	# Проход 6 / Этап 2 (Внук): кастомная рамка для work-ticks — окрашивается по
+	# «качеству тика» (LIME = hot / INK = warm / MAGENTA_2 = cold). Default
+	# Colors.INK + 2px — сохраняет вид всех существующих использований (badges,
+	# life-event markers, project poster).
+	var outline_color: Color = Colors.INK
+	var outline_width: float = 2.0
 
 	func _ready() -> void:
 		# P6 Этап 3a: декоративный компонент — не блокирует клики.
@@ -3874,5 +4183,5 @@ class _CircleDraw extends Control:
 		# Sticker shadow — solid offset 3×3.
 		draw_circle(center + Vector2(3, 3), r, Color(0, 0, 0, 0.55))
 		draw_circle(center, r, color)
-		# Ink ring.
-		draw_arc(center, r - 1.0, 0, TAU, 32, Colors.INK, 2.0, true)
+		# Outline ring — Проход 6 Этап 2: цвет/ширина настраиваемы для quality-подсветки.
+		draw_arc(center, r - outline_width * 0.5, 0, TAU, 32, outline_color, outline_width, true)

@@ -137,10 +137,14 @@ var _project_focus_label: Label
 # Проход 4 / Этап 3 (прозрачность): блок «Что влияет на результат» в project_modal.
 # 3 строки — фокус ↔ жанр / навыки команды / тренд платформы. Без сырых чисел.
 # Обновляется в _refresh_project_factors при показе модала и project_progressed.
+# Проход 6 / Этап 2 (Внук): добавлен _factor_progress_label — 4-я строка «По ходу
+# разработки» с динамической пометкой какая стадия тащит, какая буксует. Меняется
+# каждый tick (player чувствует «дыхание проекта», не только «фокус — на старте»).
 var _factors_title_label: Label
 var _factor_focus_label: Label
 var _factor_team_label: Label
 var _factor_market_label: Label
+var _factor_progress_label: Label
 var _release_button: Button
 var _upgrades_panel: VBoxContainer
 var _upgrades_panel_card: PanelContainer
@@ -3265,6 +3269,14 @@ func _build_dev_panel(panel: VBoxContainer) -> void:
 	_factor_market_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_factor_market_label.text = ""
 	panel.add_child(_factor_market_label)
+	# Проход 6 / Этап 2 (Внук): «По ходу разработки» — единственный реактивный фактор.
+	# Остальные три меняются от состава/фокуса; этот пульсирует на каждом tick от
+	# текущего effective × stage_weight × morale_mult — игрок видит «куда несёт».
+	_factor_progress_label = Label.new()
+	_factor_progress_label.theme_type_variation = "small"
+	_factor_progress_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_factor_progress_label.text = ""
+	panel.add_child(_factor_progress_label)
 
 	# Кнопки «Следующая неделя» / «Выпустить игру» переехали в speed-bar.
 
@@ -4009,6 +4021,8 @@ func _refresh_project_factors() -> void:
 		_factor_focus_label.text = ""
 		_factor_team_label.text = ""
 		_factor_market_label.text = ""
+		if _factor_progress_label != null:
+			_factor_progress_label.text = ""
 		return
 	# --- 1. Фокус ↔ жанр ----------------------------------------------------
 	# Логика: смотрим какая стадия у жанра самая «требовательная» (max stage_weight)
@@ -4098,6 +4112,41 @@ func _refresh_project_factors() -> void:
 	else:
 		_factor_market_label.text = "Тренд платформы «%s» к жанру — нейтральный" % console_name
 		_factor_market_label.add_theme_color_override("font_color", Colors.INK_SOFT)
+	# --- 4. По ходу разработки (Проход 6 / Этап 2) ---
+	# Реактивная строка — обновляется каждый tick. Источник истины:
+	# DevelopmentSim.stage_health() — относительное quality_per_tick по стадиям.
+	# hot/cold/warm — игрок видит «что сейчас тащит», «что отстаёт». Иконка 🔥 / ❄
+	# + словесная пометка. Никаких сырых чисел.
+	if _factor_progress_label != null:
+		var health: Dictionary = DevelopmentSim.stage_health(project, GameState.team)
+		var hot_stages: Array[String] = []
+		var cold_stages: Array[String] = []
+		for stage in STAGES:
+			var label: String = String(health.get(stage, {}).get("label", "warm"))
+			if label == "hot":
+				hot_stages.append(stage)
+			elif label == "cold":
+				cold_stages.append(stage)
+		if hot_stages.is_empty() and cold_stages.is_empty():
+			_factor_progress_label.text = "Идёт: команда тянет всё ровно"
+			_factor_progress_label.add_theme_color_override("font_color", Colors.LIME_2)
+		elif hot_stages.size() >= 1 and cold_stages.is_empty():
+			var hot_labels: Array[String] = []
+			for s in hot_stages:
+				hot_labels.append(String(STAGE_LABEL.get(s, s)).to_lower())
+			_factor_progress_label.text = "Идёт: сильно тащит %s" % ", ".join(hot_labels)
+			_factor_progress_label.add_theme_color_override("font_color", Colors.LIME_2)
+		elif cold_stages.size() >= 1 and hot_stages.is_empty():
+			var cold_labels: Array[String] = []
+			for s in cold_stages:
+				cold_labels.append(String(STAGE_LABEL.get(s, s)).to_lower())
+			_factor_progress_label.text = "Идёт: %s буксует — подтяни" % ", ".join(cold_labels)
+			_factor_progress_label.add_theme_color_override("font_color", Colors.MAGENTA_2)
+		else:
+			var hot_label: String = String(STAGE_LABEL.get(hot_stages[0], hot_stages[0])).to_lower()
+			var cold_label: String = String(STAGE_LABEL.get(cold_stages[0], cold_stages[0])).to_lower()
+			_factor_progress_label.text = "Идёт: %s в потоке, %s буксует" % [hot_label, cold_label]
+			_factor_progress_label.add_theme_color_override("font_color", Colors.MUSTARD_2)
 
 
 # --- signals ---

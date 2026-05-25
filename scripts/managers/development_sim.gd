@@ -95,3 +95,81 @@ static func _stage_weight_for_genre(genre_id: String, stage: String) -> float:
 		return 1.0
 	var weights: Dictionary = genre.get("stage_weights", {})
 	return float(weights.get(stage, 1.0))
+
+
+# Проход 6 / Этап 2 (Внук) — глубина и прозрачность разработки.
+# Возвращает «здоровье каждой стадии» по ходу разработки: насколько эта стадия
+# тащит сильнее/слабее среднего. Игроку показывается как hot/cold подсветка
+# на плакате + словесная подсказка в project_modal. Никаких сырых чисел в UI:
+# health приводится к {"hot", "warm", "cold"} в UI-слое (см. studio_room
+# _refresh_poster_stage_strip + phase_0_ui _refresh_project_factors).
+#
+# Формула: для каждой стадии берём quality_per_tick из tick_breakdown (это
+# effective × QUALITY_PER_SKILL × stage_weight_genre × unlock_q_mult × morale_mult).
+# Считаем среднее по 4 стадиям, относительный score = stage_q / avg_q.
+#   >= 1.20 → "hot"   (тянет сильно, выше среднего на 20%+)
+#   <= 0.80 → "cold"  (отстаёт, ниже среднего на 20%+)
+#   иначе   → "warm"  (нормально, в группе)
+# Если средняя стадия = 0 (нет команды/проекта) — все "warm".
+# Возвращает {stage: {"label": String, "score": float, "quality_per_tick": float}}.
+static func stage_health(project: Project, team: Array[Employee]) -> Dictionary:
+	var out: Dictionary = {}
+	if project == null or team.is_empty():
+		for stage in STAGES:
+			out[stage] = {"label": "warm", "score": 1.0, "quality_per_tick": 0.0}
+		return out
+	var breakdown: Dictionary = tick_breakdown(project, team)
+	var quals: Dictionary = {}
+	var sum_q: float = 0.0
+	for stage in STAGES:
+		var stage_data: Dictionary = breakdown.get(stage, {})
+		var q: float = float(stage_data.get("quality_per_tick", 0.0))
+		quals[stage] = q
+		sum_q += q
+	var avg_q: float = sum_q / float(STAGES_COUNT)
+	for stage in STAGES:
+		var q: float = float(quals.get(stage, 0.0))
+		var score: float = 1.0
+		var label: String = "warm"
+		if avg_q > 0.001:
+			score = q / avg_q
+			if score >= 1.20:
+				label = "hot"
+			elif score <= 0.80:
+				label = "cold"
+			else:
+				label = "warm"
+		out[stage] = {"label": label, "score": score, "quality_per_tick": q}
+	return out
+
+
+# Сама «горячая» стадия — для подсветки рамкой на плакате.
+# Возвращает stage_id с максимальным quality_per_tick. Если несколько равны — берём
+# первую по порядку STAGES (стабильно, без миганий).
+static func hottest_stage(project: Project, team: Array[Employee]) -> String:
+	if project == null or team.is_empty():
+		return ""
+	var breakdown: Dictionary = tick_breakdown(project, team)
+	var best_stage: String = ""
+	var best_q: float = -1.0
+	for stage in STAGES:
+		var q: float = float(breakdown.get(stage, {}).get("quality_per_tick", 0.0))
+		if q > best_q + 0.001:
+			best_q = q
+			best_stage = stage
+	return best_stage
+
+
+# Та же логика для самой «холодной» стадии — игрок видит «что подтянуть».
+static func coldest_stage(project: Project, team: Array[Employee]) -> String:
+	if project == null or team.is_empty():
+		return ""
+	var breakdown: Dictionary = tick_breakdown(project, team)
+	var worst_stage: String = ""
+	var worst_q: float = 1e30
+	for stage in STAGES:
+		var q: float = float(breakdown.get(stage, {}).get("quality_per_tick", 0.0))
+		if q < worst_q - 0.001:
+			worst_q = q
+			worst_stage = stage
+	return worst_stage

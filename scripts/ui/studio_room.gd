@@ -1681,59 +1681,556 @@ class _FurnitureOverlay extends Control:
 	var era_id: String = "era_dawn"
 	var parent_room: StudioRoom = null
 
+	# Проход 3 / Этап 3 (Внук): scale-хелпер через parent_room. До этого Этап 3
+	# рисовал натюрморт жёстко 32×14 — при scale 2.2 техника тонула относительно
+	# выросших столов. Теперь все pixel-сonstants множатся на (TILE_W/BASE_TILE_W).
+	func _s(value: float) -> float:
+		if parent_room == null:
+			return value
+		return parent_room._s(value)
+
 	func _draw() -> void:
 		if parent_room == null:
 			return
+		# Проход 3 / Этап 3 (Внук): era-specific wash на стены — рисуется ПЕРВЫМ,
+		# чтобы натюрморт столов и трофеи лежали поверх тонировки. Только для
+		# era_dawn — «гаражная» бежево-зеленовато-коричневая тонкая тонировка
+		# поверх PAPER_3 walls.
+		if era_id == "era_dawn":
+			_draw_dawn_wall_tint()
+		# Натюрморт на каждом столе. Индекс seat'а передаём — детерминированно
+		# варьируем «вспомогательную мелочь» (один и тот же комплект, но трофеи
+		# и атрибуты — на разных столах разные, чтобы 6 столов не были близнецами).
+		var seat_idx: int = 0
 		for tile in StudioRoom.SEAT_POSITIONS:
 			var center: Vector2 = parent_room.iso_point(tile)
 			match era_id:
-				"era_dawn":  _draw_dawn_desk(center)
+				"era_dawn":  _draw_dawn_desk(center, seat_idx)
 				"era_8bit":  _draw_8bit_desk(center)
 				"era_16bit": _draw_16bit_desk(center)
-				_:           _draw_dawn_desk(center)
+				_:           _draw_dawn_desk(center, seat_idx)
+			seat_idx += 1
+		# Era-specific стенной декор и пол-props — поверх нейтрального декора Этапа 2.
+		# Этап 2 рисует «STUDIO/GAME» постеры, окно, полку, kanban в коде самой
+		# StudioRoom (Z-order: walls → wall_decor → corners → ...). Этот overlay
+		# лежит ПОВЕРХ всего этого в children-цепочке — значит era-трофеи и доп-
+		# постеры рисуются сверху и читаются как «эпоха пришла поверх обжитого офиса».
+		if era_id == "era_dawn":
+			_draw_dawn_wall_decor()
+			_draw_dawn_floor_props()
 
-	# Эпоха «Заря» (1972-1982): телетайп + лампа + кружка. Тёплая палитра только.
-	func _draw_dawn_desk(center: Vector2) -> void:
-		# Телетайп: параллелограмм-«коробка» 32×18, чуть смещён к задней стороне стола.
-		var tt_anchor: Vector2 = center + Vector2(0, -10)
-		var tt_w: float = 32.0
-		var tt_h: float = 14.0
+	# Эпоха «Заря» (1972-1982): телетайп с амбер-фосфором + перфокарты + бобинная
+	# кассета + кружка + один из трофеев (Atari-картридж / паяльник) в зависимости
+	# от seat_idx. Один общий комплект — узнаваемо, что эпоха одна на всех столах.
+	# Проход 3 / Этап 3 (Внук): все pixel-сonstants — через _s(), масштабируется
+	# вместе с iso-сценой. Старая версия 32×14 жёстко — тонула при scale 2.2.
+	func _draw_dawn_desk(center: Vector2, seat_idx: int = 0) -> void:
+		# --- Главное: маленький CRT-телетайп с деревянной панелью (Odyssey/2600 эра) ---
+		# Деревянная нижняя панель — чуть шире/ниже корпуса (характерная "wood grain"
+		# отделка домашних приставок 70-х; Atari 2600 — деревянная вставка спереди).
+		var tt_anchor: Vector2 = center + Vector2(0, _s(-10.0))
+		var tt_w: float = _s(34.0)
+		var tt_h: float = _s(16.0)
+		# Деревянная база — выступает ниже корпуса.
+		var wood_rect := Rect2(
+			tt_anchor.x - tt_w * 0.55,
+			tt_anchor.y + tt_h * 0.40,
+			tt_w * 1.1,
+			_s(4.0),
+		)
+		draw_rect(wood_rect, Colors.ORANGE_2.lerp(Colors.INK, 0.45), true)
+		draw_rect(wood_rect, Colors.INK, false, max(0.8, _s(0.8)))
+		# Корпус телетайпа — серовато-бежевый «пластик» эпохи.
 		var tt_pts := PackedVector2Array([
 			tt_anchor + Vector2(-tt_w * 0.5, -tt_h * 0.5),
 			tt_anchor + Vector2(tt_w * 0.5, -tt_h * 0.5),
 			tt_anchor + Vector2(tt_w * 0.5, tt_h * 0.5),
 			tt_anchor + Vector2(-tt_w * 0.5, tt_h * 0.5),
 		])
-		draw_colored_polygon(tt_pts, Colors.PAPER_3)
-		draw_polyline(PackedVector2Array([tt_pts[0], tt_pts[1], tt_pts[2], tt_pts[3], tt_pts[0]]), Colors.INK, 1.5)
-		# Клавиатура — 3 горизонтальные полоски внутри корпуса (нижняя половина).
+		draw_colored_polygon(tt_pts, Colors.PAPER_4)
+		draw_polyline(PackedVector2Array([tt_pts[0], tt_pts[1], tt_pts[2], tt_pts[3], tt_pts[0]]), Colors.INK, max(1.0, _s(1.2)))
+		# --- Экран: амбер- или зелёно-фосфорный (по seat_idx) ---
+		# Чётные seat'ы — амбер (наследие Маяк ТВ-Спорт/Odyssey/телетайп), нечётные
+		# — зелёный (PDP-11/осциллограф). Тонкая «реалистичность»: в одном офисе
+		# техника от разных производителей, не близнецы.
+		var screen_rect := Rect2(
+			tt_anchor.x - tt_w * 0.36,
+			tt_anchor.y - tt_h * 0.36,
+			tt_w * 0.72,
+			tt_h * 0.55,
+		)
+		var phosphor_bg: Color = Colors.INK_2  # «чёрный экран»
+		var phosphor_fg: Color
+		if seat_idx % 2 == 0:
+			phosphor_fg = Colors.MUSTARD  # амбер
+		else:
+			phosphor_fg = Colors.LIME_2   # зелёный фосфор
+		draw_rect(screen_rect, phosphor_bg, true)
+		# Глиф на экране — 3 строки «текста» (тонкие полоски) + мигающий курсор-блок.
 		for i in 3:
-			var ky: float = tt_anchor.y + 1.0 + float(i) * 2.5
-			var key_rect := Rect2(tt_anchor.x - tt_w * 0.4, ky, tt_w * 0.8, 1.0)
-			draw_rect(key_rect, Colors.INK_SOFT, true)
-		# Лента бумаги: вертикальная полоска свешивается с переднего края.
-		# P3-долг (Редактор P2.1): контраст ленты подняли с 0.15 → 0.35
-		# (середина диапазона 0.3-0.4) — на тёплом paper-фоне читается с
-		# расстояния, не «звенит» как чистый INK.
+			var ly: float = screen_rect.position.y + _s(1.5) + float(i) * _s(2.4)
+			var lw_frac: float = 0.65 - float(i) * 0.12
+			var lr := Rect2(screen_rect.position.x + _s(1.2), ly, screen_rect.size.x * lw_frac, max(0.8, _s(0.9)))
+			draw_rect(lr, phosphor_fg, true)
+		# Курсор-блок (фосфорный квадратик в конце последней строки).
+		var cursor_rect := Rect2(
+			screen_rect.position.x + screen_rect.size.x * 0.42,
+			screen_rect.position.y + _s(7.0),
+			max(1.2, _s(1.6)),
+			max(1.2, _s(1.6)),
+		)
+		draw_rect(cursor_rect, phosphor_fg, true)
+		# Клавиатура — 2 ряда «клавиш» на нижней половине корпуса.
+		for row in 2:
+			var ky: float = tt_anchor.y + _s(3.0) + float(row) * _s(2.2)
+			var key_rect := Rect2(tt_anchor.x - tt_w * 0.42, ky, tt_w * 0.84, max(0.8, _s(1.2)))
+			draw_rect(key_rect, Colors.INK_SOFT.darkened(0.15), true)
+		# --- Лента бумаги (телетайп выплевывает) — свешивается с переднего края ---
 		var paper_color: Color = Colors.PAPER_2.lerp(Colors.INK_SOFT, 0.35)
-		var paper_top: Vector2 = tt_anchor + Vector2(tt_w * 0.3, tt_h * 0.5)
-		draw_line(paper_top, paper_top + Vector2(1.0, 18.0), paper_color, 2.5)
-		# Лампа в левом-заднем углу: палка + абажур (трапеция).
-		var lamp_base: Vector2 = center + Vector2(-tt_w * 0.5 - 4, -2)
-		var lamp_top: Vector2 = lamp_base + Vector2(0, -12)
-		draw_line(lamp_base, lamp_top, Colors.INK_SOFT, 1.5)
+		var paper_top: Vector2 = tt_anchor + Vector2(tt_w * 0.30, tt_h * 0.50 + _s(4.0))
+		draw_line(paper_top, paper_top + Vector2(_s(1.0), _s(18.0)), paper_color, max(1.5, _s(2.2)))
+		# --- Стопка перфокарт — левый-задний угол стола ---
+		# 4 штуки, сдвинуты с небольшим offset (имитация bound-стопки).
+		var cards_anchor: Vector2 = center + Vector2(_s(-22.0), _s(-12.0))
+		for k in 4:
+			var off: Vector2 = Vector2(float(k) * _s(0.8), float(k) * _s(-0.6))
+			var card_rect := Rect2(cards_anchor + off, Vector2(_s(10.0), _s(4.0)))
+			draw_rect(card_rect, Colors.PAPER_2.darkened(0.06), true)
+			draw_rect(card_rect, Colors.INK_SOFT, false, max(0.5, _s(0.5)))
+			# 3 микро-«дырочки» — характерный паттерн перфокарт IBM.
+			for hole in 3:
+				var hx: float = card_rect.position.x + _s(1.5) + float(hole) * _s(2.8)
+				var hy: float = card_rect.position.y + _s(1.5)
+				draw_rect(Rect2(hx, hy, max(0.6, _s(0.8)), max(0.6, _s(0.8))), Colors.INK_2, true)
+		# --- Бобинная кассета (на seat_idx 1, 3, 5) или мини-осциллограф (0, 2, 4) ---
+		var aux_anchor: Vector2 = center + Vector2(_s(22.0), _s(-10.0))
+		if seat_idx % 2 == 1:
+			# Бобинная кассета: 2 круглых катушки на горизонтальной панели.
+			var reel_panel := Rect2(aux_anchor.x - _s(8.0), aux_anchor.y - _s(4.0), _s(16.0), _s(8.0))
+			draw_rect(reel_panel, Colors.PAPER_3, true)
+			draw_rect(reel_panel, Colors.INK, false, max(0.8, _s(0.8)))
+			# 2 катушки.
+			var reel_r: float = max(2.0, _s(2.5))
+			var reel_l: Vector2 = aux_anchor + Vector2(_s(-4.0), 0)
+			var reel_r_pos: Vector2 = aux_anchor + Vector2(_s(4.0), 0)
+			draw_circle(reel_l, reel_r, Colors.INK_SOFT)
+			draw_circle(reel_l, reel_r * 0.4, Colors.MUSTARD_2)
+			draw_circle(reel_r_pos, reel_r, Colors.INK_SOFT)
+			draw_circle(reel_r_pos, reel_r * 0.4, Colors.MUSTARD_2)
+			# Лента между катушками.
+			draw_line(reel_l + Vector2(reel_r, 0), reel_r_pos + Vector2(-reel_r, 0), Colors.INK_2, max(0.8, _s(0.8)))
+		else:
+			# Мини-осциллограф: круглый экран с зелёной синусоидой.
+			var osc_center: Vector2 = aux_anchor
+			var osc_r: float = max(3.5, _s(5.0))
+			# Корпус (квадрат).
+			draw_rect(Rect2(osc_center.x - osc_r, osc_center.y - osc_r, osc_r * 2.0, osc_r * 2.0), Colors.PAPER_4, true)
+			draw_rect(Rect2(osc_center.x - osc_r, osc_center.y - osc_r, osc_r * 2.0, osc_r * 2.0), Colors.INK, false, max(0.6, _s(0.6)))
+			# Экран-кругляш.
+			draw_circle(osc_center, osc_r * 0.75, Colors.INK_2)
+			# Синусоида — 8 точек.
+			var prev_pt: Vector2 = osc_center + Vector2(-osc_r * 0.7, 0)
+			for j in 8:
+				var t: float = (float(j + 1) / 8.0) * TAU
+				var px: float = osc_center.x - osc_r * 0.7 + (osc_r * 1.4) * (float(j + 1) / 8.0)
+				var py: float = osc_center.y + sin(t) * osc_r * 0.3
+				draw_line(prev_pt, Vector2(px, py), Colors.LIME_2, max(0.8, _s(0.8)))
+				prev_pt = Vector2(px, py)
+		# --- Лампа Anglepoise в левом-заднем углу ---
+		var lamp_base: Vector2 = center + Vector2(_s(-18.0), _s(-3.0))
+		var lamp_top: Vector2 = lamp_base + Vector2(0, _s(-14.0))
+		draw_line(lamp_base, lamp_top, Colors.INK_SOFT, max(1.0, _s(1.5)))
 		var shade_pts := PackedVector2Array([
-			lamp_top + Vector2(-3, 0),
-			lamp_top + Vector2(3, 0),
-			lamp_top + Vector2(6, 6),
-			lamp_top + Vector2(-6, 6),
+			lamp_top + Vector2(_s(-3.0), 0),
+			lamp_top + Vector2(_s(3.0), 0),
+			lamp_top + Vector2(_s(6.0), _s(6.0)),
+			lamp_top + Vector2(_s(-6.0), _s(6.0)),
 		])
 		draw_colored_polygon(shade_pts, Colors.MUSTARD_TINT)
-		draw_polyline(PackedVector2Array([shade_pts[0], shade_pts[1], shade_pts[2], shade_pts[3], shade_pts[0]]), Colors.MUSTARD_2, 1.0)
-		# Кружка кофе — правый-передний угол.
-		var mug_center: Vector2 = center + Vector2(tt_w * 0.45, 4)
-		draw_circle(mug_center, 3.0, Colors.ORANGE_2)
-		draw_arc(mug_center, 3.0, 0, TAU, 16, Colors.INK, 1.0, true)
+		draw_polyline(PackedVector2Array([shade_pts[0], shade_pts[1], shade_pts[2], shade_pts[3], shade_pts[0]]), Colors.MUSTARD_2, max(0.8, _s(1.0)))
+		# --- Кружка кофе — правый-передний угол ---
+		var mug_center: Vector2 = center + Vector2(tt_w * 0.45, _s(8.0))
+		var mug_r: float = max(2.5, _s(3.5))
+		draw_circle(mug_center, mug_r, Colors.ORANGE_2)
+		draw_arc(mug_center, mug_r, 0, TAU, 16, Colors.INK, max(1.0, _s(1.0)), true)
+		# --- Картонная коробка от Atari 2600 как трофей (на одном из 6 столов: seat_idx=2) ---
+		# Это «Лесопилка 2600» из лора — деревянная панель, лидер второго поколения,
+		# эпицентр Великого обвала. Один на офис — не у всех, чтобы было заметно.
+		if seat_idx == 2:
+			var box_anchor: Vector2 = center + Vector2(_s(-16.0), _s(8.0))
+			var box_rect := Rect2(box_anchor.x, box_anchor.y, _s(14.0), _s(8.0))
+			# Коробка — оранжевая с деревянной полосой.
+			draw_rect(box_rect, Colors.ORANGE_2, true)
+			# Деревянная полоса посередине (как фронтальная панель 2600).
+			draw_rect(Rect2(box_rect.position.x, box_rect.position.y + box_rect.size.y * 0.35, box_rect.size.x, box_rect.size.y * 0.30), Colors.ORANGE_2.lerp(Colors.INK, 0.55), true)
+			draw_rect(box_rect, Colors.INK, false, max(0.8, _s(0.8)))
+			# Маленький логотип-«знак» в виде креста-плюса.
+			var logo_c: Vector2 = box_rect.position + Vector2(box_rect.size.x * 0.78, box_rect.size.y * 0.22)
+			draw_rect(Rect2(logo_c.x - _s(1.5), logo_c.y - _s(0.5), _s(3.0), _s(1.0)), Colors.PAPER_2, true)
+			draw_rect(Rect2(logo_c.x - _s(0.5), logo_c.y - _s(1.5), _s(1.0), _s(3.0)), Colors.PAPER_2, true)
+		# --- Паяльник на seat_idx=4 (передний центр) — гаражность вырывается из стола ---
+		if seat_idx == 4:
+			# Ручка — короткий цилиндр (rect), жало — тонкая линия.
+			var iron_anchor: Vector2 = center + Vector2(_s(-12.0), _s(10.0))
+			draw_rect(Rect2(iron_anchor.x, iron_anchor.y, _s(10.0), _s(3.0)), Colors.MUSTARD_2.lerp(Colors.INK, 0.30), true)
+			draw_rect(Rect2(iron_anchor.x, iron_anchor.y, _s(10.0), _s(3.0)), Colors.INK, false, max(0.5, _s(0.5)))
+			# Жало — длинная тонкая линия с раскалённым кончиком (orange tip).
+			var tip_start: Vector2 = iron_anchor + Vector2(_s(10.0), _s(1.5))
+			var tip_end: Vector2 = tip_start + Vector2(_s(6.0), _s(-1.0))
+			draw_line(tip_start, tip_end, Colors.INK_SOFT, max(0.8, _s(1.2)))
+			draw_circle(tip_end, max(0.8, _s(1.0)), Colors.ORANGE)
+
+	# Проход 3 / Этап 3 (Внук): тонкая «гаражная» wash на back-стены.
+	# Поверх PAPER_3.lerp(era_color 0.18) из _draw_walls — добавляем
+	# зеленовато-коричневый бежевый оттенок. modulate.a низкая (0.10), чтобы
+	# не «перекрашивать» а «тонировать». Только верхняя половина стен — нижняя
+	# скрыта мебелью.
+	func _draw_dawn_wall_tint() -> void:
+		var pr := parent_room
+		if pr == null:
+			return
+		# Wash полигоны = повтор геометрии back-стен из _draw_walls.
+		var tint: Color = Colors.LIME_TINT.lerp(Colors.ORANGE_2, 0.45)
+		tint.a = 0.10
+		# Левая стена.
+		var l_top: Vector2 = pr.iso_point(Vector2(0, 0))
+		var l_top_up: Vector2 = l_top + Vector2(0, -pr.WALL_HEIGHT)
+		var l_bot: Vector2 = pr.iso_point(Vector2(0, pr.FLOOR_TILES_Y))
+		var l_bot_up: Vector2 = l_bot + Vector2(0, -pr.WALL_HEIGHT)
+		draw_colored_polygon(PackedVector2Array([l_top, l_top_up, l_bot_up, l_bot]), tint)
+		# Правая стена.
+		var r_top: Vector2 = pr.iso_point(Vector2(0, 0))
+		var r_top_up: Vector2 = r_top + Vector2(0, -pr.WALL_HEIGHT)
+		var r_bot: Vector2 = pr.iso_point(Vector2(pr.FLOOR_TILES_X, 0))
+		var r_bot_up: Vector2 = r_bot + Vector2(0, -pr.WALL_HEIGHT)
+		draw_colored_polygon(PackedVector2Array([r_top, r_top_up, r_bot_up, r_bot]), tint)
+
+	# Проход 3 / Этап 3 (Внук): стенные трофеи Зари. Лежат ПОВЕРХ нейтрального
+	# декора Этапа 2 (постеры STUDIO/GAME, окно с холмами, полка корешков, kanban).
+	# - 2 мини-плаката Space Invaders + Pong на левой стене (между и около нейтральных)
+	# - На полке справа — Atari-консоль (трофей) + журнал Byte + пачка перфокарт
+	# - На kanban — пиксельный паттерн (полу-прозрачный, поверх стикеров)
+	# - На окне — гаражный навес (балка) + силуэт универсала-car 70-х в нижней половине стекла
+	func _draw_dawn_wall_decor() -> void:
+		var pr := parent_room
+		if pr == null:
+			return
+		_draw_dawn_left_wall_posters()
+		_draw_dawn_right_wall_shelf_trophies()
+		_draw_dawn_right_wall_window_garage()
+		_draw_dawn_right_wall_kanban_pixels()
+
+	# Мини-постеры на левой стене: Space Invaders + Pong. Размер ~30×38 (меньше
+	# нейтральных STUDIO/GAME=44×56), располагаются между и рядом — игрок видит
+	# «эпоха пришла поверх обжитого офиса».
+	func _draw_dawn_left_wall_posters() -> void:
+		var pr := parent_room
+		# Pong-плакат: y=2.2 (между STUDIO y=1.2 и whiteboard y=3.0).
+		var pong_anchor: Vector2 = pr.iso_point(Vector2(0.0, 2.2)) + Vector2(pr._s(8.0), -pr.WALL_HEIGHT + pr._s(50.0))
+		_draw_dawn_pong_poster(pong_anchor, pr._s(30.0), pr._s(22.0))
+		# Space Invaders плакат: y=3.9 (между whiteboard y=3.0 и GAME y=4.8).
+		var si_anchor: Vector2 = pr.iso_point(Vector2(0.0, 3.9)) + Vector2(pr._s(8.0), -pr.WALL_HEIGHT + pr._s(56.0))
+		_draw_dawn_invaders_poster(si_anchor, pr._s(30.0), pr._s(36.0))
+
+	# Pong-плакат: paper-фон, INK border, две вертикальные «ракетки» по краям +
+	# маленький точечный «мяч» по центру. Узнаваемо за 1 секунду.
+	func _draw_dawn_pong_poster(anchor: Vector2, w: float, h: float) -> void:
+		var rect := Rect2(anchor.x - w * 0.5, anchor.y - h * 0.5, w, h)
+		# Тень.
+		var sh_off: float = max(1.5, w * 0.04)
+		draw_rect(Rect2(rect.position + Vector2(sh_off, sh_off), rect.size), Color(0, 0, 0, 0.30), true)
+		# «Чёрный экран» — INK_2.
+		draw_rect(rect, Colors.INK_2, true)
+		draw_rect(rect, Colors.INK, false, max(1.0, w * 0.04))
+		# Левая ракетка.
+		var paddle_w: float = max(1.5, w * 0.05)
+		var paddle_h: float = h * 0.30
+		draw_rect(Rect2(rect.position.x + w * 0.10, rect.position.y + h * 0.35, paddle_w, paddle_h), Colors.PAPER_2, true)
+		# Правая ракетка.
+		draw_rect(Rect2(rect.position.x + w * 0.85 - paddle_w, rect.position.y + h * 0.22, paddle_w, paddle_h), Colors.PAPER_2, true)
+		# Мяч-точка.
+		var ball_size: float = max(1.5, w * 0.06)
+		draw_rect(Rect2(rect.position.x + w * 0.55 - ball_size * 0.5, rect.position.y + h * 0.48 - ball_size * 0.5, ball_size, ball_size), Colors.PAPER_2, true)
+		# Тонкая центральная линия — характерный пунктир Pong.
+		var dash_count: int = 4
+		var dash_w: float = max(0.8, w * 0.02)
+		var dash_h: float = max(0.8, h * 0.08)
+		for d in dash_count:
+			var dy: float = rect.position.y + h * 0.05 + float(d) * (h * 0.95 - dash_h) / float(dash_count - 1)
+			draw_rect(Rect2(rect.position.x + w * 0.50 - dash_w * 0.5, dy, dash_w, dash_h * 0.5), Colors.PAPER_3, true)
+
+	# Space Invaders плакат: paper-фон, INK border, 3 ряда пиксельных «инвейдеров»
+	# (по 4 в ряд) на чёрном «экране», нижняя ракета-«базы».
+	func _draw_dawn_invaders_poster(anchor: Vector2, w: float, h: float) -> void:
+		var rect := Rect2(anchor.x - w * 0.5, anchor.y - h * 0.5, w, h)
+		# Тень.
+		var sh_off: float = max(1.5, w * 0.04)
+		draw_rect(Rect2(rect.position + Vector2(sh_off, sh_off), rect.size), Color(0, 0, 0, 0.30), true)
+		# Экран (чёрный).
+		draw_rect(rect, Colors.INK_2, true)
+		draw_rect(rect, Colors.INK, false, max(1.0, w * 0.04))
+		# 3 ряда «инвейдеров» — 4×4 пиксельный H-силуэт.
+		# Цвета по рядам: верхний LIME, средний MUSTARD, нижний MAGENTA.
+		var row_colors: Array[Color] = [Colors.LIME, Colors.MUSTARD, Colors.MAGENTA]
+		var pad: float = w * 0.08
+		var cell: float = (w - pad * 2.0) / 16.0  # 4 инвейдера × 4 ширины
+		for row in 3:
+			for col in 4:
+				var ix: float = rect.position.x + pad + float(col) * (cell * 4.0)
+				var iy: float = rect.position.y + h * 0.10 + float(row) * (h * 0.18)
+				# Каждый «инвейдер» — H-форма из 5 точек 3×3.
+				# (центр + 2 «ноги» + 2 «глаза»)
+				var p: float = max(0.8, cell * 0.8)
+				draw_rect(Rect2(ix, iy, cell * 3.0, p), row_colors[row], true)
+				draw_rect(Rect2(ix, iy + p * 1.2, p, p), row_colors[row], true)
+				draw_rect(Rect2(ix + cell * 2.0, iy + p * 1.2, p, p), row_colors[row], true)
+				draw_rect(Rect2(ix + cell * 0.7, iy + p * 2.4, p * 0.7, p * 0.7), row_colors[row], true)
+				draw_rect(Rect2(ix + cell * 2.2, iy + p * 2.4, p * 0.7, p * 0.7), row_colors[row], true)
+		# Нижняя ракета-«база» — простая трапеция-пушка.
+		var base_w: float = w * 0.18
+		var base_h: float = h * 0.10
+		var base_x: float = rect.position.x + (w - base_w) * 0.5
+		var base_y: float = rect.position.y + h * 0.86
+		draw_rect(Rect2(base_x, base_y, base_w, base_h * 0.7), Colors.PAPER_2, true)
+		# Ствол.
+		var barrel_w: float = max(1.2, w * 0.03)
+		draw_rect(Rect2(base_x + base_w * 0.5 - barrel_w * 0.5, base_y - base_h * 0.5, barrel_w, base_h * 0.6), Colors.PAPER_2, true)
+
+	# На полке (правая стена, поверх 5 корешков Этапа 2): Atari-консоль трофей в
+	# самом правом углу + журнал Byte + пачка перфокарт. Этап 2 нарисовал
+	# нейтральные корешки — мы добавляем era-трофеи поверх.
+	func _draw_dawn_right_wall_shelf_trophies() -> void:
+		var pr := parent_room
+		# Якорь полки — тот же что в _draw_wall_back_right_decor: tile x=6.5,
+		# offset Y = -WALL_HEIGHT + _s(70).
+		var shelf_anchor: Vector2 = pr.iso_point(Vector2(6.5, 0.0)) + Vector2(0, -pr.WALL_HEIGHT + pr._s(70.0))
+		# Шкала: w=56, расположение элементов на верхней плоскости полки.
+		# Слева — журнал Byte (стоит «обложкой к зрителю»).
+		var byte_anchor: Vector2 = shelf_anchor + Vector2(pr._s(-22.0), pr._s(-10.0))
+		var byte_rect := Rect2(byte_anchor.x, byte_anchor.y, pr._s(8.0), pr._s(11.0))
+		draw_rect(byte_rect, Colors.MUSTARD, true)
+		draw_rect(byte_rect, Colors.INK, false, max(0.5, pr._s(0.6)))
+		# Большая буква «B» как заглавная Byte-обложки — 3 параллельных штриха.
+		for b in 3:
+			var by: float = byte_rect.position.y + pr._s(2.0) + float(b) * pr._s(2.5)
+			draw_rect(Rect2(byte_rect.position.x + pr._s(1.5), by, pr._s(5.0), max(0.5, pr._s(0.8))), Colors.INK, true)
+		# Центр — пачка перфокарт (квадратный «стэк» 3 штук).
+		var deck_anchor: Vector2 = shelf_anchor + Vector2(pr._s(-2.0), pr._s(-6.0))
+		for d in 3:
+			var off: Vector2 = Vector2(float(d) * pr._s(0.6), float(d) * pr._s(-0.5))
+			var card_rect := Rect2(deck_anchor + off, Vector2(pr._s(11.0), pr._s(5.0)))
+			draw_rect(card_rect, Colors.PAPER_2.darkened(0.04), true)
+			draw_rect(card_rect, Colors.INK_SOFT, false, max(0.4, pr._s(0.4)))
+			# Микро-«дырочки» — характерный паттерн.
+			for hole in 3:
+				var hx: float = card_rect.position.x + pr._s(1.2) + float(hole) * pr._s(3.0)
+				var hy: float = card_rect.position.y + pr._s(1.5)
+				draw_rect(Rect2(hx, hy, max(0.5, pr._s(0.7)), max(0.5, pr._s(0.7))), Colors.INK_2, true)
+		# Справа — Atari-2600 консоль трофей.
+		# Имитация: оранжевый прямоугольник с деревянной полосой и тонкими «переключателями» наверху.
+		var atari_anchor: Vector2 = shelf_anchor + Vector2(pr._s(18.0), pr._s(-9.0))
+		var atari_rect := Rect2(atari_anchor.x, atari_anchor.y, pr._s(14.0), pr._s(9.0))
+		draw_rect(atari_rect, Colors.ORANGE_2, true)
+		# Деревянная панель в верхней половине.
+		draw_rect(Rect2(atari_rect.position.x, atari_rect.position.y, atari_rect.size.x, atari_rect.size.y * 0.40), Colors.ORANGE_2.lerp(Colors.INK, 0.55), true)
+		draw_rect(atari_rect, Colors.INK, false, max(0.5, pr._s(0.6)))
+		# 4 «переключателя» — тонкие чёрточки на деревянной панели.
+		for sw in 4:
+			var sx: float = atari_rect.position.x + pr._s(1.0) + float(sw) * pr._s(3.0)
+			var sy: float = atari_rect.position.y + pr._s(1.5)
+			draw_rect(Rect2(sx, sy, max(0.6, pr._s(0.8)), max(0.6, pr._s(0.8))), Colors.MUSTARD, true)
+
+	# На окне правой стены: гаражный навес (горизонтальная балка над окном) +
+	# силуэт универсала-car 70-х в нижней четверти стекла. Этап 2 нарисовал
+	# небо + холмы + солнце — этот штрих превращает «вид на холмы» в «вид из
+	# гаража на стоянку».
+	func _draw_dawn_right_wall_window_garage() -> void:
+		var pr := parent_room
+		# Якорь окна из _draw_wall_back_right_decor: tile x=3.0, offset Y =
+		# -WALL_HEIGHT + _s(26).
+		var win_anchor: Vector2 = pr.iso_point(Vector2(3.0, 0.0)) + Vector2(0, -pr.WALL_HEIGHT + pr._s(26.0))
+		var w: float = pr._s(70.0)
+		var h: float = pr._s(50.0)
+		var rect := Rect2(win_anchor.x - w * 0.5, win_anchor.y - h * 0.5, w, h)
+		# --- Гаражный навес — толстая балка сверху, поверх рамы окна ---
+		var beam_h: float = max(3.0, pr._s(4.5))
+		var beam_rect := Rect2(rect.position.x - pr._s(6.0), rect.position.y - beam_h - pr._s(3.0), rect.size.x + pr._s(12.0), beam_h)
+		draw_rect(beam_rect, Colors.ORANGE_2.lerp(Colors.INK, 0.40), true)
+		draw_rect(beam_rect, Colors.INK, false, max(0.8, pr._s(0.8)))
+		# 2 вертикальных «гаражных столба» под балкой по бокам окна.
+		var post_w: float = max(2.0, pr._s(3.0))
+		var post_h: float = h * 0.30
+		draw_rect(Rect2(rect.position.x - post_w * 0.5, rect.position.y - pr._s(2.0), post_w, post_h), Colors.ORANGE_2.lerp(Colors.INK, 0.40), true)
+		draw_rect(Rect2(rect.end.x - post_w * 0.5, rect.position.y - pr._s(2.0), post_w, post_h), Colors.ORANGE_2.lerp(Colors.INK, 0.40), true)
+		# --- Силуэт универсала-car 70-х в нижней части стекла ---
+		# Кузов — горизонтальный rounded-rect (rect + 2 квадратика по углам).
+		var car_w: float = w * 0.50
+		var car_h: float = h * 0.16
+		var car_x: float = rect.position.x + w * 0.15
+		var car_y: float = rect.position.y + h * 0.68
+		var car_body := Rect2(car_x, car_y, car_w, car_h)
+		draw_rect(car_body, Colors.INK.lerp(Colors.ORANGE_2, 0.30), true)
+		# Окна машины — pair of squares в верхней половине кузова.
+		var win_w: float = car_w * 0.20
+		var win_h: float = car_h * 0.45
+		draw_rect(Rect2(car_x + car_w * 0.08, car_y + car_h * 0.10, win_w, win_h), Colors.BLUE_TINT.darkened(0.30), true)
+		draw_rect(Rect2(car_x + car_w * 0.36, car_y + car_h * 0.10, win_w, win_h), Colors.BLUE_TINT.darkened(0.30), true)
+		draw_rect(Rect2(car_x + car_w * 0.66, car_y + car_h * 0.10, win_w, win_h), Colors.BLUE_TINT.darkened(0.30), true)
+		# Линии кузова — характерные для универсалов (Volkswagen Type 2 / Ford Country Squire тип).
+		draw_line(Vector2(car_x, car_y + car_h * 0.65), Vector2(car_x + car_w, car_y + car_h * 0.65), Colors.INK, max(0.6, pr._s(0.6)))
+		# 2 круглых колеса — снизу.
+		var wheel_r: float = car_h * 0.35
+		draw_circle(Vector2(car_x + car_w * 0.20, car_y + car_h + wheel_r * 0.20), wheel_r, Colors.INK)
+		draw_circle(Vector2(car_x + car_w * 0.80, car_y + car_h + wheel_r * 0.20), wheel_r, Colors.INK)
+		# «Колпаки» — мелкие светлые точки внутри колёс.
+		draw_circle(Vector2(car_x + car_w * 0.20, car_y + car_h + wheel_r * 0.20), wheel_r * 0.35, Colors.PAPER_3)
+		draw_circle(Vector2(car_x + car_w * 0.80, car_y + car_h + wheel_r * 0.20), wheel_r * 0.35, Colors.PAPER_3)
+
+	# На kanban (правая стена, поверх 6 нейтральных стикеров Этапа 2): полу-
+	# прозрачная пиксельная сетка 8-bit стиля. Не закрывает стикеры, а
+	# «накладывает» поверх — намёк что эпоха пришла, а доска осталась прежней.
+	func _draw_dawn_right_wall_kanban_pixels() -> void:
+		var pr := parent_room
+		var kb_anchor: Vector2 = pr.iso_point(Vector2(9.4, 0.0)) + Vector2(0, -pr.WALL_HEIGHT + pr._s(110.0))
+		var w: float = pr._s(48.0)
+		var h: float = pr._s(36.0)
+		var rect := Rect2(kb_anchor.x - w * 0.5, kb_anchor.y - h * 0.5, w, h)
+		# Сетка из мелких "пикселей" — 12×9 cell'ов. Только ~30% заполнены
+		# (имитирует "арт-пиксель" в стиле раннего bitmap).
+		var cell_w: float = w / 12.0
+		var cell_h: float = h / 9.0
+		var pixel_color: Color = Colors.MAGENTA
+		pixel_color.a = 0.20
+		# Детерминированный «арт» — паттерн в форме мини-инвейдера в центре kanban.
+		var pattern: Array = [
+			[0,0,1,0,0,0,0,0,1,0,0,0],
+			[0,0,0,1,0,0,0,1,0,0,0,0],
+			[0,0,1,1,1,1,1,1,1,1,0,0],
+			[0,1,1,0,1,1,1,1,0,1,1,0],
+			[1,1,1,1,1,1,1,1,1,1,1,1],
+			[1,0,1,1,1,1,1,1,1,1,0,1],
+			[1,0,1,0,0,0,0,0,0,1,0,1],
+			[0,0,0,1,1,0,0,1,1,0,0,0],
+			[0,0,0,0,0,0,0,0,0,0,0,0],
+		]
+		for row in pattern.size():
+			for col in (pattern[row] as Array).size():
+				if int((pattern[row] as Array)[col]) == 1:
+					var px: float = rect.position.x + float(col) * cell_w
+					var py: float = rect.position.y + float(row) * cell_h
+					draw_rect(Rect2(px, py, cell_w * 0.85, cell_h * 0.85), pixel_color, true)
+
+	# Гаражные мелочи на полу: деревянный ящик + моток ленты + чемоданчик
+	# инструментов + «толстый магистральный» кабель. Лежат у левой стены,
+	# дальше от seat'ов — не мешают аватарам и зоне fade-overlay.
+	func _draw_dawn_floor_props() -> void:
+		var pr := parent_room
+		# --- 1. Деревянный ящик у левой стены (между растением и углом) ---
+		# Растение Этапа 2 — в tile (0.3, 2.7). Ставим ящик в (0.3, 1.4) — выше
+		# растения, у задней левой стены.
+		var crate_center: Vector2 = pr.iso_point(Vector2(0.3, 1.6))
+		_draw_dawn_crate(crate_center, pr._s(20.0), pr._s(14.0))
+		# --- 2. Чемоданчик инструментов — у правой стены, между окном и полкой по полу ---
+		# Tile (4.5, 0.6) — между tx=3 (окно) и tx=6.5 (полка), близко к стене.
+		var case_center: Vector2 = pr.iso_point(Vector2(4.5, 0.6))
+		_draw_dawn_toolcase(case_center, pr._s(22.0), pr._s(10.0))
+		# --- 3. Моток изоляционной ленты + паяльник на полу — между ящиком и seat'ом ---
+		var tape_center: Vector2 = pr.iso_point(Vector2(0.6, 2.3))
+		_draw_dawn_tape_roll(tape_center, pr._s(5.0))
+		# --- 4. «Толстый магистральный» кабель — лента от ящика через ряд к seat'ам ---
+		# Идёт от ящика в (0.3, 1.6) вдоль задней стены к seat'у (5, 1).
+		_draw_dawn_thick_cable(crate_center, pr.iso_point(Vector2(4.6, 0.9)), pr)
+
+	# Деревянный ящик с фронтальной планкой-«логотипом».
+	func _draw_dawn_crate(center: Vector2, w: float, h: float) -> void:
+		# Верх ящика — ромб (iso).
+		var top_pts := PackedVector2Array([
+			center + Vector2(0, -h * 0.40),
+			center + Vector2(w * 0.50, -h * 0.10),
+			center + Vector2(0, h * 0.20),
+			center + Vector2(-w * 0.50, -h * 0.10),
+		])
+		draw_colored_polygon(top_pts, Colors.ORANGE_2.lerp(Colors.INK, 0.30))
+		draw_polyline(PackedVector2Array([top_pts[0], top_pts[1], top_pts[2], top_pts[3], top_pts[0]]), Colors.INK, max(1.0, parent_room._s(1.0)))
+		# Фронт — параллелограмм.
+		var front_pts := PackedVector2Array([
+			top_pts[2],
+			top_pts[3],
+			top_pts[3] + Vector2(0, h * 0.60),
+			top_pts[2] + Vector2(0, h * 0.60),
+		])
+		draw_colored_polygon(front_pts, Colors.ORANGE_2.lerp(Colors.INK, 0.45))
+		draw_polyline(PackedVector2Array([front_pts[0], front_pts[1], front_pts[2], front_pts[3], front_pts[0]]), Colors.INK, max(1.0, parent_room._s(1.0)))
+		# 2 горизонтальные «планки» на фронте — характерные деревянные ящики 70-х.
+		for k in 2:
+			var py: float = front_pts[1].y + h * 0.18 + float(k) * h * 0.20
+			draw_line(Vector2(front_pts[1].x, py), Vector2(front_pts[0].x, py), Colors.INK, max(0.6, parent_room._s(0.6)))
+		# Бок — параллелограмм (правая сторона).
+		var side_pts := PackedVector2Array([
+			top_pts[1],
+			top_pts[2],
+			top_pts[2] + Vector2(0, h * 0.60),
+			top_pts[1] + Vector2(0, h * 0.60),
+		])
+		draw_colored_polygon(side_pts, Colors.ORANGE_2.lerp(Colors.INK, 0.55))
+		draw_polyline(PackedVector2Array([side_pts[0], side_pts[1], side_pts[2], side_pts[3], side_pts[0]]), Colors.INK, max(1.0, parent_room._s(1.0)))
+
+	# Чемоданчик инструментов — горизонтальный прямоугольник с ручкой.
+	func _draw_dawn_toolcase(center: Vector2, w: float, h: float) -> void:
+		var pr := parent_room
+		var rect := Rect2(center.x - w * 0.5, center.y - h * 0.5, w, h)
+		draw_rect(rect, Colors.INK_SOFT.darkened(0.10), true)
+		draw_rect(rect, Colors.INK, false, max(0.8, pr._s(0.8)))
+		# Ручка сверху.
+		var handle_w: float = w * 0.30
+		var handle_h: float = pr._s(3.0)
+		var handle_rect := Rect2(center.x - handle_w * 0.5, rect.position.y - handle_h * 1.2, handle_w, handle_h)
+		# Стилизация: 2 линии вместо rect — «дуга» ручки.
+		draw_line(
+			Vector2(handle_rect.position.x, handle_rect.end.y),
+			Vector2(handle_rect.position.x + pr._s(2.0), handle_rect.position.y),
+			Colors.INK, max(0.8, pr._s(1.0))
+		)
+		draw_line(
+			Vector2(handle_rect.position.x + pr._s(2.0), handle_rect.position.y),
+			Vector2(handle_rect.end.x - pr._s(2.0), handle_rect.position.y),
+			Colors.INK, max(0.8, pr._s(1.0))
+		)
+		draw_line(
+			Vector2(handle_rect.end.x - pr._s(2.0), handle_rect.position.y),
+			Vector2(handle_rect.end.x, handle_rect.end.y),
+			Colors.INK, max(0.8, pr._s(1.0))
+		)
+		# Защёлки — 2 жёлтые точки спереди.
+		draw_circle(Vector2(rect.position.x + w * 0.25, rect.position.y + h * 0.55), max(0.8, pr._s(1.0)), Colors.MUSTARD)
+		draw_circle(Vector2(rect.position.x + w * 0.75, rect.position.y + h * 0.55), max(0.8, pr._s(1.0)), Colors.MUSTARD)
+		# Полоска между половинками.
+		draw_line(Vector2(rect.position.x, rect.position.y + h * 0.50), Vector2(rect.end.x, rect.position.y + h * 0.50), Colors.INK, max(0.5, pr._s(0.5)))
+
+	# Моток изоляционной ленты — концентрические круги (наружный диаметр r).
+	func _draw_dawn_tape_roll(center: Vector2, r: float) -> void:
+		# Внешний обод — magenta (как реальная изолента).
+		draw_circle(center, r, Colors.MAGENTA_2)
+		# Средний — темнее.
+		draw_circle(center, r * 0.75, Colors.MAGENTA_2.lerp(Colors.INK, 0.40))
+		# Сердцевина — белый.
+		draw_circle(center, r * 0.38, Colors.PAPER_2)
+		# Дырочка-середина.
+		draw_circle(center, r * 0.18, Colors.INK_2)
+		# Контур.
+		draw_arc(center, r, 0, TAU, 24, Colors.INK, max(0.6, parent_room._s(0.6)), true)
+
+	# «Толстый магистральный» кабель — bezier-curve, толще чем кабели Этапа 2.
+	func _draw_dawn_thick_cable(start: Vector2, end: Vector2, pr: StudioRoom) -> void:
+		var mid: Vector2 = start.lerp(end, 0.5) + Vector2(0, pr._s(8.0))
+		var prev_pt: Vector2 = start
+		var steps: int = 12
+		for s in steps:
+			var t: float = float(s + 1) / float(steps)
+			var inv: float = 1.0 - t
+			var p: Vector2 = inv * inv * start + 2.0 * inv * t * mid + t * t * end
+			draw_line(prev_pt, p, Colors.INK_2, max(2.0, pr._s(2.4)))
+			prev_pt = p
 
 	# Эпоха «8-бит» (1983-1988): CRT-монитор + системник + стопка дискет 5.25".
 	func _draw_8bit_desk(center: Vector2) -> void:

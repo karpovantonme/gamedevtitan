@@ -13,6 +13,13 @@ extends Node
 #   -- --snapshot-quit          — после --snapshot выходит из игры (CI-style захват).
 #   -- --skip-prologue          — dev flag: пропускает пролог программно.
 #                                  Удобно для снимков основного UI без 60с автопрогона.
+#   -- --era 8bit | 16bit       — Проход 3 / Этап 3: dev-инжектор смены эпохи.
+#                                  После dev_skip_to_main_ui сдвигает TimeManager.current_week
+#                                  до начала era_8bit (1985 → week=416) или era_16bit (1992 →
+#                                  week=780) и эмитит tick — StudioRoom детектит смену
+#                                  через _start_era_furniture_crossfade и рисует
+#                                  соответствующий натюрморт. Используется только PO для
+#                                  снимков облика 8-бит / 16-бит, не идёт в release-билд.
 # Двойное тире — стандартный разделитель Godot: всё после `--` идёт в user args.
 
 
@@ -72,6 +79,7 @@ func _ready() -> void:
 	# через ~1.0с — toggle drawer. Использование:
 	# --skip-prologue --open-drawer setup --snapshot 3 /tmp/X.png --snapshot-quit
 	# --inject-events N — инжектирует N тестовых life-event'ов в ленту.
+	# Проход 3 / Этап 3 — --era <key> для смены эпохи на снимках облика.
 	var i: int = 0
 	while i < user_args.size():
 		if String(user_args[i]) == "--open-drawer" and i + 1 < user_args.size():
@@ -82,6 +90,10 @@ func _ready() -> void:
 			var n: int = int(String(user_args[i + 1]).to_int())
 			var t3: SceneTreeTimer = get_tree().create_timer(1.0)
 			t3.timeout.connect(_inject_test_events.bind(n))
+		elif String(user_args[i]) == "--era" and i + 1 < user_args.size():
+			var era_key: String = String(user_args[i + 1])
+			var t4: SceneTreeTimer = get_tree().create_timer(0.5)
+			t4.timeout.connect(_inject_era.bind(era_key))
 		i += 1
 
 
@@ -98,6 +110,35 @@ func _open_drawer(which: String) -> void:
 			return
 		for c in node.get_children():
 			queue.append(c)
+
+
+# Проход 3 / Этап 3 — dev-инжектор смены эпохи для снимков 8-бит и 16-бит.
+# Сдвигает TimeManager.current_week до целевого года (середина эпохи, чтобы не
+# зависеть от граничных значений) и эмитит tick — StudioRoom._on_week_tick детектит
+# смену era_id через EraManager.current_era() и запускает cross-fade на новый
+# overlay. Используется только PO для снимков; не идёт в release-билд.
+# Mapping (TimeManager.START_YEAR = 1977, WEEKS_PER_YEAR = 52):
+#   "8bit"  → 1985 → week = (1985-1977)*52 = 416 (era_8bit: 1983-1988)
+#   "16bit" → 1992 → week = (1992-1977)*52 = 780 (era_16bit: 1989-1995)
+func _inject_era(era_key: String) -> void:
+	var target_week: int = -1
+	match era_key:
+		"8bit", "era_8bit":
+			target_week = (1985 - TimeManager.START_YEAR) * TimeManager.WEEKS_PER_YEAR
+		"16bit", "era_16bit":
+			target_week = (1992 - TimeManager.START_YEAR) * TimeManager.WEEKS_PER_YEAR
+		"dawn", "era_dawn":
+			target_week = (1977 - TimeManager.START_YEAR) * TimeManager.WEEKS_PER_YEAR
+		_:
+			printerr("[main] --era: неизвестный ключ '%s' (ожидается 8bit | 16bit | dawn)" % era_key)
+			return
+	# Прямое присваивание + эмит tick — StudioRoom детектит смену эры через _on_week_tick.
+	# Чтобы симуляция не «улетела» по 8 лет за кадр (payroll, events и т.д.) —
+	# ставим скорость в 0 до конца сессии. Это dev-инжектор для снимков, не gameplay.
+	TimeManager.pause()
+	TimeManager.current_week = target_week
+	TimeManager.tick.emit(target_week)
+	print("[main] --era %s → week=%d, year=%d" % [era_key, target_week, TimeManager.get_year()])
 
 
 # Проход 2 / Этап 2 — dev flag: инжектируем тестовые life-events в GameState.pending_events.

@@ -76,10 +76,17 @@ const FIN_NEG_ACCENT := Color("#5E7BA8") # стальной синий (вмес
 
 # --- Era tints — wash на era-transition + точка на era-bar ---
 # Расширяй по мере добавления эпох (сейчас 3, в дизайне до 15).
+# Проход 3 / Этап 3 (Внук): tints выбраны под дух эпох из `lore/epohi-i-platformy.md`.
+# era_dawn — гаражный oranжево-коричневый (наследие Atari 2600 wood panel, осенний свет
+#   гаражного рассвета).
+# era_8bit — «возрождение и вера»: тёплый жёлто-зеленоватый mustard (золотая печать
+#   «знака качества» РСН, отбившая рынок после Краха 1983).
+# era_16bit — «дворовое соперничество»: бирюзово-фиолетовый (два лагеря логотипов,
+#   неоновые сумерки молла; узнаваемая 90-х палитра рекламных постеров).
 const ERA_TINTS := {
 	"era_dawn":  Color("#C9874A"),
-	"era_8bit":  Color("#E53D3D"),
-	"era_16bit": Color("#C645B8"),
+	"era_8bit":  Color("#D6B845"),  # тёплый mustard-зелёный, золото 8-bit печати качества
+	"era_16bit": Color("#9C6DC9"),  # бирюзово-фиолетовый, 90-е неон
 	# Future: era_cd, era_3d, era_online, era_hd, era_mobile, era_streaming, era_vr, era_modern.
 }
 

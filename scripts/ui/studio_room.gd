@@ -151,10 +151,11 @@ func _compute_scale() -> float:
 		return SCALE_MIN
 	var native_w: float = float(FLOOR_TILES_X + FLOOR_TILES_Y) * BASE_TILE_W * 0.5
 	var native_h: float = float(FLOOR_TILES_X + FLOOR_TILES_Y) * BASE_TILE_D * 0.5 + BASE_WALL_HEIGHT
-	# Target = 0.96 of size — 4% padding по краям (рамки/тени не упираются).
-	# 0.92 даёт 65% width fill; 0.96 даёт ~85% width fill — цель брифа 80-90%.
-	var sx: float = (size.x * 0.96) / native_w
-	var sy: float = (size.y * 0.96) / native_h
+	# Проход 3 / Этап 3 (правка центрирования): подняли target с 0.96 до 0.98 —
+	# справа комната не дотягивала до края панели «Студия» (фидбэк PO в плейтесте).
+	# 0.98 даёт ~88% width fill — комната почти впритык к краям, 2% padding под рамку.
+	var sx: float = (size.x * 0.98) / native_w
+	var sy: float = (size.y * 0.98) / native_h
 	return clampf(min(sx, sy), SCALE_MIN, SCALE_MAX)
 
 
@@ -175,10 +176,17 @@ func _draw() -> void:
 	# При scale 2.2 / WALL=396: origin.y=408 — стены сверху ≈ y=12, всё уложится.
 	# Центрируем содержимое по Y дополнительно: вычитаем половину floor-depth от
 	# середины Control, чтобы пол был внизу, стены — наверху, без сдвига в угол.
+	# Проход 3 / Этап 3 (правка центрирования): iso-grid X-асимметричен относительно
+	# _origin. iso(0, 6).x = -3·TILE_W (левый-передний угол), iso(11, 0).x = 5.5·TILE_W
+	# (правый-задний). Полная ширина 8.5·TILE_W, но центр диапазона — +1.25·TILE_W
+	# справа от origin. Простое size.x/2 → сцена едет влево, справа остаётся пустота
+	# (PO в плейтесте: «справа комната не достаёт до края панели "Студия"»). Сдвигаем
+	# origin влево на 1.25·TILE_W → центр iso-bbox совпадает с центром Control.
 	var floor_depth: float = float(FLOOR_TILES_X + FLOOR_TILES_Y) * TILE_D * 0.5
 	var content_h: float = floor_depth + WALL_HEIGHT
 	var top_pad: float = max(12.0, (size.y - content_h) * 0.5)
-	_origin = Vector2(size.x / 2.0, WALL_HEIGHT + top_pad)
+	var iso_center_offset_x: float = (float(FLOOR_TILES_X) - float(FLOOR_TILES_Y)) * TILE_W * 0.25
+	_origin = Vector2(size.x / 2.0 - iso_center_offset_x, WALL_HEIGHT + top_pad)
 	_draw_floor()
 	# Проход 3 / Этап 2: ковёр поверх пола, под стенами.
 	_draw_floor_rug()
@@ -955,7 +963,10 @@ func _relayout_seats() -> void:
 	var floor_depth: float = float(FLOOR_TILES_X + FLOOR_TILES_Y) * TILE_D * 0.5
 	var content_h: float = floor_depth + WALL_HEIGHT
 	var top_pad: float = max(12.0, (size.y - content_h) * 0.5)
-	_origin = Vector2(size.x / 2.0, WALL_HEIGHT + top_pad)
+	# Проход 3 / Этап 3 (правка центрирования): тот же offset, что в _draw —
+	# аватары должны сидеть на тех же столах, что нарисованы.
+	var iso_center_offset_x: float = (float(FLOOR_TILES_X) - float(FLOOR_TILES_Y)) * TILE_W * 0.25
+	_origin = Vector2(size.x / 2.0 - iso_center_offset_x, WALL_HEIGHT + top_pad)
 	# P2: игнорируем аватары, которые в процессе fade-out (увольнение) —
 	# им tween двигает position.y, не перетираем.
 	for emp_id in _avatars.keys():
@@ -1851,11 +1862,13 @@ class _FurnitureOverlay extends Control:
 		if parent_room == null:
 			return
 		# Проход 3 / Этап 3 (Внук): era-specific wash на стены — рисуется ПЕРВЫМ,
-		# чтобы натюрморт столов и трофеи лежали поверх тонировки. Только для
-		# era_dawn — «гаражная» бежево-зеленовато-коричневая тонкая тонировка
-		# поверх PAPER_3 walls.
-		if era_id == "era_dawn":
-			_draw_dawn_wall_tint()
+		# чтобы натюрморт столов и трофеи лежали поверх тонировки. Тонкая
+		# тонировка поверх PAPER_3 walls (Этап 2 рисует базовый era_color через
+		# _draw_walls(), мы дополняем характерным «настроением эпохи»).
+		match era_id:
+			"era_dawn":  _draw_dawn_wall_tint()
+			"era_8bit":  _draw_8bit_wall_tint()
+			"era_16bit": _draw_16bit_wall_tint()
 		# Натюрморт на каждом столе. Индекс seat'а передаём — детерминированно
 		# варьируем «вспомогательную мелочь» (один и тот же комплект, но трофеи
 		# и атрибуты — на разных столах разные, чтобы 6 столов не были близнецами).
@@ -1864,8 +1877,8 @@ class _FurnitureOverlay extends Control:
 			var center: Vector2 = parent_room.iso_point(tile)
 			match era_id:
 				"era_dawn":  _draw_dawn_desk(center, seat_idx)
-				"era_8bit":  _draw_8bit_desk(center)
-				"era_16bit": _draw_16bit_desk(center)
+				"era_8bit":  _draw_8bit_desk(center, seat_idx)
+				"era_16bit": _draw_16bit_desk(center, seat_idx)
 				_:           _draw_dawn_desk(center, seat_idx)
 			seat_idx += 1
 		# Era-specific стенной декор и пол-props — поверх нейтрального декора Этапа 2.
@@ -1873,9 +1886,16 @@ class _FurnitureOverlay extends Control:
 		# StudioRoom (Z-order: walls → wall_decor → corners → ...). Этот overlay
 		# лежит ПОВЕРХ всего этого в children-цепочке — значит era-трофеи и доп-
 		# постеры рисуются сверху и читаются как «эпоха пришла поверх обжитого офиса».
-		if era_id == "era_dawn":
-			_draw_dawn_wall_decor()
-			_draw_dawn_floor_props()
+		match era_id:
+			"era_dawn":
+				_draw_dawn_wall_decor()
+				_draw_dawn_floor_props()
+			"era_8bit":
+				_draw_8bit_wall_decor()
+				_draw_8bit_floor_props()
+			"era_16bit":
+				_draw_16bit_wall_decor()
+				_draw_16bit_floor_props()
 
 	# Эпоха «Заря» (1972-1982): телетайп с амбер-фосфором + перфокарты + бобинная
 	# кассета + кружка + один из трофеев (Atari-картридж / паяльник) в зависимости
@@ -2390,108 +2410,1257 @@ class _FurnitureOverlay extends Control:
 			draw_line(prev_pt, p, Colors.INK_2, max(2.0, pr._s(2.4)))
 			prev_pt = p
 
-	# Эпоха «8-бит» (1983-1988): CRT-монитор + системник + стопка дискет 5.25".
-	func _draw_8bit_desk(center: Vector2) -> void:
-		# CRT: квадратный корпус с зеленоватым экраном.
-		var crt_center: Vector2 = center + Vector2(0, -12)
-		var crt_w: float = 22.0
-		var crt_h: float = 18.0
-		var crt_pts := PackedVector2Array([
-			crt_center + Vector2(-crt_w * 0.5, -crt_h * 0.5),
-			crt_center + Vector2(crt_w * 0.5, -crt_h * 0.5),
-			crt_center + Vector2(crt_w * 0.5, crt_h * 0.5),
-			crt_center + Vector2(-crt_w * 0.5, crt_h * 0.5),
-		])
-		draw_colored_polygon(crt_pts, Colors.PAPER_4)
-		draw_polyline(PackedVector2Array([crt_pts[0], crt_pts[1], crt_pts[2], crt_pts[3], crt_pts[0]]), Colors.INK, 1.5)
-		# Экран — фосфорная зеленцой подсветка.
-		var screen_color: Color = Colors.LIME_TINT.lerp(Colors.LIME, 0.3)
-		var screen_rect := Rect2(crt_center.x - crt_w * 0.35, crt_center.y - crt_h * 0.35, crt_w * 0.7, crt_h * 0.7)
-		draw_rect(screen_rect, screen_color, true)
-		# Текст-строки внутри экрана — 2 тонкие полоски.
-		var line1 := Rect2(screen_rect.position.x + 1.5, screen_rect.position.y + 2.5, 7.0, 1.0)
-		var line2 := Rect2(screen_rect.position.x + 1.5, screen_rect.position.y + 6.0, 5.0, 1.0)
-		draw_rect(line1, Colors.LIME_2, true)
-		draw_rect(line2, Colors.LIME_2, true)
-		# Системник — под монитором, шире.
-		var sys_center: Vector2 = center + Vector2(0, 0)
-		var sys_w: float = 26.0
-		var sys_h: float = 6.0
-		var sys_pts := PackedVector2Array([
-			sys_center + Vector2(-sys_w * 0.5, -sys_h * 0.5),
-			sys_center + Vector2(sys_w * 0.5, -sys_h * 0.5),
-			sys_center + Vector2(sys_w * 0.5, sys_h * 0.5),
-			sys_center + Vector2(-sys_w * 0.5, sys_h * 0.5),
-		])
-		draw_colored_polygon(sys_pts, Colors.PAPER_3)
-		draw_polyline(PackedVector2Array([sys_pts[0], sys_pts[1], sys_pts[2], sys_pts[3], sys_pts[0]]), Colors.INK, 1.5)
-		# 3 LED-индикатора — гирлянда первых PC.
-		draw_circle(sys_center + Vector2(-6, -1), 1.2, Colors.MAGENTA)
-		draw_circle(sys_center + Vector2(0, -1), 1.2, Colors.LIME)
-		draw_circle(sys_center + Vector2(6, -1), 1.2, Colors.MUSTARD)
-		# Стопка дискет 5.25" — правый-передний угол.
-		var disk_anchor: Vector2 = center + Vector2(sys_w * 0.45, 4)
-		for i in 3:
-			var dx: float = float(i) * 1.0
-			var dy: float = float(i) * -1.0
-			var r := Rect2(disk_anchor.x + dx - 3, disk_anchor.y + dy - 3, 6, 6)
-			draw_rect(r, Colors.PAPER_3, true)
-			draw_rect(r, Colors.INK, false, 1.0)
-		# Верхняя дискета — magenta-полоска (label).
-		var top_label := Rect2(disk_anchor.x + 2 - 2, disk_anchor.y - 2 - 1, 2, 1)
-		draw_rect(top_label, Colors.MAGENTA, true)
+	# =========================================================================
+	# Эпоха «8-бит» (1983-1988): «Второе пришествие из коробки». Восстание после
+	# Краха 1983, водопроводчик-талисман, «знак качества» РСН, картриджи вместо
+	# перфокарт. Дух: «возрождение и вера» — индустрия не мода, а навсегда.
+	# Палитра — золото 8-bit (MUSTARD) + спрайтовый MAGENTA/BLUE/LIME (NES paletka).
+	# =========================================================================
 
-	# Эпоха «16-бит» (1989-1995): цветной CRT + тонкий системник + дискета 3.5" + мышь.
-	func _draw_16bit_desk(center: Vector2) -> void:
-		# Цветной CRT — шире, тоньше рамкой.
-		var crt_center: Vector2 = center + Vector2(0, -12)
-		var crt_w: float = 26.0
-		var crt_h: float = 18.0
-		var crt_pts := PackedVector2Array([
-			crt_center + Vector2(-crt_w * 0.5, -crt_h * 0.5),
-			crt_center + Vector2(crt_w * 0.5, -crt_h * 0.5),
-			crt_center + Vector2(crt_w * 0.5, crt_h * 0.5),
-			crt_center + Vector2(-crt_w * 0.5, crt_h * 0.5),
+	# CRT-телевизор с **цветным 8-bit спрайтом** + NES-pad (плоский прямоугольник) +
+	# картриджи. На отдельных столах — водопроводчик-фигурка (seat_idx=2) и «знак
+	# качества» (seat_idx=4) как трофеи.
+	# Проход 3 / Этап 3 (Внук): все pixel-сonstants через parent_room._s() —
+	# натюрморт масштабируется с iso-сценой (как в _draw_dawn_desk).
+	func _draw_8bit_desk(center: Vector2, seat_idx: int = 0) -> void:
+		# --- Главное: цветной CRT-телевизор (NES-эстетика: бежевый корпус с
+		# pixelated цветным экраном) ---
+		var tv_anchor: Vector2 = center + Vector2(0, _s(-10.0))
+		var tv_w: float = _s(32.0)
+		var tv_h: float = _s(18.0)
+		# Корпус — светло-серый «пластик» 80-х, чуть тёмнее по нижнему краю.
+		var tv_pts := PackedVector2Array([
+			tv_anchor + Vector2(-tv_w * 0.5, -tv_h * 0.5),
+			tv_anchor + Vector2(tv_w * 0.5, -tv_h * 0.5),
+			tv_anchor + Vector2(tv_w * 0.5, tv_h * 0.5),
+			tv_anchor + Vector2(-tv_w * 0.5, tv_h * 0.5),
 		])
-		draw_colored_polygon(crt_pts, Colors.PAPER_4.darkened(0.05))
-		draw_polyline(PackedVector2Array([crt_pts[0], crt_pts[1], crt_pts[2], crt_pts[3], crt_pts[0]]), Colors.INK, 1.5)
-		# Экран — больше, чем у 8-bit (рамка тоньше).
-		var screen_rect := Rect2(crt_center.x - crt_w * 0.4, crt_center.y - crt_h * 0.4, crt_w * 0.8, crt_h * 0.8)
-		draw_rect(screen_rect, Colors.INK_SOFT, true)
-		# 4 цветных «спрайтовых» прямоугольника внутри экрана — stage-цвета вперемешку.
-		var sp_origin: Vector2 = screen_rect.position + Vector2(1.5, 1.5)
-		var sp_step: float = 4.0
-		var sp_colors: Array[Color] = [Colors.BLUE, Colors.VIOLET, Colors.ORANGE, Colors.LIME]
-		for i in 4:
-			var px: float = sp_origin.x + float(i % 2) * (sp_step + 1.5)
-			var py: float = sp_origin.y + float(i / 2) * (sp_step + 1.0)
-			draw_rect(Rect2(px, py, sp_step, sp_step - 1.0), sp_colors[i], true)
-		# Тонкий системник.
-		var sys_center: Vector2 = center + Vector2(0, 0)
-		var sys_w: float = 22.0
-		var sys_h: float = 4.0
-		var sys_pts := PackedVector2Array([
-			sys_center + Vector2(-sys_w * 0.5, -sys_h * 0.5),
-			sys_center + Vector2(sys_w * 0.5, -sys_h * 0.5),
-			sys_center + Vector2(sys_w * 0.5, sys_h * 0.5),
-			sys_center + Vector2(-sys_w * 0.5, sys_h * 0.5),
+		draw_colored_polygon(tv_pts, Colors.PAPER_3.lerp(Colors.INK_FAINT, 0.20))
+		draw_polyline(PackedVector2Array([tv_pts[0], tv_pts[1], tv_pts[2], tv_pts[3], tv_pts[0]]), Colors.INK, max(1.0, _s(1.2)))
+		# Тёмная полоска внизу корпуса — «решётка динамика».
+		var grille := Rect2(tv_anchor.x - tv_w * 0.45, tv_anchor.y + tv_h * 0.30, tv_w * 0.90, _s(2.0))
+		draw_rect(grille, Colors.INK_SOFT, true)
+		# Экран — больше чем у Зари, рамка тоньше; цветная картинка (НЕ амбер-фосфор).
+		var screen_rect := Rect2(
+			tv_anchor.x - tv_w * 0.40,
+			tv_anchor.y - tv_h * 0.40,
+			tv_w * 0.80,
+			tv_h * 0.55,
+		)
+		draw_rect(screen_rect, Colors.INK_2, true)
+		# 8-bit «спрайт»: пиксельный паттерн на чёрном фоне. По seat_idx — разные
+		# узнаваемые сцены, чтобы 6 столов не были близнецами.
+		_draw_8bit_screen_sprite(screen_rect, seat_idx)
+		# --- NES-pad: плоский горизонтальный прямоугольник перед TV ---
+		# Характерные пропорции NES controller — длинный плоский 2:1, тёмно-серый,
+		# 4 круглых кнопки + D-pad крестом.
+		var pad_anchor: Vector2 = center + Vector2(0, _s(6.0))
+		var pad_w: float = _s(20.0)
+		var pad_h: float = _s(6.0)
+		var pad_rect := Rect2(pad_anchor.x - pad_w * 0.5, pad_anchor.y - pad_h * 0.5, pad_w, pad_h)
+		draw_rect(pad_rect, Colors.INK_SOFT.darkened(0.25), true)
+		draw_rect(pad_rect, Colors.INK, false, max(0.6, _s(0.6)))
+		# D-pad — крест из 4 микро-rect'ов слева.
+		var dpad_c: Vector2 = pad_anchor + Vector2(-pad_w * 0.30, 0)
+		var dp_s: float = max(1.0, _s(1.3))
+		draw_rect(Rect2(dpad_c.x - dp_s * 1.5, dpad_c.y - dp_s * 0.5, dp_s * 3.0, dp_s), Colors.INK_2, true)
+		draw_rect(Rect2(dpad_c.x - dp_s * 0.5, dpad_c.y - dp_s * 1.5, dp_s, dp_s * 3.0), Colors.INK_2, true)
+		# Select/Start — 2 тонкие чёрточки по центру.
+		draw_rect(Rect2(pad_anchor.x - _s(2.5), pad_anchor.y - _s(0.5), _s(2.0), _s(1.0)), Colors.PAPER_4, true)
+		draw_rect(Rect2(pad_anchor.x + _s(0.5), pad_anchor.y - _s(0.5), _s(2.0), _s(1.0)), Colors.PAPER_4, true)
+		# A/B — 2 круглые красные кнопки справа.
+		draw_circle(pad_anchor + Vector2(pad_w * 0.22, 0), max(0.8, _s(1.2)), Colors.MAGENTA_2)
+		draw_circle(pad_anchor + Vector2(pad_w * 0.36, 0), max(0.8, _s(1.2)), Colors.MAGENTA_2)
+		# --- Картриджи возле стола (стопка 3 шт в левом-заднем углу) ---
+		# Характерный NES-картридж: серый прямоугольник с цветным label сверху.
+		var cart_anchor: Vector2 = center + Vector2(_s(-22.0), _s(-10.0))
+		var cart_colors: Array[Color] = [Colors.MAGENTA, Colors.BLUE, Colors.LIME_2]
+		for k in 3:
+			var off: Vector2 = Vector2(float(k) * _s(0.7), float(k) * _s(-0.6))
+			var crect := Rect2(cart_anchor + off, Vector2(_s(11.0), _s(5.0)))
+			# Тело картриджа.
+			draw_rect(crect, Colors.INK_FAINT.darkened(0.05), true)
+			draw_rect(crect, Colors.INK, false, max(0.4, _s(0.5)))
+			# Label-полоска на верхней половине.
+			draw_rect(Rect2(crect.position.x + _s(1.0), crect.position.y + _s(0.6), crect.size.x - _s(2.0), _s(1.5)), cart_colors[k], true)
+		# --- Стакан газировки на дальнем-правом углу стола (90-е ещё не наступили,
+		# но cola-эстетика уже в офисах) ---
+		var cup_center: Vector2 = center + Vector2(tv_w * 0.40, _s(2.0))
+		var cup_w: float = _s(5.0)
+		var cup_h: float = _s(8.0)
+		var cup_rect := Rect2(cup_center.x - cup_w * 0.5, cup_center.y - cup_h * 0.5, cup_w, cup_h)
+		draw_rect(cup_rect, Colors.PAPER_2, true)
+		draw_rect(cup_rect, Colors.INK, false, max(0.5, _s(0.5)))
+		# «Соломинка» — диагональная тонкая чёрточка.
+		draw_line(cup_rect.position + Vector2(_s(1.0), _s(-1.0)), cup_rect.position + Vector2(_s(3.0), _s(-4.0)), Colors.INK, max(0.6, _s(0.6)))
+		# --- Водопроводчик-фигурка (seat_idx=2) — трофей икона эпохи ---
+		# Микро-силуэт: красная шапка + усы + синий комбинезон. Узнаваемо за 1 сек.
+		if seat_idx == 2:
+			var mario_anchor: Vector2 = center + Vector2(_s(-16.0), _s(6.0))
+			var m_s: float = _s(1.6)  # «pixel size»
+			# Шапка (3×1 пикселя).
+			draw_rect(Rect2(mario_anchor.x, mario_anchor.y, m_s * 3.0, m_s), Colors.MAGENTA_2, true)
+			# Лицо (3×1, paper-tone).
+			draw_rect(Rect2(mario_anchor.x, mario_anchor.y + m_s, m_s * 3.0, m_s), Colors.MUSTARD_TINT, true)
+			# Усы (3×1, тёмные).
+			draw_rect(Rect2(mario_anchor.x, mario_anchor.y + m_s * 2.0, m_s * 3.0, m_s * 0.5), Colors.INK, true)
+			# Комбинезон (3×2, синий).
+			draw_rect(Rect2(mario_anchor.x, mario_anchor.y + m_s * 2.5, m_s * 3.0, m_s * 2.0), Colors.BLUE_2, true)
+			# 2 точки-пуговицы (mustard).
+			draw_rect(Rect2(mario_anchor.x + m_s * 0.4, mario_anchor.y + m_s * 3.0, m_s * 0.5, m_s * 0.5), Colors.MUSTARD, true)
+			draw_rect(Rect2(mario_anchor.x + m_s * 2.1, mario_anchor.y + m_s * 3.0, m_s * 0.5, m_s * 0.5), Colors.MUSTARD, true)
+			# Контур.
+			draw_rect(Rect2(mario_anchor.x, mario_anchor.y, m_s * 3.0, m_s * 4.5), Colors.INK, false, max(0.4, _s(0.4)))
+		# --- «Знак качества» (seat_idx=4) — золотистая печать-кружок с буквой ---
+		# Это знак-проверка РСН: золотая чеканка-кружок с микро-узором. После Краха
+		# 1983 — гарантия что картридж лицензированный (отсылка лора).
+		if seat_idx == 4:
+			var seal_anchor: Vector2 = center + Vector2(_s(-12.0), _s(8.0))
+			var seal_r: float = max(2.5, _s(4.0))
+			# Внешний круг — золото.
+			draw_circle(seal_anchor, seal_r, Colors.MUSTARD)
+			draw_arc(seal_anchor, seal_r, 0, TAU, 24, Colors.MUSTARD_2, max(0.6, _s(0.8)), true)
+			# Внутренний кружок — темнее.
+			draw_circle(seal_anchor, seal_r * 0.65, Colors.MUSTARD_2)
+			# «Звезда»/печать-крестик — 4 микро-линии.
+			draw_line(seal_anchor + Vector2(-seal_r * 0.5, 0), seal_anchor + Vector2(seal_r * 0.5, 0), Colors.INK_2, max(0.5, _s(0.7)))
+			draw_line(seal_anchor + Vector2(0, -seal_r * 0.5), seal_anchor + Vector2(0, seal_r * 0.5), Colors.INK_2, max(0.5, _s(0.7)))
+
+	# Рисует пиксельный 8-bit «спрайт» внутри screen_rect (CRT-экран на столе).
+	# По seat_idx — разные мини-сцены: водопроводчик-силуэт, dragon-warrior,
+	# космо-корабль, pixel-герой, sprite-кирпич, dragon-flame. Это «игра идёт
+	# на телевизоре» — не статичный паттерн, а узнаваемый кусок 8-bit графики.
+	func _draw_8bit_screen_sprite(rect: Rect2, seat_idx: int) -> void:
+		# 8×6 grid пиксельных «cell'ов» внутри экрана.
+		var cols: int = 8
+		var rows: int = 6
+		var cell_w: float = rect.size.x / float(cols)
+		var cell_h: float = rect.size.y / float(rows)
+		# 6 паттернов по seat_idx (мод 6 — циклически).
+		# 0 = водопроводчик (M-силуэт), 1 = dragon-warrior фигура, 2 = space invader,
+		# 3 = brick row + герой, 4 = sprite-mushroom, 5 = pixel hero face.
+		var patterns: Array = [
+			# 0 — Mario-style: шапка+тело+ноги.
+			[[0,0,0,1,1,0,0,0],
+			 [0,0,1,1,1,1,0,0],
+			 [0,0,2,2,3,2,0,0],
+			 [0,0,1,4,1,4,0,0],
+			 [0,1,1,1,1,1,1,0],
+			 [0,0,5,5,5,5,0,0]],
+			# 1 — Dragon Warrior knight: шлем+щит.
+			[[0,0,0,4,4,0,0,0],
+			 [0,0,2,2,2,2,0,0],
+			 [0,2,2,3,3,2,2,0],
+			 [0,2,2,2,2,2,2,0],
+			 [0,0,2,5,5,2,0,0],
+			 [0,0,2,5,5,2,0,0]],
+			# 2 — Space Invader (8-bit cousin Зари, но цветной).
+			[[0,0,3,0,0,3,0,0],
+			 [0,0,0,3,3,0,0,0],
+			 [0,3,3,3,3,3,3,0],
+			 [3,3,0,3,3,0,3,3],
+			 [3,3,3,3,3,3,3,3],
+			 [0,3,0,0,0,0,3,0]],
+			# 3 — Brick row + hero head: нижний ряд кирпич, выше фигура.
+			[[0,0,0,4,4,0,0,0],
+			 [0,0,4,4,4,4,0,0],
+			 [0,0,1,3,1,3,0,0],
+			 [0,0,1,1,1,1,0,0],
+			 [5,5,5,5,5,5,5,5],
+			 [5,5,5,5,5,5,5,5]],
+			# 4 — Mushroom (грибок-power-up).
+			[[0,0,4,4,4,4,0,0],
+			 [0,3,3,3,3,3,3,0],
+			 [3,3,3,2,2,3,3,3],
+			 [3,2,2,3,3,2,2,3],
+			 [0,2,2,2,2,2,2,0],
+			 [0,0,2,2,2,2,0,0]],
+			# 5 — Pixel hero face: шлем+глаза.
+			[[0,0,4,4,4,4,0,0],
+			 [0,4,4,4,4,4,4,0],
+			 [0,2,3,2,2,3,2,0],
+			 [0,2,2,2,2,2,2,0],
+			 [0,0,2,1,1,2,0,0],
+			 [0,0,2,2,2,2,0,0]],
+		]
+		# Цветовая палитра 8-bit (5 цветов + 0=прозрачный):
+		# 1 = MUSTARD (шапка/золото), 2 = BLUE_2 (тело/комбинезон), 3 = MAGENTA_2 (
+		# деталь/враг), 4 = LIME (грибок), 5 = ORANGE_2 (кирпич/пол).
+		var palette: Array[Color] = [
+			Color(0, 0, 0, 0),         # 0 — прозрачный (чёрный фон уже нарисован)
+			Colors.MUSTARD,            # 1
+			Colors.BLUE_2,             # 2
+			Colors.MAGENTA_2,          # 3
+			Colors.LIME,               # 4
+			Colors.ORANGE_2,           # 5
+		]
+		var p_idx: int = seat_idx % patterns.size()
+		var pattern: Array = patterns[p_idx]
+		for row in pattern.size():
+			var row_arr: Array = pattern[row] as Array
+			for col in row_arr.size():
+				var pi: int = int(row_arr[col])
+				if pi <= 0:
+					continue
+				var px: float = rect.position.x + float(col) * cell_w
+				var py: float = rect.position.y + float(row) * cell_h
+				draw_rect(Rect2(px, py, cell_w, cell_h), palette[pi], true)
+
+	# 8-bit wall tint: тёплый mustard-зелёный wash 10% поверх стен.
+	# Стены передают «знак качества» — golden hour индустрии после Краха 1983.
+	func _draw_8bit_wall_tint() -> void:
+		var pr := parent_room
+		if pr == null:
+			return
+		var tint: Color = Colors.MUSTARD.lerp(Colors.LIME_TINT, 0.30)
+		tint.a = 0.12
+		# Левая стена.
+		var l_top: Vector2 = pr.iso_point(Vector2(0, 0))
+		var l_top_up: Vector2 = l_top + Vector2(0, -pr.WALL_HEIGHT)
+		var l_bot: Vector2 = pr.iso_point(Vector2(0, pr.FLOOR_TILES_Y))
+		var l_bot_up: Vector2 = l_bot + Vector2(0, -pr.WALL_HEIGHT)
+		draw_colored_polygon(PackedVector2Array([l_top, l_top_up, l_bot_up, l_bot]), tint)
+		# Правая стена.
+		var r_top: Vector2 = pr.iso_point(Vector2(0, 0))
+		var r_top_up: Vector2 = r_top + Vector2(0, -pr.WALL_HEIGHT)
+		var r_bot: Vector2 = pr.iso_point(Vector2(pr.FLOOR_TILES_X, 0))
+		var r_bot_up: Vector2 = r_bot + Vector2(0, -pr.WALL_HEIGHT)
+		draw_colored_polygon(PackedVector2Array([r_top, r_top_up, r_bot_up, r_bot]), tint)
+
+	# 8-bit стенной декор — поверх нейтральных STUDIO/GAME постеров и Этапа 2:
+	# на левой стене — постеры с pixel-водопроводчиком и dragon-warrior иконой
+	# (sprite-art с лицами, не точки). На правой полке — NES-консоль, кассеты,
+	# журнал Famitsu. В окне — многоэтажный двор + седан 80-х. На kanban —
+	# пиксельные стикеры с 8-bit символами.
+	func _draw_8bit_wall_decor() -> void:
+		var pr := parent_room
+		if pr == null:
+			return
+		_draw_8bit_left_wall_posters()
+		_draw_8bit_right_wall_shelf_trophies()
+		_draw_8bit_right_wall_window_yard()
+		_draw_8bit_right_wall_kanban_pixels()
+
+	# Левая стена: 2 постера в 8-bit стиле — водопроводчик-силуэт и dragon-warrior.
+	# Лежат между нейтральными STUDIO/GAME постерами Этапа 2, узнаваемо за 1 сек.
+	func _draw_8bit_left_wall_posters() -> void:
+		var pr := parent_room
+		# Водопроводчик-постер: y=2.2.
+		var mario_anchor: Vector2 = pr.iso_point(Vector2(0.0, 2.2)) + Vector2(pr._s(8.0), -pr.WALL_HEIGHT + pr._s(50.0))
+		_draw_8bit_mario_poster(mario_anchor, pr._s(30.0), pr._s(38.0))
+		# Dragon-warrior постер: y=3.9.
+		var dw_anchor: Vector2 = pr.iso_point(Vector2(0.0, 3.9)) + Vector2(pr._s(8.0), -pr.WALL_HEIGHT + pr._s(56.0))
+		_draw_8bit_dragonwarrior_poster(dw_anchor, pr._s(30.0), pr._s(36.0))
+
+	# Водопроводчик-постер: paper-фон, INK border, крупный pixel-mario (8×10 grid).
+	func _draw_8bit_mario_poster(anchor: Vector2, w: float, h: float) -> void:
+		var rect := Rect2(anchor.x - w * 0.5, anchor.y - h * 0.5, w, h)
+		var sh_off: float = max(1.5, w * 0.04)
+		draw_rect(Rect2(rect.position + Vector2(sh_off, sh_off), rect.size), Color(0, 0, 0, 0.30), true)
+		# Фон — небо-голубой (mario sky).
+		draw_rect(rect, Colors.BLUE_TINT, true)
+		draw_rect(rect, Colors.INK, false, max(1.0, w * 0.04))
+		# Pixel-герой по центру. 8 ячеек ширины × 10 в высоту.
+		var pad: float = w * 0.10
+		var pcell: float = (w - pad * 2.0) / 8.0
+		var px0: float = rect.position.x + pad
+		var py0: float = rect.position.y + h * 0.20
+		# Big-pixel pattern водопроводчика.
+		var pattern: Array = [
+			[0,0,1,1,1,1,0,0],
+			[0,1,1,1,1,1,1,0],
+			[0,2,2,3,3,2,0,0],
+			[0,2,3,2,3,3,0,0],
+			[0,2,2,3,3,3,3,0],
+			[0,0,2,2,2,2,0,0],
+			[0,4,4,2,2,4,4,0],
+			[4,4,4,2,2,4,4,4],
+			[5,5,2,0,0,2,5,5],
+			[0,5,5,0,0,5,5,0],
+		]
+		var palette: Array[Color] = [
+			Color(0, 0, 0, 0),
+			Colors.MAGENTA_2,    # 1 — шапка
+			Colors.MUSTARD_TINT, # 2 — кожа
+			Colors.INK,          # 3 — глаза/усы
+			Colors.BLUE_2,       # 4 — комбинезон
+			Colors.MAGENTA,      # 5 — обувь
+		]
+		for row in pattern.size():
+			var ra: Array = pattern[row] as Array
+			for col in ra.size():
+				var pi: int = int(ra[col])
+				if pi <= 0:
+					continue
+				draw_rect(Rect2(px0 + float(col) * pcell, py0 + float(row) * pcell, pcell, pcell), palette[pi], true)
+		# Низ — нижняя кирпичная полоса (ORANGE_2 микро-rect'ы).
+		var brick_y: float = rect.end.y - h * 0.10
+		for k in 6:
+			var bx: float = rect.position.x + pad + float(k) * pcell
+			draw_rect(Rect2(bx, brick_y, pcell - max(0.4, w * 0.005), pcell * 0.6), Colors.ORANGE_2, true)
+
+	# Dragon-warrior постер: paper-фон + крупный pixel-knight + меч-молния.
+	func _draw_8bit_dragonwarrior_poster(anchor: Vector2, w: float, h: float) -> void:
+		var rect := Rect2(anchor.x - w * 0.5, anchor.y - h * 0.5, w, h)
+		var sh_off: float = max(1.5, w * 0.04)
+		draw_rect(Rect2(rect.position + Vector2(sh_off, sh_off), rect.size), Color(0, 0, 0, 0.30), true)
+		# Фон — тёмно-фиолетовый (dungeon).
+		draw_rect(rect, Colors.VIOLET.lerp(Colors.INK_2, 0.45), true)
+		draw_rect(rect, Colors.INK, false, max(1.0, w * 0.04))
+		# Pixel-knight в шлеме (8×8 grid).
+		var pad: float = w * 0.10
+		var pcell: float = (w - pad * 2.0) / 8.0
+		var px0: float = rect.position.x + pad
+		var py0: float = rect.position.y + h * 0.20
+		var pattern: Array = [
+			[0,0,1,1,1,1,0,0],
+			[0,1,1,2,2,1,1,0],
+			[1,1,3,1,1,3,1,1],
+			[1,1,1,4,4,1,1,1],
+			[0,5,5,5,5,5,5,0],
+			[0,5,5,1,1,5,5,0],
+			[0,0,5,1,1,5,0,0],
+			[0,0,2,0,0,2,0,0],
+		]
+		var palette: Array[Color] = [
+			Color(0, 0, 0, 0),
+			Colors.MUSTARD,       # 1 — золотая броня
+			Colors.MAGENTA_2,     # 2 — плюмаж
+			Colors.INK_2,         # 3 — щель шлема
+			Colors.LIME_2,        # 4 — глаза
+			Colors.BLUE_2,        # 5 — плащ
+		]
+		for row in pattern.size():
+			var ra: Array = pattern[row] as Array
+			for col in ra.size():
+				var pi: int = int(ra[col])
+				if pi <= 0:
+					continue
+				draw_rect(Rect2(px0 + float(col) * pcell, py0 + float(row) * pcell, pcell, pcell), palette[pi], true)
+		# Меч-молния справа от рыцаря — тонкая жёлтая диагональ.
+		var sw_start: Vector2 = rect.position + Vector2(w * 0.78, h * 0.35)
+		var sw_end: Vector2 = rect.position + Vector2(w * 0.92, h * 0.85)
+		draw_line(sw_start, sw_end, Colors.MUSTARD, max(1.0, w * 0.03))
+		# Title-полоска внизу — золотой sticker.
+		var title_h: float = h * 0.10
+		draw_rect(Rect2(rect.position.x + w * 0.10, rect.end.y - title_h * 1.4, w * 0.80, title_h), Colors.MUSTARD, true)
+		draw_rect(Rect2(rect.position.x + w * 0.10, rect.end.y - title_h * 1.4, w * 0.80, title_h), Colors.INK, false, max(0.5, w * 0.012))
+
+	# Полка эпохи 8-бит: NES-консоль (вместо Atari), пачка кассет с pixel-sprites,
+	# журнал Famitsu (вместо Byte). Лежит поверх 5 нейтральных корешков Этапа 2.
+	func _draw_8bit_right_wall_shelf_trophies() -> void:
+		var pr := parent_room
+		var shelf_anchor: Vector2 = pr.iso_point(Vector2(6.5, 0.0)) + Vector2(0, -pr.WALL_HEIGHT + pr._s(70.0))
+		# Слева — журнал Famitsu (MAGENTA обложка с буквой "F").
+		var fami_anchor: Vector2 = shelf_anchor + Vector2(pr._s(-22.0), pr._s(-10.0))
+		var fami_rect := Rect2(fami_anchor.x, fami_anchor.y, pr._s(8.0), pr._s(11.0))
+		draw_rect(fami_rect, Colors.MAGENTA, true)
+		draw_rect(fami_rect, Colors.INK, false, max(0.5, pr._s(0.6)))
+		# Буква F — горизонтальный + 2 коротких.
+		draw_rect(Rect2(fami_rect.position.x + pr._s(1.5), fami_rect.position.y + pr._s(1.8), pr._s(5.0), max(0.5, pr._s(0.8))), Colors.PAPER_2, true)
+		draw_rect(Rect2(fami_rect.position.x + pr._s(1.5), fami_rect.position.y + pr._s(4.0), pr._s(3.5), max(0.5, pr._s(0.7))), Colors.PAPER_2, true)
+		draw_rect(Rect2(fami_rect.position.x + pr._s(1.5), fami_rect.position.y + pr._s(1.8), max(0.5, pr._s(0.8)), pr._s(8.0)), Colors.PAPER_2, true)
+		# Центр — стопка картриджных кассет с pixel-sprites (3 шт, разные labels).
+		var deck_anchor: Vector2 = shelf_anchor + Vector2(pr._s(-2.0), pr._s(-7.0))
+		var cart_labels: Array[Color] = [Colors.MAGENTA_2, Colors.LIME_2, Colors.BLUE_2]
+		for d in 3:
+			var off: Vector2 = Vector2(float(d) * pr._s(0.6), float(d) * pr._s(-0.5))
+			var crect := Rect2(deck_anchor + off, Vector2(pr._s(11.0), pr._s(6.0)))
+			draw_rect(crect, Colors.INK_FAINT.darkened(0.05), true)
+			draw_rect(crect, Colors.INK, false, max(0.4, pr._s(0.5)))
+			# Label с микро-pixel-узором.
+			var lrect := Rect2(crect.position.x + pr._s(1.0), crect.position.y + pr._s(0.5), crect.size.x - pr._s(2.0), pr._s(2.0))
+			draw_rect(lrect, cart_labels[d], true)
+			# 2 микро-«пикселя» внутри label (намёк на sprite).
+			draw_rect(Rect2(lrect.position.x + pr._s(1.5), lrect.position.y + pr._s(0.5), max(0.4, pr._s(0.7)), max(0.4, pr._s(0.7))), Colors.PAPER_2, true)
+			draw_rect(Rect2(lrect.position.x + pr._s(4.0), lrect.position.y + pr._s(0.5), max(0.4, pr._s(0.7)), max(0.4, pr._s(0.7))), Colors.PAPER_2, true)
+		# Справа — NES-консоль (плоская, серая, фронтальный лоток для картриджа).
+		# Силуэт: горизонтальный прямоугольник с углублённым лотком — спереди.
+		var nes_anchor: Vector2 = shelf_anchor + Vector2(pr._s(18.0), pr._s(-8.0))
+		var nes_rect := Rect2(nes_anchor.x, nes_anchor.y, pr._s(14.0), pr._s(8.0))
+		# Корпус — светло-серый.
+		draw_rect(nes_rect, Colors.PAPER_3.lerp(Colors.INK_FAINT, 0.10), true)
+		draw_rect(nes_rect, Colors.INK, false, max(0.5, pr._s(0.6)))
+		# Лоток картриджа — углубление в верхней половине.
+		var tray := Rect2(nes_rect.position.x + pr._s(1.0), nes_rect.position.y + pr._s(1.0), nes_rect.size.x - pr._s(2.0), pr._s(3.0))
+		draw_rect(tray, Colors.INK_SOFT, true)
+		draw_rect(tray, Colors.INK, false, max(0.4, pr._s(0.4)))
+		# 2 кнопки спереди (Power/Reset).
+		draw_rect(Rect2(nes_rect.position.x + pr._s(2.0), nes_rect.end.y - pr._s(2.5), pr._s(1.5), pr._s(1.0)), Colors.MAGENTA_2, true)
+		draw_rect(Rect2(nes_rect.position.x + pr._s(4.5), nes_rect.end.y - pr._s(2.5), pr._s(1.5), pr._s(1.0)), Colors.INK_SOFT.darkened(0.2), true)
+		# Маленький LED-индикатор (красный).
+		draw_circle(Vector2(nes_rect.position.x + pr._s(9.0), nes_rect.end.y - pr._s(2.0)), max(0.5, pr._s(0.6)), Colors.MAGENTA)
+
+	# Окно эпохи 8-бит: вместо гаражного двора — вид на **многоэтажный двор**
+	# (силуэты домов вдалеке) + припаркованный седан 80-х в нижней части стекла.
+	func _draw_8bit_right_wall_window_yard() -> void:
+		var pr := parent_room
+		var win_anchor: Vector2 = pr.iso_point(Vector2(3.0, 0.0)) + Vector2(0, -pr.WALL_HEIGHT + pr._s(26.0))
+		var w: float = pr._s(70.0)
+		var h: float = pr._s(50.0)
+		var rect := Rect2(win_anchor.x - w * 0.5, win_anchor.y - h * 0.5, w, h)
+		# --- Небо позади зданий — закатно-розоватое (80-е mall sunset). Рисуем
+		# ПЕРВЫМ, чтобы здания лежали поверх него.
+		var sky_rect := Rect2(rect.position.x, rect.position.y, rect.size.x, h * 0.78)
+		draw_rect(sky_rect, Colors.MAGENTA_TINT.lerp(Colors.BLUE_TINT, 0.40), true)
+		# --- Многоэтажный двор: 4 силуэта разных высот, лежат над землёй (h*0.78) ---
+		var bld_colors: Array[Color] = [
+			Colors.INK.lerp(Colors.BLUE_2, 0.50),
+			Colors.INK.lerp(Colors.VIOLET, 0.35),
+			Colors.INK.lerp(Colors.MUSTARD_2, 0.25),
+			Colors.INK.lerp(Colors.BLUE_2, 0.30),
+		]
+		var bld_xs: Array[float] = [w * 0.05, w * 0.25, w * 0.46, w * 0.68]
+		var bld_widths: Array[float] = [w * 0.18, w * 0.20, w * 0.20, w * 0.24]
+		var bld_heights: Array[float] = [h * 0.38, h * 0.55, h * 0.45, h * 0.62]
+		for b in 4:
+			var bx: float = rect.position.x + bld_xs[b]
+			var by: float = rect.position.y + h * 0.78 - bld_heights[b]
+			var bw: float = bld_widths[b]
+			var bh: float = bld_heights[b]
+			draw_rect(Rect2(bx, by, bw, bh), bld_colors[b], true)
+			# Окошки многоэтажки — сетка мелких mustard квадратиков (свет).
+			var rows: int = max(2, int(bh / pr._s(6.0)))
+			var cols: int = max(2, int(bw / pr._s(5.0)))
+			for r in rows:
+				for cc in cols:
+					if (r * cols + cc) % 3 != 0:  # ~33% окон светятся
+						continue
+					var wx: float = bx + pr._s(1.0) + float(cc) * pr._s(4.5)
+					var wy: float = by + pr._s(2.0) + float(r) * pr._s(5.0)
+					if wx + pr._s(1.8) > bx + bw or wy + pr._s(1.6) > by + bh - pr._s(1.0):
+						continue
+					draw_rect(Rect2(wx, wy, pr._s(1.8), pr._s(1.6)), Colors.MUSTARD_TINT, true)
+		# --- Седан 80-х внизу окна (тёмный силуэт у нижнего края) ---
+		var car_w: float = w * 0.44
+		var car_h: float = h * 0.14
+		var car_x: float = rect.position.x + w * 0.18
+		var car_y: float = rect.position.y + h * 0.78
+		var car_body := Rect2(car_x, car_y, car_w, car_h * 0.70)
+		# Низкий «boxy» силуэт характерных седанов 80-х (Cadillac Brougham тип).
+		draw_rect(car_body, Colors.INK.lerp(Colors.VIOLET_2, 0.25), true)
+		# Крыша — узкая полоса вверху.
+		var roof_w: float = car_w * 0.68
+		var roof_x: float = car_x + (car_w - roof_w) * 0.5
+		draw_rect(Rect2(roof_x, car_y - car_h * 0.40, roof_w, car_h * 0.45), Colors.INK.lerp(Colors.VIOLET_2, 0.25), true)
+		# 3 окна — 3 синеватых rect'а в крыше.
+		var wh: float = car_h * 0.30
+		var ww: float = roof_w * 0.28
+		for i in 3:
+			draw_rect(Rect2(roof_x + roof_w * (0.05 + 0.32 * float(i)), car_y - car_h * 0.30, ww, wh), Colors.BLUE_TINT.darkened(0.30), true)
+		# Колёса.
+		var wheel_r: float = car_h * 0.30
+		draw_circle(Vector2(car_x + car_w * 0.20, car_y + car_h * 0.78), wheel_r, Colors.INK)
+		draw_circle(Vector2(car_x + car_w * 0.80, car_y + car_h * 0.78), wheel_r, Colors.INK)
+		# «Колпаки» — chrome точки.
+		draw_circle(Vector2(car_x + car_w * 0.20, car_y + car_h * 0.78), wheel_r * 0.40, Colors.PAPER_3)
+		draw_circle(Vector2(car_x + car_w * 0.80, car_y + car_h * 0.78), wheel_r * 0.40, Colors.PAPER_3)
+		# Рама окна — крест.
+		var fr_pad: float = max(3.0, w * 0.045)
+		var frame := Rect2(rect.position - Vector2(fr_pad, fr_pad), rect.size + Vector2(fr_pad * 2, fr_pad * 2))
+		draw_rect(frame, Colors.INK_SOFT, false, max(1.0, pr._s(1.2)))
+		var mull_w: float = max(2.5, w * 0.04)
+		draw_line(
+			Vector2(rect.position.x + w * 0.5, rect.position.y),
+			Vector2(rect.position.x + w * 0.5, rect.end.y),
+			Colors.INK_SOFT, mull_w
+		)
+		draw_line(
+			Vector2(rect.position.x, rect.position.y + h * 0.5),
+			Vector2(rect.end.x, rect.position.y + h * 0.5),
+			Colors.INK_SOFT, mull_w
+		)
+		draw_rect(rect, Colors.INK, false, max(1.5, w * 0.025))
+
+	# Kanban эпохи 8-бит — поверх 6 нейтральных стикеров Этапа 2: pixel-art
+	# 8-bit символы (mushroom, brick, coin) полу-прозрачные.
+	func _draw_8bit_right_wall_kanban_pixels() -> void:
+		var pr := parent_room
+		var kb_anchor: Vector2 = pr.iso_point(Vector2(9.4, 0.0)) + Vector2(0, -pr.WALL_HEIGHT + pr._s(110.0))
+		var w: float = pr._s(48.0)
+		var h: float = pr._s(36.0)
+		var rect := Rect2(kb_anchor.x - w * 0.5, kb_anchor.y - h * 0.5, w, h)
+		# Сетка пикселей 12×9. Паттерн: грибок-power-up по центру.
+		var cell_w: float = w / 12.0
+		var cell_h: float = h / 9.0
+		# 2 цвета — золото (MUSTARD) и magenta — узнаваемый дуэт NES.
+		# alpha 0.55 — раньше 0.22 терялся поверх плотных стикеров Этапа 2;
+		# 0.55 даёт «накладка эпохи» читаемой, но не закрывающей стикеры полностью.
+		var color_a: Color = Colors.MUSTARD
+		color_a.a = 0.55
+		var color_b: Color = Colors.MAGENTA_2
+		color_b.a = 0.55
+		# Pattern: грибок (mushroom power-up).
+		var pattern: Array = [
+			[0,0,0,2,2,2,2,0,0,0,0,0],
+			[0,0,2,2,2,2,2,2,0,0,0,0],
+			[0,2,2,1,1,2,2,1,1,2,0,0],
+			[2,2,1,1,1,1,1,1,1,1,2,0],
+			[2,1,1,1,1,1,1,1,1,1,2,0],
+			[0,1,1,1,1,1,1,1,1,1,0,0],
+			[0,0,1,1,1,1,1,1,1,0,0,0],
+			[0,0,0,1,1,1,1,1,0,0,0,0],
+			[0,0,0,0,0,0,0,0,0,0,0,0],
+		]
+		for row in pattern.size():
+			var ra: Array = pattern[row] as Array
+			for col in ra.size():
+				var pi: int = int(ra[col])
+				if pi <= 0:
+					continue
+				var px: float = rect.position.x + float(col) * cell_w
+				var py: float = rect.position.y + float(row) * cell_h
+				var c: Color = color_a if pi == 1 else color_b
+				draw_rect(Rect2(px, py, cell_w * 0.85, cell_h * 0.85), c, true)
+
+	# Гаражные мелочи на полу 8-bit: моток ленты-картриджей, длинный
+	# контроллер-кабель, коробки от игр (вместо чемоданов с инструментами).
+	func _draw_8bit_floor_props() -> void:
+		var pr := parent_room
+		# --- 1. Коробка с играми у левой стены (вместо ящика инструментов Зари) ---
+		var box_center: Vector2 = pr.iso_point(Vector2(0.3, 1.6))
+		_draw_8bit_game_box(box_center, pr._s(22.0), pr._s(14.0))
+		# --- 2. Вторая коробка возле правой стены ---
+		var box2_center: Vector2 = pr.iso_point(Vector2(4.5, 0.6))
+		_draw_8bit_game_box(box2_center, pr._s(20.0), pr._s(12.0))
+		# --- 3. Моток ленты-картриджей (внешне как изолента, но цвет золото-magenta) ---
+		var tape_center: Vector2 = pr.iso_point(Vector2(0.6, 2.3))
+		_draw_8bit_cartridge_tape(tape_center, pr._s(5.0))
+		# --- 4. Длинный контроллер-кабель — bezier от первой коробки к среднему seat'у ---
+		_draw_8bit_controller_cable(box_center, pr.iso_point(Vector2(4.6, 0.9)), pr)
+
+	# Коробка с играми — оранжево-magenta с pixel-логотипом на крышке.
+	# Чуть «глянцевее» чем deревянный ящик Зари — это уже product-packaging эпохи.
+	func _draw_8bit_game_box(center: Vector2, w: float, h: float) -> void:
+		# Верх — ромб.
+		var top_pts := PackedVector2Array([
+			center + Vector2(0, -h * 0.40),
+			center + Vector2(w * 0.50, -h * 0.10),
+			center + Vector2(0, h * 0.20),
+			center + Vector2(-w * 0.50, -h * 0.10),
 		])
-		draw_colored_polygon(sys_pts, Colors.PAPER_3)
-		draw_polyline(PackedVector2Array([sys_pts[0], sys_pts[1], sys_pts[2], sys_pts[3], sys_pts[0]]), Colors.INK, 1.5)
-		# 1 LED — минимализм.
-		draw_circle(sys_center + Vector2(-sys_w * 0.4, 0), 1.2, Colors.MAGENTA)
-		# Дискета 3.5" — правый-передний угол. Один квадратик, темнее (плотный пластик).
-		var disk_anchor: Vector2 = center + Vector2(sys_w * 0.4, 4)
-		var disk_rect := Rect2(disk_anchor.x - 3.5, disk_anchor.y - 3.5, 7, 7)
-		draw_rect(disk_rect, Colors.INK_SOFT, true)
-		draw_rect(disk_rect, Colors.INK, false, 1.0)
-		# Белая label-полоска на дискете.
-		draw_rect(Rect2(disk_anchor.x - 2, disk_anchor.y - 1, 4, 2), Colors.PAPER_2, true)
-		# Мышь — рядом с дискетой, маленький овал.
-		var mouse_center: Vector2 = disk_anchor + Vector2(8, 1)
-		var mouse_rect := Rect2(mouse_center.x - 3, mouse_center.y - 2, 6, 4)
-		draw_rect(mouse_rect, Colors.PAPER_2, true)
-		draw_rect(mouse_rect, Colors.INK, false, 1.0)
+		draw_colored_polygon(top_pts, Colors.MAGENTA)
+		draw_polyline(PackedVector2Array([top_pts[0], top_pts[1], top_pts[2], top_pts[3], top_pts[0]]), Colors.INK, max(1.0, parent_room._s(1.0)))
+		# Pixel-логотип на крышке (3×3 квадрат)
+		var pr := parent_room
+		var px_s: float = max(1.0, pr._s(1.5))
+		var lc: Vector2 = center + Vector2(0, -h * 0.10)
+		for dy in 3:
+			for dx in 3:
+				if (dx + dy) % 2 == 0:
+					draw_rect(Rect2(lc.x - px_s * 1.5 + float(dx) * px_s, lc.y - px_s * 1.5 + float(dy) * px_s, px_s, px_s), Colors.MUSTARD, true)
+		# Фронт.
+		var front_pts := PackedVector2Array([
+			top_pts[2],
+			top_pts[3],
+			top_pts[3] + Vector2(0, h * 0.60),
+			top_pts[2] + Vector2(0, h * 0.60),
+		])
+		draw_colored_polygon(front_pts, Colors.MAGENTA_2)
+		draw_polyline(PackedVector2Array([front_pts[0], front_pts[1], front_pts[2], front_pts[3], front_pts[0]]), Colors.INK, max(1.0, pr._s(1.0)))
+		# Pixel-«знак качества» на фронте — золотой кружок.
+		draw_circle(front_pts[0] + Vector2(w * 0.30, h * 0.25), max(1.0, pr._s(1.5)), Colors.MUSTARD)
+		# Бок.
+		var side_pts := PackedVector2Array([
+			top_pts[1],
+			top_pts[2],
+			top_pts[2] + Vector2(0, h * 0.60),
+			top_pts[1] + Vector2(0, h * 0.60),
+		])
+		draw_colored_polygon(side_pts, Colors.MAGENTA_2.darkened(0.20))
+		draw_polyline(PackedVector2Array([side_pts[0], side_pts[1], side_pts[2], side_pts[3], side_pts[0]]), Colors.INK, max(1.0, pr._s(1.0)))
+
+	# Моток «картриджной ленты» — концентрические круги, золото + magenta вместо
+	# magenta-изоленты Зари. Не «изолента», а «лента запасных картриджей».
+	func _draw_8bit_cartridge_tape(center: Vector2, r: float) -> void:
+		draw_circle(center, r, Colors.MUSTARD_2)
+		draw_circle(center, r * 0.75, Colors.MUSTARD)
+		draw_circle(center, r * 0.45, Colors.MAGENTA_2)
+		draw_circle(center, r * 0.20, Colors.INK_2)
+		draw_arc(center, r, 0, TAU, 24, Colors.INK, max(0.6, parent_room._s(0.6)), true)
+
+	# Длинный контроллер-кабель — длиннее чем «толстый магистральный» Зари,
+	# тоньше, и заворачивается петлёй (signature controller-cord 80-х).
+	func _draw_8bit_controller_cable(start: Vector2, end: Vector2, pr: StudioRoom) -> void:
+		# 4-point bezier через 2 mid'а с противоположными смещениями — даёт «S-петлю».
+		var mid1: Vector2 = start.lerp(end, 0.30) + Vector2(0, pr._s(12.0))
+		var mid2: Vector2 = start.lerp(end, 0.65) + Vector2(0, pr._s(-6.0))
+		var prev_pt: Vector2 = start
+		var steps: int = 16
+		for s in steps:
+			var t: float = float(s + 1) / float(steps)
+			# Cubic bezier.
+			var inv: float = 1.0 - t
+			var p: Vector2 = (inv * inv * inv) * start \
+				+ (3.0 * inv * inv * t) * mid1 \
+				+ (3.0 * inv * t * t) * mid2 \
+				+ (t * t * t) * end
+			draw_line(prev_pt, p, Colors.INK_2, max(1.5, pr._s(1.8)))
+			prev_pt = p
+		# Маленький NES-pad в конце — узкий прямоугольник как на столе.
+		var pad_rect := Rect2(end.x - pr._s(8.0), end.y - pr._s(2.0), pr._s(16.0), pr._s(4.0))
+		draw_rect(pad_rect, Colors.INK_SOFT.darkened(0.25), true)
+		draw_rect(pad_rect, Colors.INK, false, max(0.4, pr._s(0.4)))
+		# 2 красные кнопки.
+		draw_circle(end + Vector2(pr._s(5.0), 0), max(0.6, pr._s(0.8)), Colors.MAGENTA_2)
+		draw_circle(end + Vector2(pr._s(7.0), 0), max(0.6, pr._s(0.8)), Colors.MAGENTA_2)
+
+	# =========================================================================
+	# Эпоха «16-бит» (1989-1995): «Шестнадцатибитные войны». Два лагеря,
+	# логотипы на рюкзаках, маркетинг открыл «attitude». RPG приходит с Востока.
+	# Дух: азарт, дворовое соперничество, самая тёплая улыбка свидетелей.
+	# Палитра — бирюзово-фиолетовый (VIOLET + BLUE_2), 90-е неон mall sunset.
+	# =========================================================================
+
+	# Плотный цветной монитор + **2 контроллера соперничающих лагерей** (Sega vs
+	# Nintendo контуры) + Sonic-ёж-фигурка (seat_idx=1) и Mario-ёж (seat_idx=3) +
+	# «mode 7» постер между столов.
+	func _draw_16bit_desk(center: Vector2, seat_idx: int = 0) -> void:
+		# --- Плотный 16-bit монитор — выше и темнее, чем 8-bit TV ---
+		# Характерные пропорции цветного монитора Sony Trinitron эпохи: чуть выше,
+		# рамка тоньше, экран занимает почти весь корпус.
+		var mon_anchor: Vector2 = center + Vector2(0, _s(-10.0))
+		var mon_w: float = _s(30.0)
+		var mon_h: float = _s(20.0)
+		var mon_pts := PackedVector2Array([
+			mon_anchor + Vector2(-mon_w * 0.5, -mon_h * 0.5),
+			mon_anchor + Vector2(mon_w * 0.5, -mon_h * 0.5),
+			mon_anchor + Vector2(mon_w * 0.5, mon_h * 0.5),
+			mon_anchor + Vector2(-mon_w * 0.5, mon_h * 0.5),
+		])
+		draw_colored_polygon(mon_pts, Colors.INK_SOFT.darkened(0.15))
+		draw_polyline(PackedVector2Array([mon_pts[0], mon_pts[1], mon_pts[2], mon_pts[3], mon_pts[0]]), Colors.INK, max(1.0, _s(1.2)))
+		# Экран 16-bit: больше, цветнее, плавнее. Видны градиенты.
+		var screen_rect := Rect2(
+			mon_anchor.x - mon_w * 0.42,
+			mon_anchor.y - mon_h * 0.42,
+			mon_w * 0.84,
+			mon_h * 0.70,
+		)
+		draw_rect(screen_rect, Colors.INK_2, true)
+		# 16-bit «спрайт» с большим количеством цветов (12-16 палитра).
+		_draw_16bit_screen_sprite(screen_rect, seat_idx)
+		# Brand-logo внизу монитора — мелкая бирюзовая полоска.
+		var logo := Rect2(mon_anchor.x - _s(4.0), mon_anchor.y + mon_h * 0.30, _s(8.0), _s(1.5))
+		draw_rect(logo, Colors.BLUE.lerp(Colors.LIME, 0.40), true)
+		# --- Два контроллера соперничающих лагерей перед монитором ---
+		# Левый (seat_idx чётный) = Sega-style 3-button (тёмно-серый, скруглённый
+		# овал, 3 кнопки в ряд + d-pad). Правый = SNES-style (4 кнопки в крест
+		# справа + 2 shoulder сверху). Они оба на каждом столе — конфликт лагерей
+		# даже на одном рабочем месте (это и есть «дворовое соперничество»).
+		var pad_y: float = center.y + _s(5.0)
+		# Sega-pad слева.
+		_draw_sega_pad(Vector2(center.x - _s(11.0), pad_y))
+		# Nintendo SNES-pad справа.
+		_draw_snes_pad(Vector2(center.x + _s(11.0), pad_y))
+		# --- Фигурки: ёж (seat_idx=1) или водопроводчик (seat_idx=3) ---
+		if seat_idx == 1:
+			# Sonic-ёж — синий профиль с шипами.
+			_draw_16bit_sonic_figure(center + Vector2(_s(-19.0), _s(-2.0)))
+		elif seat_idx == 3:
+			# Mario-ёж — красная шапка + усы + комбинезон (с эволюцией 8-bit
+			# к более «округлому» 16-bit стилю).
+			_draw_16bit_mario_figure(center + Vector2(_s(-19.0), _s(-2.0)))
+		# --- «Mode 7» постер между столов: маленький стилизованный «фактический»
+		# мини-плакат справа от монитора (на ножке-стенд) — у seat_idx=2 и 5 ---
+		if seat_idx == 2 or seat_idx == 5:
+			var m7_anchor: Vector2 = center + Vector2(_s(19.0), _s(-6.0))
+			var m7_w: float = _s(10.0)
+			var m7_h: float = _s(8.0)
+			var m7_rect := Rect2(m7_anchor.x - m7_w * 0.5, m7_anchor.y - m7_h * 0.5, m7_w, m7_h)
+			# Фон — синий «полигональный пол» (трапеция в перспективе).
+			var floor_pts := PackedVector2Array([
+				m7_rect.position + Vector2(m7_w * 0.10, m7_h * 0.50),
+				m7_rect.position + Vector2(m7_w * 0.90, m7_h * 0.50),
+				m7_rect.position + Vector2(m7_w, m7_h),
+				m7_rect.position + Vector2(0, m7_h),
+			])
+			draw_colored_polygon(floor_pts, Colors.BLUE_2)
+			# Небо.
+			var sky := Rect2(m7_rect.position, Vector2(m7_w, m7_h * 0.50))
+			draw_rect(sky, Colors.MAGENTA_TINT.lerp(Colors.BLUE_TINT, 0.30), true)
+			# 3 «линии перспективы» — характерный mode 7 grid.
+			for k in 3:
+				var ly: float = m7_rect.position.y + m7_h * (0.55 + float(k) * 0.13)
+				draw_line(Vector2(m7_rect.position.x + m7_w * (0.10 - 0.06 * float(k)), ly), Vector2(m7_rect.end.x - m7_w * (0.10 - 0.06 * float(k)), ly), Colors.LIME_2, max(0.4, _s(0.5)))
+			# Контур.
+			draw_rect(m7_rect, Colors.INK, false, max(0.5, _s(0.5)))
+		# --- Стопка CD/RPG-картриджей на углу стола ---
+		var stack_anchor: Vector2 = center + Vector2(_s(18.0), _s(4.0))
+		for k in 2:
+			var cd_off: Vector2 = Vector2(float(k) * _s(0.5), float(k) * _s(-0.8))
+			var cd_rect := Rect2(stack_anchor + cd_off, Vector2(_s(7.0), _s(2.0)))
+			draw_rect(cd_rect, Colors.VIOLET.lerp(Colors.INK_2, 0.30), true)
+			draw_rect(cd_rect, Colors.INK, false, max(0.4, _s(0.4)))
+			# Бумажный label.
+			draw_rect(Rect2(cd_rect.position.x + _s(1.0), cd_rect.position.y + _s(0.3), cd_rect.size.x - _s(2.0), _s(1.0)), Colors.PAPER_2, true)
+
+	# 16-bit спрайт на экране: более насыщенная палитра (5-8 цветов на персонаж).
+	# 6 паттернов — выбираются по seat_idx % 6.
+	func _draw_16bit_screen_sprite(rect: Rect2, seat_idx: int) -> void:
+		var cols: int = 10
+		var rows: int = 7
+		var cell_w: float = rect.size.x / float(cols)
+		var cell_h: float = rect.size.y / float(rows)
+		# 6 паттернов: Sonic-style ёж, RPG-character (Final Fantasy-style), pseudo-3D кар,
+		# pixel-героиня, fighting-game silhouette, «Welcome to next level» logo.
+		var patterns: Array = [
+			# 0 — Sonic-style ёж: синий профиль с шипами.
+			[[0,0,0,0,4,4,4,0,0,0],
+			 [0,0,0,4,4,4,4,4,0,0],
+			 [0,0,4,4,4,2,2,4,4,0],
+			 [0,4,4,5,4,4,4,4,4,4],
+			 [4,4,4,4,4,4,3,4,4,0],
+			 [0,4,4,4,4,3,3,4,0,0],
+			 [0,0,0,1,1,0,0,1,0,0]],
+			# 1 — RPG-character (FF-style): красный плащ, шлем.
+			[[0,0,0,2,2,2,0,0,0,0],
+			 [0,0,2,2,2,2,2,0,0,0],
+			 [0,2,3,2,2,3,2,0,0,0],
+			 [0,2,2,4,4,2,2,0,0,0],
+			 [0,5,5,5,5,5,5,0,0,0],
+			 [0,5,5,1,1,5,5,0,0,0],
+			 [0,0,1,1,1,1,0,0,0,0]],
+			# 2 — Pseudo-3D car (F-Zero-style).
+			[[0,0,0,0,5,5,0,0,0,0],
+			 [0,0,0,5,5,5,5,0,0,0],
+			 [0,0,5,3,3,3,3,5,0,0],
+			 [0,5,5,5,5,5,5,5,5,0],
+			 [5,5,2,2,5,5,2,2,5,5],
+			 [4,5,5,5,5,5,5,5,5,4],
+			 [4,4,0,4,4,4,4,0,4,4]],
+			# 3 — Pixel heroine: длинные волосы, бирюзовое платье.
+			[[0,0,0,1,1,1,0,0,0,0],
+			 [0,0,1,1,4,4,1,1,0,0],
+			 [0,1,1,2,2,2,2,1,1,0],
+			 [0,1,1,4,3,3,4,1,1,0],
+			 [0,0,6,6,6,6,6,6,0,0],
+			 [0,6,6,6,6,6,6,6,6,0],
+			 [0,6,5,6,0,0,6,5,6,0]],
+			# 4 — Fighting-game silhouette: бой.
+			[[0,0,2,2,0,0,0,2,2,0],
+			 [0,2,2,2,0,0,2,2,2,0],
+			 [0,4,4,4,4,4,4,4,4,0],
+			 [4,4,5,5,4,4,5,5,4,4],
+			 [0,4,4,4,4,4,4,4,4,0],
+			 [0,0,1,1,0,0,1,1,0,0],
+			 [0,0,1,0,0,0,0,1,0,0]],
+			# 5 — «Logo block»: M-shape (mario stylised в новом стиле).
+			[[2,2,0,0,0,0,0,0,2,2],
+			 [2,2,2,0,0,0,0,2,2,2],
+			 [2,2,2,2,0,0,2,2,2,2],
+			 [2,2,3,2,2,2,2,3,2,2],
+			 [2,4,4,4,4,4,4,4,4,2],
+			 [0,5,5,5,5,5,5,5,5,0],
+			 [0,0,5,0,0,0,0,5,0,0]],
+		]
+		# Палитра 16-bit (расширенная — 6 цветов).
+		var palette: Array[Color] = [
+			Color(0, 0, 0, 0),    # 0
+			Colors.MUSTARD,       # 1
+			Colors.MAGENTA_2,     # 2
+			Colors.INK,           # 3
+			Colors.BLUE_2,        # 4
+			Colors.LIME,          # 5
+			Colors.VIOLET,        # 6
+		]
+		var p_idx: int = seat_idx % patterns.size()
+		var pattern: Array = patterns[p_idx]
+		for row in pattern.size():
+			var ra: Array = pattern[row] as Array
+			for col in ra.size():
+				var pi: int = int(ra[col])
+				if pi <= 0:
+					continue
+				var px: float = rect.position.x + float(col) * cell_w
+				var py: float = rect.position.y + float(row) * cell_h
+				draw_rect(Rect2(px, py, cell_w, cell_h), palette[pi], true)
+
+	# Sega-style pad: овальный тёмно-серый, 3 кнопки A/B/C справа, D-pad слева.
+	# Этот pad-силуэт — Sega Genesis 3-button controller (1989).
+	func _draw_sega_pad(center: Vector2) -> void:
+		var w: float = _s(13.0)
+		var h: float = _s(5.0)
+		# Корпус — закруглённый прямоугольник (через rect + чуть «выступы» по бокам).
+		var body := Rect2(center.x - w * 0.5, center.y - h * 0.5, w, h)
+		draw_rect(body, Colors.INK_SOFT.darkened(0.30), true)
+		draw_rect(body, Colors.INK, false, max(0.4, _s(0.4)))
+		# «Закругления» — 2 микро-круга по краям (имитация овальной формы).
+		draw_circle(Vector2(body.position.x, center.y), h * 0.50, Colors.INK_SOFT.darkened(0.30))
+		draw_circle(Vector2(body.end.x, center.y), h * 0.50, Colors.INK_SOFT.darkened(0.30))
+		# D-pad — крест слева.
+		var dp_c: Vector2 = center + Vector2(-w * 0.30, 0)
+		var dp_s: float = max(0.8, _s(1.1))
+		draw_rect(Rect2(dp_c.x - dp_s * 1.5, dp_c.y - dp_s * 0.4, dp_s * 3.0, dp_s * 0.8), Colors.INK_2, true)
+		draw_rect(Rect2(dp_c.x - dp_s * 0.4, dp_c.y - dp_s * 1.5, dp_s * 0.8, dp_s * 3.0), Colors.INK_2, true)
+		# 3 кнопки A/B/C — в ряд справа, синие.
+		for k in 3:
+			draw_circle(center + Vector2(w * 0.05 + float(k) * w * 0.13, 0), max(0.6, _s(0.9)), Colors.BLUE)
+
+	# SNES-style pad: 4 кнопки в крест (X/Y/A/B), 2 shoulder L/R, d-pad слева.
+	# Силуэт — Super Nintendo controller (1990).
+	func _draw_snes_pad(center: Vector2) -> void:
+		var w: float = _s(13.0)
+		var h: float = _s(6.0)
+		# Корпус — закруглённый, серо-фиолетовый.
+		var body := Rect2(center.x - w * 0.5, center.y - h * 0.5, w, h)
+		draw_rect(body, Colors.VIOLET.lerp(Colors.INK_FAINT, 0.50).darkened(0.10), true)
+		draw_rect(body, Colors.INK, false, max(0.4, _s(0.4)))
+		# Закругления.
+		draw_circle(Vector2(body.position.x, center.y), h * 0.45, Colors.VIOLET.lerp(Colors.INK_FAINT, 0.50).darkened(0.10))
+		draw_circle(Vector2(body.end.x, center.y), h * 0.45, Colors.VIOLET.lerp(Colors.INK_FAINT, 0.50).darkened(0.10))
+		# D-pad слева.
+		var dp_c: Vector2 = center + Vector2(-w * 0.30, h * 0.05)
+		var dp_s: float = max(0.8, _s(1.1))
+		draw_rect(Rect2(dp_c.x - dp_s * 1.5, dp_c.y - dp_s * 0.4, dp_s * 3.0, dp_s * 0.8), Colors.INK_2, true)
+		draw_rect(Rect2(dp_c.x - dp_s * 0.4, dp_c.y - dp_s * 1.5, dp_s * 0.8, dp_s * 3.0), Colors.INK_2, true)
+		# 4 кнопки в крест: A (right, MAGENTA), B (bottom, MUSTARD), X (top, BLUE), Y (left, LIME).
+		var btn_c: Vector2 = center + Vector2(w * 0.25, 0)
+		var br: float = max(0.5, _s(0.8))
+		draw_circle(btn_c + Vector2(br * 1.5, 0), br, Colors.MAGENTA_2)
+		draw_circle(btn_c + Vector2(0, br * 1.5), br, Colors.MUSTARD)
+		draw_circle(btn_c + Vector2(0, -br * 1.5), br, Colors.BLUE)
+		draw_circle(btn_c + Vector2(-br * 1.5, 0), br, Colors.LIME_2)
+		# 2 shoulder (L/R) — над корпусом.
+		var sh_y: float = body.position.y - _s(0.8)
+		draw_rect(Rect2(body.position.x + _s(1.0), sh_y, _s(2.5), _s(0.8)), Colors.INK_SOFT, true)
+		draw_rect(Rect2(body.end.x - _s(3.5), sh_y, _s(2.5), _s(0.8)), Colors.INK_SOFT, true)
+
+	# Sonic-ёж фигурка — синий профиль с шипами назад. Микро-силуэт на столе.
+	func _draw_16bit_sonic_figure(anchor: Vector2) -> void:
+		var s: float = max(0.8, _s(1.2))
+		# Тело — круг.
+		draw_circle(anchor, s * 2.5, Colors.BLUE_2)
+		# Шипы — 3 треугольника назад.
+		var spikes := PackedVector2Array([
+			anchor + Vector2(-s * 2.0, -s * 0.5),
+			anchor + Vector2(-s * 4.5, -s * 1.0),
+			anchor + Vector2(-s * 2.0, s * 0.5),
+		])
+		draw_colored_polygon(spikes, Colors.BLUE_2)
+		var spikes2 := PackedVector2Array([
+			anchor + Vector2(-s * 2.0, s * 0.5),
+			anchor + Vector2(-s * 4.0, s * 1.5),
+			anchor + Vector2(-s * 1.0, s * 1.5),
+		])
+		draw_colored_polygon(spikes2, Colors.BLUE_2)
+		# Морда — мордочка цвет paper, точка-глаз.
+		draw_circle(anchor + Vector2(s * 1.2, 0), s * 1.0, Colors.MUSTARD_TINT)
+		draw_circle(anchor + Vector2(s * 1.4, -s * 0.4), s * 0.30, Colors.INK)
+		# Кеды красные — 2 микро-rect'а внизу.
+		draw_rect(Rect2(anchor.x - s * 1.2, anchor.y + s * 2.0, s * 1.4, s * 0.6), Colors.MAGENTA_2, true)
+		draw_rect(Rect2(anchor.x + s * 0.0, anchor.y + s * 2.0, s * 1.4, s * 0.6), Colors.MAGENTA_2, true)
+		# Контур.
+		draw_arc(anchor, s * 2.5, 0, TAU, 16, Colors.INK, max(0.4, _s(0.4)), true)
+
+	# Mario-ёж 16-bit стиль — чуть округлее, чем 8-bit pixel-mario (это уже SNES era).
+	func _draw_16bit_mario_figure(anchor: Vector2) -> void:
+		var s: float = max(0.8, _s(1.2))
+		# Шапка — красная полусфера (полу-круг).
+		draw_circle(anchor + Vector2(0, -s * 1.0), s * 1.6, Colors.MAGENTA_2)
+		# Лицо — кружок.
+		draw_circle(anchor + Vector2(0, s * 0.3), s * 1.3, Colors.MUSTARD_TINT)
+		# Усы — горизонтальная чёрная полоска.
+		draw_rect(Rect2(anchor.x - s * 1.0, anchor.y + s * 0.5, s * 2.0, s * 0.4), Colors.INK, true)
+		# Глаза — 2 точки.
+		draw_rect(Rect2(anchor.x - s * 0.6, anchor.y + s * 0.05, s * 0.30, s * 0.30), Colors.INK, true)
+		draw_rect(Rect2(anchor.x + s * 0.3, anchor.y + s * 0.05, s * 0.30, s * 0.30), Colors.INK, true)
+		# Комбинезон — синий полу-овал (rect).
+		draw_rect(Rect2(anchor.x - s * 1.4, anchor.y + s * 1.2, s * 2.8, s * 1.5), Colors.BLUE_2, true)
+		# 2 пуговицы.
+		draw_circle(anchor + Vector2(-s * 0.6, s * 1.7), s * 0.20, Colors.MUSTARD)
+		draw_circle(anchor + Vector2(s * 0.6, s * 1.7), s * 0.20, Colors.MUSTARD)
+		# Сапоги.
+		draw_rect(Rect2(anchor.x - s * 1.4, anchor.y + s * 2.5, s * 1.3, s * 0.5), Colors.ORANGE_2, true)
+		draw_rect(Rect2(anchor.x + s * 0.1, anchor.y + s * 2.5, s * 1.3, s * 0.5), Colors.ORANGE_2, true)
+		# Контур шапки.
+		draw_arc(anchor + Vector2(0, -s * 1.0), s * 1.6, PI, TAU, 12, Colors.INK, max(0.4, _s(0.4)), true)
+
+	# 16-bit wall tint: бирюзово-фиолетовый wash 12% поверх стен.
+	# Передаёт «mall sunset» — атмосферу 1990-х.
+	func _draw_16bit_wall_tint() -> void:
+		var pr := parent_room
+		if pr == null:
+			return
+		var tint: Color = Colors.VIOLET.lerp(Colors.BLUE_TINT, 0.40)
+		tint.a = 0.14
+		var l_top: Vector2 = pr.iso_point(Vector2(0, 0))
+		var l_top_up: Vector2 = l_top + Vector2(0, -pr.WALL_HEIGHT)
+		var l_bot: Vector2 = pr.iso_point(Vector2(0, pr.FLOOR_TILES_Y))
+		var l_bot_up: Vector2 = l_bot + Vector2(0, -pr.WALL_HEIGHT)
+		draw_colored_polygon(PackedVector2Array([l_top, l_top_up, l_bot_up, l_bot]), tint)
+		var r_top: Vector2 = pr.iso_point(Vector2(0, 0))
+		var r_top_up: Vector2 = r_top + Vector2(0, -pr.WALL_HEIGHT)
+		var r_bot: Vector2 = pr.iso_point(Vector2(pr.FLOOR_TILES_X, 0))
+		var r_bot_up: Vector2 = r_bot + Vector2(0, -pr.WALL_HEIGHT)
+		draw_colored_polygon(PackedVector2Array([r_top, r_top_up, r_bot_up, r_bot]), tint)
+
+	# 16-bit стенной декор: на левой стене — постеры «войны платформ» (два
+	# логотипа конкурентов + слоган-attitude). На полке — обе консоли рядом
+	# (SNES + Genesis), стопка RPG-картриджей. В окне — молл с неоном/Sears
+	# с очередью. Kanban — два цвета (бирюзовый/розовый).
+	func _draw_16bit_wall_decor() -> void:
+		var pr := parent_room
+		if pr == null:
+			return
+		_draw_16bit_left_wall_posters()
+		_draw_16bit_right_wall_shelf_trophies()
+		_draw_16bit_right_wall_window_mall()
+		_draw_16bit_right_wall_kanban_two_factions()
+
+	# Левая стена 16-бит: 2 постера «войны платформ» — один синий «Sega»-style
+	# (BLUE_2 + слоган attitude) и один magenta-mustard «Nintendo»-style.
+	func _draw_16bit_left_wall_posters() -> void:
+		var pr := parent_room
+		# Sega-style постер: y=2.2.
+		var sega_anchor: Vector2 = pr.iso_point(Vector2(0.0, 2.2)) + Vector2(pr._s(8.0), -pr.WALL_HEIGHT + pr._s(50.0))
+		_draw_16bit_sega_poster(sega_anchor, pr._s(30.0), pr._s(38.0))
+		# Nintendo-style постер: y=3.9.
+		var nin_anchor: Vector2 = pr.iso_point(Vector2(0.0, 3.9)) + Vector2(pr._s(8.0), -pr.WALL_HEIGHT + pr._s(56.0))
+		_draw_16bit_nintendo_poster(nin_anchor, pr._s(30.0), pr._s(36.0))
+
+	# Sega-style постер: тёмно-синий фон, BLUE_2 «спираль»-логотип, «GENESIS»-style
+	# stripe внизу, attitude слоган-полоска.
+	func _draw_16bit_sega_poster(anchor: Vector2, w: float, h: float) -> void:
+		var rect := Rect2(anchor.x - w * 0.5, anchor.y - h * 0.5, w, h)
+		var sh_off: float = max(1.5, w * 0.04)
+		draw_rect(Rect2(rect.position + Vector2(sh_off, sh_off), rect.size), Color(0, 0, 0, 0.30), true)
+		# Тёмно-синий фон.
+		draw_rect(rect, Colors.BLUE_2.darkened(0.30), true)
+		draw_rect(rect, Colors.INK, false, max(1.0, w * 0.04))
+		# Большой циан-«спираль» — центр (имитация Genesis logo).
+		var spiral_c: Vector2 = rect.position + Vector2(w * 0.5, h * 0.35)
+		var spiral_r: float = min(w, h) * 0.20
+		# Внешний круг.
+		draw_arc(spiral_c, spiral_r, 0, TAU, 32, Colors.LIME_2, max(1.2, w * 0.04), true)
+		# Внутренний круг.
+		draw_arc(spiral_c, spiral_r * 0.55, 0, TAU, 24, Colors.LIME_2, max(1.0, w * 0.03), true)
+		# Точка центр.
+		draw_circle(spiral_c, max(1.0, w * 0.02), Colors.LIME)
+		# Slogan stripe внизу — белая полоса с magenta надписью.
+		var slogan_h: float = h * 0.14
+		var slogan_y: float = rect.position.y + h * 0.65
+		var slogan_rect := Rect2(rect.position.x + w * 0.08, slogan_y, w * 0.84, slogan_h)
+		draw_rect(slogan_rect, Colors.PAPER_2, true)
+		draw_rect(slogan_rect, Colors.MAGENTA_2, false, max(0.6, w * 0.02))
+		# 3 «attitude» магента-полосы внутри slogan (имитация буквы или скоса).
+		for k in 3:
+			var lx: float = slogan_rect.position.x + w * 0.06 + float(k) * w * 0.20
+			draw_rect(Rect2(lx, slogan_y + slogan_h * 0.30, w * 0.10, slogan_h * 0.40), Colors.MAGENTA_2, true)
+		# Lightning bolt в углу — символ «scream of attitude».
+		var bolt := PackedVector2Array([
+			rect.position + Vector2(w * 0.15, h * 0.15),
+			rect.position + Vector2(w * 0.22, h * 0.30),
+			rect.position + Vector2(w * 0.17, h * 0.30),
+			rect.position + Vector2(w * 0.24, h * 0.50),
+		])
+		draw_polyline(bolt, Colors.MUSTARD, max(1.2, w * 0.04))
+
+	# Nintendo-style постер: красный фон, mustard «N»-стиль логотип, нижняя
+	# полоса «SUPER»-style.
+	func _draw_16bit_nintendo_poster(anchor: Vector2, w: float, h: float) -> void:
+		var rect := Rect2(anchor.x - w * 0.5, anchor.y - h * 0.5, w, h)
+		var sh_off: float = max(1.5, w * 0.04)
+		draw_rect(Rect2(rect.position + Vector2(sh_off, sh_off), rect.size), Color(0, 0, 0, 0.30), true)
+		# Magenta-фон (красный — фирменный SNES box red).
+		draw_rect(rect, Colors.MAGENTA_2, true)
+		draw_rect(rect, Colors.INK, false, max(1.0, w * 0.04))
+		# 4 разноцветных кнопки в крест — отсылка к 4-button SNES face buttons.
+		var btn_c: Vector2 = rect.position + Vector2(w * 0.5, h * 0.32)
+		var br: float = min(w, h) * 0.07
+		draw_circle(btn_c + Vector2(br * 2.0, 0), br, Colors.MAGENTA)
+		draw_circle(btn_c + Vector2(0, br * 2.0), br, Colors.MUSTARD)
+		draw_circle(btn_c + Vector2(0, -br * 2.0), br, Colors.BLUE_2)
+		draw_circle(btn_c + Vector2(-br * 2.0, 0), br, Colors.LIME_2)
+		# Slogan stripe внизу — gold band «SUPER».
+		var slogan_h: float = h * 0.12
+		var slogan_y: float = rect.position.y + h * 0.62
+		var slogan_rect := Rect2(rect.position.x + w * 0.10, slogan_y, w * 0.80, slogan_h)
+		draw_rect(slogan_rect, Colors.MUSTARD, true)
+		draw_rect(slogan_rect, Colors.INK, false, max(0.6, w * 0.02))
+		# 4 микро-кубика в slogan — намёк на 16-bit pixel rendering.
+		for k in 4:
+			var lx: float = slogan_rect.position.x + w * 0.06 + float(k) * w * 0.17
+			draw_rect(Rect2(lx, slogan_y + slogan_h * 0.30, w * 0.06, slogan_h * 0.50), Colors.INK, true)
+		# Subtitle — нижняя bar.
+		var sub_h: float = h * 0.08
+		var sub_y: float = rect.end.y - sub_h * 1.5
+		draw_rect(Rect2(rect.position.x + w * 0.20, sub_y, w * 0.60, sub_h), Colors.PAPER_2, true)
+		draw_rect(Rect2(rect.position.x + w * 0.20, sub_y, w * 0.60, sub_h), Colors.INK, false, max(0.4, w * 0.015))
+		# Mini-character pixel в углу (RPG-trope: nippon char + cape).
+		var ch_x: float = rect.position.x + w * 0.10
+		var ch_y: float = rect.position.y + h * 0.10
+		var cp: float = max(0.6, w * 0.025)
+		# Простой 3×4 pixel-pattern.
+		var pattern: Array = [[1,1,1],[2,3,2],[2,2,2],[4,0,4]]
+		var palette: Array[Color] = [Color(0,0,0,0), Colors.MUSTARD, Colors.PAPER_2, Colors.MAGENTA, Colors.BLUE_2]
+		for row in pattern.size():
+			var ra: Array = pattern[row] as Array
+			for col in ra.size():
+				var pi: int = int(ra[col])
+				if pi <= 0:
+					continue
+				draw_rect(Rect2(ch_x + float(col) * cp, ch_y + float(row) * cp, cp, cp), palette[pi], true)
+
+	# Полка 16-бит: SNES + Genesis рядом (две консоли двух лагерей), стопка
+	# RPG-картриджей с японскими иероглифическими намёками.
+	func _draw_16bit_right_wall_shelf_trophies() -> void:
+		var pr := parent_room
+		var shelf_anchor: Vector2 = pr.iso_point(Vector2(6.5, 0.0)) + Vector2(0, -pr.WALL_HEIGHT + pr._s(70.0))
+		# Слева — стопка RPG-картриджей (3 шт, разноцветные).
+		var rpg_anchor: Vector2 = shelf_anchor + Vector2(pr._s(-22.0), pr._s(-9.0))
+		var rpg_colors: Array[Color] = [Colors.VIOLET, Colors.MAGENTA_2, Colors.LIME_2]
+		for d in 3:
+			var off: Vector2 = Vector2(float(d) * pr._s(0.7), float(d) * pr._s(-0.7))
+			var rrect := Rect2(rpg_anchor + off, Vector2(pr._s(10.0), pr._s(8.0)))
+			draw_rect(rrect, rpg_colors[d], true)
+			draw_rect(rrect, Colors.INK, false, max(0.4, pr._s(0.5)))
+			# Box-art: 2 «японских символа» — крест + кружок (намёк kanji).
+			var kc: Vector2 = rrect.position + rrect.size * 0.30
+			# Крест.
+			draw_rect(Rect2(kc.x - pr._s(1.5), kc.y - pr._s(0.4), pr._s(3.0), pr._s(0.8)), Colors.PAPER_2, true)
+			draw_rect(Rect2(kc.x - pr._s(0.4), kc.y - pr._s(1.5), pr._s(0.8), pr._s(3.0)), Colors.PAPER_2, true)
+			# Кружок.
+			draw_arc(kc + Vector2(pr._s(5.0), 0), pr._s(1.4), 0, TAU, 12, Colors.PAPER_2, max(0.4, pr._s(0.4)), true)
+		# Центр — SNES консоль (бежево-фиолетовая).
+		var snes_anchor: Vector2 = shelf_anchor + Vector2(pr._s(-2.0), pr._s(-9.0))
+		var snes_rect := Rect2(snes_anchor.x, snes_anchor.y, pr._s(14.0), pr._s(8.0))
+		draw_rect(snes_rect, Colors.PAPER_3.lerp(Colors.VIOLET_TINT, 0.50), true)
+		draw_rect(snes_rect, Colors.INK, false, max(0.5, pr._s(0.6)))
+		# 2 круглых выступа сверху SNES (eject buttons).
+		draw_circle(snes_rect.position + Vector2(pr._s(5.0), pr._s(1.5)), max(0.6, pr._s(0.8)), Colors.MAGENTA)
+		draw_circle(snes_rect.position + Vector2(pr._s(10.0), pr._s(1.5)), max(0.6, pr._s(0.8)), Colors.BLUE)
+		# 4 цветные точки A/B/X/Y на корпусе (характерная отметка SNES).
+		var dots_y: float = snes_rect.end.y - pr._s(2.0)
+		draw_circle(snes_rect.position + Vector2(pr._s(3.0), dots_y), max(0.4, pr._s(0.5)), Colors.MAGENTA)
+		draw_circle(snes_rect.position + Vector2(pr._s(5.0), dots_y), max(0.4, pr._s(0.5)), Colors.MUSTARD)
+		draw_circle(snes_rect.position + Vector2(pr._s(7.0), dots_y), max(0.4, pr._s(0.5)), Colors.BLUE)
+		draw_circle(snes_rect.position + Vector2(pr._s(9.0), dots_y), max(0.4, pr._s(0.5)), Colors.LIME_2)
+		# Справа — Genesis консоль (чёрная, прямоугольная).
+		var gen_anchor: Vector2 = shelf_anchor + Vector2(pr._s(16.0), pr._s(-9.0))
+		var gen_rect := Rect2(gen_anchor.x, gen_anchor.y, pr._s(14.0), pr._s(8.0))
+		draw_rect(gen_rect, Colors.INK_SOFT.darkened(0.40), true)
+		draw_rect(gen_rect, Colors.INK, false, max(0.5, pr._s(0.6)))
+		# Genesis-logo — циан кружок с GREEN кружком внутри (имитация).
+		var glogo_c: Vector2 = gen_rect.position + Vector2(pr._s(7.0), pr._s(3.0))
+		draw_circle(glogo_c, max(1.2, pr._s(1.8)), Colors.BLUE)
+		draw_arc(glogo_c, max(1.2, pr._s(1.8)), 0, TAU, 16, Colors.LIME, max(0.6, pr._s(0.8)), true)
+		# 2 переключателя.
+		draw_rect(Rect2(gen_rect.position.x + pr._s(2.0), gen_rect.end.y - pr._s(2.0), pr._s(2.0), pr._s(1.0)), Colors.PAPER_3, true)
+		draw_rect(Rect2(gen_rect.position.x + pr._s(5.0), gen_rect.end.y - pr._s(2.0), pr._s(2.0), pr._s(1.0)), Colors.PAPER_3, true)
+
+	# Окно эпохи 16-бит: молл с неоном — большой «MALL»-силуэт + неоновые
+	# полосы + силуэт очереди людей перед видеоигровым отделом.
+	func _draw_16bit_right_wall_window_mall() -> void:
+		var pr := parent_room
+		var win_anchor: Vector2 = pr.iso_point(Vector2(3.0, 0.0)) + Vector2(0, -pr.WALL_HEIGHT + pr._s(26.0))
+		var w: float = pr._s(70.0)
+		var h: float = pr._s(50.0)
+		var rect := Rect2(win_anchor.x - w * 0.5, win_anchor.y - h * 0.5, w, h)
+		# Закат розово-фиолетовый — sunset 90-х mall.
+		draw_rect(rect, Colors.MAGENTA_TINT.lerp(Colors.VIOLET_TINT, 0.40), true)
+		# --- Mall-силуэт по центру — большой плоский магазин с надписью «SALES» ---
+		var mall_w: float = w * 0.70
+		var mall_h: float = h * 0.40
+		var mall_x: float = rect.position.x + (w - mall_w) * 0.5
+		var mall_y: float = rect.position.y + h * 0.30
+		draw_rect(Rect2(mall_x, mall_y, mall_w, mall_h), Colors.INK_2.lerp(Colors.VIOLET, 0.20), true)
+		# Неоновая полоса под крышей — бирюзовая.
+		var neon_y: float = mall_y + mall_h * 0.10
+		draw_rect(Rect2(mall_x + mall_w * 0.05, neon_y, mall_w * 0.90, h * 0.025), Colors.LIME, true)
+		# Неоновая полоса розовая под бирюзовой.
+		draw_rect(Rect2(mall_x + mall_w * 0.05, neon_y + h * 0.05, mall_w * 0.90, h * 0.020), Colors.MAGENTA, true)
+		# Витрины — 3 prostokątne «окна» внизу магазина с тёплым светом внутри.
+		var win_h2: float = mall_h * 0.40
+		var win_w2: float = mall_w * 0.25
+		var win_y2: float = mall_y + mall_h * 0.55
+		for i in 3:
+			var wx: float = mall_x + mall_w * 0.05 + float(i) * (mall_w * 0.30)
+			draw_rect(Rect2(wx, win_y2, win_w2, win_h2), Colors.MUSTARD_TINT, true)
+			draw_rect(Rect2(wx, win_y2, win_w2, win_h2), Colors.INK, false, max(0.4, w * 0.012))
+		# --- Очередь людей перед средней витриной (видеоигровый отдел) ---
+		# 5 силуэтов — простые овалы голова + прямоугольник тело.
+		var queue_y: float = mall_y + mall_h - h * 0.03
+		for i in 5:
+			var qx: float = mall_x + mall_w * 0.32 + float(i) * (mall_w * 0.07)
+			# Голова.
+			draw_circle(Vector2(qx, queue_y - h * 0.08), max(1.0, h * 0.022), Colors.INK)
+			# Тело.
+			draw_rect(Rect2(qx - w * 0.012, queue_y - h * 0.06, w * 0.024, h * 0.06), Colors.INK, true)
+		# --- Полоса под молла — паркинг (силуэт 2 машин 90-х) ---
+		var lot_y: float = rect.position.y + h * 0.80
+		draw_rect(Rect2(rect.position.x, lot_y, rect.size.x, h * 0.20), Colors.INK_2.darkened(0.10), true)
+		# 2 машины — boxy 90-х (subaru wagon-стиль).
+		for i in 2:
+			var car_x: float = rect.position.x + w * (0.15 + float(i) * 0.55)
+			var car_y: float = lot_y + h * 0.025
+			var car_w: float = w * 0.20
+			var car_h: float = h * 0.08
+			draw_rect(Rect2(car_x, car_y, car_w, car_h * 0.65), Colors.INK.lerp(Colors.BLUE_2, 0.30), true)
+			# Крыша.
+			draw_rect(Rect2(car_x + car_w * 0.18, car_y - car_h * 0.40, car_w * 0.64, car_h * 0.45), Colors.INK.lerp(Colors.BLUE_2, 0.30), true)
+			# Окна.
+			for k in 2:
+				draw_rect(Rect2(car_x + car_w * 0.20 + float(k) * car_w * 0.30, car_y - car_h * 0.30, car_w * 0.20, car_h * 0.30), Colors.BLUE_TINT.darkened(0.20), true)
+			# Колёса.
+			var wheel_r: float = car_h * 0.30
+			draw_circle(Vector2(car_x + car_w * 0.20, car_y + car_h * 0.65), wheel_r, Colors.INK)
+			draw_circle(Vector2(car_x + car_w * 0.80, car_y + car_h * 0.65), wheel_r, Colors.INK)
+		# Рама окна.
+		var fr_pad: float = max(3.0, w * 0.045)
+		var frame := Rect2(rect.position - Vector2(fr_pad, fr_pad), rect.size + Vector2(fr_pad * 2, fr_pad * 2))
+		draw_rect(frame, Colors.INK_SOFT, false, max(1.0, pr._s(1.2)))
+		# Переплёт — крест.
+		var mull_w: float = max(2.5, w * 0.04)
+		draw_line(
+			Vector2(rect.position.x + w * 0.5, rect.position.y),
+			Vector2(rect.position.x + w * 0.5, rect.end.y),
+			Colors.INK_SOFT, mull_w
+		)
+		draw_line(
+			Vector2(rect.position.x, rect.position.y + h * 0.5),
+			Vector2(rect.end.x, rect.position.y + h * 0.5),
+			Colors.INK_SOFT, mull_w
+		)
+		draw_rect(rect, Colors.INK, false, max(1.5, w * 0.025))
+
+	# Kanban 16-бит — 2 цвета (бирюзовый/розовый): «два лагеря» прямо на доске
+	# студии. Полу-прозрачный паттерн поверх 6 нейтральных стикеров Этапа 2.
+	func _draw_16bit_right_wall_kanban_two_factions() -> void:
+		var pr := parent_room
+		var kb_anchor: Vector2 = pr.iso_point(Vector2(9.4, 0.0)) + Vector2(0, -pr.WALL_HEIGHT + pr._s(110.0))
+		var w: float = pr._s(48.0)
+		var h: float = pr._s(36.0)
+		var rect := Rect2(kb_anchor.x - w * 0.5, kb_anchor.y - h * 0.5, w, h)
+		# Левая половина — бирюзовый (LIME) wash. alpha 0.45 — раньше 0.18
+		# терялся поверх плотных стикеров; 0.45 даёт «два лагеря» читаемыми,
+		# не закрывая нейтральные TODO/DOING/DONE Этапа 2.
+		var teal: Color = Colors.LIME
+		teal.a = 0.45
+		draw_rect(Rect2(rect.position, Vector2(w * 0.5, h)), teal, true)
+		# Правая — розовый (MAGENTA) wash.
+		var pink: Color = Colors.MAGENTA
+		pink.a = 0.45
+		draw_rect(Rect2(rect.position + Vector2(w * 0.5, 0), Vector2(w * 0.5, h)), pink, true)
+		# 4 микро-стикера с символами лагерей в углах.
+		# Левый-верх: «S» (Sega).
+		var sa: Vector2 = rect.position + Vector2(w * 0.12, h * 0.18)
+		draw_rect(Rect2(sa.x - pr._s(2.5), sa.y - pr._s(2.5), pr._s(5.0), pr._s(5.0)), Colors.LIME_2, true)
+		draw_rect(Rect2(sa.x - pr._s(1.5), sa.y - pr._s(1.5), pr._s(0.8), pr._s(1.5)), Colors.PAPER_2, true)
+		draw_rect(Rect2(sa.x + pr._s(0.7), sa.y - pr._s(1.5), pr._s(0.8), pr._s(1.5)), Colors.PAPER_2, true)
+		draw_rect(Rect2(sa.x - pr._s(1.5), sa.y, pr._s(3.0), pr._s(0.6)), Colors.PAPER_2, true)
+		# Левый-низ: «G» (Genesis).
+		var ga: Vector2 = rect.position + Vector2(w * 0.12, h * 0.78)
+		draw_rect(Rect2(ga.x - pr._s(2.5), ga.y - pr._s(2.5), pr._s(5.0), pr._s(5.0)), Colors.LIME_2, true)
+		draw_arc(ga, pr._s(1.5), PI * 0.5, PI * 1.7, 12, Colors.PAPER_2, max(0.4, pr._s(0.6)), true)
+		# Правый-верх: «N» (Nintendo).
+		var na: Vector2 = rect.position + Vector2(w * 0.88, h * 0.18)
+		draw_rect(Rect2(na.x - pr._s(2.5), na.y - pr._s(2.5), pr._s(5.0), pr._s(5.0)), Colors.MAGENTA_2, true)
+		draw_rect(Rect2(na.x - pr._s(1.5), na.y - pr._s(1.5), pr._s(0.8), pr._s(3.0)), Colors.PAPER_2, true)
+		draw_rect(Rect2(na.x + pr._s(0.7), na.y - pr._s(1.5), pr._s(0.8), pr._s(3.0)), Colors.PAPER_2, true)
+		draw_line(na + Vector2(-pr._s(1.0), -pr._s(1.0)), na + Vector2(pr._s(1.0), pr._s(1.0)), Colors.PAPER_2, max(0.4, pr._s(0.5)))
+		# Правый-низ: «S» (SNES — но фиолетовая).
+		var ssa: Vector2 = rect.position + Vector2(w * 0.88, h * 0.78)
+		draw_rect(Rect2(ssa.x - pr._s(2.5), ssa.y - pr._s(2.5), pr._s(5.0), pr._s(5.0)), Colors.MAGENTA_2, true)
+		# Цветной крест 4 кнопок — символ SNES face-buttons.
+		draw_circle(ssa + Vector2(pr._s(1.0), 0), max(0.3, pr._s(0.5)), Colors.MAGENTA)
+		draw_circle(ssa + Vector2(0, pr._s(1.0)), max(0.3, pr._s(0.5)), Colors.MUSTARD)
+		draw_circle(ssa + Vector2(0, -pr._s(1.0)), max(0.3, pr._s(0.5)), Colors.BLUE)
+		draw_circle(ssa + Vector2(-pr._s(1.0), 0), max(0.3, pr._s(0.5)), Colors.LIME_2)
+		# Граница доски — тонкая полоса по диагонали (разделение лагерей).
+		draw_line(rect.position + Vector2(w * 0.5, 0), rect.position + Vector2(w * 0.5, h), Colors.INK, max(0.6, pr._s(0.8)))
+
+	# Пол 16-бит: дисковые блюда (CD), скейтборд, банка газировки 90-х tilted.
+	func _draw_16bit_floor_props() -> void:
+		var pr := parent_room
+		# --- CD-блюда (стопка 3 шт у левой стены) ---
+		var cd_center: Vector2 = pr.iso_point(Vector2(0.3, 1.6))
+		_draw_16bit_cd_stack(cd_center)
+		# --- Скейтборд между cd и углом ---
+		var skate_center: Vector2 = pr.iso_point(Vector2(0.6, 2.4))
+		_draw_16bit_skateboard(skate_center)
+		# --- Банка газировки 90-х (tilted) у правой стены, на полу между окном и полкой ---
+		var soda_center: Vector2 = pr.iso_point(Vector2(4.5, 0.6))
+		_draw_16bit_soda_can(soda_center)
+		# --- Дополнительная CD-блюдо одиночное (где была изолента Зари) ---
+		var cd2_center: Vector2 = pr.iso_point(Vector2(2.0, 2.5))
+		_draw_16bit_single_cd(cd2_center)
+
+	# Стопка 3 CD-блюд — концентрические круги с зеркальным отливом.
+	func _draw_16bit_cd_stack(center: Vector2) -> void:
+		var pr := parent_room
+		var r: float = pr._s(8.0)
+		# 3 CD сдвинуты с offset.
+		for k in 3:
+			var off: Vector2 = Vector2(float(k) * pr._s(1.0), float(k) * pr._s(-1.0))
+			var c: Vector2 = center + off
+			# Тень.
+			draw_circle(c + Vector2(0, pr._s(1.5)), r * 0.9, Color(0, 0, 0, 0.30))
+			# Тело CD — бирюзово-фиолетовое.
+			draw_circle(c, r, Colors.VIOLET.lerp(Colors.LIME_TINT, 0.40))
+			draw_arc(c, r, 0, TAU, 24, Colors.INK, max(0.5, pr._s(0.6)), true)
+			# Внутренний кружок — отверстие.
+			draw_circle(c, r * 0.20, Colors.INK_2)
+			# «Радужный» блик — тонкая дуга.
+			draw_arc(c, r * 0.75, -PI * 0.3, PI * 0.3, 16, Colors.PAPER_2, max(0.4, pr._s(0.5)), true)
+
+	# Одиночный CD на полу — лежит обложкой вверх.
+	func _draw_16bit_single_cd(center: Vector2) -> void:
+		var pr := parent_room
+		var r: float = pr._s(6.0)
+		draw_circle(center, r, Colors.MAGENTA.lerp(Colors.VIOLET_TINT, 0.40))
+		draw_arc(center, r, 0, TAU, 20, Colors.INK, max(0.5, pr._s(0.6)), true)
+		draw_circle(center, r * 0.20, Colors.INK_2)
+		draw_arc(center, r * 0.70, PI * 0.2, PI * 0.8, 14, Colors.PAPER_2, max(0.4, pr._s(0.5)), true)
+
+	# Скейтборд — горизонтальный овал-«дека» с 4 микро-колёсами.
+	func _draw_16bit_skateboard(center: Vector2) -> void:
+		var pr := parent_room
+		var w: float = pr._s(28.0)
+		var h: float = pr._s(7.0)
+		# Дека — закруглённый прямоугольник через 2 rect + 2 круга.
+		var body := Rect2(center.x - w * 0.5, center.y - h * 0.30, w, h * 0.60)
+		draw_rect(body, Colors.MAGENTA_2, true)
+		draw_circle(Vector2(body.position.x, center.y), h * 0.30, Colors.MAGENTA_2)
+		draw_circle(Vector2(body.end.x, center.y), h * 0.30, Colors.MAGENTA_2)
+		# Декор-полоска на деке — sprayed-graffiti style (тонкая бирюзовая полоса).
+		draw_rect(Rect2(body.position.x + w * 0.10, center.y - h * 0.05, w * 0.80, h * 0.15), Colors.LIME, true)
+		draw_rect(Rect2(body.position.x + w * 0.10, center.y - h * 0.05, w * 0.80, h * 0.15), Colors.INK, false, max(0.3, pr._s(0.3)))
+		# 4 колеса.
+		var wheel_r: float = max(1.0, pr._s(1.5))
+		var wheel_y: float = center.y + h * 0.30
+		draw_circle(Vector2(center.x - w * 0.40, wheel_y), wheel_r, Colors.INK)
+		draw_circle(Vector2(center.x - w * 0.25, wheel_y), wheel_r, Colors.INK)
+		draw_circle(Vector2(center.x + w * 0.25, wheel_y), wheel_r, Colors.INK)
+		draw_circle(Vector2(center.x + w * 0.40, wheel_y), wheel_r, Colors.INK)
+		# «Trucks» — серая ось.
+		draw_line(Vector2(center.x - w * 0.40, wheel_y - h * 0.05), Vector2(center.x - w * 0.25, wheel_y - h * 0.05), Colors.INK_SOFT, max(0.5, pr._s(0.6)))
+		draw_line(Vector2(center.x + w * 0.25, wheel_y - h * 0.05), Vector2(center.x + w * 0.40, wheel_y - h * 0.05), Colors.INK_SOFT, max(0.5, pr._s(0.6)))
+
+	# Банка газировки 90-х — вертикальный овал с logo-tilt, чуть наклонена.
+	func _draw_16bit_soda_can(center: Vector2) -> void:
+		var pr := parent_room
+		var w: float = pr._s(7.0)
+		var h: float = pr._s(14.0)
+		# Тело банки.
+		var body := Rect2(center.x - w * 0.5, center.y - h * 0.5, w, h)
+		draw_rect(body, Colors.MAGENTA_2, true)
+		draw_rect(body, Colors.INK, false, max(0.5, pr._s(0.6)))
+		# Серебристая верхняя крышка.
+		draw_rect(Rect2(body.position.x, body.position.y - pr._s(0.5), w, pr._s(1.5)), Colors.PAPER_3, true)
+		draw_rect(Rect2(body.position.x, body.position.y - pr._s(0.5), w, pr._s(1.5)), Colors.INK, false, max(0.4, pr._s(0.4)))
+		# Открывалка-ушко.
+		draw_circle(Vector2(center.x, body.position.y), max(0.5, pr._s(0.7)), Colors.INK_SOFT)
+		# Логотип — наклонный белый прямоугольник с tilted письмом (90-е cola аесthetic).
+		var logo := Rect2(body.position.x + pr._s(1.0), body.position.y + h * 0.35, body.size.x - pr._s(2.0), pr._s(4.0))
+		draw_rect(logo, Colors.PAPER_2, true)
+		# 3 диагональные tilted полоски — имитация tilted-logo (Coke/Pepsi 90s).
+		for k in 3:
+			var lx1: float = logo.position.x + pr._s(0.5) + float(k) * pr._s(1.8)
+			var ly1: float = logo.position.y + pr._s(0.5)
+			var lx2: float = lx1 + pr._s(1.0)
+			var ly2: float = logo.end.y - pr._s(0.5)
+			draw_line(Vector2(lx1, ly1), Vector2(lx2, ly2), Colors.MAGENTA_2, max(0.5, pr._s(0.7)))
 
 
 class _ProjectPoster extends Control:

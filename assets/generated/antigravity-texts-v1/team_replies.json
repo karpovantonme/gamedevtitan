@@ -1,0 +1,2002 @@
+[
+  {
+    "id": "team_001",
+    "text": "Я выпил три литра кофе и готов писать этот код всю ночь. Да начнется сверхурочная работа!",
+    "trigger": "crunch_start",
+    "archetype": "программист",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_002",
+    "text": "Придется забыть про сон. Мои чертежи уровней сами себя не закончат до утра.",
+    "trigger": "crunch_start",
+    "archetype": "дизайнер",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_003",
+    "text": "Достаю графический планшет и запасаюсь терпением — наши трехмерные модели еще не до конца раскрашены.",
+    "trigger": "crunch_start",
+    "archetype": "артист",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_004",
+    "text": "Запираюсь в звуковой студии. Буду записывать звуки шагов и взрывов, пока уши не отвянут.",
+    "trigger": "crunch_start",
+    "archetype": "звуковик",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_005",
+    "text": "Началось... Мой список нерешенных проблем растет быстрее, чем я успеваю нажимать на кнопки.",
+    "trigger": "crunch_start",
+    "archetype": "тестировщик",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_006",
+    "text": "Соберитесь, команда! Наш издатель ждет рабочую сборку к понедельнику, так что работаем до победного.",
+    "trigger": "crunch_start",
+    "archetype": "лид",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_007",
+    "text": "Мой первый настоящий аврал! Это так волнительно, хотя старшие коллеги почему-то плачут.",
+    "trigger": "crunch_start",
+    "archetype": "стажер",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_008",
+    "text": "Буду отлаживать этот код, пока компилятор не начнет со мной разговаривать.",
+    "trigger": "crunch_start",
+    "archetype": "программист",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_009",
+    "text": "Переделываю баланс оружия в пятый раз за сегодня. Спать — для слабаков!",
+    "trigger": "crunch_start",
+    "archetype": "дизайнер",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_010",
+    "text": "Если я не нарисую этот фон сегодня, завтра игроки увидят пустой экран. За работу!",
+    "trigger": "crunch_start",
+    "archetype": "артист",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_011",
+    "text": "Мой чай остыл еще три часа назад, но этот оркестровый марш должен звучать идеально.",
+    "trigger": "crunch_start",
+    "archetype": "звуковик",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_012",
+    "text": "Нашел еще десяток критических сбоев. Кажется, мы уйдем домой только в следующем месяце.",
+    "trigger": "crunch_start",
+    "archetype": "тестировщик",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_013",
+    "text": "Я заказал двадцать коробок пиццы и ящик энергетических напитков. Никто не покинет офис, пока мы не закончим!",
+    "trigger": "crunch_start",
+    "archetype": "лид",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_014",
+    "text": "Мне поручили исправить опечатки в титрах. Я чувствую себя частью великой истории!",
+    "trigger": "crunch_start",
+    "archetype": "стажер",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_015",
+    "text": "Строчка за строчкой, ошибка за ошибкой. До восхода солнца осталось всего четыре часа.",
+    "trigger": "crunch_start",
+    "archetype": "программист",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_016",
+    "text": "Вся экономика нашей игры держится на одной честной таблице. Пора пересчитать все цены заново.",
+    "trigger": "crunch_start",
+    "archetype": "дизайнер",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_017",
+    "text": "Мои пальцы уже не чувствуют перо, но этот главный герой обязан выглядеть потрясающе.",
+    "trigger": "crunch_start",
+    "archetype": "артист",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_018",
+    "text": "Пытаюсь записать рычание монстра с помощью шуршания пакета и своего сопения. Аврал пробуждает творчество!",
+    "trigger": "crunch_start",
+    "archetype": "звуковик",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_019",
+    "text": "Я сломал игру на главном экране. Простите меня, коллеги, вам придется переписать эту часть заново.",
+    "trigger": "crunch_start",
+    "archetype": "тестировщик",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_020",
+    "text": "Помните, ради чего мы здесь собрались. Наша цель — совершить революцию в жанре, так что поднажмем!",
+    "trigger": "crunch_start",
+    "archetype": "лид",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_021",
+    "text": "Сборка успешно отправлена! Теперь я хочу только одного — спать следующие трое суток.",
+    "trigger": "crunch_end",
+    "archetype": "программист",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_022",
+    "text": "Все таблицы заполнены, баланс настроен. Пора наконец-то узнать, как выглядит дневной свет.",
+    "trigger": "crunch_end",
+    "archetype": "дизайнер",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_023",
+    "text": "Планшет выключен, все рисунки сданы. Мои глаза наконец-то перестали дергаться.",
+    "trigger": "crunch_end",
+    "archetype": "артист",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_024",
+    "text": "Последняя мелодия сведена и загружена. Тишина — самый прекрасный звук на свете.",
+    "trigger": "crunch_end",
+    "archetype": "звуковик",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_025",
+    "text": "Все критические ошибки устранены. Я закрываю редактор задач и ухожу в туман.",
+    "trigger": "crunch_end",
+    "archetype": "тестировщик",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_026",
+    "text": "Мы сделали это, друзья! Вы все проявили себя как настоящие герои. Объявляю неделю отдыха!",
+    "trigger": "crunch_end",
+    "archetype": "лид",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_027",
+    "text": "Я пережил свой первый аврал и даже ничего не сломал! Можно мне теперь премию?",
+    "trigger": "crunch_end",
+    "archetype": "стажер",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_028",
+    "text": "Код скомпилирован и работает без сбоев. Поверить не могу, что этот кошмар позади.",
+    "trigger": "crunch_end",
+    "archetype": "программист",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_029",
+    "text": "Наш виртуальный мир готов к приключениям. А я готов к долгой спячке.",
+    "trigger": "crunch_end",
+    "archetype": "дизайнер",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_030",
+    "text": "Все текстуры на месте, ни одного шва не видно. Пойду обниму свою подушку.",
+    "trigger": "crunch_end",
+    "archetype": "артист",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_031",
+    "text": "Звуковое сопровождение сдано без единой правки. Время отпраздновать это чашкой горячего чая!",
+    "trigger": "crunch_end",
+    "archetype": "звуковик",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_032",
+    "text": "Сборка стабильна как никогда. Даже обидно, что больше нечего ломать.",
+    "trigger": "crunch_end",
+    "archetype": "тестировщик",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_033",
+    "text": "Горжусь каждым из вас. Мы совершили невозможное и уложились в срок сдачи!",
+    "trigger": "crunch_end",
+    "archetype": "лид",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_034",
+    "text": "Мне разрешили поспать прямо на диване в переговорной. Лучшая работа в мире!",
+    "trigger": "crunch_end",
+    "archetype": "стажер",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_035",
+    "text": "Закрываю сорок вкладок в браузере с чистой совестью. До встречи в понедельник!",
+    "trigger": "crunch_end",
+    "archetype": "программист",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_036",
+    "text": "Уровни построены, препятствия расставлены. Пусть теперь игроки мучаются, а я — отдыхать.",
+    "trigger": "crunch_end",
+    "archetype": "дизайнер",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_037",
+    "text": "Модели отправлены на проверку. Если мне пришлют хоть одну правку, я притворюсь мертвым.",
+    "trigger": "crunch_end",
+    "archetype": "артист",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_038",
+    "text": "Наушники сняты. Кажется, я снова начинаю слышать голоса реальных людей.",
+    "trigger": "crunch_end",
+    "archetype": "звуковик",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_039",
+    "text": "Последний отчет об ошибках отправлен в архив. Мы свободны!",
+    "trigger": "crunch_end",
+    "archetype": "тестировщик",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_040",
+    "text": "Угроза провала миновала. Всем выписать почетные грамоты и двойную порцию десерта!",
+    "trigger": "crunch_end",
+    "archetype": "лид",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_041",
+    "text": "Наши серверы плавятся от наплыва игроков, но код держится! Это триумф!",
+    "trigger": "release_success",
+    "archetype": "программист",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_042",
+    "text": "Игроки в восторге от наших игровых механик. Все эти бессонные ночи были не зря.",
+    "trigger": "release_success",
+    "archetype": "дизайнер",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_043",
+    "text": "Весь интернет заполнен рисунками наших персонажей. Я невероятно горд нашей работой!",
+    "trigger": "release_success",
+    "archetype": "артист",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_044",
+    "text": "Наш заглавный музыкальный мотив уже напевают тысячи людей. Это настоящий успех!",
+    "trigger": "release_success",
+    "archetype": "звуковик",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_045",
+    "text": "Редкие мелкие ошибки никого не волнуют — все хвалят невероятную стабильность игры.",
+    "trigger": "release_success",
+    "archetype": "тестировщик",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_046",
+    "text": "Мы создали шедевр, который войдет в историю! Продажи бьют все рекорды!",
+    "trigger": "release_success",
+    "archetype": "лид",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_047",
+    "text": "Мое имя в титрах лучшей игры года! Мама, я знаменит!",
+    "trigger": "release_success",
+    "archetype": "стажер",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_048",
+    "text": "Пользователи пишут, что оптимизация просто великолепна. Мой внутренний перфекционист ликует.",
+    "trigger": "release_success",
+    "archetype": "программист",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_049",
+    "text": "Игроки нашли все скрытые пасхальные яйца, которые я спрятал на уровнях. Какое счастье!",
+    "trigger": "release_success",
+    "archetype": "дизайнер",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_050",
+    "text": "Критики хвалят наш уникальный художественный стиль. Мы создали настоящее искусство!",
+    "trigger": "release_success",
+    "archetype": "артист",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_051",
+    "text": "Саундтрек игры занял первые строчки в хит-парадах. Я не верю своим глазам!",
+    "trigger": "release_success",
+    "archetype": "звуковик",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_052",
+    "text": "Мы провели сотни проверок, и результат превзошел все ожидания. Игра работает как часы!",
+    "trigger": "release_success",
+    "archetype": "тестировщик",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_053",
+    "text": "Наши профильные издания ставят нам высшие оценки. Это победа всего коллектива!",
+    "trigger": "release_success",
+    "archetype": "лид",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_054",
+    "text": "Наши игроки создают фан-клубы! Я отвечаю им в социальных сетях и чувствую себя звездой.",
+    "trigger": "release_success",
+    "archetype": "стажер",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_055",
+    "text": "Ни одного падения серверов за первые сутки. Это лучший день в моей карьере!",
+    "trigger": "release_success",
+    "archetype": "программист",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_056",
+    "text": "Наше революционное приключение получает восторженные отзывы. Мы изменили индустрию!",
+    "trigger": "release_success",
+    "archetype": "дизайнер",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_057",
+    "text": "Каждый кадр нашей игры выглядит как картина. Приятно видеть, что люди это оценили.",
+    "trigger": "release_success",
+    "archetype": "артист",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_058",
+    "text": "Игроки пишут, что плакали под финальную песню. Значит, я выполнил свою задачу на сто процентов.",
+    "trigger": "release_success",
+    "archetype": "звуковик",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_059",
+    "text": "Даже самые придирчивые критики не нашли к чему придраться в техническом плане.",
+    "trigger": "release_success",
+    "archetype": "тестировщик",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_060",
+    "text": "Этот успех обеспечит нашу студию заказами на годы вперед. Мы — великая команда!",
+    "trigger": "release_success",
+    "archetype": "лид",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_061",
+    "text": "Игра постоянно падает у половины пользователей. Похоже, мы выпустили сборку не с того компьютера.",
+    "trigger": "release_flop",
+    "archetype": "программист",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_062",
+    "text": "Игроки жалуются на скучный игровой процесс и ужасный баланс. Я переоценил свои силы.",
+    "trigger": "release_flop",
+    "archetype": "дизайнер",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_063",
+    "text": "Нас высмеивают за угловатые трехмерные модели и размытые текстуры. Как же больно это читать.",
+    "trigger": "release_flop",
+    "archetype": "артист",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_064",
+    "text": "Люди говорят, что наша музыка вызывает головную боль. Наверное, не стоило записывать кастрюли.",
+    "trigger": "release_flop",
+    "archetype": "звуковик",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_065",
+    "text": "Игроки находят ошибки каждые пять секунд. Как мы могли пропустить столько сбоев?",
+    "trigger": "release_flop",
+    "archetype": "тестировщик",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_066",
+    "text": "Наши оценки на дне, а продажи едва покрывают расходы на электричество. Это тяжелый удар.",
+    "trigger": "release_flop",
+    "archetype": "лид",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_067",
+    "text": "Я думал, мы делаем шедевр, а в итоге нас все ругают. Кажется, моя карьера закончилась, едва начавшись.",
+    "trigger": "release_flop",
+    "archetype": "стажер",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_068",
+    "text": "Наши серверы упали через минуту после запуска и отказываются подниматься. Полный крах.",
+    "trigger": "release_flop",
+    "archetype": "программист",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_069",
+    "text": "Нашу сложнейшую экономическую систему назвали 'симулятором скуки'. Придется все переосмыслить.",
+    "trigger": "release_flop",
+    "archetype": "дизайнер",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_070",
+    "text": "Наш главный герой стал героем обидных шуток в сети из-за нелепой анимации лица.",
+    "trigger": "release_flop",
+    "archetype": "артист",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_071",
+    "text": "Оказалось, что на старых приставках все наши звуки превращаются в противный писк. Какой кошмар.",
+    "trigger": "release_flop",
+    "archetype": "звуковик",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_072",
+    "text": "Я предупреждал, что сборку нельзя выпускать в таком виде! Но меня никто не слушал.",
+    "trigger": "release_flop",
+    "archetype": "тестировщик",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_073",
+    "text": "Нам нужно срочно готовить исправления. На кону стоит выживание нашей студии.",
+    "trigger": "release_flop",
+    "archetype": "лид",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_074",
+    "text": "Мои друзья спросили, правда ли я причастен к этой игре. Я сделал вид, что работаю в другом месте.",
+    "trigger": "release_flop",
+    "archetype": "стажер",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_075",
+    "text": "Код оказался слишком сложным для обычных компьютеров, игра тормозит даже на мощных системах.",
+    "trigger": "release_flop",
+    "archetype": "программист",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_076",
+    "text": "Пользователи просто не поняли моей глубокой художественной задумки. Или игра действительно плоха...",
+    "trigger": "release_flop",
+    "archetype": "дизайнер",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_077",
+    "text": "Стилизация под ретро-графику показалась игрокам просто дешевой работой на скорую руку.",
+    "trigger": "release_flop",
+    "archetype": "артист",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_078",
+    "text": "Звуковые эффекты не попадают в такт движениям. Это выглядит и звучит невероятно нелепо.",
+    "trigger": "release_flop",
+    "archetype": "звуковик",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_079",
+    "text": "Все жалуются на проваливающихся сквозь текстуры персонажей. Это моя личная неудача.",
+    "trigger": "release_flop",
+    "archetype": "тестировщик",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_080",
+    "text": "Мы извлечем уроки из этого поражения. Главное — не опускать руки и исправить то, что возможно.",
+    "trigger": "release_flop",
+    "archetype": "лид",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_081",
+    "text": "Мой банковский счет снова полон! Наконец-то куплю ту механическую клавиатуру с подсветкой.",
+    "trigger": "salary_paid",
+    "archetype": "программист",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_082",
+    "text": "Зарплата пришла вовремя. Теперь можно не питаться одной лапшой быстрого приготовления.",
+    "trigger": "salary_paid",
+    "archetype": "дизайнер",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_083",
+    "text": "Время обновить лицензию на графические программы и купить новые маркеры!",
+    "trigger": "salary_paid",
+    "archetype": "артист",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_084",
+    "text": "Получил жалование. Заказываю тот винтажный синтезатор, о котором мечтал целый год.",
+    "trigger": "salary_paid",
+    "archetype": "звуковик",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_085",
+    "text": "Нам заплатили! Моя вера в человечество и руководство студии временно восстановлена.",
+    "trigger": "salary_paid",
+    "archetype": "тестировщик",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_086",
+    "text": "Все заслужили эти деньги до последней копейки. Спасибо за ваш упорный труд!",
+    "trigger": "salary_paid",
+    "archetype": "лид",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_087",
+    "text": "Мои первые заработанные деньги в игровой индустрии! Оказывается, за это правда платят!",
+    "trigger": "salary_paid",
+    "archetype": "стажер",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_088",
+    "text": "Оплата пришла. Теперь я могу закрыть кредит за свой мощный рабочий компьютер.",
+    "trigger": "salary_paid",
+    "archetype": "программист",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_089",
+    "text": "Отличные новости! Мой баланс в банке теперь такой же сбалансированный, как и наша игра.",
+    "trigger": "salary_paid",
+    "archetype": "дизайнер",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_090",
+    "text": "Деньги на счету! Устрою себе праздник и закажу самую большую пиццу в городе.",
+    "trigger": "salary_paid",
+    "archetype": "артист",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_091",
+    "text": "Мое творчество наконец-то принесло материальные плоды. Пойду отмечу это событие.",
+    "trigger": "salary_paid",
+    "archetype": "звуковик",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_092",
+    "text": "Зарплата — лучшее средство от профессионального выгорания. Снова готов искать ошибки!",
+    "trigger": "salary_paid",
+    "archetype": "тестировщик",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_093",
+    "text": "Мы закрыли финансовый месяц без задержек. Наша студия твердо стоит на ногах.",
+    "trigger": "salary_paid",
+    "archetype": "лид",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_094",
+    "text": "Я теперь не просто бедный студент, я официальный младший разработчик при деньгах!",
+    "trigger": "salary_paid",
+    "archetype": "стажер",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_095",
+    "text": "Смс о зачислении средств — это самый приятный звук, который я слышал за неделю.",
+    "trigger": "salary_paid",
+    "archetype": "программист",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_096",
+    "text": "Деньги получены. Моя личная мотивация успешно повышена на несколько пунктов.",
+    "trigger": "salary_paid",
+    "archetype": "дизайнер",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_097",
+    "text": "Наконец-то смогу позволить себе тот дорогой планшет для рисования. Да здравствует сытая жизнь!",
+    "trigger": "salary_paid",
+    "archetype": "артист",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_098",
+    "text": "Зарплата пришла. Мой внутренний музыкант поет от радости вместе с моим кошельком.",
+    "trigger": "salary_paid",
+    "archetype": "звуковик",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_099",
+    "text": "Плату за страдания получил. Готов к новым мучениям ради стабильности сборки!",
+    "trigger": "salary_paid",
+    "archetype": "тестировщик",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_100",
+    "text": "Финансовый отдел сработал безупречно. Работаем дальше в комфортном темпе!",
+    "trigger": "salary_paid",
+    "archetype": "лид",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_101",
+    "text": "В нашей команде новый разработчик! Надеюсь, он поможет мне разобраться с этой базой данных.",
+    "trigger": "new_hire",
+    "archetype": "программист",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_102",
+    "text": "У нас новый коллега! Свежий взгляд на наши уровни — это именно то, что нам нужно.",
+    "trigger": "new_hire",
+    "archetype": "дизайнер",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_103",
+    "text": "Приветствуем нового художника! Твои работы выглядят потрясающе, добро пожаловать в наш творческий хаос.",
+    "trigger": "new_hire",
+    "archetype": "артист",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_104",
+    "text": "Ура, еще один ценитель хорошего звука! Вместе мы запишем самый лучший саундтрек.",
+    "trigger": "new_hire",
+    "archetype": "звуковик",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_105",
+    "text": "Новый тестировщик в отделе! Теперь мы сможем ломать игру в два раза быстрее.",
+    "trigger": "new_hire",
+    "archetype": "тестировщик",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_106",
+    "text": "Рад представить нашего нового сотрудника. Уверен, его опыт поможет нам выйти на новый уровень!",
+    "trigger": "new_hire",
+    "archetype": "лид",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_107",
+    "text": "О, у нас новенький! Отлично, теперь обязанности по завариванию чая переходят к нему.",
+    "trigger": "new_hire",
+    "archetype": "стажер",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_108",
+    "text": "Добро пожаловать! Вот тебе наш миллион строк кода, чашка кофе и три дня на ознакомление.",
+    "trigger": "new_hire",
+    "archetype": "программист",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_109",
+    "text": "Новый коллега принес отличные идеи по улучшению интерфейса. Мы сработаемся!",
+    "trigger": "new_hire",
+    "archetype": "дизайнер",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_110",
+    "text": "В нашем полку прибыло! Пора показать новичку наши лучшие наработки и эскизы.",
+    "trigger": "new_hire",
+    "archetype": "артист",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_111",
+    "text": "Привет! Надеюсь, ты тоже считаешь, что звук шагов по траве должен отличаться от звука по грязи.",
+    "trigger": "new_hire",
+    "archetype": "звуковик",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_112",
+    "text": "Новичок уже нашел ошибку в главном меню в свой первый час. Наш человек!",
+    "trigger": "new_hire",
+    "archetype": "тестировщик",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_113",
+    "text": "Каждый новый сотрудник — это шаг навстречу нашей главной цели. Добро пожаловать в команду!",
+    "trigger": "new_hire",
+    "archetype": "лид",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_114",
+    "text": "Наконец-то я больше не самый младший в этой студии. Удачи тебе, новобранец!",
+    "trigger": "new_hire",
+    "archetype": "стажер",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_115",
+    "text": "Новый специалист по базам данных быстро влился в работу. Какое облегчение для проекта!",
+    "trigger": "new_hire",
+    "archetype": "программист",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_116",
+    "text": "Наш новый сценарист пишет отличные диалоги. Наша игра наконец-то обретет глубокий сюжет.",
+    "trigger": "new_hire",
+    "archetype": "дизайнер",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_117",
+    "text": "Новичок отлично рисует задние планы. Теперь наши миры станут еще более живописными.",
+    "trigger": "new_hire",
+    "archetype": "артист",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_118",
+    "text": "Рад новому коллеге. Теперь мы сможем записывать живые инструменты для саундтрека.",
+    "trigger": "new_hire",
+    "archetype": "звуковик",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_119",
+    "text": "Приветствую! Твоя задача — найти все способы провалиться под текстуры на первом уровне.",
+    "trigger": "new_hire",
+    "archetype": "тестировщик",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_120",
+    "text": "Наш коллектив растет, и это замечательно. Давайте поможем нашему новому коллеге освоиться.",
+    "trigger": "new_hire",
+    "archetype": "лид",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_121",
+    "text": "Наш ведущий разработчик ушел в другую компанию. Кто теперь объяснит мне, как работает эта система?",
+    "trigger": "staff_left",
+    "archetype": "программист",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_122",
+    "text": "Один из наших дизайнеров покинул студию. Придется мне доделывать его уровни в одиночку.",
+    "trigger": "staff_left",
+    "archetype": "дизайнер",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_123",
+    "text": "Наш главный концепт-художник ушел. Сохранить единый стиль игры теперь будет очень непросто.",
+    "trigger": "staff_left",
+    "archetype": "артист",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_124",
+    "text": "Наш композитор уволился. Похоже, мне придется самому дописывать финальную тему.",
+    "trigger": "staff_left",
+    "archetype": "звуковик",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_125",
+    "text": "Один из наших лучших проверяющих ушел. Ошибки празднуют победу, ведь нас стало меньше.",
+    "trigger": "staff_left",
+    "archetype": "тестировщик",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_126",
+    "text": "К сожалению, нас покинул ценный специалист. Желаем ему успехов на новом месте и ищем замену.",
+    "trigger": "staff_left",
+    "archetype": "лид",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_127",
+    "text": "Мой наставник ушел из студии. Я остался один на один с этим огромным проектом!",
+    "trigger": "staff_left",
+    "archetype": "стажер",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_128",
+    "text": "Он ушел и забрал с собой все пароли от серверов. Это будет веселый день.",
+    "trigger": "staff_left",
+    "archetype": "программист",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_129",
+    "text": "Жаль терять коллегу, с которым мы придумывали эту игру с самого начала. Удачи ему.",
+    "trigger": "staff_left",
+    "archetype": "дизайнер",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_130",
+    "text": "Наш трехмерный моделер перешел в крупную корпорацию. Будет не хватать его шуток на планерках.",
+    "trigger": "staff_left",
+    "archetype": "артист",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_131",
+    "text": "Студия лишилась отличного специалиста по эффектам. Кто теперь будет озвучивать взрывы?",
+    "trigger": "staff_left",
+    "archetype": "звуковик",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_132",
+    "text": "Наш коллега ушел, оставив после себя гору незакрытых отчетов. Спасибо за наследство!",
+    "trigger": "staff_left",
+    "archetype": "тестировщик",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_133",
+    "text": "Кадровые изменения — естественная часть бизнеса. Мы быстро найдем достойную замену.",
+    "trigger": "staff_left",
+    "archetype": "лид",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_134",
+    "text": "Грустно прощаться с коллегами. Надеюсь, на его месте появится кто-то такой же добрый.",
+    "trigger": "staff_left",
+    "archetype": "стажер",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_135",
+    "text": "Он написал гениальный код и ушел, не оставив комментариев. Настоящий программист-призрак.",
+    "trigger": "staff_left",
+    "archetype": "программист",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_136",
+    "text": "Без нашего главного сценариста сюжет игры придется переписывать на ходу.",
+    "trigger": "staff_left",
+    "archetype": "дизайнер",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_137",
+    "text": "Наш аниматор уволился прямо посреди работы над движениями босса. Придется выкручиваться.",
+    "trigger": "staff_left",
+    "archetype": "артист",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_138",
+    "text": "Звуковой отдел опустел на одного талантливого человека. Будет трудно восполнить эту потерю.",
+    "trigger": "staff_left",
+    "archetype": "звуковик",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_139",
+    "text": "Мы потеряли нашего самого придирчивого специалиста. Качество сборки под угрозой.",
+    "trigger": "staff_left",
+    "archetype": "тестировщик",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_140",
+    "text": "Прощание с коллегами — это всегда тяжело. Но проект должен продолжаться во что бы то ни стало.",
+    "trigger": "staff_left",
+    "archetype": "лид",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_141",
+    "text": "Наш сервер сборки сгорел! Кажется, кто-то запустил бесконечный цикл оптимизации.",
+    "trigger": "equipment_broke",
+    "archetype": "программист",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_142",
+    "text": "Мой монитор приказал долго жить. Теперь я вижу все цвета нашей игры в фиолетовых тонах.",
+    "trigger": "equipment_broke",
+    "archetype": "дизайнер",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_143",
+    "text": "Мой графический планшет перестал реагировать на перо. Творческий процесс временно заблокирован.",
+    "trigger": "equipment_broke",
+    "archetype": "артист",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_144",
+    "text": "Студийный микрофон начал издавать странный гул. Запись голосов актеров временно откладывается.",
+    "trigger": "equipment_broke",
+    "archetype": "звуковик",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_145",
+    "text": "Тестовая приставка задымилась во время проверки сложного уровня. Это был очень мощный сбой!",
+    "trigger": "equipment_broke",
+    "archetype": "тестировщик",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_146",
+    "text": "У нас перегрузка сети, половина компьютеров отключилась. Срочно вызывайте системного администратора!",
+    "trigger": "equipment_broke",
+    "archetype": "лид",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_147",
+    "text": "Я просто нажал на эту кнопку, и компьютер погас. Честно, я ничего не трогал!",
+    "trigger": "equipment_broke",
+    "archetype": "стажер",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_148",
+    "text": "Мой жесткий диск решил уйти на покой вместе со всеми моими сегодняшними правками.",
+    "trigger": "equipment_broke",
+    "archetype": "программист",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_149",
+    "text": "Компьютер зависает каждый раз, когда я открываю карту мира. Нам нужно более мощное железо.",
+    "trigger": "equipment_broke",
+    "archetype": "дизайнер",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_150",
+    "text": "Видеокарта перегрелась и сгорела при попытке просчитать свет на сцене. Кажется, пахнет гарью.",
+    "trigger": "equipment_broke",
+    "archetype": "артист",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_151",
+    "text": "Мои наушники сломались прямо во время сведения трека. Теперь я слышу только левым ухом.",
+    "trigger": "equipment_broke",
+    "archetype": "звуковик",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_152",
+    "text": "Клавиатура не выдержала яростного тестирования боевой системы. Половина клавиш вылетела.",
+    "trigger": "equipment_broke",
+    "archetype": "тестировщик",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_153",
+    "text": "Выход из строя ключевого оборудования посреди проекта — это катастрофа. Срочно ищем замену!",
+    "trigger": "equipment_broke",
+    "archetype": "лид",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_154",
+    "text": "Пролил чай на системный блок. Кажется, меня сегодня уволят...",
+    "trigger": "equipment_broke",
+    "archetype": "стажер",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_155",
+    "text": "Компилятор выдал ошибку перегрева процессора. Мой компьютер буквально плавится от работы.",
+    "trigger": "equipment_broke",
+    "archetype": "программист",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_156",
+    "text": "В офисе отключили электричество, а бесперебойник не сработал. Прощай, дневной прогресс!",
+    "trigger": "equipment_broke",
+    "archetype": "дизайнер",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_157",
+    "text": "Экран моего ноутбука начал мерцать всеми цветами радуги. Работать в таких условиях невозможно.",
+    "trigger": "equipment_broke",
+    "archetype": "артист",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_158",
+    "text": "Звуковая карта сгорела из-за скачка напряжения. Моя студия осталась без голоса.",
+    "trigger": "equipment_broke",
+    "archetype": "звуковик",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_159",
+    "text": "Наш единственный телефон для тестирования мобильной версии упал со стола и разбился.",
+    "trigger": "equipment_broke",
+    "archetype": "тестировщик",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_160",
+    "text": "Затраты на ремонт техники съедают наш бюджет, но без рабочих мест мы ничего не сделаем.",
+    "trigger": "equipment_broke",
+    "archetype": "лид",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_161",
+    "text": "Новый процессор компилирует код за секунды! Моя производительность выросла в три раза!",
+    "trigger": "equipment_upgraded",
+    "archetype": "программист",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_162",
+    "text": "С новыми большими мониторами я наконец-то вижу всю карту уровня без постоянного приближения.",
+    "trigger": "equipment_upgraded",
+    "archetype": "дизайнер",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_163",
+    "text": "Новые графические станции позволяют обрабатывать текстуры высокого разрешения без единой задержки!",
+    "trigger": "equipment_upgraded",
+    "archetype": "артист",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_164",
+    "text": "Нам привезли профессиональную звуковую систему! Теперь я слышу тончайшие нюансы в музыке.",
+    "trigger": "equipment_upgraded",
+    "archetype": "звуковик",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_165",
+    "text": "Новые приставки и мощные компьютеры прибыли! Проверять игру на них — одно удовольствие.",
+    "trigger": "equipment_upgraded",
+    "archetype": "тестировщик",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_166",
+    "text": "Мы полностью обновили парк техники нашей студии. Это отличная инвестиция в будущее проекта!",
+    "trigger": "equipment_upgraded",
+    "archetype": "лид",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_167",
+    "text": "Мне достался мощный компьютер ушедшего коллеги! На нем даже современные игры не тормозят!",
+    "trigger": "equipment_upgraded",
+    "archetype": "стажер",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_168",
+    "text": "Сверхбыстрые жесткие диски — это чудо техники. Сборка игры теперь занимает пару минут.",
+    "trigger": "equipment_upgraded",
+    "archetype": "программист",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_169",
+    "text": "Новые компьютеры не зависают при открытии огромных таблиц с балансом. Моя нервная система спасена!",
+    "trigger": "equipment_upgraded",
+    "archetype": "дизайнер",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_170",
+    "text": "Огромные планшеты-экраны просто великолепны! Рисовать персонажей стало намного удобнее.",
+    "trigger": "equipment_upgraded",
+    "archetype": "артист",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_171",
+    "text": "Новая кабина звукозаписи обеспечивает идеальную шумоизоляцию. Качество озвучки вырастет до небес!",
+    "trigger": "equipment_upgraded",
+    "archetype": "звуковик",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_172",
+    "text": "Теперь у нас есть все необходимые современные устройства для проверки совместимости. Работаем!",
+    "trigger": "equipment_upgraded",
+    "archetype": "тестировщик",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_173",
+    "text": "Современное оборудование поможет нашей команде раскрыть свой потенциал на полную мощность.",
+    "trigger": "equipment_upgraded",
+    "archetype": "лид",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_174",
+    "text": "На моем новом рабочем месте целых два монитора! Чувствую себя настоящим хакером.",
+    "trigger": "equipment_upgraded",
+    "archetype": "стажер",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_175",
+    "text": "Новые видеокарты позволяют тестировать графический движок на максимальных настройках прямо в редакторе.",
+    "trigger": "equipment_upgraded",
+    "archetype": "программист",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_176",
+    "text": "Работать на таком быстром железе — сплошное наслаждение. Никаких раздражающих ожиданий.",
+    "trigger": "equipment_upgraded",
+    "archetype": "дизайнер",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_177",
+    "text": "Цветопередача на новых экранах просто идеальная. Наши миры заиграют новыми красками!",
+    "trigger": "equipment_upgraded",
+    "archetype": "артист",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_178",
+    "text": "Нам обновили все аудио-интерфейсы. Прощай, фоновый шум, здравствуй, чистый звук!",
+    "trigger": "equipment_upgraded",
+    "archetype": "звуковик",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_179",
+    "text": "Новые компьютеры работают бесшумно и очень быстро. Никаких ложных отчетов о зависании системы.",
+    "trigger": "equipment_upgraded",
+    "archetype": "тестировщик",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_180",
+    "text": "Комфортные условия труда — залог качественной игры. Пусть новое оборудование служит долго!",
+    "trigger": "equipment_upgraded",
+    "archetype": "лид",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_181",
+    "text": "Наш движок больше не поддерживает современные библиотеки. Нам срочно нужно переписать ядро.",
+    "trigger": "technology_outdated",
+    "archetype": "программист",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_182",
+    "text": "Наш инструментарий разработки безнадежно устарел. Я трачу часы на действия, которые делаются в один клик.",
+    "trigger": "technology_outdated",
+    "archetype": "дизайнер",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_183",
+    "text": "Мы все еще используем старые форматы текстур, из-за чего игра выглядит как привет из прошлого века.",
+    "trigger": "technology_outdated",
+    "archetype": "артист",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_184",
+    "text": "Наше звуковое программное обеспечение не поддерживает объемный звук. Мы отстаем от конкурентов.",
+    "trigger": "technology_outdated",
+    "archetype": "звуковик",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_185",
+    "text": "Игра запускается только в старом разрешении экрана. Проверять современные форматы просто невозможно.",
+    "trigger": "technology_outdated",
+    "archetype": "тестировщик",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_186",
+    "text": "Критики пишут, что наши технологии устарели на пять лет. Нам нужно срочно обновить технологическую базу!",
+    "trigger": "technology_outdated",
+    "archetype": "лид",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_187",
+    "text": "В университете меня учили работать со стандартами этого года, а тут мы пишем код как в прошлом десятилетии.",
+    "trigger": "technology_outdated",
+    "archetype": "стажер",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_188",
+    "text": "Попытка запустить наш проект на новой операционной системе вызывает лавину критических ошибок.",
+    "trigger": "technology_outdated",
+    "archetype": "программист",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_189",
+    "text": "Наши возможности создания уровней сильно ограничены старым движком. Мы не можем реализовать наши идеи.",
+    "trigger": "technology_outdated",
+    "archetype": "дизайнер",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_190",
+    "text": "Современные игры используют новые методы освещения, а мы все еще рисуем тени вручную.",
+    "trigger": "technology_outdated",
+    "archetype": "артист",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_191",
+    "text": "Наш формат сжатия аудио сильно портит качество звука на современных акустических системах.",
+    "trigger": "technology_outdated",
+    "archetype": "звуковик",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_192",
+    "text": "Мы не можем проверить совместимость с новыми устройствами, так как наш движок их просто не распознает.",
+    "trigger": "technology_outdated",
+    "archetype": "тестировщик",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_193",
+    "text": "Экономия на технологиях привела к тому, что наш проект выглядит блекло на фоне конкурентов. Пора меняться.",
+    "trigger": "technology_outdated",
+    "archetype": "лид",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_194",
+    "text": "Я чувствую себя археологом, раскапывающим древние слои этого устаревшего программного кода.",
+    "trigger": "technology_outdated",
+    "archetype": "стажер",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_195",
+    "text": "Разработчики сторонних библиотек прекратили поддержку нашей версии компилятора. Мы в тупике.",
+    "trigger": "technology_outdated",
+    "archetype": "программист",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_196",
+    "text": "Без динамического разрушения окружения наш боевик выглядит крайне нереалистично в наши дни.",
+    "trigger": "technology_outdated",
+    "archetype": "дизайнер",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_197",
+    "text": "Модели персонажей с таким низким количеством полигонов сейчас вызовут только смех у игроков.",
+    "trigger": "technology_outdated",
+    "archetype": "артист",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_198",
+    "text": "Наши синтезаторы звучат плоско по сравнению с новыми оркестровыми библиотеками конкурентов.",
+    "trigger": "technology_outdated",
+    "archetype": "звуковик",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_199",
+    "text": "Автоматические тесты больше не работают с нашей древней структурой проекта. Приходится все проверять вручную.",
+    "trigger": "technology_outdated",
+    "archetype": "тестировщик",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "team_200",
+    "text": "Мы должны принять волевое решение и перейти на современные стандарты разработки, пока не стало слишком поздно.",
+    "trigger": "technology_outdated",
+    "archetype": "лид",
+    "voice": "team",
+    "context_tags": [
+      "any_studio"
+    ]
+  }
+]

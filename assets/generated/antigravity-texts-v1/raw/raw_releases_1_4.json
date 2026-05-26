@@ -1,0 +1,2552 @@
+[
+  {
+    "id": "rel_dawn_001",
+    "name": "Электронный Теннис",
+    "genre": "arcade",
+    "developer": "Кремниевые Умельцы",
+    "platform": "Маяк ТВ-Спорт",
+    "description": "Простая, но затягивающая игра, имитирующая настольный теннис с помощью двух двигающихся ракеток и пиксельного мяча.",
+    "year": 1972,
+    "era": "era_dawn",
+    "etalon": "Pong",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_dawn_002",
+    "name": "Охота на Чудище",
+    "genre": "adventure",
+    "developer": "Степные Системы",
+    "platform": "Домашний ЭВМ-2",
+    "description": "Текстовая игра, в которой игроку предстоит перемещаться по темным пещерам в поисках опасного подземного монстра.",
+    "year": 1973,
+    "era": "era_dawn",
+    "etalon": "Hunt the Wumpus",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_dawn_003",
+    "name": "Морской Охотник",
+    "genre": "arcade",
+    "developer": "Акела-Электроникс",
+    "platform": "Универсальный Автомат",
+    "description": "Популярный аркадный автомат, предлагающий взять под контроль подводную лодку и топить вражеские корабли с помощью перископа.",
+    "year": 1976,
+    "era": "era_dawn",
+    "etalon": "Sea Wolf",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_dawn_004",
+    "name": "Разрушитель Стен",
+    "genre": "arcade",
+    "developer": "Звездная Лаборатория",
+    "platform": "Лесопилка 2600",
+    "description": "Захватывающая игра на реакцию, где игрок отбивает мяч ракеткой, постепенно уничтожая ряды разноцветных кирпичей.",
+    "year": 1976,
+    "era": "era_dawn",
+    "etalon": "Breakout",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_dawn_005",
+    "name": "Танковая Дуэль",
+    "genre": "action",
+    "developer": "Гаражный Код",
+    "platform": "Лесопилка 2600",
+    "description": "Одна из первых домашних игр, в которой два игрока сражаются на лабиринтных картах, управляя танками или самолетами.",
+    "year": 1977,
+    "era": "era_dawn",
+    "etalon": "Combat",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_dawn_006",
+    "name": "Космический Перевал",
+    "genre": "arcade",
+    "developer": "Восточные Мастера",
+    "platform": "Универсальный Автомат",
+    "description": "Стремительный аркадный хит о стрельбе по бесконечным рядам наступающих космических пришельцев.",
+    "year": 1978,
+    "era": "era_dawn",
+    "etalon": "Space Invaders",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_dawn_007",
+    "name": "Каменные Поля",
+    "genre": "arcade",
+    "developer": "Звездная Лаборатория",
+    "platform": "Универсальный Автомат",
+    "description": "Космический боевик, в котором пилот небольшого корабля маневрирует среди летящих астероидов и вражеских тарелок.",
+    "year": 1979,
+    "era": "era_dawn",
+    "etalon": "Asteroids",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_dawn_008",
+    "name": "Звездные Рои",
+    "genre": "arcade",
+    "developer": "Восточные Мастера",
+    "platform": "Универсальный Автомат",
+    "description": "Красочная аркадная игра, развивающая тему космических налетов с более агрессивными и пикирующими противниками.",
+    "year": 1979,
+    "era": "era_dawn",
+    "etalon": "Galaxian",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_dawn_009",
+    "name": "Желтый Пожиратель",
+    "genre": "arcade",
+    "developer": "Восточные Мастера",
+    "platform": "Универсальный Автомат",
+    "description": "Всемирно известный лабиринтный симулятор пожирания точек, где нужно постоянно ускользать от четырех цветных призраков.",
+    "year": 1980,
+    "era": "era_dawn",
+    "etalon": "Pac-Man",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_dawn_010",
+    "name": "Поиски Квадрата",
+    "genre": "adventure",
+    "developer": "Гаражный Код",
+    "platform": "Лесопилка 2600",
+    "description": "Один из первых приключенческих квестов с открытым миром, скрытыми комнатками и первыми пасхальными яйцами в истории.",
+    "year": 1980,
+    "era": "era_dawn",
+    "etalon": "Adventure",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_dawn_011",
+    "name": "Подземелье Символов",
+    "genre": "rpg",
+    "developer": "МикроИгры",
+    "platform": "Домашний ЭВМ-2",
+    "description": "Сложная ролевая игра с текстовой графикой, случайной генерацией уровней и окончательной смертью персонажа.",
+    "year": 1980,
+    "era": "era_dawn",
+    "etalon": "Rogue",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_dawn_012",
+    "name": "Белое Подземелье",
+    "genre": "adventure",
+    "developer": "Степные Системы",
+    "platform": "Домашний ЭВМ-2",
+    "description": "Классическое текстовое приключение с глубокой проработкой мира и богатым словарем распознаваемых команд.",
+    "year": 1980,
+    "era": "era_dawn",
+    "etalon": "Zork I",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_dawn_013",
+    "name": "Противоракетный Заслон",
+    "genre": "strategy",
+    "developer": "Звездная Лаборатория",
+    "platform": "Универсальный Автомат",
+    "description": "Напряженная оборонительная игра, в которой необходимо защищать свои города от падающих баллистических ракет.",
+    "year": 1980,
+    "era": "era_dawn",
+    "etalon": "Missile Command",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_dawn_014",
+    "name": "Паника на Шахте",
+    "genre": "platformer",
+    "developer": "Пиксель Груп",
+    "platform": "Универсальный Автомат",
+    "description": "Ранняя платформенная игра, где копатель пробивает лопатой проходы в платформах, чтобы ловить проникающих чудовищ.",
+    "year": 1980,
+    "era": "era_dawn",
+    "etalon": "Space Panic",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_dawn_015",
+    "name": "Безумная Горилла",
+    "genre": "platformer",
+    "developer": "Восточные Мастера",
+    "platform": "Универсальный Автомат",
+    "description": "Динамичный платформер про спасение прекрасной дамы от разгневанной обезьяны, бросающей деревянные бочки.",
+    "year": 1981,
+    "era": "era_dawn",
+    "etalon": "Donkey Kong",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_dawn_016",
+    "name": "Защитник Орбиты",
+    "genre": "arcade",
+    "developer": "МикроИгры",
+    "platform": "Универсальный Автомат",
+    "description": "Сложный космический боевик с горизонтальной прокруткой экрана и необходимостью защищать мирных жителей.",
+    "year": 1981,
+    "era": "era_dawn",
+    "etalon": "Defender",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_dawn_017",
+    "name": "Беги, Лягушка",
+    "genre": "casual",
+    "developer": "Пиксель Груп",
+    "platform": "Лесопилка 2600",
+    "description": "Простая забава, в которой нужно безопасно провести лягушку через оживленное шоссе и реку с плывущими бревнами.",
+    "year": 1981,
+    "era": "era_dawn",
+    "etalon": "Frogger",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_dawn_018",
+    "name": "Нашествие Многоножек",
+    "genre": "arcade",
+    "developer": "Кремниевые Умельцы",
+    "platform": "Универсальный Автомат",
+    "description": "Аркадный автомат с быстрым темпом, где игрок отстреливает ползущую среди грибов гигантскую многоножку.",
+    "year": 1981,
+    "era": "era_dawn",
+    "etalon": "Centipede",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_dawn_019",
+    "name": "Первая Легенда",
+    "genre": "rpg",
+    "developer": "Степные Системы",
+    "platform": "Домашний ЭВМ-2",
+    "description": "Большое ролевое приключение, сочетающее фэнтезийный мир, полеты в космос и сражения от первого лица.",
+    "year": 1981,
+    "era": "era_dawn",
+    "etalon": "Ultima I",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_dawn_020",
+    "name": "Лабиринты Мудрецов",
+    "genre": "rpg",
+    "developer": "ТехноСофт",
+    "platform": "Домашний ЭВМ-2",
+    "description": "Пошаговая ролевая игра с видом от первого лица, заложившая стандарты для будущих партийных приключений.",
+    "year": 1981,
+    "era": "era_dawn",
+    "etalon": "Wizardry I",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_dawn_021",
+    "name": "Вихрь Векторов",
+    "genre": "arcade",
+    "developer": "Кремниевые Умельцы",
+    "platform": "Универсальный Автомат",
+    "description": "Векторный трехмерный шутер, предлагающий стремительные перестрелки на краях различных геометрических туннелей.",
+    "year": 1981,
+    "era": "era_dawn",
+    "etalon": "Tempest",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_dawn_022",
+    "name": "Ловушки в Джунглях",
+    "genre": "platformer",
+    "developer": "Гаражный Код",
+    "platform": "Лесопилка 2600",
+    "description": "Красочный платформер про искателя приключений, прыгающего по лианам и крокодилам ради сокровищ.",
+    "year": 1982,
+    "era": "era_dawn",
+    "etalon": "Pitfall!",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_dawn_023",
+    "name": "Прыжки по Кубам",
+    "genre": "puzzle",
+    "developer": "ТехноСофт",
+    "platform": "Универсальный Автомат",
+    "description": "Забавная головоломка, в которой странное существо прыгает по трехмерной пирамиде из кубиков, меняя их цвета.",
+    "year": 1982,
+    "era": "era_dawn",
+    "etalon": "Q*bert",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_dawn_024",
+    "name": "Подземный Шахтер",
+    "genre": "arcade",
+    "developer": "Восточные Мастера",
+    "platform": "Универсальный Автомат",
+    "description": "Забавная подземная игра, где нужно надувать насосом и взрывать монстров, прокапывая туннели в земле.",
+    "year": 1982,
+    "era": "era_dawn",
+    "etalon": "Dig Dug",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_dawn_025",
+    "name": "Рыцари на Страусах",
+    "genre": "arcade",
+    "developer": "МикроИгры",
+    "platform": "Универсальный Автомат",
+    "description": "Необычная аркада, в которой рыцари верхом на летающих страусах должны сбивать противников сверху.",
+    "year": 1982,
+    "era": "era_dawn",
+    "etalon": "Joust",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_dawn_026",
+    "name": "Луноход-1",
+    "genre": "arcade",
+    "developer": "Пиксель Груп",
+    "platform": "Универсальный Автомат",
+    "description": "Один из первых сайд-скроллеров, где бронированная машина прыгает по кратерам и отстреливает летающие тарелки.",
+    "year": 1982,
+    "era": "era_dawn",
+    "etalon": "Moon Patrol",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_dawn_027",
+    "name": "Первая Позиция",
+    "genre": "racing",
+    "developer": "Восточные Мастера",
+    "platform": "Универсальный Автомат",
+    "description": "Революционный гоночный симулятор Формулы-1 с псевдотрехмерной графикой и видом из-за машины.",
+    "year": 1982,
+    "era": "era_dawn",
+    "etalon": "Pole Position",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_dawn_028",
+    "name": "Месть Мух",
+    "genre": "arcade",
+    "developer": "Кремниевые Умельцы",
+    "platform": "Лесопилка 2600",
+    "description": "Красочный научно-фантастический боевик, выжимающий максимум графических возможностей из домашней системы.",
+    "year": 1982,
+    "era": "era_dawn",
+    "etalon": "Yars' Revenge",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_dawn_029",
+    "name": "Звездный Гость",
+    "genre": "adventure",
+    "developer": "Звездная Лаборатория",
+    "platform": "Лесопилка 2600",
+    "description": "Неудачное приключение по мотивам известного фильма, запомнившееся падениями в бесконечные колодцы.",
+    "year": 1982,
+    "era": "era_dawn",
+    "etalon": "E.T. the Extra-Terrestrial",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_dawn_030",
+    "name": "Звездный Полет",
+    "genre": "arcade",
+    "developer": "Кремниевые Умельцы",
+    "platform": "Универсальный Автомат",
+    "description": "Один из первых коммерческих аркадных автоматов в мире, предлагающий космические дуэли двух ракет.",
+    "year": 1972,
+    "era": "era_dawn",
+    "etalon": "Computer Space",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_8bit_001",
+    "name": "Собиратель Золота",
+    "genre": "platformer",
+    "developer": "Восточные Мастера",
+    "platform": "Развлекательная Система Нинтятко",
+    "description": "Увлекательный платформер, в котором нужно собирать золото, раскапывая кирпичный пол перед преследователями.",
+    "year": 1983,
+    "era": "era_8bit",
+    "etalon": "Lode Runner",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_8bit_002",
+    "name": "Укладка Блоков",
+    "genre": "puzzle",
+    "developer": "Сибирский Софт",
+    "platform": "Персональный Компьютер",
+    "description": "Гениально простая головоломка из далекой северной столицы, завоевавшая умы игроков по всему миру.",
+    "year": 1984,
+    "era": "era_8bit",
+    "etalon": "Tetris",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_8bit_003",
+    "name": "Космические Торговцы",
+    "genre": "simulation",
+    "developer": "Британское Кодирование",
+    "platform": "Домашний Компьютер 64",
+    "description": "Масштабный трехмерный симулятор торговли и космических боев в процедурно генерируемой галактике.",
+    "year": 1984,
+    "era": "era_8bit",
+    "etalon": "Elite",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_8bit_004",
+    "name": "Утиная Облава",
+    "genre": "sports",
+    "developer": "Нинтятко Девелопмент",
+    "platform": "Развлекательная Система Нинтятко",
+    "description": "Популярный симулятор охоты с использованием светового пистолета, дополненный насмешливой рыжей собакой.",
+    "year": 1984,
+    "era": "era_8bit",
+    "etalon": "Duck Hunt",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_8bit_005",
+    "name": "Королевские Поиски",
+    "genre": "adventure",
+    "developer": "Мастера Коробки",
+    "platform": "Персональный Компьютер",
+    "description": "Первая графическая приключенческая игра, задавшая тон развитию жанра квестов на долгие годы вперед.",
+    "year": 1984,
+    "era": "era_8bit",
+    "etalon": "King's Quest I",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_8bit_006",
+    "name": "Пещерные Алмазы",
+    "genre": "puzzle",
+    "developer": "Братья Кодеры",
+    "platform": "Домашний Компьютер 64",
+    "description": "Напряженная головоломка о подземном искателе приключений, собирающем алмазы под угрозой обвала валунов.",
+    "year": 1984,
+    "era": "era_8bit",
+    "etalon": "Boulder Dash",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_8bit_007",
+    "name": "Шпион против Шпиона",
+    "genre": "casual",
+    "developer": "МикроКод",
+    "platform": "Домашний Компьютер 64",
+    "description": "Оригинальная тактическая игра для двух участников, расставляющих ловушки друг другу в комнатах посольства.",
+    "year": 1984,
+    "era": "era_8bit",
+    "etalon": "Spy vs. Spy",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_8bit_008",
+    "name": "Трюки на Мотоциклах",
+    "genre": "racing",
+    "developer": "Нинтятко Девелопмент",
+    "platform": "Развлекательная Система Нинтятко",
+    "description": "Динамичные мотогонки со строительством собственных трасс, крутыми трамплинами и перегревом двигателя.",
+    "year": 1984,
+    "era": "era_8bit",
+    "etalon": "Excitebike",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_8bit_009",
+    "name": "Водопроводчик в Беде",
+    "genre": "platformer",
+    "developer": "Нинтятко Девелопмент",
+    "platform": "Развлекательная Система Нинтятко",
+    "description": "Шедевр платформенного искусства, спасший домашние приставки от забвения и подаривший миру прыгучего усатого героя.",
+    "year": 1985,
+    "era": "era_8bit",
+    "etalon": "Super Mario Bros.",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_8bit_010",
+    "name": "Рыцарь против Нечисти",
+    "genre": "platformer",
+    "developer": "Восточные Мастера",
+    "platform": "Развлекательная Система Нинтятко",
+    "description": "Невероятно сложный платформер о доблестном рыцаре, теряющем доспехи от одного удара привидений или зомби.",
+    "year": 1985,
+    "era": "era_8bit",
+    "etalon": "Ghosts 'n Goblins",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_8bit_011",
+    "name": "Путь Добродетели",
+    "genre": "rpg",
+    "developer": "Степные Системы",
+    "platform": "Домашний Компьютер 64",
+    "description": "Ролевая игра, в которой главным испытанием является следование моральным принципам, а не убийство финального злодея.",
+    "year": 1985,
+    "era": "era_8bit",
+    "etalon": "Ultima IV: Quest of the Avatar",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_8bit_012",
+    "name": "Подземное Братство",
+    "genre": "action",
+    "developer": "МикроИгры",
+    "platform": "Развлекательная Система Нинтятко",
+    "description": "Многопользовательский фэнтезийный боевик в лабиринте, где еда постоянно на исходе, а здоровье быстро тает.",
+    "year": 1985,
+    "era": "era_8bit",
+    "etalon": "Gauntlet",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_8bit_013",
+    "name": "Звездный Вектор",
+    "genre": "arcade",
+    "developer": "Восточные Мастера",
+    "platform": "Развлекательная Система Нинтятко",
+    "description": "Эталонный космический скролл-шутер с уникальной системой постепенного улучшения вооружения боевого корабля.",
+    "year": 1985,
+    "era": "era_8bit",
+    "etalon": "Gradius",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_8bit_014",
+    "name": "Легенда о Золотом Мече",
+    "genre": "adventure",
+    "developer": "Нинтятко Девелопмент",
+    "platform": "Развлекательная Система Нинтятко",
+    "description": "Эпическое приключение с открытым миром, скрытыми пещерами и возможностью сохранять игровой прогресс на картридж.",
+    "year": 1986,
+    "era": "era_8bit",
+    "etalon": "The Legend of Zelda",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_8bit_015",
+    "name": "Галактический Охотник",
+    "genre": "action",
+    "developer": "Нинтятко Девелопмент",
+    "platform": "Развлекательная Система Нинтятко",
+    "description": "Мрачное космическое приключение в глубинах чужой планеты с упором на исследование территории и поиск улучшений костюма.",
+    "year": 1986,
+    "era": "era_8bit",
+    "etalon": "Metroid",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_8bit_016",
+    "name": "Поход за Драконом",
+    "genre": "rpg",
+    "developer": "Восточные Мастера",
+    "platform": "Развлекательная Система Нинтятко",
+    "description": "Культовая ролевая игра, установившая каноны жанра японских пошаговых приключений на многие годы вперед.",
+    "year": 1986,
+    "era": "era_8bit",
+    "etalon": "Dragon Quest",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_8bit_017",
+    "name": "Замок Кровопийцы",
+    "genre": "platformer",
+    "developer": "Восточные Мастера",
+    "platform": "Развлекательная Система Нинтятко",
+    "description": "Готическое приключение охотника на вампиров со священным кнутом в руках в стенах зловещего старинного замка.",
+    "year": 1986,
+    "era": "era_8bit",
+    "etalon": "Castlevania",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_8bit_018",
+    "name": "Гонка на Красном Болиде",
+    "genre": "racing",
+    "developer": "Сега Крю",
+    "platform": "Хозяйская Система",
+    "description": "Красивые аркадные гонки под приятную музыку с выбором развилок на трассе и прекрасной спутницей на сиденье.",
+    "year": 1986,
+    "era": "era_8bit",
+    "etalon": "Out Run",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_8bit_019",
+    "name": "Дракончики и Пузыри",
+    "genre": "platformer",
+    "developer": "Восточные Мастера",
+    "platform": "Развлекательная Система Нинтятко",
+    "description": "Затягивающая платформенная игра о маленьких драконах, ловящих врагов в летающие мыльные пузыри.",
+    "year": 1986,
+    "era": "era_8bit",
+    "etalon": "Bubble Bobble",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_8bit_020",
+    "name": "Наблюдатель",
+    "genre": "puzzle",
+    "developer": "Британское Кодирование",
+    "platform": "Домашний Компьютер 64",
+    "description": "Уникальная трехмерная головоломка о выживании на холмистом ландшафте под взглядом грозного неподвижного стража.",
+    "year": 1986,
+    "era": "era_8bit",
+    "etalon": "The Sentinel",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_8bit_021",
+    "name": "Защитник Короны",
+    "genre": "strategy",
+    "developer": "МикроИгры",
+    "platform": "Персональный Компьютер",
+    "description": "Красивая кинематографичная стратегия с рыцарскими турнирами и осадами замков в средневековой Англии.",
+    "year": 1986,
+    "era": "era_8bit",
+    "etalon": "Defender of the Crown",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_8bit_022",
+    "name": "Противостояние Двух",
+    "genre": "action",
+    "developer": "Восточные Мастера",
+    "platform": "Развлекательная Система Нинтятко",
+    "description": "Взрывной боевик про двух десантников, спасающих Землю от инопланетного вторжения под яростные выстрелы.",
+    "year": 1987,
+    "era": "era_8bit",
+    "etalon": "Contra",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_8bit_023",
+    "name": "Железный Малыш",
+    "genre": "platformer",
+    "developer": "Восточные Мастера",
+    "platform": "Развлекательная Система Нинтятко",
+    "description": "Сложный платформер о синем роботе, забирающем уникальное оружие побежденных им боссов-роботов.",
+    "year": 1987,
+    "era": "era_8bit",
+    "etalon": "Mega Man",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_8bit_024",
+    "name": "Последняя Надежда",
+    "genre": "rpg",
+    "developer": "Восточные Мастера",
+    "platform": "Развлекательная Система Нинтятко",
+    "description": "Красивая и масштабная ролевая сага, которая изначально планировалась как прощальная работа угасающей студии.",
+    "year": 1987,
+    "era": "era_8bit",
+    "etalon": "Final Fantasy",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_8bit_025",
+    "name": "Прорыв Сквозь Биомассу",
+    "genre": "arcade",
+    "developer": "Восточные Мастера",
+    "platform": "Хозяйская Система",
+    "description": "Знаменитый космический шутер с тактическим дроном-помощником и огромными боссами из плоти и металла.",
+    "year": 1987,
+    "era": "era_8bit",
+    "etalon": "R-Type",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_8bit_026",
+    "name": "Звездная Дорога",
+    "genre": "rpg",
+    "developer": "Сега Крю",
+    "platform": "Хозяйская Система",
+    "description": "Фантастическая ролевая игра с революционными трехмерными подземельями и яркими научно-фантастическими мирами.",
+    "year": 1987,
+    "era": "era_8bit",
+    "etalon": "Phantasy Star",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_8bit_027",
+    "name": "Дом Умалишенных",
+    "genre": "adventure",
+    "developer": "Мастера Коробки",
+    "platform": "Персональный Компьютер",
+    "description": "Веселый и жутковатый графический квест со свободным переключением между тремя уникальными подростками.",
+    "year": 1987,
+    "era": "era_8bit",
+    "etalon": "Maniac Mansion",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_8bit_028",
+    "name": "Братья Драконы",
+    "genre": "action",
+    "developer": "Восточные Мастера",
+    "platform": "Развлекательная Система Нинтятко",
+    "description": "Родоначальник уличных драк, где два брата пробивают дорогу через бандитские кварталы ради спасения девушки.",
+    "year": 1987,
+    "era": "era_8bit",
+    "etalon": "Double Dragon",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_8bit_029",
+    "name": "Нокаутирующий Удар",
+    "genre": "sports",
+    "developer": "Нинтятко Девелопмент",
+    "platform": "Развлекательная Система Нинтятко",
+    "description": "Спортивная аркада о боксе, где ключ к победе кроется в чтении движений и мимики огромных соперников.",
+    "year": 1987,
+    "era": "era_8bit",
+    "etalon": "Punch-Out!!",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_8bit_030",
+    "name": "Тень Ниндзя",
+    "genre": "action",
+    "developer": "Сега Крю",
+    "platform": "Хозяйская Система",
+    "description": "Стильный боевик про искусного ниндзя, спасающего заложников с помощью метательных звезд и древней магии.",
+    "year": 1987,
+    "era": "era_8bit",
+    "etalon": "Shinobi",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_8bit_031",
+    "name": "Шпион в Железной Коробке",
+    "genre": "action",
+    "developer": "Восточные Мастера",
+    "platform": "Развлекательная Система Нинтятко",
+    "description": "Инновационная шпионская игра, где скрытное прохождение важнее и эффективнее прямой стрельбы по солдатам.",
+    "year": 1987,
+    "era": "era_8bit",
+    "etalon": "Metal Gear",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_8bit_032",
+    "name": "Радиоактивная Пустошь",
+    "genre": "rpg",
+    "developer": "Степные Системы",
+    "platform": "Персональный Компьютер",
+    "description": "Мрачная постапокалиптическая ролевая игра с возможностью разрушать препятствия и решать задачи разными путями.",
+    "year": 1988,
+    "era": "era_8bit",
+    "etalon": "Wasteland",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_8bit_033",
+    "name": "Золотые Глаза",
+    "genre": "rpg",
+    "developer": "Степные Системы",
+    "platform": "Персональный Компьютер",
+    "description": "Первая тактическая ролевая игра по официальным настольным правилам с глубоким процессом создания отряда героев.",
+    "year": 1988,
+    "era": "era_8bit",
+    "etalon": "Pool of Radiance",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_8bit_034",
+    "name": "Боец с Металлической Рукой",
+    "genre": "action",
+    "developer": "Восточные Мастера",
+    "platform": "Развлекательная Система Нинтятко",
+    "description": "Боевик с оригинальной механикой использования крюка-кошки вместо привычных прыжков по платформам.",
+    "year": 1988,
+    "era": "era_8bit",
+    "etalon": "Bionic Commando",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_8bit_035",
+    "name": "Строитель Мегаполиса",
+    "genre": "strategy",
+    "developer": "МикроКод",
+    "platform": "Персональный Компьютер",
+    "description": "Умный градостроительный симулятор, предлагающий планировать жилые зоны, собирать налоги и бороться с катастрофами.",
+    "year": 1989,
+    "era": "era_8bit",
+    "etalon": "SimCity",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_8bit_036",
+    "name": "Восточный Наследник",
+    "genre": "platformer",
+    "developer": "Братья Кодеры",
+    "platform": "Персональный Компьютер",
+    "description": "Платформер с невероятно плавной анимацией персонажа, которому нужно успеть спасти принцессу за один час.",
+    "year": 1989,
+    "era": "era_8bit",
+    "etalon": "Prince of Persia",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_8bit_037",
+    "name": "Симулятор Божества",
+    "genre": "strategy",
+    "developer": "Лесная Лягушка",
+    "platform": "Персональный Компьютер",
+    "description": "Революционная игра, в которой вы становитесь божеством, направляющим свой народ и терраформирующим земли.",
+    "year": 1989,
+    "era": "era_8bit",
+    "etalon": "Populous",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_8bit_038",
+    "name": "Ксеноновый Залп",
+    "genre": "arcade",
+    "developer": "Британское Кодирование",
+    "platform": "Персональный Компьютер",
+    "description": "Красочный вертикальный скролл-шутер с отличной электронной музыкой и магазином улучшения вооружения.",
+    "year": 1989,
+    "era": "era_8bit",
+    "etalon": "Xenon 2: Megablast",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_8bit_039",
+    "name": "Искатель Шляпы: Последний Поход",
+    "genre": "adventure",
+    "developer": "Мастера Коробки",
+    "platform": "Персональный Компьютер",
+    "description": "Приключенческий квест с отличным юмором, основанный на сюжете известного фильма о бесстрашном археологе.",
+    "year": 1989,
+    "era": "era_8bit",
+    "etalon": "Indiana Jones and the Last Crusade",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_8bit_040",
+    "name": "Первый Свисток",
+    "genre": "sports",
+    "developer": "Британское Кодирование",
+    "platform": "Домашний Компьютер 64",
+    "description": "Быстрый футбольный симулятор с реалистичной физикой мяча, не липающего автоматически к ногам игроков.",
+    "year": 1989,
+    "era": "era_8bit",
+    "etalon": "Kick Off",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_16bit_001",
+    "name": "Мир Водопроводчика",
+    "genre": "platformer",
+    "developer": "Нинтятко Девелопмент",
+    "platform": "Супер-РСН",
+    "description": "Красочный платформенный шедевр с новыми уровнями, скрытыми выходами и очаровательным динозавриком Йошей.",
+    "year": 1990,
+    "era": "era_16bit",
+    "etalon": "Super Mario World",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_16bit_002",
+    "name": "Звездный Командор",
+    "genre": "simulation",
+    "developer": "Степные Системы",
+    "platform": "Персональный Компьютер",
+    "description": "Эпический симулятор космических полетов с живым сюжетом и инновационной трехмерной кабиной пилота.",
+    "year": 1990,
+    "era": "era_16bit",
+    "etalon": "Wing Commander",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_16bit_003",
+    "name": "Сверхзвуковой Еж",
+    "genre": "platformer",
+    "developer": "Синий Ежик Груп",
+    "platform": "Генезис от Сеги",
+    "description": "Невероятно быстрый платформер, ставший визитной карточкой 16-битной системы благодаря своей скорости и стилю.",
+    "year": 1991,
+    "era": "era_16bit",
+    "etalon": "Sonic the Hedgehog",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_16bit_004",
+    "name": "Развитие Цивилизации",
+    "genre": "strategy",
+    "developer": "Студия Сида М.",
+    "platform": "Персональный Компьютер",
+    "description": "Пошаговая глобальная стратегия, позволяющая провести человечество сквозь тысячелетия от каменного века до космоса.",
+    "year": 1991,
+    "era": "era_16bit",
+    "etalon": "Civilization",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_16bit_005",
+    "name": "Уличный Боец II",
+    "genre": "fighting",
+    "developer": "Восточные Мастера",
+    "platform": "Супер-РСН",
+    "description": "Игра, совершившая революцию в жанре файтингов благодаря разнообразию персонажей и глубокой механике комбо-ударов.",
+    "year": 1991,
+    "era": "era_16bit",
+    "etalon": "Street Fighter II",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_16bit_006",
+    "name": "Связь Прошлого и Настоящего",
+    "genre": "adventure",
+    "developer": "Нинтятко Девелопмент",
+    "platform": "Супер-РСН",
+    "description": "Невероятное фэнтезийное приключение с перемещением между светлым и темным мирами сказочного королевства.",
+    "year": 1991,
+    "era": "era_16bit",
+    "etalon": "The Legend of Zelda: A Link to the Past",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_16bit_007",
+    "name": "Секреты Острова Обезьян 2",
+    "genre": "adventure",
+    "developer": "Мастера Коробки",
+    "platform": "Персональный Компьютер",
+    "description": "Остроумный и графически великолепный квест про незадачливого пирата в поисках великого сокровища.",
+    "year": 1991,
+    "era": "era_16bit",
+    "etalon": "Monkey Island 2: LeChuck's Revenge",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_16bit_008",
+    "name": "Чужая Вселенная",
+    "genre": "adventure",
+    "developer": "Французский Шик",
+    "platform": "Амига-Друг",
+    "description": "Кинематографичная приключенческая игра с векторной графикой и минимумом интерфейса, рассказывающая историю выживания физика.",
+    "year": 1991,
+    "era": "era_16bit",
+    "etalon": "Another World",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_16bit_009",
+    "name": "Зеленоголовые Грызуны",
+    "genre": "puzzle",
+    "developer": "Британское Кодирование",
+    "platform": "Персональный Компьютер",
+    "description": "Оригинальная головоломка, где нужно спасать глупых зеленых грызунов, раздавая им различные строительные команды.",
+    "year": 1991,
+    "era": "era_16bit",
+    "etalon": "Lemmings",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_16bit_010",
+    "name": "Байкеры без Правил",
+    "genre": "racing",
+    "developer": "Французское Искусство",
+    "platform": "Генезис от Сеги",
+    "description": "Яростные мотогонки без правил, где соперников и полицейских можно бить дубинками прямо во время езды.",
+    "year": 1991,
+    "era": "era_16bit",
+    "etalon": "Road Rash",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_16bit_011",
+    "name": "Улицы Ярости",
+    "genre": "action",
+    "developer": "Синий Ежик Груп",
+    "platform": "Генезис от Сеги",
+    "description": "Стильный городской мордобой с потрясающей электронной музыкой и возможностью вызвать на помощь полицию.",
+    "year": 1991,
+    "era": "era_16bit",
+    "etalon": "Streets of Rage",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_16bit_012",
+    "name": "Смертельный Бой",
+    "genre": "fighting",
+    "developer": "Подземные Разработчики",
+    "platform": "Генезис от Сеги",
+    "description": "Кровавый и скандальный файтинг с оцифрованными бойцами и жестокими добиваниями, шокировавший общественность.",
+    "year": 1992,
+    "era": "era_16bit",
+    "etalon": "Mortal Kombat",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_16bit_013",
+    "name": "Песчаная Держава II",
+    "genre": "strategy",
+    "developer": "Степные Системы",
+    "platform": "Персональный Компьютер",
+    "description": "Легендарная стратегия в реальном времени, установившая основные законы жанра — постройку базы и сбор ресурсов.",
+    "year": 1992,
+    "era": "era_16bit",
+    "etalon": "Dune II: The Building of a Dynasty",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_16bit_014",
+    "name": "Побег из Серых Стен",
+    "genre": "shooter",
+    "developer": "Умельцы из Техаса",
+    "platform": "Персональный Компьютер",
+    "description": "Первый по-настоящему успешный трехмерный боевик от первого лица, заложивший фундамент для будущих шутеров.",
+    "year": 1992,
+    "era": "era_16bit",
+    "etalon": "Wolfenstein 3D",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_16bit_015",
+    "name": "Разумный Футбол",
+    "genre": "sports",
+    "developer": "Британское Кодирование",
+    "platform": "Амига-Друг",
+    "description": "Потрясающе быстрый футбол с видом сверху, заслуживший любовь игроков за отзывчивое и простое управление.",
+    "year": 1992,
+    "era": "era_16bit",
+    "etalon": "Sensible Soccer",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_16bit_016",
+    "name": "Гонки Водопроводчика",
+    "genre": "racing",
+    "developer": "Нинтятко Девелопмент",
+    "platform": "Супер-РСН",
+    "description": "Веселые картинговые гонки со стрельбой черепашьими панцирями и банановыми ловушками на извилистых трассах.",
+    "year": 1992,
+    "era": "era_16bit",
+    "etalon": "Super Mario Kart",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_16bit_017",
+    "name": "Один в Ночи",
+    "genre": "horror",
+    "developer": "Французский Шик",
+    "platform": "Персональный Компьютер",
+    "description": "Первый трехмерный хоррор на выживание, сочетающий полигональных героев с красивыми рисованными задниками.",
+    "year": 1992,
+    "era": "era_16bit",
+    "etalon": "Alone in the Dark",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_16bit_018",
+    "name": "Отряд Сияния",
+    "genre": "rpg",
+    "developer": "Синий Ежик Груп",
+    "platform": "Генезис от Сеги",
+    "description": "Глубокая тактическая ролевая игра с яркими пошаговыми боями и множеством уникальных персонажей.",
+    "year": 1992,
+    "era": "era_16bit",
+    "etalon": "Shining Force",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_16bit_019",
+    "name": "Подземный Мир Ультимы",
+    "genre": "rpg",
+    "developer": "Степные Системы",
+    "platform": "Персональный Компьютер",
+    "description": "Революционная ролевая игра с честным трехмерным перемещением, прыжками и плаванием от первого лица.",
+    "year": 1992,
+    "era": "era_16bit",
+    "etalon": "Ultima Underworld: The Stygian Abyss",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_16bit_020",
+    "name": "Неугомонные Гоблины",
+    "genre": "adventure",
+    "developer": "Французский Шик",
+    "platform": "Персональный Компьютер",
+    "description": "Остроумная головоломка-квест с харизматичными гоблинами, решающими безумные задачки совместными усилиями.",
+    "year": 1992,
+    "era": "era_16bit",
+    "etalon": "Gobliins 2: The Prince Buffoon",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_16bit_021",
+    "name": "Забытые Воспоминания",
+    "genre": "adventure",
+    "developer": "Французский Шик",
+    "platform": "Амига-Друг",
+    "description": "Научно-фантастический приключенческий платформер с глубокой кинематографичной анимацией и запутанным сюжетом.",
+    "year": 1992,
+    "era": "era_16bit",
+    "etalon": "Flashback",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_16bit_022",
+    "name": "Обреченные",
+    "genre": "shooter",
+    "developer": "Умельцы из Техаса",
+    "platform": "Персональный Компьютер",
+    "description": "Шедевральный трехмерный боевик от первого лица про отстрел адских отродий на заброшенных марсианских базах.",
+    "year": 1993,
+    "era": "era_16bit",
+    "etalon": "Doom",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_16bit_023",
+    "name": "Железный Малыш Икс",
+    "genre": "platformer",
+    "developer": "Восточные Мастера",
+    "platform": "Супер-РСН",
+    "description": "Отличное развитие культовой серии со скоростными рывками, прыжками от стен и поиском скрытой брони.",
+    "year": 1993,
+    "era": "era_16bit",
+    "etalon": "Mega Man X",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_16bit_024",
+    "name": "Тайна Мирового Древа",
+    "genre": "rpg",
+    "developer": "Восточные Мастера",
+    "platform": "Супер-РСН",
+    "description": "Великолепная ролевая игра в реальном времени с инновационной системой кольцевого меню и ярким миром.",
+    "year": 1993,
+    "era": "era_16bit",
+    "etalon": "Secret of Mana",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_16bit_025",
+    "name": "Звездная Дорога IV",
+    "genre": "rpg",
+    "developer": "Синий Ежик Груп",
+    "platform": "Генезис от Сеги",
+    "description": "Завершающая часть великой 16-битной ролевой саги с красивыми сюжетными комиксами в аниме-стиле.",
+    "year": 1993,
+    "era": "era_16bit",
+    "etalon": "Phantasy Star IV",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_16bit_026",
+    "name": "Герои Звездного Оружия",
+    "genre": "action",
+    "developer": "Восточные Мастера",
+    "platform": "Генезис от Сеги",
+    "description": "Невероятно динамичный и зрелищный боевик с возможностью комбинировать различные виды энергетического оружия.",
+    "year": 1993,
+    "era": "era_16bit",
+    "etalon": "Gunstar Heroes",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_16bit_027",
+    "name": "Замок Кровопийцы: Багряные Слезы",
+    "genre": "platformer",
+    "developer": "Восточные Мастера",
+    "platform": "Супер-РСН",
+    "description": "Красивый и сложный готический экшн-платформер с множеством скрытых развилок и великолепной музыкой.",
+    "year": 1993,
+    "era": "era_16bit",
+    "etalon": "Castlevania: Rondo of Blood",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_16bit_028",
+    "name": "Загадочный Остров в Тумане",
+    "genre": "adventure",
+    "developer": "МикроКод",
+    "platform": "Персональный Компьютер",
+    "description": "Философский квест с невероятной по красоте фотореалистичной графикой, совершивший прорыв на компакт-дисках.",
+    "year": 1993,
+    "era": "era_16bit",
+    "etalon": "Myst",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_16bit_029",
+    "name": "Строитель Мегаполиса 2000",
+    "genre": "strategy",
+    "developer": "МикроКод",
+    "platform": "Персональный Компьютер",
+    "description": "Новый стандарт градостроительных симуляторов с изометрической графикой, трубами водоснабжения и метрополитеном.",
+    "year": 1993,
+    "era": "era_16bit",
+    "etalon": "SimCity 2000",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_16bit_030",
+    "name": "День Щупальца",
+    "genre": "adventure",
+    "developer": "Мастера Коробки",
+    "platform": "Персональный Компьютер",
+    "description": "Невероятно смешной квест о путешествиях во времени с целью остановить зловещее фиолетовое щупальце.",
+    "year": 1993,
+    "era": "era_16bit",
+    "etalon": "Day of the Tentacle",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_16bit_031",
+    "name": "Грехи Предков",
+    "genre": "adventure",
+    "developer": "Мастера Коробки",
+    "platform": "Персональный Компьютер",
+    "description": "Мрачный мистический детектив о расследовании ритуальных убийств под завораживающий меланхоличный саундтрек.",
+    "year": 1993,
+    "era": "era_16bit",
+    "etalon": "Gabriel Knight: Sins of the Fathers",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_16bit_032",
+    "name": "Трое Потерянных Викингов",
+    "genre": "puzzle",
+    "developer": "Красная Студия",
+    "platform": "Супер-РСН",
+    "description": "Оригинальная головоломка, где три викинга с уникальными способностями должны помогать друг другу вернуться домой.",
+    "year": 1993,
+    "era": "era_16bit",
+    "etalon": "The Lost Vikings",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_16bit_033",
+    "name": "Восточный Вор",
+    "genre": "platformer",
+    "developer": "Французское Искусство",
+    "platform": "Генезис от Сеги",
+    "description": "Красочный платформер с великолепной мультяшной анимацией, созданной при участии настоящих художников кино.",
+    "year": 1993,
+    "era": "era_16bit",
+    "etalon": "Aladdin",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_16bit_034",
+    "name": "Ледовое Побоище 94",
+    "genre": "sports",
+    "developer": "Французское Искусство",
+    "platform": "Генезис от Сеги",
+    "description": "Легендарный хоккейный симулятор, ставший эталоном спортивных игр благодаря плавному и азартному игровому процессу.",
+    "year": 1993,
+    "era": "era_16bit",
+    "etalon": "NHL 94",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_16bit_035",
+    "name": "Звездный Лис",
+    "genre": "action",
+    "developer": "Нинтятко Девелопмент",
+    "platform": "Супер-РСН",
+    "description": "Революционный трехмерный рельсовый шутер, использовавший специальный чип для вывода полигональной графики.",
+    "year": 1993,
+    "era": "era_16bit",
+    "etalon": "Star Fox",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_16bit_036",
+    "name": "Последняя Утопия VI",
+    "genre": "rpg",
+    "developer": "Восточные Мастера",
+    "platform": "Супер-РСН",
+    "description": "Глубокая драматическая ролевая игра со сложным взрослым сюжетом и великолепным оркестровым звучанием.",
+    "year": 1994,
+    "era": "era_16bit",
+    "etalon": "Final Fantasy VI",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_16bit_037",
+    "name": "Ремесло Войны: Люди и Орки",
+    "genre": "strategy",
+    "developer": "Красная Студия",
+    "platform": "Персональный Компьютер",
+    "description": "Великолепная стратегия в реальном времени, положившая начало эпическому противостоянию двух фэнтезийных рас.",
+    "year": 1994,
+    "era": "era_16bit",
+    "etalon": "Warcraft: Orcs & Humans",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_16bit_038",
+    "name": "Страна Обезьян",
+    "genre": "platformer",
+    "developer": "Британское Кодирование",
+    "platform": "Супер-РСН",
+    "description": "Потрясающей красоты платформер с псевдотрехмерной графикой, поднявший планку возможностей старых консолей.",
+    "year": 1994,
+    "era": "era_16bit",
+    "etalon": "Donkey Kong Country",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_16bit_039",
+    "name": "Великий Галактический Охотник",
+    "genre": "action",
+    "developer": "Нинтятко Девелопмент",
+    "platform": "Супер-РСН",
+    "description": "Мрачный шедевр исследования лабиринтов, ставший эталоном жанра метроидваний благодаря густой атмосфере одиночества.",
+    "year": 1994,
+    "era": "era_16bit",
+    "etalon": "Super Metroid",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_16bit_040",
+    "name": "Управляющий Парком Развлечений",
+    "genre": "simulation",
+    "developer": "Лесная Лягушка",
+    "platform": "Персональный Компьютер",
+    "description": "Увлекательный симулятор постройки и менеджмента собственного парка аттракционов с кучей забавных деталей.",
+    "year": 1994,
+    "era": "era_16bit",
+    "etalon": "Theme Park",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_16bit_041",
+    "name": "Икс-Отряд: Оборона Земли",
+    "genre": "strategy",
+    "developer": "Британское Кодирование",
+    "platform": "Персональный Компьютер",
+    "description": "Напряженная тактическая стратегия про борьбу с пришельцами на Земле, сочетающая управление базами и пошаговые бои.",
+    "year": 1994,
+    "era": "era_16bit",
+    "etalon": "X-COM: UFO Defense",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_16bit_042",
+    "name": "Кошмар на Космической Станции",
+    "genre": "action",
+    "developer": "Степные Системы",
+    "platform": "Персональный Компьютер",
+    "description": "Инновационный научно-фантастический боевик с видом от первого лица, противостоянием безумному ИИ и взломом киберпространства.",
+    "year": 1994,
+    "era": "era_16bit",
+    "etalon": "System Shock",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_16bit_043",
+    "name": "Инстинкт Бойца",
+    "genre": "fighting",
+    "developer": "Британское Кодирование",
+    "platform": "Супер-РСН",
+    "description": "Динамичный файтинг с невероятно красивой трехмерной анимацией и бешеной скоростью комбо-ударов.",
+    "year": 1994,
+    "era": "era_16bit",
+    "etalon": "Killer Instinct",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_16bit_044",
+    "name": "Маятник Времени",
+    "genre": "rpg",
+    "developer": "Восточные Мастера",
+    "platform": "Супер-РСН",
+    "description": "Ролевой шедевр от звездного трио геймдизайнеров про путешествия во времени с множеством уникальных концовок.",
+    "year": 1995,
+    "era": "era_16bit",
+    "etalon": "Chrono Trigger",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_16bit_045",
+    "name": "Приказывай и Властвуй",
+    "genre": "strategy",
+    "developer": "Степные Системы",
+    "platform": "Персональный Компьютер",
+    "description": "Культовая стратегия в реальном времени с видеовставками живых актеров и бодрым фантастическим сюжетом.",
+    "year": 1995,
+    "era": "era_16bit",
+    "etalon": "Command & Conquer",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_16bit_046",
+    "name": "Герои Меча и Волшебства",
+    "genre": "strategy",
+    "developer": "Степные Системы",
+    "platform": "Персональный Компьютер",
+    "description": "Прекрасная пошаговая фэнтезийная стратегия о захвате замков, сборе сундуков и сражениях сказочных существ.",
+    "year": 1995,
+    "era": "era_16bit",
+    "etalon": "Heroes of Might and Magic: A Strategic Quest",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_16bit_047",
+    "name": "Червяк в Космокостюме",
+    "genre": "platformer",
+    "developer": "Британское Кодирование",
+    "platform": "Генезис от Сеги",
+    "description": "Безумно веселый и сложный экшн-платформер про земляного червяка в суперкостюме с уникальным абсурдным юмором.",
+    "year": 1994,
+    "era": "era_16bit",
+    "etalon": "Earthworm Jim",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_16bit_048",
+    "name": "Наемники из Джунглей",
+    "genre": "strategy",
+    "developer": "Сибирский Софт",
+    "platform": "Персональный Компьютер",
+    "description": "Глубокая тактическая стратегия про наемников, отбивающих оккупированный тропический остров сектор за сектором.",
+    "year": 1995,
+    "era": "era_16bit",
+    "etalon": "Jagged Alliance",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_16bit_049",
+    "name": "Остров Динозаврика",
+    "genre": "platformer",
+    "developer": "Нинтятко Девелопмент",
+    "platform": "Супер-РСН",
+    "description": "Очаровательный платформер с акварельным стилем рисования, где динозаврик Йоши несет на спине младенца.",
+    "year": 1995,
+    "era": "era_16bit",
+    "etalon": "Super Mario World 2: Yoshi's Island",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_16bit_050",
+    "name": "Власть Кибер-Синдиката",
+    "genre": "strategy",
+    "developer": "Лесная Лягушка",
+    "platform": "Персональный Компьютер",
+    "description": "Мрачная киберпанк-стратегия, где отряд из четырех киборгов подчиняет себе города будущего с помощью оружия.",
+    "year": 1993,
+    "era": "era_16bit",
+    "etalon": "Syndicate",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_cd_001",
+    "name": "Трехмерный Водопроводчик",
+    "genre": "platformer",
+    "developer": "Нинтятко Девелопмент",
+    "platform": "Нинтятко 64",
+    "description": "Революционный трехмерный платформер, научивший всю игровую индустрию правильному управлению камерой в 3D.",
+    "year": 1996,
+    "era": "era_cd",
+    "etalon": "Super Mario 64",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_cd_002",
+    "name": "Расхитительница Древностей",
+    "genre": "adventure",
+    "developer": "Британское Кодирование",
+    "platform": "ИгроСтанция",
+    "description": "Кинематографичное трехмерное приключение бесстрашной девушки-археолога в древних и опасных гробницах.",
+    "year": 1996,
+    "era": "era_cd",
+    "etalon": "Tomb Raider",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_cd_003",
+    "name": "Обитель Тьмы",
+    "genre": "horror",
+    "developer": "Восточные Мастера",
+    "platform": "ИгроСтанция",
+    "description": "Атмосферный хоррор на выживание в таинственном особняке, наполненном плотоядными зомби и хитрыми загадками.",
+    "year": 1996,
+    "era": "era_cd",
+    "etalon": "Resident Evil",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_cd_004",
+    "name": "Дрожь Земли",
+    "genre": "shooter",
+    "developer": "Техасские Стрелки",
+    "platform": "Персональный Компьютер",
+    "description": "Полностью трехмерный шутер от первого лица с великолепным сетевым режимом и мрачной готической атмосферой.",
+    "year": 1996,
+    "era": "era_cd",
+    "etalon": "Quake",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_cd_005",
+    "name": "Владыка Преисподней",
+    "genre": "rpg",
+    "developer": "Красная Студия",
+    "platform": "Персональный Компьютер",
+    "description": "Затягивающая мрачная ролевая игра с бесконечными подземельями, случайными предметами и ордами нечисти.",
+    "year": 1997,
+    "era": "era_cd",
+    "etalon": "Diablo",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_cd_006",
+    "name": "Последняя Надежда VII",
+    "genre": "rpg",
+    "developer": "Восточные Мастера",
+    "platform": "ИгроСтанция",
+    "description": "Масштабная ролевая игра с невероятными видеовставками, изменившая отношение западного мира к японским приключениям.",
+    "year": 1997,
+    "era": "era_cd",
+    "etalon": "Final Fantasy VII",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_cd_007",
+    "name": "Большое Путешествие на Авто",
+    "genre": "racing",
+    "developer": "Восточные Мастера",
+    "platform": "ИгроСтанция",
+    "description": "Невероятно реалистичный гоночный симулятор с огромным автопарком и честной физикой поведения машин.",
+    "year": 1997,
+    "era": "era_cd",
+    "etalon": "Gran Turismo",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_cd_008",
+    "name": "Замок Кровопийцы: Ночная Симфония",
+    "genre": "platformer",
+    "developer": "Восточные Мастера",
+    "platform": "ИгроСтанция",
+    "description": "Двумерный шедевр с элементами ролевой игры и огромным открытым для исследования готическим замком.",
+    "year": 1997,
+    "era": "era_cd",
+    "etalon": "Castlevania: Symphony of the Night",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_cd_009",
+    "name": "Золотой Агент",
+    "genre": "shooter",
+    "developer": "Британское Кодирование",
+    "platform": "Нинтятко 64",
+    "description": "Шутер про секретного агента, доказавший возможность удобного управления и отличного сетевого режима на консолях.",
+    "year": 1997,
+    "era": "era_cd",
+    "etalon": "GoldenEye 007",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_cd_010",
+    "name": "Век Держав",
+    "genre": "strategy",
+    "developer": "Редмондские Гиганты",
+    "platform": "Персональный Компьютер",
+    "description": "Великолепная стратегия в реальном времени, посвященная развитию древних человеческих цивилизаций.",
+    "year": 1997,
+    "era": "era_cd",
+    "etalon": "Age of Empires",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_cd_011",
+    "name": "Ядерные Пустоши",
+    "genre": "rpg",
+    "developer": "Степные Системы",
+    "platform": "Персональный Компьютер",
+    "description": "Глубокая постапокалиптическая ролевая игра с уникальной ролевой системой и полной свободой выбора в диалогах.",
+    "year": 1997,
+    "era": "era_cd",
+    "etalon": "Fallout",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_cd_012",
+    "name": "Звездное Ремесло",
+    "genre": "strategy",
+    "developer": "Красная Студия",
+    "platform": "Персональный Компьютер",
+    "description": "Идеально сбалансированная космическая стратегия, ставшая главной соревновательной дисциплиной десятилетия.",
+    "year": 1998,
+    "era": "era_cd",
+    "etalon": "StarCraft",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_cd_013",
+    "name": "Половинная Жизнь",
+    "genre": "shooter",
+    "developer": "Красная Студия",
+    "platform": "Персональный Компьютер",
+    "description": "Научно-фантастический шутер, перевернувший представление о повествовании в играх без отрыва от игрового процесса.",
+    "year": 1998,
+    "era": "era_cd",
+    "etalon": "Half-Life",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_cd_014",
+    "name": "Гайки Времени",
+    "genre": "adventure",
+    "developer": "Нинтятко Девелопмент",
+    "platform": "Нинтятко 64",
+    "description": "Потрясающая трехмерная сказка о герое времени, установившая новые стандарты для всех 3D-приключений будущего.",
+    "year": 1998,
+    "era": "era_cd",
+    "etalon": "The Legend of Zelda: Ocarina of Time",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_cd_015",
+    "name": "Шпион под Коробкой: Тактическая Серия",
+    "genre": "action",
+    "developer": "Восточные Мастера",
+    "platform": "ИгроСтанция",
+    "description": "Кинематографичный тактический шпионаж с великолепной постановкой сцен, запоминающимися боссами и картонными коробками.",
+    "year": 1998,
+    "era": "era_cd",
+    "etalon": "Metal Gear Solid",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_cd_016",
+    "name": "Врата Великого Города",
+    "genre": "rpg",
+    "developer": "Французское Искусство",
+    "platform": "Персональный Компьютер",
+    "description": "Классическая партийная ролевая игра по правилам настольного фэнтези с огромным и живым миром.",
+    "year": 1998,
+    "era": "era_cd",
+    "etalon": "Baldur's Gate",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_cd_017",
+    "name": "Профессиональный Вор",
+    "genre": "action",
+    "developer": "Французское Искусство",
+    "platform": "Персональный Компьютер",
+    "description": "Революционная шпионская игра с упором на тень, тишину и тактическое скрытное прохождение.",
+    "year": 1998,
+    "era": "era_cd",
+    "etalon": "Thief: The Dark Project",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_cd_018",
+    "name": "Нереальный Мир",
+    "genre": "shooter",
+    "developer": "Техасские Стрелки",
+    "platform": "Персональный Компьютер",
+    "description": "Красивейший фантастический шутер от первого лица с великолепной графикой и умными противниками.",
+    "year": 1998,
+    "era": "era_cd",
+    "etalon": "Unreal",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_cd_019",
+    "name": "Загробные Приключения",
+    "genre": "adventure",
+    "developer": "Мастера Коробки",
+    "platform": "Персональный Компьютер",
+    "description": "Стильный и невероятно красивый квест в атмосфере мексиканского праздника мертвых и нуарных детективов.",
+    "year": 1998,
+    "era": "era_cd",
+    "etalon": "Grim Fandango",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_cd_020",
+    "name": "Ядерные Пустоши 2",
+    "genre": "rpg",
+    "developer": "Степные Системы",
+    "platform": "Персональный Компьютер",
+    "description": "Легендарное продолжение постапокалиптической ролевой саги с еще большим миром и фирменным черным юмором.",
+    "year": 1998,
+    "era": "era_cd",
+    "etalon": "Fallout 2",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_cd_021",
+    "name": "Тихий Холм",
+    "genre": "horror",
+    "developer": "Восточные Мастера",
+    "platform": "ИгроСтанция",
+    "description": "Жуткий и психологический хоррор в окутанном туманом городке с гнетущим и пугающим звуковым оформлением.",
+    "year": 1999,
+    "era": "era_cd",
+    "etalon": "Silent Hill",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_cd_022",
+    "name": "Нереальная Арена",
+    "genre": "shooter",
+    "developer": "Техасские Стрелки",
+    "platform": "Персональный Компьютер",
+    "description": "Ураганный многопользовательский арена-шутер с великолепным набором оружия и отличными компьютерными соперниками.",
+    "year": 1999,
+    "era": "era_cd",
+    "etalon": "Unreal Tournament",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_cd_023",
+    "name": "Дрожь Земли: Арена",
+    "genre": "shooter",
+    "developer": "Техасские Стрелки",
+    "platform": "Персональный Компьютер",
+    "description": "Чистокровный сетевой шутер, ставший эталоном соревновательных дуэлей на профессиональных турнирах.",
+    "year": 1999,
+    "era": "era_cd",
+    "etalon": "Quake III Arena",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_cd_024",
+    "name": "Герои Меча и Волшебства III",
+    "genre": "strategy",
+    "developer": "Степные Системы",
+    "platform": "Персональный Компьютер",
+    "description": "Вершина пошаговых фэнтезийных стратегий с идеальным игровым процессом и великолепной сказочной атмосферой.",
+    "year": 1999,
+    "era": "era_cd",
+    "etalon": "Heroes of Might and Magic III",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_cd_025",
+    "name": "Муки Сознания",
+    "genre": "rpg",
+    "developer": "Степные Системы",
+    "platform": "Персональный Компьютер",
+    "description": "Философский ролевой шедевр с огромным количеством глубоких текстов и бессмертным главным героем.",
+    "year": 1999,
+    "era": "era_cd",
+    "etalon": "Planescape: Torment",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_cd_026",
+    "name": "Легендарный Парк Аттракционов",
+    "genre": "simulation",
+    "developer": "Британское Кодирование",
+    "platform": "Персональный Компьютер",
+    "description": "Детальный и невероятно затягивающий симулятор парка развлечений с возможностью строить сумасшедшие американские горки.",
+    "year": 1999,
+    "era": "era_cd",
+    "etalon": "RollerCoaster Tycoon",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_cd_027",
+    "name": "Кошмар на Космической Станции 2",
+    "genre": "action",
+    "developer": "Французское Искусство",
+    "platform": "Персональный Компьютер",
+    "description": "Глубокая смесь научно-фантастического хоррора и ролевой игры на заброшенном космическом корабле.",
+    "year": 1999,
+    "era": "era_cd",
+    "etalon": "System Shock 2",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_cd_028",
+    "name": "Поиски Убийцы Отца",
+    "genre": "adventure",
+    "developer": "Сега Крю",
+    "platform": "Мечталёт",
+    "description": "Невероятно дорогая приключенческая драма с живым открытым миром, симуляцией погоды и кинематографичными битвами.",
+    "year": 1999,
+    "era": "era_cd",
+    "etalon": "Shenmue",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_cd_029",
+    "name": "Маленькие Человечки",
+    "genre": "simulation",
+    "developer": "Французское Искусство",
+    "platform": "Персональный Компьютер",
+    "description": "Революционный симулятор виртуальной жизни, ставший глобальным культурным феноменом и хитом продаж.",
+    "year": 2000,
+    "era": "era_cd",
+    "etalon": "The Sims",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_cd_030",
+    "name": "Божественная Машина",
+    "genre": "rpg",
+    "developer": "Французское Искусство",
+    "platform": "Персональный Компьютер",
+    "description": "Инновационная ролевая игра в мире мрачного будущего, предлагающая абсолютную свободу в решении любых задач.",
+    "year": 2000,
+    "era": "era_cd",
+    "etalon": "Deus Ex",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_cd_031",
+    "name": "Владыка Преисподней II",
+    "genre": "rpg",
+    "developer": "Красная Студия",
+    "platform": "Персональный Компьютер",
+    "description": "Культовая ролевая игра, установившая золотой стандарт для всех будущих боевиков с добычей трофеев.",
+    "year": 2000,
+    "era": "era_cd",
+    "etalon": "Diablo II",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_cd_032",
+    "name": "Врата Великого Города II",
+    "genre": "rpg",
+    "developer": "Французское Искусство",
+    "platform": "Персональный Компьютер",
+    "description": "Грандиозная ролевая игра с эпическим сюжетом, проработанными спутниками и сотнями часов фэнтезийных приключений.",
+    "year": 2000,
+    "era": "era_cd",
+    "etalon": "Baldur's Gate II",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_cd_033",
+    "name": "Противостояние Спецназа",
+    "genre": "shooter",
+    "developer": "Красная Студия",
+    "platform": "Персональный Компьютер",
+    "description": "Невероятно популярная командная сетевая игра про борьбу спецназа и террористов на различных картах.",
+    "year": 2000,
+    "era": "era_cd",
+    "etalon": "Counter-Strike",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_cd_034",
+    "name": "Красная Тревога II",
+    "genre": "strategy",
+    "developer": "Степные Системы",
+    "platform": "Персональный Компьютер",
+    "description": "Безумная и веселая стратегия в реальном времени об альтернативном противостоянии мировых держав.",
+    "year": 2000,
+    "era": "era_cd",
+    "etalon": "Command & Conquer: Red Alert 2",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_cd_035",
+    "name": "Наемный Убийца со Штрихкодом",
+    "genre": "action",
+    "developer": "Французское Искусство",
+    "platform": "Персональный Компьютер",
+    "description": "Стильный симулятор скрытного убийцы с переодеванием, планированием скрытного проникновения на охраняемые объекты.",
+    "year": 2000,
+    "era": "era_cd",
+    "etalon": "Hitman: Codename 47",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_cd_036",
+    "name": "Максимальная Боль",
+    "genre": "shooter",
+    "developer": "Французское Искусство",
+    "platform": "Персональный Компьютер",
+    "description": "Нуарный боевик от третьего лица с эффектным замедлением времени в прыжке, трагическим сюжетом и комиксными вставками.",
+    "year": 2001,
+    "era": "era_cd",
+    "etalon": "Max Payne",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_cd_037",
+    "name": "Грабёж Авто III",
+    "genre": "action",
+    "developer": "Французское Искусство",
+    "platform": "Персональный Компьютер",
+    "description": "Игра, совершившая революцию благодаря полностью трехмерному открытому криминальному городу со свободой перемещения.",
+    "year": 2001,
+    "era": "era_cd",
+    "etalon": "Grand Theft Auto III",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_cd_038",
+    "name": "Ореол: Эволюция Борьбы",
+    "genre": "shooter",
+    "developer": "Редмондские Гиганты",
+    "platform": "Персональный Компьютер",
+    "description": "Фантастический научно-фантастический шутер с великолепным интеллектом врагов и проработанной игровой вселенной.",
+    "year": 2001,
+    "era": "era_cd",
+    "etalon": "Halo: Combat Evolved",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_cd_039",
+    "name": "Развитие Цивилизации III",
+    "genre": "strategy",
+    "developer": "Студия Сида М.",
+    "platform": "Персональный Компьютер",
+    "description": "Отличное продолжение великой глобальной стратегии с введением понятия культурного влияния государства.",
+    "year": 2001,
+    "era": "era_cd",
+    "etalon": "Civilization III",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_cd_040",
+    "name": "Тихий Холм 2",
+    "genre": "horror",
+    "developer": "Восточные Мастера",
+    "platform": "ИгроСтанция",
+    "description": "Глубокая психологическая драма в жанре хоррора, рассказывающая трагическую историю о чувстве вины и тумане.",
+    "year": 2001,
+    "era": "era_cd",
+    "etalon": "Silent Hill 2",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_cd_041",
+    "name": "Купол Долины Рудников",
+    "genre": "rpg",
+    "developer": "Французское Искусство",
+    "platform": "Персональный Компьютер",
+    "description": "Атмосферная ролевая игра про выживание в каторжной колонии под магическим барьером с живым симулированным миром.",
+    "year": 2001,
+    "era": "era_cd",
+    "etalon": "Gothic",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_cd_042",
+    "name": "Серьезный Семен: Первая Кровь",
+    "genre": "shooter",
+    "developer": "Сибирский Софт",
+    "platform": "Персональный Компьютер",
+    "description": "Безумный и веселый шутер от первого лица с огромными толпами бегущих монстров на просторных египетских картах.",
+    "year": 2001,
+    "era": "era_cd",
+    "etalon": "Serious Sam: The First Encounter",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_cd_043",
+    "name": "Цитадель",
+    "genre": "strategy",
+    "developer": "Британское Кодирование",
+    "platform": "Персональный Компьютер",
+    "description": "Уникальная смесь симулятора средневекового замка и военной стратегии с глубоким акцентом на экономику.",
+    "year": 2001,
+    "era": "era_cd",
+    "etalon": "Stronghold",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_cd_044",
+    "name": "Остров Вулкана",
+    "genre": "rpg",
+    "developer": "Редмондские Гиганты",
+    "platform": "Персональный Компьютер",
+    "description": "Грандиозная ролевая игра с невероятной свободой исследований, проработанным миром и полетами на огромных блохах.",
+    "year": 2002,
+    "era": "era_cd",
+    "etalon": "The Elder Scrolls III: Morrowind",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_cd_045",
+    "name": "Ремесло Войны III: Власть Хаоса",
+    "genre": "strategy",
+    "developer": "Красная Студия",
+    "platform": "Персональный Компьютер",
+    "description": "Великолепная трехмерная стратегия в реальном времени с упором на ролевых героев и ярким фэнтезийным сюжетом.",
+    "year": 2002,
+    "era": "era_cd",
+    "etalon": "Warcraft III: Reign of Chaos",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_cd_046",
+    "name": "Гангстеры Затерянного Неба",
+    "genre": "action",
+    "developer": "Французское Искусство",
+    "platform": "Персональный Компьютер",
+    "description": "Атмосферная криминальная сага о жизни обычного таксиста в мафиозном синдикате тридцатых годов.",
+    "year": 2002,
+    "era": "era_cd",
+    "etalon": "Mafia: The City of Lost Heaven",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_cd_047",
+    "name": "Поле Боя 1942",
+    "genre": "shooter",
+    "developer": "Французское Искусство",
+    "platform": "Персональный Компьютер",
+    "description": "Масштабный сетевой военный шутер с использованием танков, самолетов и кораблей на огромных открытых картах.",
+    "year": 2002,
+    "era": "era_cd",
+    "etalon": "Battlefield 1942",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_cd_048",
+    "name": "Заснеженная Сибирь",
+    "genre": "adventure",
+    "developer": "Французское Искусство",
+    "platform": "Персональный Компьютер",
+    "description": "Потрясающе красивый меланхоличный квест про механические автоматоны и долгое путешествие на поезде на север.",
+    "year": 2002,
+    "era": "era_cd",
+    "etalon": "Syberia",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_cd_049",
+    "name": "Ночи Невервинтера",
+    "genre": "rpg",
+    "developer": "Французское Искусство",
+    "platform": "Персональный Компьютер",
+    "description": "Трехмерная ролевая игра с мощным встроенным редактором уровней, позволившим игрокам создавать свои кампании.",
+    "year": 2002,
+    "era": "era_cd",
+    "etalon": "Neverwinter Nights",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  },
+  {
+    "id": "rel_cd_050",
+    "name": "Осколочный Элемент",
+    "genre": "action",
+    "developer": "Французское Искусство",
+    "platform": "Персональный Компьютер",
+    "description": "Высокотехнологичный тактический шпионаж про бесстрашного суперагента с трехглазым прибором ночного видения.",
+    "year": 2002,
+    "era": "era_cd",
+    "etalon": "Tom Clancy's Splinter Cell",
+    "voice": "press",
+    "context_tags": [
+      "any_studio"
+    ]
+  }
+]

@@ -9,6 +9,7 @@ os.makedirs(os.path.join(base_dir, "avatars"), exist_ok=True)
 INK_CHARCOAL = (27, 20, 16, 255)
 SHADOW_COLOR = (27, 20, 16, 255)
 
+WHITE_GREY = (225, 225, 225, 255)
 # Skin & Hair Colors
 SKIN_LIGHT = (250, 218, 191, 255)
 SKIN_WARM = (244, 199, 160, 255)

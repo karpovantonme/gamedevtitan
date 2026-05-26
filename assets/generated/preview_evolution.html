@@ -1,0 +1,593 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <title>GameDevTitan — Дашборд Эволюции UI</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;700&family=Unbounded:wght@600;800&family=JetBrains+Mono&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --bg-paper: #F9F6E6;
+            --ink-charcoal: #1B1410;
+            --soft-cream: #EFE8D8;
+            --gold: #E5A93B;
+            --terracotta: #C85C42;
+            --sage: #7A9A7E;
+            --dusty-blue: #5D839E;
+        }
+
+        body {
+            background-color: var(--bg-paper);
+            color: var(--ink-charcoal);
+            font-family: 'Onest', sans-serif;
+            margin: 0;
+            padding: 40px;
+            line-height: 1.5;
+        }
+
+        header {
+            border-bottom: 3px solid var(--ink-charcoal);
+            padding-bottom: 24px;
+            margin-bottom: 40px;
+        }
+
+        h1 {
+            font-family: 'Unbounded', sans-serif;
+            font-weight: 800;
+            font-size: 2.5rem;
+            margin: 0 0 10px 0;
+            text-transform: uppercase;
+        }
+
+        .tagline {
+            font-size: 1.2rem;
+            color: var(--ink-charcoal);
+            opacity: 0.8;
+            margin: 0;
+        }
+
+        section {
+            background: white;
+            border: 3px solid var(--ink-charcoal);
+            box-shadow: 8px 8px 0px var(--ink-charcoal);
+            border-radius: 4px;
+            padding: 30px;
+            margin-bottom: 50px;
+        }
+
+        h2 {
+            font-family: 'Unbounded', sans-serif;
+            font-weight: 600;
+            font-size: 1.5rem;
+            margin-top: 0;
+            margin-bottom: 20px;
+            border-bottom: 2px dashed var(--ink-charcoal);
+            padding-bottom: 10px;
+            text-transform: uppercase;
+        }
+
+        .grid-textures {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+            gap: 20px;
+        }
+
+        .texture-card {
+            border: 2px solid var(--ink-charcoal);
+            padding: 15px;
+            background: var(--bg-paper);
+            text-align: center;
+        }
+
+        .texture-preview {
+            width: 120px;
+            height: 120px;
+            margin: 0 auto 10px auto;
+            border: 1px solid var(--ink-charcoal);
+            background-repeat: repeat;
+        }
+
+        .grid-dots {
+            display: flex;
+            gap: 20px;
+            flex-wrap: wrap;
+        }
+
+        .dot-card {
+            border: 2px solid var(--ink-charcoal);
+            padding: 10px 20px;
+            background: var(--bg-paper);
+            display: flex;
+            align-items: center;
+            gap: 15px;
+        }
+
+        .dot-preview {
+            width: 24px;
+            height: 24px;
+        }
+
+        .grid-titles {
+            display: grid;
+            grid-template-columns: 1fr;
+            gap: 20px;
+        }
+
+        .title-card {
+            border: 2px solid var(--ink-charcoal);
+            padding: 15px;
+            background: var(--soft-cream);
+            text-align: center;
+            overflow: hidden;
+        }
+
+        .title-preview {
+            max-width: 100%;
+            height: auto;
+            border: 1px solid var(--ink-charcoal);
+            background: #111;
+        }
+
+        .grid-scene {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+            gap: 20px;
+        }
+
+        .scene-card {
+            border: 2px solid var(--ink-charcoal);
+            padding: 15px;
+            text-align: center;
+            background: var(--bg-paper);
+        }
+
+        .scene-preview {
+            max-width: 100%;
+            height: auto;
+            max-height: 180px;
+            margin-bottom: 10px;
+        }
+
+        .grid-covers {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+            gap: 25px;
+        }
+
+        .cover-card {
+            border: 2px solid var(--ink-charcoal);
+            padding: 10px;
+            background: var(--bg-paper);
+            text-align: center;
+            box-shadow: 4px 4px 0px var(--ink-charcoal);
+            transition: all 0.2s ease-in-out;
+        }
+
+        .cover-card:hover {
+            transform: translate(-2px, -2px);
+            box-shadow: 6px 6px 0px var(--ink-charcoal);
+        }
+
+        .cover-preview {
+            width: 100%;
+            height: auto;
+            border: 1px solid var(--ink-charcoal);
+            margin-bottom: 8px;
+        }
+
+        .grid-avatars {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+            gap: 20px;
+        }
+
+        .avatar-card {
+            border: 2px solid var(--ink-charcoal);
+            padding: 10px;
+            background: var(--bg-paper);
+            text-align: center;
+            box-shadow: 4px 4px 0px var(--ink-charcoal);
+        }
+
+        .avatar-preview {
+            width: 120px;
+            height: 120px;
+            border: 2px solid var(--ink-charcoal);
+            border-radius: 50%;
+            margin-bottom: 8px;
+            background: white;
+        }
+
+        .grid-chips {
+            display: flex;
+            gap: 15px;
+            flex-wrap: wrap;
+        }
+
+        .chip-card {
+            border: 2px solid var(--ink-charcoal);
+            padding: 10px;
+            background: var(--soft-cream);
+            text-align: center;
+        }
+
+        .chip-preview {
+            width: 64px;
+            height: 32px;
+        }
+
+        .grid-shelves {
+            display: grid;
+            grid-template-columns: 1fr;
+            gap: 30px;
+        }
+
+        .shelf-card {
+            border: 2px solid var(--ink-charcoal);
+            padding: 20px;
+            background: var(--bg-paper);
+            text-align: center;
+        }
+
+        .shelf-preview {
+            max-width: 100%;
+            height: auto;
+            border: 2px solid var(--ink-charcoal);
+        }
+
+        .label-code {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 0.85rem;
+            color: var(--terracotta);
+            margin-top: 5px;
+            display: block;
+        }
+
+        .label-desc {
+            font-size: 0.9rem;
+            opacity: 0.8;
+            margin-top: 4px;
+        }
+    </style>
+</head>
+<body>
+
+    <header>
+        <h1>GameDevTitan — Дашборд Эволюции UI</h1>
+        <p class="tagline">Каталог из 92 графических ассетов Waves A-F для динамического взросления интерфейса по 6 эпохам (1972–2026+)</p>
+    </header>
+
+    <!-- WAVE A -->
+    <section>
+        <h2>Wave A: Каркас Эволюции (Текстуры подложки)</h2>
+        <div class="grid-textures">
+            <div class="texture-card">
+                <div class="texture-preview" style="background-image: url('evolution/texture/texture_dawn_sepia_grain.png');"></div>
+                <strong>Заря (Sepia Grain)</strong>
+                <span class="label-code">texture_dawn_sepia_grain.png</span>
+            </div>
+            <div class="texture-card">
+                <div class="texture-preview" style="background-image: url('evolution/texture/texture_8bit_print_moire.png');"></div>
+                <strong>8-Бит (Print Moire)</strong>
+                <span class="label-code">texture_8bit_print_moire.png</span>
+            </div>
+            <div class="texture-card">
+                <div class="texture-preview" style="background-image: url('evolution/texture/texture_16bit_offset_cmyk.png');"></div>
+                <strong>16-Бит (CMYK Offset)</strong>
+                <span class="label-code">texture_16bit_offset_cmyk.png</span>
+            </div>
+            <div class="texture-card">
+                <div class="texture-preview" style="background-image: url('evolution/texture/texture_3d_polygon_edges.png');"></div>
+                <strong>3D & CD (Wireframes)</strong>
+                <span class="label-code">texture_3d_polygon_edges.png</span>
+            </div>
+            <div class="texture-card">
+                <div class="texture-preview" style="background-image: url('evolution/texture/texture_online_scanline.png');"></div>
+                <strong>Онлайн (CRT Scanlines)</strong>
+                <span class="label-code">texture_online_scanline.png</span>
+            </div>
+        </div>
+    </section>
+
+    <section>
+        <h2>Wave A: Каркас Эволюции (Era Dot Маркеры)</h2>
+        <div class="grid-dots">
+            <div class="dot-card">
+                <img src="evolution/era_dots/era_dot_dawn.png" class="dot-preview">
+                <div><strong>Заря</strong><span class="label-code">era_dot_dawn.png</span></div>
+            </div>
+            <div class="dot-card">
+                <img src="evolution/era_dots/era_dot_8bit.png" class="dot-preview">
+                <div><strong>8-Бит</strong><span class="label-code">era_dot_8bit.png</span></div>
+            </div>
+            <div class="dot-card">
+                <img src="evolution/era_dots/era_dot_16bit.png" class="dot-preview">
+                <div><strong>16-Бит</strong><span class="label-code">era_dot_16bit.png</span></div>
+            </div>
+            <div class="dot-card">
+                <img src="evolution/era_dots/era_dot_3d.png" class="dot-preview">
+                <div><strong>3D</strong><span class="label-code">era_dot_3d.png</span></div>
+            </div>
+            <div class="dot-card">
+                <img src="evolution/era_dots/era_dot_online.png" class="dot-preview">
+                <div><strong>Онлайн</strong><span class="label-code">era_dot_online.png</span></div>
+            </div>
+            <div class="dot-card">
+                <img src="evolution/era_dots/era_dot_modern.png" class="dot-preview">
+                <div><strong>Модерн</strong><span class="label-code">era_dot_modern.png</span></div>
+            </div>
+        </div>
+    </section>
+
+    <!-- WAVE B -->
+    <section>
+        <h2>Wave B: Сцена Студии Эпохи 6 (Modern Props & Billboard)</h2>
+        <div class="grid-scene">
+            <div class="scene-card">
+                <img src="evolution/era6_scene/desk_modern_streaming_setup.png" class="scene-preview">
+                <div><strong>Стол Стримера</strong><span class="label-code">desk_modern_streaming_setup.png</span></div>
+            </div>
+            <div class="scene-card">
+                <img src="evolution/era6_scene/desk_modern_vr_corner.png" class="scene-preview">
+                <div><strong>Уголок VR</strong><span class="label-code">desk_modern_vr_corner.png</span></div>
+            </div>
+            <div class="scene-card">
+                <img src="evolution/era6_scene/window_modern_billboard.png" class="scene-preview">
+                <div><strong>Окно с LED Билбордом</strong><span class="label-code">window_modern_billboard.png</span></div>
+            </div>
+            <div class="scene-card">
+                <img src="evolution/era6_scene/poster_modern_streaming_01.png" class="scene-preview" style="max-height:80px;">
+                <div><strong>Стрим Постер</strong><span class="label-code">poster_modern_streaming_01.png</span></div>
+            </div>
+            <div class="scene-card">
+                <img src="evolution/era6_scene/poster_modern_indie_01.png" class="scene-preview" style="max-height:80px;">
+                <div><strong>Инди Постер</strong><span class="label-code">poster_modern_indie_01.png</span></div>
+            </div>
+            <div class="scene-card">
+                <img src="evolution/era6_scene/poster_modern_mobile_01.png" class="scene-preview" style="max-height:80px;">
+                <div><strong>Мобайл Постер</strong><span class="label-code">poster_modern_mobile_01.png</span></div>
+            </div>
+        </div>
+    </section>
+
+    <!-- WAVE C -->
+    <section>
+        <h2>Wave C: Хронологический Архив Обложек Игр (30 Пародий)</h2>
+        <div class="grid-covers">
+            <!-- Era 1 -->
+            <div class="cover-card">
+                <img src="evolution/covers/cover_era1_template1.png" class="cover-preview">
+                <strong>Диггер Дэн</strong><span class="label-code">Era 1 (Atari)</span>
+            </div>
+            <div class="cover-card">
+                <img src="evolution/covers/cover_era1_template2.png" class="cover-preview">
+                <strong>Маяк Понг</strong><span class="label-code">Era 1 (Atari)</span>
+            </div>
+            <div class="cover-card">
+                <img src="evolution/covers/cover_era1_template3.png" class="cover-preview">
+                <strong>Захватчики</strong><span class="label-code">Era 1 (Atari)</span>
+            </div>
+            <div class="cover-card">
+                <img src="evolution/covers/cover_era1_template4.png" class="cover-preview">
+                <strong>Засада</strong><span class="label-code">Era 1 (Atari)</span>
+            </div>
+            <div class="cover-card">
+                <img src="evolution/covers/cover_era1_template5.png" class="cover-preview">
+                <strong>Танкист 1980</strong><span class="label-code">Era 1 (Atari)</span>
+            </div>
+
+            <!-- Era 2 -->
+            <div class="cover-card">
+                <img src="evolution/covers/cover_era2_template1.png" class="cover-preview">
+                <strong>Супер Илья</strong><span class="label-code">Era 2 (8-bit)</span>
+            </div>
+            <div class="cover-card">
+                <img src="evolution/covers/cover_era2_template2.png" class="cover-preview">
+                <strong>Борзая Пуля</strong><span class="label-code">Era 2 (8-bit)</span>
+            </div>
+            <div class="cover-card">
+                <img src="evolution/covers/cover_era2_template3.png" class="cover-preview">
+                <strong>Купола 1993</strong><span class="label-code">Era 2 (8-bit)</span>
+            </div>
+            <div class="cover-card">
+                <img src="evolution/covers/cover_era2_template4.png" class="cover-preview">
+                <strong>Двор Комбат</strong><span class="label-code">Era 2 (8-bit)</span>
+            </div>
+            <div class="cover-card">
+                <img src="evolution/covers/cover_era2_template5.png" class="cover-preview">
+                <strong>Братва Блокс</strong><span class="label-code">Era 2 (8-bit)</span>
+            </div>
+
+            <!-- Era 3 -->
+            <div class="cover-card">
+                <img src="evolution/covers/cover_era3_template1.png" class="cover-preview">
+                <strong>Угонщик</strong><span class="label-code">Era 3 (16-bit)</span>
+            </div>
+            <div class="cover-card">
+                <img src="evolution/covers/cover_era3_template2.png" class="cover-preview">
+                <strong>Г-Мэн Антон</strong><span class="label-code">Era 3 (16-bit)</span>
+            </div>
+            <div class="cover-card">
+                <img src="evolution/covers/cover_era3_template3.png" class="cover-preview">
+                <strong>Дачакрафт III</strong><span class="label-code">Era 3 (16-bit)</span>
+            </div>
+            <div class="cover-card">
+                <img src="evolution/covers/cover_era3_template4.png" class="cover-preview">
+                <strong>Макс Пейн</strong><span class="label-code">Era 3 (16-bit)</span>
+            </div>
+            <div class="cover-card">
+                <img src="evolution/covers/cover_era3_template5.png" class="cover-preview">
+                <strong>Ночь Скорость</strong><span class="label-code">Era 3 (16-bit)</span>
+            </div>
+
+            <!-- Era 4 -->
+            <div class="cover-card">
+                <img src="evolution/covers/cover_era4_template1.png" class="cover-preview">
+                <strong>Квадраты</strong><span class="label-code">Era 4 (3D DVD)</span>
+            </div>
+            <div class="cover-card">
+                <img src="evolution/covers/cover_era4_template2.png" class="cover-preview">
+                <strong>Дракон Борн</strong><span class="label-code">Era 4 (3D DVD)</span>
+            </div>
+            <div class="cover-card">
+                <img src="evolution/covers/cover_era4_template3.png" class="cover-preview">
+                <strong>Ведьмак 3</strong><span class="label-code">Era 4 (3D DVD)</span>
+            </div>
+            <div class="cover-card">
+                <img src="evolution/covers/cover_era4_template4.png" class="cover-preview">
+                <strong>Дачные Души</strong><span class="label-code">Era 4 (3D DVD)</span>
+            </div>
+            <div class="cover-card">
+                <img src="evolution/covers/cover_era4_template5.png" class="cover-preview">
+                <strong>Купчино Off</strong><span class="label-code">Era 4 (3D DVD)</span>
+            </div>
+
+            <!-- Era 5 -->
+            <div class="cover-card">
+                <img src="evolution/covers/cover_era5_template1.png" class="cover-preview">
+                <strong>Квадраты HD</strong><span class="label-code">Era 5 (Online)</span>
+            </div>
+            <div class="cover-card">
+                <img src="evolution/covers/cover_era5_template2.png" class="cover-preview">
+                <strong>Скайрим</strong><span class="label-code">Era 5 (Online)</span>
+            </div>
+            <div class="cover-card">
+                <img src="evolution/covers/cover_era5_template3.png" class="cover-preview">
+                <strong>Ведьмак Wild</strong><span class="label-code">Era 5 (Online)</span>
+            </div>
+            <div class="cover-card">
+                <img src="evolution/covers/cover_era5_template4.png" class="cover-preview">
+                <strong>Души</strong><span class="label-code">Era 5 (Online)</span>
+            </div>
+            <div class="cover-card">
+                <img src="evolution/covers/cover_era5_template5.png" class="cover-preview">
+                <strong>Кейс Симуль</strong><span class="label-code">Era 5 (Online)</span>
+            </div>
+
+            <!-- Era 6 -->
+            <div class="cover-card">
+                <img src="evolution/covers/cover_era6_template1.png" class="cover-preview">
+                <strong>Дыхание Огрода</strong><span class="label-code">Era 6 (Modern)</span>
+            </div>
+            <div class="cover-card">
+                <img src="evolution/covers/cover_era6_template2.png" class="cover-preview">
+                <strong>Гусь</strong><span class="label-code">Era 6 (Modern)</span>
+            </div>
+            <div class="cover-card">
+                <img src="evolution/covers/cover_era6_template3.png" class="cover-preview">
+                <strong>Диско Купчино</strong><span class="label-code">Era 6 (Modern)</span>
+            </div>
+            <div class="cover-card">
+                <img src="evolution/covers/cover_era6_template4.png" class="cover-preview">
+                <strong>Кабан Замес</strong><span class="label-code">Era 6 (Modern)</span>
+            </div>
+            <div class="cover-card">
+                <img src="evolution/covers/cover_era6_template5.png" class="cover-preview">
+                <strong>Смута Лорд</strong><span class="label-code">Era 6 (Modern)</span>
+            </div>
+        </div>
+    </section>
+
+    <!-- WAVE D -->
+    <section>
+        <h2>Wave D: Эволюция Аватаров по Эпохам (24 Различных Характера)</h2>
+        <div class="grid-avatars">
+            <!-- Designer -->
+            <div class="avatar-card"><img src="evolution/avatars/avatar_designer_era1.png" class="avatar-preview"><strong>Дизайнер E1</strong></div>
+            <div class="avatar-card"><img src="evolution/avatars/avatar_designer_era2.png" class="avatar-preview"><strong>Дизайнер E2</strong></div>
+            <div class="avatar-card"><img src="evolution/avatars/avatar_designer_era3.png" class="avatar-preview"><strong>Дизайнер E3</strong></div>
+            <div class="avatar-card"><img src="evolution/avatars/avatar_designer_era4.png" class="avatar-preview"><strong>Дизайнер E4</strong></div>
+            <div class="avatar-card"><img src="evolution/avatars/avatar_designer_era5.png" class="avatar-preview"><strong>Дизайнер E5</strong></div>
+            <div class="avatar-card"><img src="evolution/avatars/avatar_designer_era6.png" class="avatar-preview"><strong>Дизайнер E6</strong></div>
+            <!-- Coder -->
+            <div class="avatar-card"><img src="evolution/avatars/avatar_coder_era1.png" class="avatar-preview"><strong>Программист E1</strong></div>
+            <div class="avatar-card"><img src="evolution/avatars/avatar_coder_era2.png" class="avatar-preview"><strong>Программист E2</strong></div>
+            <div class="avatar-card"><img src="evolution/avatars/avatar_coder_era3.png" class="avatar-preview"><strong>Программист E3</strong></div>
+            <div class="avatar-card"><img src="evolution/avatars/avatar_coder_era4.png" class="avatar-preview"><strong>Программист E4</strong></div>
+            <div class="avatar-card"><img src="evolution/avatars/avatar_coder_era5.png" class="avatar-preview"><strong>Программист E5</strong></div>
+            <div class="avatar-card"><img src="evolution/avatars/avatar_coder_era6.png" class="avatar-preview"><strong>Программист E6</strong></div>
+            <!-- Artist -->
+            <div class="avatar-card"><img src="evolution/avatars/avatar_artist_era1.png" class="avatar-preview"><strong>Художник E1</strong></div>
+            <div class="avatar-card"><img src="evolution/avatars/avatar_artist_era2.png" class="avatar-preview"><strong>Художник E2</strong></div>
+            <div class="avatar-card"><img src="evolution/avatars/avatar_artist_era3.png" class="avatar-preview"><strong>Художник E3</strong></div>
+            <div class="avatar-card"><img src="evolution/avatars/avatar_artist_era4.png" class="avatar-preview"><strong>Художник E4</strong></div>
+            <div class="avatar-card"><img src="evolution/avatars/avatar_artist_era5.png" class="avatar-preview"><strong>Художник E5</strong></div>
+            <div class="avatar-card"><img src="evolution/avatars/avatar_artist_era6.png" class="avatar-preview"><strong>Художник E6</strong></div>
+            <!-- Sound -->
+            <div class="avatar-card"><img src="evolution/avatars/avatar_sound_era1.png" class="avatar-preview"><strong>Звукореж E1</strong></div>
+            <div class="avatar-card"><img src="evolution/avatars/avatar_sound_era2.png" class="avatar-preview"><strong>Звукореж E2</strong></div>
+            <div class="avatar-card"><img src="evolution/avatars/avatar_sound_era3.png" class="avatar-preview"><strong>Звукореж E3</strong></div>
+            <div class="avatar-card"><img src="evolution/avatars/avatar_sound_era4.png" class="avatar-preview"><strong>Звукореж E4</strong></div>
+            <div class="avatar-card"><img src="evolution/avatars/avatar_sound_era5.png" class="avatar-preview"><strong>Звукореж E5</strong></div>
+            <div class="avatar-card"><img src="evolution/avatars/avatar_sound_era6.png" class="avatar-preview"><strong>Звукореж E6</strong></div>
+        </div>
+    </section>
+
+    <!-- WAVE E -->
+    <section>
+        <h2>Wave E: HUD Чипы Плотности & Иконки Drawer</h2>
+        <div class="grid-chips">
+            <div class="chip-card"><img src="chips/chip_hype.png" class="chip-preview"><div><strong>Хайп</strong></div></div>
+            <div class="chip-card"><img src="chips/chip_fanbase.png" class="chip-preview"><div><strong>Фанбаза</strong></div></div>
+            <div class="chip-card"><img src="chips/chip_online_players.png" class="chip-preview"><div><strong>Онлайн игроков</strong></div></div>
+            <div class="chip-card"><img src="chips/chip_prestige.png" class="chip-preview"><div><strong>Престиж</strong></div></div>
+            <div class="chip-card"><img src="chips/chip_multi_platform.png" class="chip-preview"><div><strong>Мульти-платформа</strong></div></div>
+            <div class="chip-card"><img src="chips/chip_live_service.png" class="chip-preview"><div><strong>Live-service</strong></div></div>
+            <div class="chip-card"><img src="chips/icon_drawer_marketing.png" style="width:32px;height:32px;"><div><strong>Маркетинг</strong></div></div>
+            <div class="chip-card"><img src="chips/icon_drawer_research.png" style="width:32px;height:32px;"><div><strong>Исследования</strong></div></div>
+            <div class="chip-card"><img src="chips/icon_drawer_patches.png" style="width:32px;height:32px;"><div><strong>Патчи</strong></div></div>
+        </div>
+    </section>
+
+    <section>
+        <h2>Wave E: Полки Релизов по Эпохам</h2>
+        <div class="grid-shelves">
+            <div class="shelf-card">
+                <strong>Деревянная полка (Заря & 8-Бит)</strong>
+                <img src="evolution/shelf/shelf_dawn_wood.png" class="shelf-preview" style="margin-top:10px;">
+            </div>
+            <div class="shelf-card">
+                <strong>Техно-пластиковая полка (16-Бит & Онлайн)</strong>
+                <img src="evolution/shelf/shelf_online_plastic.png" class="shelf-preview" style="margin-top:10px;">
+            </div>
+            <div class="shelf-card">
+                <strong>Матовое стекло (Современность)</strong>
+                <img src="evolution/shelf/shelf_modern_glass.png" class="shelf-preview" style="margin-top:10px;">
+            </div>
+        </div>
+    </section>
+
+    <!-- WAVE F -->
+    <section>
+        <h2>Wave F: Стингеры Смены Эпох (Takeover Banners)</h2>
+        <div class="grid-titles">
+            <div class="title-card">
+                <strong>Заря (1972-1982)</strong>
+                <img src="evolution/stingers/era_stinger_dawn.png" class="title-preview" style="margin-top:10px;">
+            </div>
+            <div class="title-card">
+                <strong>8-Бит (1983-1988)</strong>
+                <img src="evolution/stingers/era_stinger_8bit.png" class="title-preview" style="margin-top:10px;">
+            </div>
+            <div class="title-card">
+                <strong>16-Бит (1989-1995)</strong>
+                <img src="evolution/stingers/era_stinger_16bit.png" class="title-preview" style="margin-top:10px;">
+            </div>
+            <div class="title-card">
+                <strong>3D & CD (1996-2001)</strong>
+                <img src="evolution/stingers/era_stinger_3d.png" class="title-preview" style="margin-top:10px;">
+            </div>
+            <div class="title-card">
+                <strong>Онлайн (2002-2013)</strong>
+                <img src="evolution/stingers/era_stinger_online.png" class="title-preview" style="margin-top:10px;">
+            </div>
+            <div class="title-card">
+                <strong>Современность (2014-Наши Дни)</strong>
+                <img src="evolution/stingers/era_stinger_modern.png" class="title-preview" style="margin-top:10px;">
+            </div>
+        </div>
+    </section>
+
+</body>
+</html>

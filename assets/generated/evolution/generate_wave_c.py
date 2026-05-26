@@ -17,6 +17,7 @@ VIOLET = (124, 82, 125, 255)           # #7C527D Vintage Violet
 NAVY = (43, 62, 80, 255)               # #2B3E50 Deep Navy
 SOFT_CREAM = (239, 232, 216, 255)      # #EFE8D8 Cream Accent
 WHITE_GREY = (225, 225, 225, 255)
+DARK_GREY = (85, 85, 85, 255)
 NEON_BLUE = (0, 220, 255, 255)
 NEON_RED = (255, 60, 90, 255)
 

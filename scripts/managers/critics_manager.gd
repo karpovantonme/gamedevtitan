@@ -565,6 +565,121 @@ static func evaluate_with_promo(project: Project) -> Array:
 	return out
 
 
+# P18-C: Расширенный evaluate с полным modifier_breakdown для CinematicReview.
+# Возвращает тот же список что evaluate_with_promo + поле "modifier_breakdown": Array[Dictionary].
+# Каждый элемент breakdown: { "label": String, "value": int, "color": String }
+# color: "green" (положительный) | "red" (отрицательный) | "neutral"
+static func evaluate_with_breakdown(project: Project) -> Array:
+	ensure_generated()
+	var baseline: float = PressRating.baseline_score(project)
+	var out: Array = []
+	for critic in GameState.critics:
+		var cid: String = String(critic.id)
+		# Пишет ли критик обзор?
+		var writes_review: bool = has_received_promo(cid, project)
+		if not writes_review:
+			var seed_str: String = cid + "|" + project.title + "|review_chance"
+			var h: int = 0
+			for c in seed_str:
+				h = (h * 31 + c.unicode_at(0)) % 0x7FFFFFFF
+			writes_review = (h % 2 == 0)
+		if not writes_review:
+			continue
+		# Базовая оценка.
+		var base_score: int = int(roundf(critic_score(critic, project, baseline)))
+		# Affinity modifier если промо-копия.
+		var affinity_mod: int = 0
+		if has_received_promo(cid, project):
+			affinity_mod = get_modifier_for_genre(cid, project.genre_id)
+		var final_score: int = clampi(base_score + affinity_mod, 0, 100)
+		var q: String = quote_for(cid, project, final_score)
+		# --- Построить modifier_breakdown ---
+		var breakdown: Array = []
+		# 1. Жанровый bias критика.
+		var bias: float = float(critic.get("genre_bias", {}).get(project.genre_id, 1.0))
+		var bias_delta: int = int(roundf((bias - 1.0) * 100.0))
+		if bias_delta != 0:
+			var archetype_label: String = archetype_for(cid)
+			var genre_data: Dictionary = ContentLoader.get_genre(project.genre_id)
+			var genre_name: String = String(genre_data.get("name", project.genre_id)).to_lower()
+			breakdown.append({
+				"label": "Жанр %s × архетип %s" % [genre_name, archetype_label if archetype_label != "" else cid],
+				"value": bias_delta,
+				"color": "green" if bias_delta > 0 else "red",
+			})
+		# 2. Promo-copy.
+		if has_received_promo(cid, project):
+			breakdown.append({
+				"label": "Промо-копия получена",
+				"value": affinity_mod if affinity_mod != 0 else 5,
+				"color": "green" if (affinity_mod if affinity_mod != 0 else 5) > 0 else "red",
+			})
+		# 3. Sequel fatigue (через franchise).
+		var archetype: String = archetype_for(cid)
+		if project.is_sequel():
+			var fatigue: int = FranchiseManager.sequel_fatigue_penalty(project.parent_franchise_id)
+			if fatigue != 0:
+				var franchise_dict: Dictionary = GameState.franchises.get(project.parent_franchise_id, {})
+				var sequel_num: int = int(franchise_dict.get("releases", []).size()) + 1
+				breakdown.append({
+					"label": "Игра — %d-й сиквел (усталость франшизы)" % sequel_num,
+					"value": -fatigue,
+					"color": "red",
+				})
+			if archetype == "cynical_veteran":
+				breakdown.append({
+					"label": "Циничный ветеран — доп. штраф за сиквел",
+					"value": -10,
+					"color": "red",
+				})
+			elif archetype == "blind_fan":
+				breakdown.append({
+					"label": "Слепой фанат — игнорирует усталость серии",
+					"value": FranchiseManager.sequel_fatigue_penalty(project.parent_franchise_id),
+					"color": "green",
+				})
+		# 4. Mood отклонение от 50.
+		var mood: float = float(critic.get("mood", STARTING_MOOD))
+		var mood_delta: int = int(roundf(mood - STARTING_MOOD))
+		if abs(mood_delta) >= 10:
+			breakdown.append({
+				"label": "Настроение критика (%+d)" % mood_delta,
+				"value": mood_delta / 5,
+				"color": "green" if mood_delta > 0 else "red",
+			})
+		# 5. Era-специфика (опционально — если EraManager даёт данные).
+		var era_dict: Dictionary = EraManager.current_era()
+		var era_name: String = String(era_dict.get("name", ""))
+		if era_name != "":
+			var era_penalty: int = 0
+			# Краш рынка: era_8bit / era_crash — если описание содержит "крах"
+			# или era_id == "era_crash".
+			var era_id_check: String = String(era_dict.get("id", ""))
+			if era_id_check == "era_crash":
+				era_penalty = -8
+				breakdown.append({
+					"label": "Эпоха: %s" % era_name,
+					"value": era_penalty,
+					"color": "red",
+				})
+		out.append({
+			"id": cid,
+			"name": critic.name,
+			"score": final_score,
+			"affinity_mod": affinity_mod,
+			"had_promo": has_received_promo(cid, project),
+			"genre_bias": float(critic.get("genre_bias", {}).get(project.genre_id, 1.0)),
+			"mood": float(critic.get("mood", STARTING_MOOD)),
+			"severity": float(critic.get("severity", 1.0)),
+			"quote": q,
+			"archetype": archetype_for(cid),
+			"publication_id": get_publication_id(cid),
+			"goodwill": get_goodwill(cid, String(project.parent_franchise_id if project.is_sequel() else "")),
+			"modifier_breakdown": breakdown,
+		})
+	return out
+
+
 # P15-A #5: Сериализация publication_state (для SaveManager).
 static func publication_state_to_dict() -> Dictionary:
 	_ensure_publication_state()

@@ -1,0 +1,65 @@
+{
+  "_comment": "Шаблоны вердиктов аналитиков для Hardware Lab (Проход 18 / A). Плейсхолдеры: {console_name}, {performance_label}, {price}, {cost}, {margin_pct}, {market_share_estimate}.",
+  "templates": [
+    {
+      "id": "analyst_1",
+      "analyst": "Игротехники",
+      "text": "Аналитик «Игротехники»: {console_name} с {performance_label} производительностью и ценой ${price} может занять до {market_share_estimate}% рынка в первый год. Главный риск — эксклюзивы."
+    },
+    {
+      "id": "analyst_2",
+      "analyst": "TechConsole Weekly",
+      "text": "TechConsole Weekly: При марже {margin_pct}% студия отобьёт железо за 18 месяцев — если тираж превысит 2 млн. {performance_label} характеристики {console_name} выглядят конкурентно."
+    },
+    {
+      "id": "analyst_3",
+      "analyst": "Рынок Игр",
+      "text": "Редакция «Рынок Игр»: ${price} за {performance_label} мощность — игроки сравнят с конкурентами. Первые 90 дней определят позицию {console_name} на ближайшие три года."
+    },
+    {
+      "id": "analyst_4",
+      "analyst": "Железный Аналитик",
+      "text": "Железный Аналитик: Себестоимость ${cost} при цене ${price} даёт {margin_pct}% маржи. Без громкого старта первой игры {console_name} рискует остаться нишевым продуктом."
+    },
+    {
+      "id": "analyst_5",
+      "analyst": "GamingEdge",
+      "text": "GamingEdge: {console_name} — {performance_label} машина в правильный момент. Прогноз доли рынка через год: {market_share_estimate}%. Конкуренты не дремлют."
+    },
+    {
+      "id": "analyst_6",
+      "analyst": "Консольный Клуб",
+      "text": "«Консольный Клуб»: Цена ${price} с {performance_label} начинкой — у {console_name} есть шанс. Ключ в маркетинге запуска: без него доля не выйдет за {market_share_estimate}%."
+    },
+    {
+      "id": "analyst_7",
+      "analyst": "Digital Frontier",
+      "text": "Digital Frontier: {performance_label} характеристики при ${price} — хороший знак. {console_name} может стать третьей силой, если медиаплан запуска не провалится."
+    },
+    {
+      "id": "analyst_8",
+      "analyst": "HardwareToday",
+      "text": "HardwareToday: При {margin_pct}% марже каждая проданная консоль приносит прибыль. Если {console_name} наберёт {market_share_estimate}% за первый год — это уже победа над статистикой."
+    },
+    {
+      "id": "analyst_9",
+      "analyst": "Бит и Байт",
+      "text": "«Бит и Байт»: {performance_label} мощь {console_name} при себестоимости ${cost} — инженерный успех. Но рынок решит не спека, а игры на старте."
+    },
+    {
+      "id": "analyst_10",
+      "analyst": "ConsoleInsider",
+      "text": "ConsoleInsider: Прогноз {market_share_estimate}% доли рынка для {console_name} — реалистичен, если удержать цену ${price} хотя бы год. Снизить позже всегда проще, чем поднять репутацию после провала."
+    },
+    {
+      "id": "analyst_11",
+      "analyst": "Гейм Обзор",
+      "text": "«Гейм Обзор»: {console_name} — {performance_label} платформа эпохи. При грамотном запуске {market_share_estimate}% рынка достижимы. Главное — не позволить конкурентам занять полки первыми."
+    },
+    {
+      "id": "analyst_12",
+      "analyst": "Pixel Press",
+      "text": "Pixel Press: Маржа {margin_pct}% сделает {console_name} выгодной даже без блокбастеров в первый год. {performance_label} начинка убедит техноэнтузиастов."
+    }
+  ]
+}

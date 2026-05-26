@@ -21,12 +21,16 @@ signal settings_saved()
 const SETTINGS_PATH: String = "user://settings.json"
 
 const CARD_WIDTH  := 440
-const CARD_HEIGHT := 320
+const CARD_HEIGHT := 430   # P18-C +cinematic row; P18-B +show_prologue row
 
 var _music_slider:  HSlider
 var _sfx_slider:    HSlider
 var _music_value_label: Label
 var _sfx_value_label:   Label
+# P18-C: OptionButton для выбора режима cinematic рецензий.
+var _cinematic_option: OptionButton
+# P18-B: CheckBox «Показывать Prologue».
+var _prologue_check: CheckBox
 
 
 func _ready() -> void:
@@ -103,6 +107,12 @@ func _build_layout() -> void:
 		func(ref_slider: HSlider, ref_label: Label) -> void:
 			_sfx_slider = ref_slider
 			_sfx_value_label = ref_label))
+
+	# P18-C: Cinematic рецензий.
+	vbox.add_child(_make_cinematic_row())
+
+	# P18-B: Показывать Prologue.
+	vbox.add_child(_make_prologue_row())
 
 	# Spacer.
 	var spacer := Control.new()
@@ -207,6 +217,62 @@ func _style_slider(slider: HSlider) -> void:
 	slider.add_theme_constant_override("grabber_offset", 0)
 
 
+# P18-C: строка выбора режима cinematic рецензий.
+func _make_cinematic_row() -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", Spacing.SPACE_3)
+
+	var lbl := Label.new()
+	lbl.text = "Cinematic рецензий"
+	lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lbl.add_theme_font_size_override("font_size", Spacing.FS_BODY)
+	lbl.add_theme_color_override("font_color", Colors.INK)
+	row.add_child(lbl)
+
+	_cinematic_option = OptionButton.new()
+	_cinematic_option.add_item("Всегда",       0)
+	_cinematic_option.add_item("Только важные", 1)
+	_cinematic_option.add_item("Выключено",    2)
+	_cinematic_option.focus_mode = Control.FOCUS_NONE
+	_cinematic_option.custom_minimum_size = Vector2(160, 0)
+	# Стиль под paper+ink.
+	var ob_style := StyleBoxFlat.new()
+	ob_style.bg_color = Colors.PAPER_3
+	ob_style.border_color = Colors.INK_FAINT
+	ob_style.set_border_width_all(1)
+	ob_style.corner_radius_top_left     = Spacing.R_SM
+	ob_style.corner_radius_top_right    = Spacing.R_SM
+	ob_style.corner_radius_bottom_left  = Spacing.R_SM
+	ob_style.corner_radius_bottom_right = Spacing.R_SM
+	ob_style.set_content_margin_all(Spacing.SPACE_2)
+	_cinematic_option.add_theme_stylebox_override("normal", ob_style)
+	row.add_child(_cinematic_option)
+
+	return row
+
+
+# P18-B: строка с чекбоксом «Показывать Prologue при новой игре».
+func _make_prologue_row() -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", Spacing.SPACE_3)
+
+	var lbl := Label.new()
+	lbl.text = "Показывать Prologue"
+	lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lbl.add_theme_font_size_override("font_size", Spacing.FS_BODY)
+	lbl.add_theme_color_override("font_color", Colors.INK)
+	row.add_child(lbl)
+
+	_prologue_check = CheckBox.new()
+	_prologue_check.button_pressed = true  # default true
+	_prologue_check.focus_mode = Control.FOCUS_NONE
+	_prologue_check.add_theme_color_override("font_color",       Colors.INK)
+	_prologue_check.add_theme_color_override("font_hover_color", Colors.INK_2)
+	row.add_child(_prologue_check)
+
+	return row
+
+
 func _make_button(label_text: String) -> Button:
 	var btn := Button.new()
 	btn.text = label_text
@@ -275,6 +341,17 @@ func _load_and_apply() -> void:
 		_music_slider.value = vol_music
 	if _sfx_slider != null:
 		_sfx_slider.value = vol_sfx
+	# P18-C: cinematic option.
+	if _cinematic_option != null:
+		var cin: String = String(data.get("cinematic_mode", "always"))
+		match cin:
+			"always":    _cinematic_option.selected = 0
+			"important": _cinematic_option.selected = 1
+			"off":       _cinematic_option.selected = 2
+			_:           _cinematic_option.selected = 0
+	# P18-B: show_prologue checkbox.
+	if _prologue_check != null:
+		_prologue_check.button_pressed = bool(data.get("show_prologue", true))
 
 
 # --- Обработчики слайдеров ---
@@ -306,9 +383,18 @@ func _on_ok_pressed() -> void:
 func _save_settings() -> void:
 	if _music_slider == null or _sfx_slider == null:
 		return
+	# P18-C: читаем выбор cinematic.
+	var cin_mode: String = "always"
+	if _cinematic_option != null:
+		match _cinematic_option.selected:
+			0: cin_mode = "always"
+			1: cin_mode = "important"
+			2: cin_mode = "off"
 	SettingsManager.save_settings({
-		"volume_music": _music_slider.value,
-		"volume_sfx":   _sfx_slider.value,
+		"volume_music":   _music_slider.value,
+		"volume_sfx":     _sfx_slider.value,
+		"cinematic_mode": cin_mode,
+		"show_prologue":  _prologue_check.button_pressed if _prologue_check != null else true,
 	})
 
 

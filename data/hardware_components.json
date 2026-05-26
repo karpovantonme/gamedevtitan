@@ -1,0 +1,49 @@
+{
+  "_comment": "Hardware Lab (Проход 18 / A). Компоненты консоли TIGER PRO. 8 категорий × 3-5 вариантов. cost — себестоимость компонента (USD). performance — баллы производительности (слагаемые итога). era_required — минимальная эпоха для доступности.",
+  "components": {
+    "cpu": [
+      { "id": "cpu_8bit",    "name": "8-бит процессор",  "desc": "6502 / Z80",           "cost": 5000,   "performance": 1, "era_required": "era_dawn"  },
+      { "id": "cpu_16bit",   "name": "16-бит процессор", "desc": "68000 / 65816",         "cost": 12000,  "performance": 2, "era_required": "era_8bit"  },
+      { "id": "cpu_32bit",   "name": "32-бит RISC",      "desc": "MIPS R3000 / ARM7",     "cost": 25000,  "performance": 3, "era_required": "era_16bit" },
+      { "id": "cpu_64bit",   "name": "64-бит",           "desc": "MIPS R4300 / VR4300",   "cost": 50000,  "performance": 4, "era_required": "era_online"},
+      { "id": "cpu_modern",  "name": "Modern x86",       "desc": "PowerPC / Cell-подобный","cost": 100000, "performance": 5, "era_required": "era_hd"   }
+    ],
+    "ram": [
+      { "id": "ram_128k",  "name": "128 КБ RAM",   "desc": "хватит на 8-бит",     "cost": 2000,  "performance": 1, "era_required": "era_dawn"  },
+      { "id": "ram_2mb",   "name": "2 МБ RAM",     "desc": "стандарт 16/32-бит",  "cost": 8000,  "performance": 2, "era_required": "era_8bit"  },
+      { "id": "ram_32mb",  "name": "32 МБ RAM",    "desc": "всё для 3D",          "cost": 18000, "performance": 3, "era_required": "era_16bit" }
+    ],
+    "gpu": [
+      { "id": "gpu_tile",    "name": "Тайловый GPU",     "desc": "16 цветов, спрайты",    "cost": 4000,   "performance": 1, "era_required": "era_dawn"  },
+      { "id": "gpu_mode7",   "name": "Режим 7 (Mode 7)", "desc": "ротация/масштаб плоск.","cost": 10000,  "performance": 2, "era_required": "era_8bit"  },
+      { "id": "gpu_custom",  "name": "Custom RV-чип",    "desc": "32K цв, 60fps, 2D+",   "cost": 20000,  "performance": 3, "era_required": "era_16bit" },
+      { "id": "gpu_3d",      "name": "3D-акселератор",   "desc": "полигоны, текстуры",    "cost": 45000,  "performance": 4, "era_required": "era_online"}
+    ],
+    "sound": [
+      { "id": "sound_psg",  "name": "PSG-чип",         "desc": "4 канала, пищалки",    "cost": 1500,  "performance": 1, "era_required": "era_dawn"  },
+      { "id": "sound_fm",   "name": "FM-синтезатор",   "desc": "YM2612, 8 каналов FM", "cost": 6000,  "performance": 2, "era_required": "era_8bit"  },
+      { "id": "sound_pcm",  "name": "PCM-семплер",     "desc": "16-бит PCM + CD-аудио","cost": 12000, "performance": 3, "era_required": "era_16bit" }
+    ],
+    "storage": [
+      { "id": "storage_cart_4mbit",  "name": "Картридж 4 Мбит",   "desc": "достаточно для RPG",  "cost": 8000,  "performance": 1, "era_required": "era_dawn"  },
+      { "id": "storage_cart_16mbit", "name": "Картридж 16 Мбит",  "desc": "Full Game без сжатия","cost": 15000, "performance": 2, "era_required": "era_8bit"  },
+      { "id": "storage_cdrom",       "name": "CD-ROM 2x",         "desc": "650 МБ, FMV",         "cost": 18000, "performance": 3, "era_required": "era_16bit" },
+      { "id": "storage_dvd",         "name": "DVD-ROM",            "desc": "4.7 ГБ, эпоха 3D",   "cost": 30000, "performance": 4, "era_required": "era_online"}
+    ],
+    "cartridge_format": [
+      { "id": "fmt_standard",     "name": "Стандартный",   "desc": "совм. с партнёрами",  "cost": 500,   "performance": 1, "era_required": "era_dawn"  },
+      { "id": "fmt_proprietary",  "name": "Проприетарный", "desc": "контроль лицензий",   "cost": 2000,  "performance": 2, "era_required": "era_8bit"  }
+    ],
+    "cooling": [
+      { "id": "cool_passive", "name": "Пассивное",        "desc": "дешевле, тише",        "cost": 500,   "performance": 1, "era_required": "era_dawn"  },
+      { "id": "cool_active",  "name": "Активный вентилятор","desc": "надёжнее под нагрузкой","cost": 2000, "performance": 2, "era_required": "era_8bit"  },
+      { "id": "cool_liquid",  "name": "Жидкостное",       "desc": "тихо и эффективно",   "cost": 8000,  "performance": 3, "era_required": "era_online"}
+    ],
+    "video_output": [
+      { "id": "vid_rf",        "name": "RF-модулятор",     "desc": "аналог, любой TV",    "cost": 300,   "performance": 1, "era_required": "era_dawn"  },
+      { "id": "vid_composite", "name": "Composite",        "desc": "лучше RF, желт. тюль.","cost": 800,  "performance": 2, "era_required": "era_8bit"  },
+      { "id": "vid_component", "name": "Component / SCART","desc": "RGB-чёткость",        "cost": 2000,  "performance": 3, "era_required": "era_16bit" },
+      { "id": "vid_hdmi",      "name": "HDMI",             "desc": "цифровой сигнал",     "cost": 5000,  "performance": 4, "era_required": "era_online"}
+    ]
+  }
+}

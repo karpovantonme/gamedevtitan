@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3 uid="uid://cinematic_review_p18c"]
+
+[ext_resource type="Script" path="res://scripts/ui/cinematic_review.gd" id="1_cinrev"]
+
+[node name="CinematicReview" type="Control"]
+script = ExtResource("1_cinrev")

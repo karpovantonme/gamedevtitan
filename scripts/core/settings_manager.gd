@@ -1,14 +1,18 @@
 extends Node
 
 # SettingsManager — сохранение/загрузка настроек игры. Проход 8 / Этап 3.
+# P18B: добавлена опция show_prologue (bool, default true).
+# P18C: добавлена опция cinematic_mode (always/important/off).
 #
 # Autoload "SettingsManager". Отдельно от SaveManager (партия) — settings.json
 # сохраняется независимо от игрового прогресса.
 #
 # Структура user://settings.json:
 #   {
-#     "volume_music": <float 0..100>,
-#     "volume_sfx":   <float 0..100>
+#     "volume_music":  <float 0..100>,
+#     "volume_sfx":    <float 0..100>,
+#     "show_prologue": <bool>   — показывать Prologue при «Новая игра» (P18B)
+#     "cinematic_mode": <str>  — always/important/off (P18C)
 #   }
 #
 # API:
@@ -18,8 +22,13 @@ extends Node
 
 const SETTINGS_PATH := "user://settings.json"
 
-const DEFAULT_VOLUME_MUSIC := 80.0
-const DEFAULT_VOLUME_SFX   := 85.0
+const DEFAULT_VOLUME_MUSIC  := 80.0
+const DEFAULT_VOLUME_SFX    := 85.0
+const DEFAULT_SHOW_PROLOGUE := true
+
+# P18-C: Cinematic рецензий. Значения: "always" / "important" / "off".
+# "important" = только когда score >= 80 или score <= 30.
+const DEFAULT_CINEMATIC_MODE := "always"
 
 
 func _ready() -> void:
@@ -41,16 +50,26 @@ func load_settings() -> Dictionary:
 		return _defaults()
 	var d: Dictionary = parsed
 	# Validate ranges — на случай ручного редактирования файла.
+	var raw_cinematic: String = String(d.get("cinematic_mode", DEFAULT_CINEMATIC_MODE))
+	if raw_cinematic not in ["always", "important", "off"]:
+		raw_cinematic = DEFAULT_CINEMATIC_MODE
 	return {
-		"volume_music": clamp(float(d.get("volume_music", DEFAULT_VOLUME_MUSIC)), 0.0, 100.0),
-		"volume_sfx":   clamp(float(d.get("volume_sfx",   DEFAULT_VOLUME_SFX)),  0.0, 100.0),
+		"volume_music":   clamp(float(d.get("volume_music", DEFAULT_VOLUME_MUSIC)), 0.0, 100.0),
+		"volume_sfx":     clamp(float(d.get("volume_sfx",   DEFAULT_VOLUME_SFX)),  0.0, 100.0),
+		"show_prologue":  bool(d.get("show_prologue", DEFAULT_SHOW_PROLOGUE)),
+		"cinematic_mode": raw_cinematic,
 	}
 
 
 func save_settings(data: Dictionary) -> void:
+	var raw_cin: String = String(data.get("cinematic_mode", DEFAULT_CINEMATIC_MODE))
+	if raw_cin not in ["always", "important", "off"]:
+		raw_cin = DEFAULT_CINEMATIC_MODE
 	var to_save: Dictionary = {
-		"volume_music": clamp(float(data.get("volume_music", DEFAULT_VOLUME_MUSIC)), 0.0, 100.0),
-		"volume_sfx":   clamp(float(data.get("volume_sfx",   DEFAULT_VOLUME_SFX)),  0.0, 100.0),
+		"volume_music":   clamp(float(data.get("volume_music", DEFAULT_VOLUME_MUSIC)), 0.0, 100.0),
+		"volume_sfx":     clamp(float(data.get("volume_sfx",   DEFAULT_VOLUME_SFX)),  0.0, 100.0),
+		"show_prologue":  bool(data.get("show_prologue", DEFAULT_SHOW_PROLOGUE)),
+		"cinematic_mode": raw_cin,
 	}
 	var text := JSON.stringify(to_save, "\t")
 	var f := FileAccess.open(SETTINGS_PATH, FileAccess.WRITE)
@@ -78,6 +97,20 @@ func _pct_to_db(pct: float) -> float:
 
 func _defaults() -> Dictionary:
 	return {
-		"volume_music": DEFAULT_VOLUME_MUSIC,
-		"volume_sfx":   DEFAULT_VOLUME_SFX,
+		"volume_music":   DEFAULT_VOLUME_MUSIC,
+		"volume_sfx":     DEFAULT_VOLUME_SFX,
+		"show_prologue":  DEFAULT_SHOW_PROLOGUE,
+		"cinematic_mode": DEFAULT_CINEMATIC_MODE,
 	}
+
+
+# P18-C: хелпер — нужно ли показывать cinematic для данного score?
+func cinematic_enabled_for_score(score: int) -> bool:
+	var mode: String = String(load_settings().get("cinematic_mode", DEFAULT_CINEMATIC_MODE))
+	match mode:
+		"always":
+			return true
+		"important":
+			return score >= 80 or score <= 30
+		_:
+			return false

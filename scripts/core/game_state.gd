@@ -49,6 +49,8 @@ signal contract_accepted(contract: Dictionary)
 signal contract_overdue(contract: Dictionary, weeks_overdue: int)
 signal contract_completed(contract: Dictionary)
 signal franchise_locked_signal(franchise_id: String)
+# Проход 18 / A — Hardware Lab (Tier 5 endgame).
+signal tier5_unlocked_signal()
 
 # Проход 2 / Этап 1 dev signal — для --skip-prologue. UI ловит и сразу
 # переключает на main UI без показа recap-сцены пролога. Production-флоу
@@ -165,6 +167,18 @@ var active_contracts: Array = []
 # При рейтинге < required_rating по контракту → franchise_locked[id] = true.
 var franchise_locked: Dictionary = {}
 
+# Проход 18 / A — Tier 5 Hardware Lab.
+# tier5_unlocked: bool — открыт после достижения всех условий Tier 5.
+# console_in_production: bool — игрок запустил производство TIGER PRO.
+# console_config: Dictionary — выбранные компоненты {cpu, ram, gpu, sound, storage, cartridge_format, cooling, video_output}.
+# market_share: Dictionary — доля рынка {"tiger_pro": float, "snes_pro": float, "genesis_ii": float}.
+var tier5_unlocked: bool = false
+var console_in_production: bool = false
+var console_config: Dictionary = {}
+var market_share: Dictionary = {"tiger_pro": 0.0, "snes_pro": 48.0, "genesis_ii": 32.0}
+# Накопленный доход всех релизов (суммируется при record_release, используется для Tier 5 unlock).
+var cumulative_revenue: float = 0.0
+
 # Проход 17 / A — спавн-трекинг для publisher_offer событий.
 var last_publisher_offer_week: int = -999
 # Интервал спавна: 8-26 недель (random). Хранит следующую неделю спавна.
@@ -241,6 +255,12 @@ func reset() -> void:
 	franchise_locked.clear()
 	last_publisher_offer_week = -999
 	next_publisher_offer_week = -1
+	# Проход 18 / A — Hardware Lab.
+	tier5_unlocked = false
+	console_in_production = false
+	console_config.clear()
+	market_share = {"tiger_pro": 0.0, "snes_pro": 48.0, "genesis_ii": 32.0}
+	cumulative_revenue = 0.0
 	# Проход 17 / A — сброс истории продаж.
 	SalesManager.reset_history()
 	# Пролог стартует автоматически при новой партии (рубеж 7, C).
@@ -342,6 +362,8 @@ func set_current_project(project: Project) -> void:
 
 func record_release(released_game: ReleasedGame) -> void:
 	released_games.append(released_game)
+	# Проход 18 / A: накапливаем для Tier 5 unlock-проверки.
+	cumulative_revenue += released_game.revenue
 	project_released.emit(released_game)
 
 
@@ -398,6 +420,11 @@ func _on_week_tick(week: int) -> void:
 	_maybe_spawn_publisher_offer(week)
 	# Проход 17 / A — обновление weekly_sales_history для всех выпущенных игр.
 	_record_post_release_sales(week)
+	# Проход 18 / A — Tier 5 Hardware Lab.
+	if not tier5_unlocked:
+		_check_tier5_unlock()
+	if console_in_production:
+		_tick_market_share(week)
 
 
 func _track_money_history() -> void:
@@ -712,3 +739,142 @@ func _record_post_release_sales(week: int) -> void:
 		var initial: float = float(rg.sales_units) * POST_RELEASE_INITIAL_UNITS_PER_WEEK
 		var weekly_units: float = initial * pow(POST_RELEASE_DECAY, float(weeks_since - 1))
 		SalesManager.record_weekly_sales(rg.title, weekly_units)
+
+
+# --- Проход 18 / A — Hardware Lab / Tier 5 ---
+
+# Tier 5 условия:
+#   - reputation >= 90
+#   - cumulative_revenue >= $50M
+#   - хотя бы 1 франшиза с 5+ играми и avg_rating >= 80
+#   - эпоха >= era_16bit (era_cd в eras.json нет — используем era_16bit как минимум)
+# При выполнении всех — tier5_unlocked = true + сигнал.
+const TIER5_REP_THRESHOLD: float = 90.0
+const TIER5_REVENUE_THRESHOLD: float = 50_000_000.0
+const TIER5_FRANCHISE_GAMES: int = 5
+const TIER5_FRANCHISE_RATING: int = 80
+# Эпохи в порядке прогресса (для сравнения «не раньше era_16bit»).
+const TIER5_ERA_ORDER: Array[String] = ["era_dawn", "era_8bit", "era_16bit", "era_online", "era_hd"]
+const TIER5_MIN_ERA: String = "era_16bit"
+
+func _check_tier5_unlock() -> void:
+	# Проверка репутации.
+	if reputation < TIER5_REP_THRESHOLD:
+		return
+	# Проверка накопленного дохода.
+	if cumulative_revenue < TIER5_REVENUE_THRESHOLD:
+		return
+	# Проверка франшизы: хотя бы одна с 5+ играми и avg_rating >= 80.
+	var franchise_ok: bool = false
+	for fid in franchises.keys():
+		var rec: Dictionary = franchises[fid]
+		if int(rec.get("release_count", 0)) < TIER5_FRANCHISE_GAMES:
+			continue
+		var indices: Array = rec.get("release_indices", [])
+		if indices.is_empty():
+			continue
+		var sum_rating: int = 0
+		var cnt: int = 0
+		for idx in indices:
+			var idx_i: int = int(idx)
+			if idx_i >= 0 and idx_i < released_games.size():
+				sum_rating += released_games[idx_i].rating
+				cnt += 1
+		if cnt > 0 and (sum_rating / cnt) >= TIER5_FRANCHISE_RATING:
+			franchise_ok = true
+			break
+	if not franchise_ok:
+		return
+	# Проверка эпохи: текущая эпоха >= TIER5_MIN_ERA.
+	var cur_era_id: String = String(EraManager.current_era().get("id", "era_dawn"))
+	var cur_idx: int = TIER5_ERA_ORDER.find(cur_era_id)
+	var min_idx: int = TIER5_ERA_ORDER.find(TIER5_MIN_ERA)
+	if cur_idx < min_idx:
+		return
+	# Все условия выполнены.
+	tier5_unlocked = true
+	event_log.append({
+		"week": TimeManager.current_week,
+		"type": "tier5_unlocked",
+		"reputation": reputation,
+		"cumulative_revenue": cumulative_revenue,
+	})
+	tier5_unlocked_signal.emit()
+
+
+# Еженедельный тик доли рынка TIGER PRO после запуска производства.
+# Формула: прирост = (performance × marketing_factor × 0.5%/week).
+# Конкуренты теряют пропорционально.
+const MARKET_SHARE_GROWTH_PER_WEEK_BASE: float = 0.005  # 0.5% в неделю при performance=5
+const MARKET_SHARE_CAP: float = 45.0  # максимум TIGER PRO
+
+func _tick_market_share(_week: int) -> void:
+	if console_config.is_empty():
+		return
+	# Вычисляем суммарные performance points из конфига.
+	var total_perf: int = _compute_console_performance()
+	# marketing_factor базируется на репутации студии (0.5..1.5).
+	var marketing_factor: float = 0.5 + (reputation / 100.0)
+	# Прирост = base × (total_perf / 5.0) × marketing_factor.
+	var growth: float = MARKET_SHARE_GROWTH_PER_WEEK_BASE * (float(total_perf) / 20.0) * marketing_factor
+	growth = clampf(growth, 0.0, 1.0)
+	var tiger_share: float = float(market_share.get("tiger_pro", 0.0))
+	tiger_share = minf(tiger_share + growth, MARKET_SHARE_CAP)
+	# Конкуренты теряют пропорционально.
+	var competitor_total: float = float(market_share.get("snes_pro", 48.0)) + float(market_share.get("genesis_ii", 32.0))
+	if competitor_total > 0.0:
+		var snes_frac: float = float(market_share.get("snes_pro", 48.0)) / competitor_total
+		var gen_frac: float = float(market_share.get("genesis_ii", 32.0)) / competitor_total
+		var snes_new: float = maxf(0.0, float(market_share.get("snes_pro", 48.0)) - growth * snes_frac)
+		var gen_new: float = maxf(0.0, float(market_share.get("genesis_ii", 32.0)) - growth * gen_frac)
+		market_share["snes_pro"] = snes_new
+		market_share["genesis_ii"] = gen_new
+	market_share["tiger_pro"] = tiger_share
+
+
+# Суммарные performance points выбранной конфигурации.
+func _compute_console_performance() -> int:
+	var components_data: Dictionary = _load_hardware_components()
+	if components_data.is_empty():
+		return 0
+	var total: int = 0
+	for category in console_config.keys():
+		var chosen_id: String = String(console_config[category])
+		var cat_arr: Array = components_data.get(category, [])
+		for item in cat_arr:
+			if String(item.get("id", "")) == chosen_id:
+				total += int(item.get("performance", 0))
+				break
+	return total
+
+
+# Себестоимость выбранной конфигурации ($).
+func compute_console_cost() -> float:
+	var components_data: Dictionary = _load_hardware_components()
+	if components_data.is_empty():
+		return 0.0
+	var total: float = 0.0
+	for category in console_config.keys():
+		var chosen_id: String = String(console_config[category])
+		var cat_arr: Array = components_data.get(category, [])
+		for item in cat_arr:
+			if String(item.get("id", "")) == chosen_id:
+				total += float(item.get("cost", 0))
+				break
+	return total
+
+
+# Загрузить hardware_components.json (без кэша — файл небольшой, читается при нужде).
+static func _load_hardware_components() -> Dictionary:
+	var path: String = "res://data/hardware_components.json"
+	if not FileAccess.file_exists(path):
+		return {}
+	var f := FileAccess.open(path, FileAccess.READ)
+	if f == null:
+		return {}
+	var text: String = f.get_as_text()
+	f.close()
+	var parsed: Variant = JSON.parse_string(text)
+	if typeof(parsed) != TYPE_DICTIONARY:
+		return {}
+	return parsed.get("components", {}) as Dictionary

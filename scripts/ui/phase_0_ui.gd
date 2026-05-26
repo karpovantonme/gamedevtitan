@@ -322,6 +322,9 @@ var _hud_log_btn: Button           # «📜 журнал»
 var _hud_press_btn: Button
 # P17-B: кнопка «Индустрия» — открывает Games Browser (каталог всех игр).
 var _hud_industry_btn: Button
+# Проход 18 / A: кнопка «Hardware Lab» — открывает конструктор консолей (Tier 5).
+# Скрыта пока tier5_unlocked = false.
+var _hud_hardware_btn: Button
 # Проход 2 / Этап 2: project-modal (Артдир правило 8) — открывается кликом по плакату.
 var _project_modal: Control
 var _project_modal_visible: bool = false
@@ -2185,6 +2188,18 @@ func _build_hud_bar() -> void:
 	_hud_industry_btn.pressed.connect(_on_industry_browser_toggle)
 	hud_inner.add_child(_hud_industry_btn)
 
+	# Проход 18 / A — Hardware Lab (Tier 5). Скрыта до tier5_unlocked.
+	_hud_hardware_btn = Button.new()
+	_hud_hardware_btn.text = "⚙ Железо"
+	_hud_hardware_btn.tooltip_text = "Лаборатория железа: собери собственную консоль TIGER PRO.\nДоступно после достижения Tier 5.\n\nEsc — закрыть."
+	_hud_hardware_btn.focus_mode = Control.FOCUS_NONE
+	_hud_hardware_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_hud_hardware_btn.pressed.connect(_on_hardware_lab_toggle)
+	_hud_hardware_btn.visible = GameState.tier5_unlocked
+	hud_inner.add_child(_hud_hardware_btn)
+	# Подписываемся на сигнал разблокировки.
+	GameState.tier5_unlocked_signal.connect(_on_tier5_unlocked)
+
 	# Журнал-кнопка — переехала из speed-bar. Со старой логикой badge + wobble.
 	_log_button_wrap = HBoxContainer.new()
 	_log_button_wrap.add_theme_constant_override("separation", Spacing.SPACE_1)
@@ -2563,6 +2578,34 @@ func _on_industry_browser_toggle() -> void:
 			_hud_industry_btn.button_pressed = false
 	)
 	browser.call("appear")
+
+
+# Проход 18 / A — Hardware Lab toggle.
+const _HARDWARE_LAB_SCRIPT: String = "res://scripts/ui/hardware_lab.gd"
+func _on_hardware_lab_toggle() -> void:
+	if not GameState.tier5_unlocked:
+		return
+	# Если уже открыт — не открываем второй раз.
+	for child in get_children():
+		if child.get_script() != null and child.get_script().resource_path == _HARDWARE_LAB_SCRIPT:
+			return
+	var lab_script: GDScript = load(_HARDWARE_LAB_SCRIPT)
+	var lab: Control = lab_script.new() as Control
+	if lab == null:
+		push_warning("HardwareLab: не удалось создать из %s" % _HARDWARE_LAB_SCRIPT)
+		return
+	add_child(lab)
+	lab.connect("dismissed", func():
+		if _hud_hardware_btn != null:
+			_hud_hardware_btn.button_pressed = false
+	)
+
+
+# Tier 5 разблокирован — показываем кнопку и toast.
+func _on_tier5_unlocked() -> void:
+	if _hud_hardware_btn != null:
+		_hud_hardware_btn.visible = true
+	_show_toast("Вы можете построить свою консоль! Нажмите ⚙ Железо в HUD.", "success")
 
 
 func _on_budget_chip_pressed() -> void:
@@ -4245,6 +4288,9 @@ func _do_release(project: Project) -> void:
 	if project == null or project.is_released:
 		return
 	var rating_breakdown: Dictionary = PressRating.breakdown(project)
+	# P18-C: собираем breakdown критиков ДО вызова ReleaseManager.release(),
+	# т.к. release() вызывает CriticsManager.clear_promo_for() и промо-данные исчезнут.
+	var cinematic_critics: Array = CriticsManager.evaluate_with_breakdown(project)
 	# P5: snapshot статов ДО релиза — потом считаем delta для модала.
 	var hype_at_release: float = GameState.hype
 	var rep_before: float = GameState.reputation
@@ -4297,8 +4343,42 @@ func _do_release(project: Project) -> void:
 		"hype_at_release": hype_at_release,
 		"prestige_delta": GameState.prestige_points - prestige_before,
 	}
-	_show_release_modal(released, project, effects)
+	# P18-C: cinematic press review — показываем если есть критики с промо-копией.
+	# Фильтруем: только had_promo == true. Settings проверяет порог score.
+	var promo_critics: Array = []
+	for entry in cinematic_critics:
+		if bool(entry.get("had_promo", false)):
+			promo_critics.append(entry)
+	if not promo_critics.is_empty() and SettingsManager.cinematic_enabled_for_score(released.rating):
+		_show_cinematic_sequence(promo_critics, project, released, effects)
+	else:
+		_show_release_modal(released, project, effects)
 	_show_setup_panel()
+
+
+# P18-C: последовательный показ cinematic-рецензий (один критик за раз).
+# После всех — открывает release_modal.
+func _show_cinematic_sequence(critics_queue: Array, project: Project, released: ReleasedGame, effects: Dictionary) -> void:
+	if critics_queue.is_empty():
+		_show_release_modal(released, project, effects)
+		return
+	var entry: Dictionary = critics_queue[0]
+	var remaining: Array = critics_queue.slice(1)
+	# Не показываем дубль.
+	for child in get_children():
+		if child is CinematicReview:
+			return
+	var cin := CinematicReview.new()
+	add_child(cin)
+	cin.populate(entry, project)
+	cin.appear()
+	# finished → следующий критик через короткую паузу.
+	cin.finished.connect(func():
+		get_tree().create_timer(0.3).timeout.connect(func():
+			_show_cinematic_sequence(remaining, project, released, effects)))
+	# skipped → пропустить всю очередь, сразу к release_modal.
+	cin.skipped.connect(func():
+		_show_release_modal(released, project, effects))
 
 
 # --- найм ---

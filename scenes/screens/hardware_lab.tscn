@@ -1,0 +1,10 @@
+[gd_scene load_steps=2 format=3 uid="uid://hardware_lab_p18a"]
+
+[ext_resource type="Script" path="res://scripts/ui/hardware_lab.gd" id="1_hardware_lab"]
+
+[node name="HardwareLab" type="Control"]
+script = ExtResource("1_hardware_lab")
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0

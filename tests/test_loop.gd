@@ -76,6 +76,7 @@ func _run_main_body() -> void:
 	_cover_p14a_synergy_burnout()
 	_cover_p17a()
 	_cover_p17b()
+	_cover_p18a()
 
 	# 3 цикла — каждый в своей эпохе, чтобы покрыть весь путь временной линии.
 	# Между циклами двигаем время до старта нужной эпохи: payroll списывается,
@@ -2054,6 +2055,109 @@ func _cover_p17b() -> void:
 	CompetitorGames._cache_dirty = true
 	var size_after: int = CompetitorGames.get_all().size()
 	_assert(size_before == size_after, "p17b: после принудительной инвалидации кэша размер совпадает (нет потерь)")
+
+
+func _cover_p18a() -> void:
+	# Проход 18 / A — Hardware Lab: Tier 5 unlock + console config + market share tick.
+
+	# --- Сброс Tier 5 состояния ---
+	GameState.tier5_unlocked = false
+	GameState.cumulative_revenue = 0.0
+	GameState.console_in_production = false
+	GameState.console_config.clear()
+	GameState.market_share = {"tiger_pro": 0.0, "snes_pro": 48.0, "genesis_ii": 32.0}
+
+	# 1. Условие не выполнено — tier5_unlocked должен оставаться false.
+	GameState.reputation = 50.0
+	GameState.cumulative_revenue = 1_000_000.0
+	GameState._check_tier5_unlock()
+	_assert(not GameState.tier5_unlocked, "p18a: tier5 не должен открыться при rep=50 и revenue=$1M")
+
+	# 2. Force-set всех условий → unlock.
+	GameState.reputation = 95.0
+	GameState.cumulative_revenue = 55_000_000.0
+	# Создаём искусственную франшизу с 5+ играми и avg rating >= 80.
+	var franchise_id_18a: String = "franchise_p18a_test"
+	var fake_games: Array[int] = []
+	for gi: int in 5:
+		var rg: ReleasedGame = ReleasedGame.new("Game P18A %d" % gi, "rpg", "fantasy", "home_pc", 85, 1000000.0, TimeManager.current_week)
+		GameState.released_games.append(rg)
+		fake_games.append(GameState.released_games.size() - 1)
+	GameState.franchises[franchise_id_18a] = {
+		"id": franchise_id_18a,
+		"name": "Game P18A",
+		"genre_id": "rpg",
+		"release_count": 5,
+		"release_indices": fake_games,
+		"first_week": TimeManager.current_week,
+		"last_week": TimeManager.current_week,
+		"has_remaster": false,
+	}
+	# Сдвигаемся в эпоху >= era_16bit (1992).
+	var old_week: int = TimeManager.current_week
+	TimeManager.current_week = (1993 - TimeManager.START_YEAR) * TimeManager.WEEKS_PER_YEAR
+	# Используем счётчик сигналов вместо CONNECT_ONE_SHOT (совместимость с headless).
+	var _tier5_signal_count: Array[int] = [0]
+	var _tier5_cb: Callable = func(): _tier5_signal_count[0] += 1
+	GameState.tier5_unlocked_signal.connect(_tier5_cb)
+	GameState._check_tier5_unlock()
+	GameState.tier5_unlocked_signal.disconnect(_tier5_cb)
+	TimeManager.current_week = old_week
+	_assert(GameState.tier5_unlocked, "p18a: tier5_unlocked после выполнения всех условий")
+	_assert(_tier5_signal_count[0] > 0, "p18a: tier5_unlocked_signal эмитирован")
+
+	# 3. hardware_components.json загружается.
+	var comp: Dictionary = GameState._load_hardware_components()
+	_assert(not comp.is_empty(), "p18a: hardware_components.json загружается")
+	_assert(comp.has("cpu"), "p18a: hardware_components содержит 'cpu'")
+	_assert((comp.get("cpu", []) as Array).size() >= 3, "p18a: cpu минимум 3 варианта")
+	_assert(comp.has("ram"), "p18a: hardware_components содержит 'ram'")
+	_assert(comp.has("gpu"), "p18a: hardware_components содержит 'gpu'")
+	_assert(comp.has("sound"), "p18a: hardware_components содержит 'sound'")
+	_assert(comp.has("storage"), "p18a: hardware_components содержит 'storage'")
+	_assert(comp.has("cooling"), "p18a: hardware_components содержит 'cooling'")
+	_assert(comp.has("video_output"), "p18a: hardware_components содержит 'video_output'")
+
+	# 4. Конфигурация консоли — performance и cost.
+	GameState.console_config = {
+		"cpu": "cpu_32bit",
+		"ram": "ram_2mb",
+		"gpu": "gpu_custom",
+		"sound": "sound_fm",
+		"storage": "storage_cdrom",
+		"cartridge_format": "fmt_proprietary",
+		"cooling": "cool_active",
+		"video_output": "vid_component",
+	}
+	var perf: int = GameState._compute_console_performance()
+	_assert(perf > 0, "p18a: _compute_console_performance() > 0 при заполненном config")
+	var cost: float = GameState.compute_console_cost()
+	_assert(cost > 0.0, "p18a: compute_console_cost() > 0 при заполненном config")
+
+	# 5. Производство + market share tick.
+	GameState.console_in_production = true
+	var snes_before: float = float(GameState.market_share.get("snes_pro", 48.0))
+	GameState._tick_market_share(TimeManager.current_week)
+	var tiger_after: float = float(GameState.market_share.get("tiger_pro", 0.0))
+	var snes_after: float = float(GameState.market_share.get("snes_pro", 48.0))
+	_assert(tiger_after > 0.0, "p18a: TIGER PRO market_share растёт после _tick_market_share")
+	_assert(snes_after < snes_before, "p18a: SNES Pro теряет долю после _tick_market_share")
+
+	# 6. cumulative_revenue накапливается в record_release.
+	var rev_before: float = GameState.cumulative_revenue
+	var rg_test: ReleasedGame = ReleasedGame.new("P18A Test Game", "action", "sci_fi", "home_pc", 75, 2_500_000.0, TimeManager.current_week)
+	GameState.record_release(rg_test)
+	_assert(GameState.cumulative_revenue > rev_before, "p18a: cumulative_revenue растёт при record_release")
+	_assert(is_equal_approx(GameState.cumulative_revenue - rev_before, 2_500_000.0),
+		"p18a: cumulative_revenue += revenue релиза (ожидалось +2500000, факт +%.0f)" % (GameState.cumulative_revenue - rev_before))
+
+	# Cleanup: убираем искусственные данные.
+	GameState.franchises.erase(franchise_id_18a)
+	# ReleasedGame'ы с искусственным тестом оставляем — они малы и безвредны для sweep.
+
+	print("[test_loop] p18a Hardware Lab OK — tier5_unlocked=%s perf=%d cost=$%.0f market_tiger=%.2f%%" % [
+		str(GameState.tier5_unlocked), perf, cost, tiger_after
+	])
 
 
 func _assert(cond: bool, msg: String) -> void:

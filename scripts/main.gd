@@ -33,6 +33,10 @@ extends Node
 #                                  snapshot → studio/p17b-games-browser.png.
 #   -- --p17c-editions          — Проход 17 / C: UI-снимок EditionsModal (4 карточки),
 #                                  snapshot → studio/p17c-editions.png.
+#   -- --p18b-prologue [--p18b-stage N]
+#                               — Проход 18 / B: тест Prologue scene (повествовательное вступление).
+#                                  После завершения → Studio Room. --p18b-stage 0..6 — прыжок к Stage.
+#                                  Snapshot stage1 → studio/p18b-prologue-stage1.png.
 #   -- --p17a-market-smoke      — Проход 17 / A: smoke sequel fatigue тиерный,
 #                                  publisher contracts, sparkline backend (через test_loop.gd).
 #                                  Headless без era: проверка логики (bug_count/severity/сигналы).
@@ -271,6 +275,134 @@ func _ready() -> void:
 			var img := get_viewport().get_texture().get_image()
 			img.save_png(snap_path)
 			print("[P8S3] settings snapshot → ", snap_path))
+		return
+
+	# Проход 18 / A — Hardware Lab: --p18a-hardware
+	# Force-unlock Tier 5, открывает HardwareLab overlay, snapshot → studio/p18a-hardware-lab.png.
+	if "--p18a-hardware" in user_args:
+		_start_ui()
+		var t_hw: SceneTreeTimer = get_tree().create_timer(0.3)
+		t_hw.timeout.connect(func():
+			PrologueManager.force_complete()
+			GameState.dev_skip_to_main_ui.emit())
+		var t_hw2: SceneTreeTimer = get_tree().create_timer(1.5)
+		t_hw2.timeout.connect(func():
+			# Force-unlock Tier 5.
+			GameState.reputation = 95.0
+			GameState.cumulative_revenue = 55_000_000.0
+			GameState.tier5_unlocked = true
+			GameState.tier5_unlocked_signal.emit()
+			# Открываем Hardware Lab.
+			var ui_nodes: Array = get_tree().get_nodes_in_group("phase_ui")
+			var target_parent: Node = get_tree().current_scene
+			if ui_nodes.size() > 0:
+				target_parent = ui_nodes[0]
+			var lab_script: GDScript = load("res://scripts/ui/hardware_lab.gd")
+			if lab_script != null:
+				var lab: Control = lab_script.new() as Control
+				if lab != null:
+					target_parent.add_child(lab))
+		var t_hw_snap: SceneTreeTimer = get_tree().create_timer(3.5)
+		t_hw_snap.timeout.connect(func():
+			var img: Image = get_viewport().get_texture().get_image()
+			var snap_path_hw: String = "/Users/antonkarpov/Vaults/MEDIATiger/GameDev/studio/p18a-hardware-lab.png"
+			img.save_png(snap_path_hw)
+			print("[P18A] hardware-lab snapshot → ", snap_path_hw))
+		return
+
+	# P18C: --p18c-cinematic — dev-флаг для тестирования CinematicReview.
+	# Запускает Studio Room, создаёт синтетический проект + промо-критика,
+	# открывает CinematicReview с typewriter + pop-in модификаторами.
+	# Snapshot через 4 сек (середина typewriter) → studio/p18c-cinematic-review.png.
+	if "--p18c-cinematic" in user_args:
+		_start_ui()
+		var t_cin: SceneTreeTimer = get_tree().create_timer(0.4)
+		t_cin.timeout.connect(func():
+			PrologueManager.force_complete()
+			GameState.dev_skip_to_main_ui.emit())
+		var t_cin2: SceneTreeTimer = get_tree().create_timer(1.2)
+		t_cin2.timeout.connect(func():
+			# Синтетический critic_entry с modifiers.
+			CriticsManager.ensure_generated()
+			var fake_project: Project = null
+			# Используем current_project или создаём stub.
+			if GameState.current_project != null:
+				fake_project = GameState.current_project
+			var fake_entry: Dictionary = {
+				"id": "critic_a",
+				"name": "Хольгер Шмидт",
+				"score": 78,
+				"archetype": "строгий объективист",
+				"mood": 62.0,
+				"severity": 1.1,
+				"had_promo": true,
+				"affinity_mod": 5,
+				"goodwill": 10,
+				"publication_id": "pub_igrotechnika",
+				"quote": "Игра демонстрирует редкую для жанра внимательность к деталям. Механики продуманы, хотя до совершенства ещё далеко. Разработчики явно понимают свою аудиторию — и это чувствуется в каждом уровне.",
+				"modifier_breakdown": [
+					{"label": "Жанр rpg × архетип строгий объективист", "value": 8, "color": "green"},
+					{"label": "Промо-копия получена", "value": 5, "color": "green"},
+					{"label": "Игра — 3-й сиквел (усталость франшизы)", "value": -10, "color": "red"},
+					{"label": "Настроение критика (+12)", "value": 2, "color": "green"},
+				],
+			}
+			var cin_script: GDScript = load("res://scripts/ui/cinematic_review.gd")
+			if cin_script == null:
+				printerr("[P18C] cinematic_review.gd не найден")
+				return
+			var cin: Control = cin_script.new() as Control
+			var target_parent: Node = get_tree().current_scene
+			target_parent.add_child(cin)
+			cin.call("populate", fake_entry, fake_project)
+			cin.call("appear"))
+		# Snapshot после 4 секунд (typewriter наполовину).
+		var t_snap: SceneTreeTimer = get_tree().create_timer(5.0)
+		t_snap.timeout.connect(func():
+			var img: Image = get_viewport().get_texture().get_image()
+			var snap_path: String = "/Users/antonkarpov/Vaults/MEDIATiger/GameDev/studio/p18c-cinematic-review.png"
+			img.save_png(snap_path)
+			print("[P18C] cinematic snapshot → ", snap_path)
+			get_tree().quit())
+		return
+
+	# P18B: --p18b-prologue — dev-флаг для изолированного тестирования Prologue scene.
+	# Показывает Prologue, после завершения переходит в Studio Room.
+	# Полезно при QA сцены без прогона через главное меню.
+	# Доп. флаг: --p18b-stage <N> (0-6) — прыгнуть к конкретному Stage.
+	if "--p18b-prologue" in user_args:
+		var prologue_scene_p18b: PackedScene = load("res://scenes/screens/prologue.tscn")
+		if prologue_scene_p18b == null:
+			printerr("[main] --p18b-prologue: prologue.tscn не найдена")
+			get_tree().quit(1)
+			return
+		var prologue_p18b: Node = prologue_scene_p18b.instantiate()
+		add_child(prologue_p18b)
+		# Опциональный прыжок к Stage.
+		var p18b_stage_idx: int = user_args.find("--p18b-stage")
+		if p18b_stage_idx >= 0 and p18b_stage_idx + 1 < user_args.size():
+			var stage_n: int = int(String(user_args[p18b_stage_idx + 1]))
+			stage_n = clampi(stage_n, 0, 6)
+			var t_jump: SceneTreeTimer = get_tree().create_timer(0.1)
+			t_jump.timeout.connect(func():
+				prologue_p18b.call("dev_jump_to_stage", stage_n))
+		# После завершения — snapshot + переход в Studio Room.
+		prologue_p18b.prologue_completed.connect(func(studio_name: String, _cc: String):
+			GameState.studio_name = studio_name
+			var pn: Node = prologue_p18b
+			# Snapshot перед переходом.
+			var snap_path_p18b: String = "/Users/antonkarpov/Vaults/MEDIATiger/GameDev/studio/p18b-prologue-final.png"
+			var img_p18b: Image = get_viewport().get_texture().get_image()
+			img_p18b.save_png(snap_path_p18b)
+			print("[P18B] prologue snapshot → ", snap_path_p18b)
+			pn.queue_free()
+			_start_ui())
+		# Snapshot Stage 1 (черный текст) — после 1.5 с.
+		var t_snap1: SceneTreeTimer = get_tree().create_timer(1.5)
+		t_snap1.timeout.connect(func():
+			var img: Image = get_viewport().get_texture().get_image()
+			img.save_png("/Users/antonkarpov/Vaults/MEDIATiger/GameDev/studio/p18b-prologue-stage1.png")
+			print("[P18B] stage1 snapshot saved"))
 		return
 
 	# P9-S3: --p9s3-feedback-burst — dev-флаг для проверки FeedbackLayer.
@@ -516,7 +648,7 @@ func _start_main_menu() -> void:
 	Audio.play_music("menu")
 	(menu as MainMenu).new_game_pressed.connect(func():
 		menu.queue_free()
-		_start_ui())
+		_start_new_game_flow())
 	(menu as MainMenu).continue_pressed.connect(func():
 		menu.queue_free()
 		# Грузим перед стартом UI. SaveManager.load_from_file() переписывает
@@ -528,3 +660,39 @@ func _start_main_menu() -> void:
 		_start_ui())
 	(menu as MainMenu).quit_pressed.connect(func():
 		get_tree().quit())
+
+
+# P18B — Новая игра: Prologue → Studio Room.
+# Если settings.show_prologue=false (игрок отключил) — сразу _start_ui().
+func _start_new_game_flow() -> void:
+	var settings: Dictionary = SettingsManager.load_settings()
+	var show_prologue: bool = bool(settings.get("show_prologue", true))
+	if not show_prologue:
+		_start_ui()
+		return
+	var prologue_scene: PackedScene = load("res://scenes/screens/prologue.tscn")
+	if prologue_scene == null:
+		printerr("[main] prologue.tscn не найдена — fallback в _start_ui()")
+		_start_ui()
+		return
+	Audio.stop_music()
+	var prologue: Node = prologue_scene.instantiate()
+	add_child(prologue)
+	prologue.connect("prologue_completed", _on_prologue_completed)
+
+
+# P18B — после Prologue: запускаем Studio Room с результатами.
+func _on_prologue_completed(studio_name: String, _console_choice: String) -> void:
+	# Сохраняем имя студии в GameState.
+	GameState.studio_name = studio_name if studio_name.length() > 0 else "Безымянная студия"
+	# console_choice зарезервирован для будущей механики — пока не используется.
+	# Удаляем Prologue из дерева.
+	var prologue_node: Node = null
+	for ch in get_children():
+		if ch.get_script() != null and String(ch.get_script().resource_path).ends_with("prologue.gd"):
+			prologue_node = ch
+			break
+	if prologue_node != null:
+		prologue_node.queue_free()
+	# Стартуем игровой UI.
+	_start_ui()

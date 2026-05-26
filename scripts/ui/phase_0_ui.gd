@@ -2206,6 +2206,9 @@ func _build_speed_cluster(parent: Container) -> void:
 	_speed_caption_label.add_theme_color_override("font_color", Colors.INK_SOFT)
 	inner_vbox.add_child(_speed_caption_label)
 	parent.add_child(cluster)
+	# P2 #7: сразу подсвечиваем активную кнопку — не ждём _ready.
+	# Без этого первый кадр рендерится без MUSTARD-рамки (все кнопки flat).
+	_refresh_speed_buttons_state()
 
 
 # Проход 2 / Этап 2 (Артдир правило 4): budget-chip — кликабельный chip
@@ -6981,6 +6984,11 @@ func _on_week_tick(_week: int) -> void:
 		_play_era_wash(era_id)
 		if _setup_panel_card.visible:
 			_refill_consoles()
+		# P2 #16: кандидаты обновляются при смене эпохи.
+		# HiringManager.candidates() возвращает CANDIDATES_POOL — пул фиксированный,
+		# но rebuild обновляет состояние кнопок (is_already_hired + can_hire) и
+		# готовит UI к тому что Sonnet-B подключит era-специфичные аватары.
+		_rebuild_hire_list()
 	_last_era_id = era_id
 	_update_status()
 	_update_studio_caption()

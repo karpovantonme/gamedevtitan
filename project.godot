@@ -12,14 +12,15 @@ config_version=5
 
 config/name="GameDevTitan"
 config/description="Тайкун-трибьют игровому сообществу. Фаза 1 — ядро по рубежам."
-config/icon="res://assets/generated/menu/app_icon.png"
 run/main_scene="res://scenes/main.tscn"
 config/features=PackedStringArray("4.6", "GL Compatibility")
+config/icon="res://assets/generated/menu/app_icon.png"
 
 [autoload]
 
 GameState="*res://scripts/core/game_state.gd"
 ContentLoader="*res://scripts/core/content_loader.gd"
+AntigravityContent="*res://scripts/core/antigravity_content.gd"
 TimeManager="*res://scripts/core/time_manager.gd"
 SaveManager="*res://scripts/core/save_manager.gd"
 Colors="*res://scripts/theme/colors.gd"

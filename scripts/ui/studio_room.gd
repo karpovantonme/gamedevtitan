@@ -1076,7 +1076,14 @@ func _make_seated_avatar(emp: Employee, tile: Vector2) -> Control:
 	wrap.tooltip_text = "%s — %s" % [emp.employee_name, _role_hint_for(emp)]
 	# Аватар-изображение — переиспользуем глобальный helper из родительского UI
 	# (но StudioRoom самостоятелен, поэтому создаём здесь).
-	var svg_path: String = _avatar_svg_for(emp.id)
+	# Проход 13 / Поток B: для hire_* сотрудников пробуем era-специфичный аватар
+	# (24 PNG из evolution/avatars/). Стартёры (starter_1/starter_2) и все
+	# остальные — legacy _avatar_svg_for с STARTER_OVERRIDES.
+	var svg_path: String
+	if emp.id.begins_with("hire_"):
+		svg_path = _avatar_png_for(emp)
+	else:
+		svg_path = _avatar_svg_for(emp.id)
 	if ResourceLoader.exists(svg_path):
 		var tex := TextureRect.new()
 		tex.texture = load(svg_path)
@@ -1185,6 +1192,78 @@ func _avatar_svg_for(employee_id: String) -> String:
 			return p
 	# 4) Fallback на старые SVG-плейсхолдеры.
 	return SVG_FALLBACK[h % SVG_FALLBACK.size()]
+
+
+# Проход 13 / Поток B (2026-05-26): era-специфичные аватары для кандидатов найма.
+#
+# При смене эпохи пул кандидатов получает лица из evolution/avatars/:
+#   avatar_<spec>_era<N>.png (24 PNG: 4 спеца × 6 эпох).
+#
+# Логика выбора:
+#   1. Получаем era_id текущей эпохи через EraManager.current_era().
+#   2. Маппим era_id → era_idx (1..6); если era_idx > 6 — fallback на era6.
+#   3. Если era_idx == 0 (нет в маппинге) — fallback на legacy _avatar_svg_for.
+#   4. Берём доминантный навык emp → spec ("artist"/"coder"/"designer"/"sound").
+#   5. Путь: res://assets/generated/evolution/avatars/avatar_<spec>_era<N>.png.
+#   6. ResourceLoader.exists проверяем перед return; на ошибку — _avatar_svg_for.
+#
+# STARTER_OVERRIDES (Алекс/Бора) не трогаем — вызывающий _build_seat_for вызывает
+# _avatar_svg_for напрямую; _avatar_png_for вызывается только для hire_* через
+# hiring UI при смене эпохи (см. P2-16 era candidates).
+
+func _dominant_spec(emp: Employee) -> String:
+	# Возвращает "artist"/"coder"/"designer"/"sound" — маппинг skill-key → spec-name.
+	# Skill keys: "art", "code", "design", "sound" (из hiring_manager.gd и employee.gd).
+	var best_key: String = "art"
+	var best_val: float = -1.0
+	for k in ["art", "code", "design", "sound"]:
+		var v: float = float(emp.skills.get(k, 0.0))
+		if v > best_val:
+			best_val = v
+			best_key = k
+	match best_key:
+		"art":    return "artist"
+		"code":   return "coder"
+		"design": return "designer"
+		"sound":  return "sound"
+		_:        return "artist"
+
+
+func _avatar_png_for(emp: Employee) -> String:
+	# Проход 13 / Поток B: era-аватар для сотрудника.
+	# Вызывается для hire_* кандидатов (при hiring UI, pool обновляется при смене эпохи).
+	# Для стартёров (Алекс/Бора) — по-прежнему _avatar_svg_for (STARTER_OVERRIDES).
+	#
+	# Era маппинг: era_id → N (индекс 1..6).
+	# Сейчас data/eras.json содержит era_dawn/8bit/16bit (N=1..3).
+	# era_3d/online/modern — будущие эпохи, N=4..6, пути уже готовы.
+	const ERA_IDX: Dictionary = {
+		"era_dawn":   1,
+		"era_8bit":   2,
+		"era_16bit":  3,
+		"era_3d":     4,
+		"era_online": 5,
+		"era_modern": 6,
+	}
+	# Получаем текущую эпоху (static через EraManager).
+	var era_data: Dictionary = EraManager.current_era()
+	var era_id: String = String(era_data.get("id", "era_dawn"))
+	var era_n: int = int(ERA_IDX.get(era_id, 0))
+	# era_n == 0 → неизвестная эпоха → legacy fallback.
+	if era_n == 0:
+		return _avatar_svg_for(emp.id)
+	var spec: String = _dominant_spec(emp)
+	# Прямой путь — avatar_<spec>_era<N>.png.
+	var direct: String = "res://assets/generated/evolution/avatars/avatar_%s_era%d.png" % [spec, era_n]
+	if ResourceLoader.exists(direct):
+		return direct
+	# Fallback 1: поперебирать все 4 спека для данной эпохи.
+	for fallback_spec in ["artist", "coder", "designer", "sound"]:
+		var p: String = "res://assets/generated/evolution/avatars/avatar_%s_era%d.png" % [fallback_spec, era_n]
+		if ResourceLoader.exists(p):
+			return p
+	# Fallback 2: legacy characters/.
+	return _avatar_svg_for(emp.id)
 
 
 # Проход 3 / Этап 4: цвет «шарфа» аватара — детерминированно по emp.id.

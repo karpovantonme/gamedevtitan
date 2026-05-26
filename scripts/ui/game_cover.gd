@@ -90,16 +90,26 @@ func _ready() -> void:
 
 # Детерминированный путь к PNG-ассету по эпохе консоли.
 # Индекс шаблона: hash(genre+theme) % 5 + 1, диапазон 1..5.
+# Era 1-3 → assets/generated/covers/ (исторический путь, оставлен для совместимости).
+# Era 4-6 → assets/generated/evolution/covers/ (wave evolution Прохода 13).
 # Fallback: cover_<genre>_<theme>.png (genre×theme комбинации).
 func get_box_art_path(p_genre: String, p_theme: String, p_console: String) -> String:
 	var console_data: Dictionary = ContentLoader.get_console(p_console)
 	var c_era_id: String = String(console_data.get("era_id", "era_dawn"))
 	var template_idx: int = (abs(hash(p_genre + p_theme)) % 5) + 1
 	match c_era_id:
-		"era_dawn":  return "res://assets/generated/covers/cover_era1_template%d.png" % template_idx
-		"era_8bit":  return "res://assets/generated/covers/cover_era2_template%d.png" % template_idx
-		"era_16bit": return "res://assets/generated/covers/cover_era3_template%d.png" % template_idx
-		_:           return "res://assets/generated/covers/cover_%s_%s.png" % [p_genre, p_theme]
+		"era_dawn":   return "res://assets/generated/covers/cover_era1_template%d.png" % template_idx
+		"era_8bit":   return "res://assets/generated/covers/cover_era2_template%d.png" % template_idx
+		"era_16bit":  return "res://assets/generated/covers/cover_era3_template%d.png" % template_idx
+		# Проход 13 / Поток B — wave evolution era4-6 (2026-05-26):
+		# 15 PNG (3 эпохи × 5 шаблонов) в assets/generated/evolution/covers/.
+		# era_3d     = Era 4 (CD / ранний 3D, ~1996-2000).
+		# era_online = Era 5 (онлайн / сетевое, ~2001-2006).
+		# era_modern = Era 6 (HD / Steam, ~2007+).
+		"era_3d":     return "res://assets/generated/evolution/covers/cover_era4_template%d.png" % template_idx
+		"era_online": return "res://assets/generated/evolution/covers/cover_era5_template%d.png" % template_idx
+		"era_modern": return "res://assets/generated/evolution/covers/cover_era6_template%d.png" % template_idx
+		_:            return "res://assets/generated/covers/cover_%s_%s.png" % [p_genre, p_theme]
 
 
 # Единая точка входа. era_id выводится из console_id через ContentLoader.

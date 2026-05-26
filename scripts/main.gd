@@ -22,6 +22,8 @@ extends Node
 #                                  через _start_era_furniture_crossfade и рисует
 #                                  соответствующий натюрморт. Используется только PO для
 #                                  снимков облика 8-бит / 16-бит, не идёт в release-билд.
+#   -- --p13a1-content-smoke    — Проход 13 / A1: smoke AntigravityContent singleton.
+#                                  Headless-only. Статистика + тестовые выборки API.
 # Двойное тире — стандартный разделитель Godot: всё после `--` идёт в user args.
 
 
@@ -125,6 +127,12 @@ func _ready() -> void:
 		# Спавнит state'ы для 4 историй и проверяет детекцию.
 		# См. tests/test_p10s3_stories.gd.
 		_run_node("res://tests/test_p10s3_stories.gd")
+		return
+	if "--p13a1-content-smoke" in user_args:
+		# Проход 13 / A1 — smoke-тест AntigravityContent singleton.
+		# Печатает статистику загруженных данных и тестовые выборки API.
+		# Headless-only. Не требует UI.
+		_run_node("res://tests/test_p13a1_content_smoke.gd")
 		return
 	# P8-S3: --p8s3-settings — показываем главное меню и сразу открываем SettingsModal
 	# через 0.5с для скриншота. Snapshot → studio/p8s3-settings.png.

@@ -2111,6 +2111,7 @@ func _build_hud_bar() -> void:
 	_hud_new_project_btn.text = "📋 Новый проект"
 	_hud_new_project_btn.tooltip_text = "Начать новую игру: тип, жанр, тема, консоль, фокус, название.\nАктивна только когда нет активного проекта.\n\nEsc — закрыть."
 	_hud_new_project_btn.focus_mode = Control.FOCUS_NONE
+	_hud_new_project_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	_hud_new_project_btn.pressed.connect(_on_setup_drawer_toggle)
 	hud_inner.add_child(_hud_new_project_btn)
 
@@ -2118,6 +2119,7 @@ func _build_hud_bar() -> void:
 	_hud_team_btn.text = "👥 Команда"
 	_hud_team_btn.tooltip_text = "Вся команда: список сотрудников, мораль.\nЗдесь же — найм новых кандидатов.\n\nEsc — закрыть."
 	_hud_team_btn.focus_mode = Control.FOCUS_NONE
+	_hud_team_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	_hud_team_btn.pressed.connect(_on_team_drawer_toggle)
 	hud_inner.add_child(_hud_team_btn)
 
@@ -2125,6 +2127,7 @@ func _build_hud_bar() -> void:
 	_hud_upgrades_btn.text = "🏢 Студия"
 	_hud_upgrades_btn.tooltip_text = "Развитие студии: tech-апгрейды, маркетинг, разблокировки.\nНедоступные разделы откроются после первого релиза.\n\nEsc — закрыть."
 	_hud_upgrades_btn.focus_mode = Control.FOCUS_NONE
+	_hud_upgrades_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	_hud_upgrades_btn.pressed.connect(_on_upgrades_drawer_toggle)
 	hud_inner.add_child(_hud_upgrades_btn)
 
@@ -2139,6 +2142,7 @@ func _build_hud_bar() -> void:
 	_log_button.text = "📜 Журнал"
 	_log_button.tooltip_text = "Журнал событий — что происходит в студии."
 	_log_button.focus_mode = Control.FOCUS_NONE
+	_log_button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	_log_button.pressed.connect(_on_log_drawer_toggle)
 	_log_button_wrap.add_child(_log_button)
 	_log_badge = Label.new()
@@ -2190,6 +2194,7 @@ func _build_speed_cluster(parent: Container) -> void:
 		btn.text = SPEED_GLYPHS[i]
 		btn.custom_minimum_size = Vector2(32, 28)
 		btn.focus_mode = Control.FOCUS_NONE
+		btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 		btn.tooltip_text = SPEED_TOOLTIPS[i]
 		_speed_buttons.append(btn)
 		btn_row.add_child(btn)
@@ -2209,6 +2214,7 @@ func _build_budget_chip(parent: Container) -> void:
 	_budget_chip = Button.new()
 	_budget_chip.theme_type_variation = "ChipHUD"
 	_budget_chip.focus_mode = Control.FOCUS_NONE
+	_budget_chip.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	_budget_chip.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_budget_chip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_budget_chip.tooltip_text = "Бюджет студии. Клик — раскрыть подробно."
@@ -2254,6 +2260,7 @@ func _build_setup_drawer() -> void:
 	var close_btn := Button.new()
 	close_btn.text = "✕"
 	close_btn.focus_mode = Control.FOCUS_NONE
+	close_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	close_btn.tooltip_text = "Закрыть (Esc)"
 	close_btn.pressed.connect(_on_setup_drawer_toggle)
 	header.add_child(close_btn)
@@ -2299,6 +2306,7 @@ func _build_upgrades_drawer() -> void:
 	var close_btn := Button.new()
 	close_btn.text = "✕"
 	close_btn.focus_mode = Control.FOCUS_NONE
+	close_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	close_btn.tooltip_text = "Закрыть (Esc)"
 	close_btn.pressed.connect(_on_upgrades_drawer_toggle)
 	header.add_child(close_btn)
@@ -2344,6 +2352,7 @@ func _build_team_drawer() -> void:
 	var close_btn := Button.new()
 	close_btn.text = "✕"
 	close_btn.focus_mode = Control.FOCUS_NONE
+	close_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	close_btn.tooltip_text = "Закрыть (Esc)"
 	close_btn.pressed.connect(_on_team_drawer_toggle)
 	header.add_child(close_btn)
@@ -2398,6 +2407,7 @@ func _build_budget_popup() -> void:
 	var close_btn := Button.new()
 	close_btn.text = "✕"
 	close_btn.focus_mode = Control.FOCUS_NONE
+	close_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	close_btn.tooltip_text = "Закрыть (Esc)"
 	close_btn.pressed.connect(_on_budget_chip_pressed)  # тот же toggle
 	header.add_child(close_btn)
@@ -2946,20 +2956,20 @@ func _build_setup_panel(panel: VBoxContainer) -> void:
 	le_normal.border_color = Colors.INK_FAINT
 	le_normal.set_border_width_all(1)
 	le_normal.set_corner_radius_all(Spacing.R_MD)
-	le_normal.content_margin_left = 8.0
-	le_normal.content_margin_right = 8.0
-	le_normal.content_margin_top = 4.0
-	le_normal.content_margin_bottom = 4.0
+	le_normal.content_margin_left = float(Spacing.SPACE_2)
+	le_normal.content_margin_right = float(Spacing.SPACE_2)
+	le_normal.content_margin_top = float(Spacing.SPACE_1)
+	le_normal.content_margin_bottom = float(Spacing.SPACE_1)
 	_title_input.add_theme_stylebox_override("normal", le_normal)
 	var le_focus := StyleBoxFlat.new()
 	le_focus.bg_color = Colors.PAPER_2
 	le_focus.border_color = Colors.MUSTARD
 	le_focus.set_border_width_all(2)
 	le_focus.set_corner_radius_all(Spacing.R_MD)
-	le_focus.content_margin_left = 8.0
-	le_focus.content_margin_right = 8.0
-	le_focus.content_margin_top = 4.0
-	le_focus.content_margin_bottom = 4.0
+	le_focus.content_margin_left = float(Spacing.SPACE_2)
+	le_focus.content_margin_right = float(Spacing.SPACE_2)
+	le_focus.content_margin_top = float(Spacing.SPACE_1)
+	le_focus.content_margin_bottom = float(Spacing.SPACE_1)
 	_title_input.add_theme_stylebox_override("focus", le_focus)
 	_title_input.add_theme_color_override("font_placeholder_color", Colors.INK_SOFT)
 	# Проход 6 / Этап 3b: введённый текст — полный INK (было INK_FAINT/default — не читалось).
@@ -3032,7 +3042,7 @@ func _make_focus_preset_card(preset_id: String, title: String, subtitle: String)
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	card.add_theme_stylebox_override("panel", _make_focus_preset_normal_stylebox())
 	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 4)
+	vbox.add_theme_constant_override("separation", Spacing.SPACE_1)
 	vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	card.add_child(vbox)
 	var title_lbl := Label.new()
@@ -3052,6 +3062,7 @@ func _make_focus_preset_card(preset_id: String, title: String, subtitle: String)
 	var click_btn := Button.new()
 	click_btn.flat = true
 	click_btn.focus_mode = Control.FOCUS_NONE
+	click_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	click_btn.set_anchors_preset(Control.PRESET_FULL_RECT)
 	click_btn.mouse_filter = Control.MOUSE_FILTER_STOP
 	click_btn.pressed.connect(_on_focus_preset_pressed.bind(preset_id))
@@ -4097,7 +4108,7 @@ func _rebuild_hire_list() -> void:
 		var skills: Dictionary = candidate.get("skills", {})
 		var role_text: String = _role_hint_for_skills(skills)
 		var info_col := VBoxContainer.new()
-		info_col.add_theme_constant_override("separation", 4)
+		info_col.add_theme_constant_override("separation", Spacing.SPACE_1)
 		info_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		info_col.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		info_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -6115,7 +6126,7 @@ func _rebuild_upgrades() -> void:
 			}
 			var availability: String = "доступен" if emp.is_available() else "вне работы до недели %d" % emp.unavailable_until_week
 			var info_col := VBoxContainer.new()
-			info_col.add_theme_constant_override("separation", 4)
+			info_col.add_theme_constant_override("separation", Spacing.SPACE_1)
 			info_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			info_col.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 			info_col.mouse_filter = Control.MOUSE_FILTER_IGNORE

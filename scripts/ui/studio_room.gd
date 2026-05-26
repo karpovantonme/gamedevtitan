@@ -1018,12 +1018,12 @@ func _rebuild_seats() -> void:
 
 
 func _make_seated_avatar(emp: Employee, tile: Vector2) -> Control:
-	# Проход 2 / Этап 1 (Артдир): size_px=48 (было 56). SVG native — 96×96, поэтому
-	# **обязательно** фиксируем wrap.size в (48,48) и НЕ ставим PRESET_FULL_RECT
+	# Проход 2 / Этап 1 (Артдир): size_px начинал с 48. SVG native — 96×96, поэтому
+	# **обязательно** фиксируем wrap.size явно и НЕ ставим PRESET_FULL_RECT
 	# у TextureRect — иначе TextureRect раздуется до родительского Button (а тот
 	# через theme content_margin может уехать до 96px) и аватары наезжают на столы.
 	# wrap.clip_contents=true — последний рубеж: даже если что-то перебило size,
-	# не выйдет за 48px квадрат.
+	# не выйдет за size_px квадрат.
 	#
 	# Проход 7 / Этап 3 (Внук, полировка облика): размер увеличен до 56px (было 48).
 	# SVG аватары имеют нижнюю треть = «майка» (плечи) — на 48px она терялась под
@@ -1047,7 +1047,7 @@ func _make_seated_avatar(emp: Employee, tile: Vector2) -> Control:
 	wrap.pivot_offset = Vector2(size_px / 2.0, size_px)
 	wrap.clip_contents = true
 	# Позиционирование: центр над столом, чуть выше. _relayout_seats применит
-	# offset = -(0.6 × size) = -28 (сидит за столом, ноги скрыты столом).
+	# offset -32 (сидит за столом, ноги скрыты столом; 57% от 56px).
 	wrap.set_meta("tile", tile)
 	wrap.set_meta("emp_id", emp.id)
 	# Проход 3 / Этап 4: meta-флаги для текущей позы (для idempotence). Без них
@@ -2484,7 +2484,7 @@ class _AvatarOverlay extends Control:
 			draw_scarf = scarf_color.lerp(Color(0.55, 0.50, 0.45, 1.0), 0.35)
 		elif era_id == "era_8bit":
 			# 8-bit: ярче оригинала — подталкиваем к насыщенному.
-			draw_scarf = scarf_color.lerp(Color(1.0, 1.0, 1.0, 1.0), 0.12)
+			draw_scarf = scarf_color.lerp(Color.WHITE, 0.12)
 		# era_16bit: оставляем scarf_color без изменений (уже насыщенный).
 		# Шарф — заметная полоса под лицом, нижняя треть. До правки была 4px на 48 —
 		# почти невидно; теперь ~7px с контуром 2px.
@@ -3276,7 +3276,7 @@ class _FurnitureOverlay extends Control:
 		# 1 = MUSTARD (шапка/золото), 2 = BLUE_2 (тело/комбинезон), 3 = MAGENTA_2 (
 		# деталь/враг), 4 = LIME (грибок), 5 = ORANGE_2 (кирпич/пол).
 		var palette: Array[Color] = [
-			Color(0, 0, 0, 0),         # 0 — прозрачный (чёрный фон уже нарисован)
+			Color.TRANSPARENT,         # 0 — прозрачный (чёрный фон уже нарисован)
 			Colors.MUSTARD,            # 1
 			Colors.BLUE_2,             # 2
 			Colors.MAGENTA_2,          # 3
@@ -3365,7 +3365,7 @@ class _FurnitureOverlay extends Control:
 			[0,5,5,0,0,5,5,0],
 		]
 		var palette: Array[Color] = [
-			Color(0, 0, 0, 0),
+			Color.TRANSPARENT,
 			Colors.MAGENTA_2,    # 1 — шапка
 			Colors.MUSTARD_TINT, # 2 — кожа
 			Colors.INK,          # 3 — глаза/усы
@@ -3406,7 +3406,7 @@ class _FurnitureOverlay extends Control:
 			[0,0,2,0,0,2,0,0],
 		]
 		var palette: Array[Color] = [
-			Color(0, 0, 0, 0),
+			Color.TRANSPARENT,
 			Colors.MUSTARD,       # 1 — золотая броня
 			Colors.MAGENTA_2,     # 2 — плюмаж
 			Colors.INK_2,         # 3 — щель шлема
@@ -3839,7 +3839,7 @@ class _FurnitureOverlay extends Control:
 		]
 		# Палитра 16-bit (расширенная — 6 цветов).
 		var palette: Array[Color] = [
-			Color(0, 0, 0, 0),    # 0
+			Color.TRANSPARENT,    # 0
 			Colors.MUSTARD,       # 1
 			Colors.MAGENTA_2,     # 2
 			Colors.INK,           # 3
@@ -4070,7 +4070,7 @@ class _FurnitureOverlay extends Control:
 		var cp: float = max(0.6, w * 0.025)
 		# Простой 3×4 pixel-pattern.
 		var pattern: Array = [[1,1,1],[2,3,2],[2,2,2],[4,0,4]]
-		var palette: Array[Color] = [Color(0,0,0,0), Colors.MUSTARD, Colors.PAPER_2, Colors.MAGENTA, Colors.BLUE_2]
+		var palette: Array[Color] = [Color.TRANSPARENT, Colors.MUSTARD, Colors.PAPER_2, Colors.MAGENTA, Colors.BLUE_2]
 		for row in pattern.size():
 			var ra: Array = pattern[row] as Array
 			for col in ra.size():

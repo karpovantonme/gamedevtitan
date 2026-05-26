@@ -37,6 +37,30 @@ const QUIT_RETENTION_MORALE_BOOST: float = 30.0
 const COST_BURNOUT_REST: float = 5000.0
 const COST_PARENTAL_FULL_PAY: float = 10000.0
 
+# Проход 13 / A2 — мировые события Antigravity (events.json, 600 шт.).
+# Источник — AntigravityContent.events. Работает поверх life-events (рубеж 2)
+# и dev-events (P10-S2), не вытесняет их.
+#
+# Поля события (Antigravity schema):
+#   id (String)             — уникальный id, например "evt_dawn_001"
+#   type (String)           — категория события (expo, tech, life, society...)
+#   era (String)            — era_dawn / era_8bit / era_16bit / ... или "any"
+#   voice (String)          — system / press / world / critic / investor
+#   title, text             — заголовок и тело
+#   cta_options (Array)     — варианты выбора [{label, effect}]
+#   context_tags (Array)    — фильтр по составу студии (any_studio / small / large)
+#   weight (int, опц.)      — 1-10, выше = чаще; если нет — считаем 5
+#   cooldown_weeks (int, опц.) — индивидуальный кулдаун; если нет — 0
+#
+# Тек балансировка:
+#   - Раз в WORLD_EVENT_MIN_GAP_WEEKS недель шанс спавна WORLD_EVENT_BASE_RATE.
+#   - Если в pending_events уже 3+ — пропускаем (не дублируем спам).
+#   - cooldown_weeks уважается через GameState.world_event_cooldowns.
+const WORLD_EVENT_MIN_GAP_WEEKS: int = 6
+const WORLD_EVENT_BASE_RATE: float = 0.45
+const WORLD_EVENT_PENDING_CAP: int = 3
+const WORLD_EVENT_DECISION_DEADLINE_WEEKS: int = 4
+
 
 # Главный вход: проверка триггеров для всех сотрудников в команде.
 # Возвращает список новых событий, добавленных в pending.
@@ -268,6 +292,14 @@ static func _apply_choice(ev: Dictionary, choice: Dictionary) -> void:
 	if bool(ev.get("dev_event", false)):
 		DirectorEvents.apply_dev_choice(ev, String(choice.get("key", "")))
 		return
+	# P13-A2 — world-events Antigravity: маркер ev["world_event"]=true.
+	# Текущий слой — минимально-инвазивный: применяем effect только если он
+	# знакомый (invest_time_and_money / ignore и т.д.). Эффекты — числа из
+	# WORLD_EVENT_EFFECT_MAP; неизвестные effect'ы остаются «нарративом без
+	# механики» (запись в event_log, без изменения денег/морали).
+	if bool(ev.get("world_event", false)):
+		_apply_world_choice(ev, choice)
+		return
 	match String(ev.get("type", "")):
 		"burnout":
 			_apply_burnout(ev, choice, GameState.find_employee(String(ev.get("employee_id", ""))))
@@ -410,4 +442,237 @@ static func _apply_parental_placeholders(template: String, name: String, weeks: 
 static func _apply_quit_placeholders(template: String, name: String, trigger: String) -> String:
 	var out: String = template.replace("{name}", name)
 	out = out.replace("{trigger}", trigger)
+	return out
+
+
+# ---------------------------------------------------------------------------
+# Проход 13 / A2 — мировые события Antigravity (events.json, 600 шт.).
+# ---------------------------------------------------------------------------
+
+# Эффекты «известных» CTA: ключ — поле effect из cta_options, значение —
+# Dictionary с числовыми бонусами/штрафами. Любой неизвестный effect
+# применяется как «нарратив без механики» (только лог + summary).
+# Это сознательный минимально-инвазивный слой: 600 событий с произвольной
+# семантикой effect'ов нельзя пере-механизировать руками — все эффекты идут
+# через короткий список знакомых ключей.
+const WORLD_EVENT_EFFECT_MAP: Dictionary = {
+	# Деньги
+	"invest_time_and_money":  {"money": -100.0,  "reputation": 0.5,  "log": "вложили время и деньги"},
+	"use_db_tech":            {"money": -300.0,  "tech_bonus": true, "log": "внедрили базу"},
+	"buy_console_license":    {"money": -400.0,  "log": "лицензия консоли"},
+	"localize_europe":        {"money": -150.0,  "reputation": 1.0,  "log": "перевод на европейские"},
+	"discount_offer":         {"money": -200.0,  "log": "оптовая скидка"},
+	"sell_parts":             {"money": 200.0,   "log": "продали излишки"},
+	# Репутация
+	"share_scheme":           {"reputation": 1.5, "log": "поделились схемой"},
+	"demo_game":              {"reputation": 1.0, "hype": 3.0, "log": "публичная демонстрация"},
+	"support_tabletop":       {"money": -100.0, "reputation": 0.5, "log": "поддержали энтузиастов"},
+	# Игнор / отказ
+	"ignore":                 {"log": "проигнорировали"},
+	"skip_db_tech":           {"log": "посчитали избыточным"},
+	"stay_arcade":            {"log": "остались на аркадах"},
+	"ignore_tabletop":        {"log": "сочли глупой забавой"},
+	"local_focus":            {"log": "сосредоточились на внутреннем"},
+}
+
+
+# Главный вход: ищет подходящее world-событие в AntigravityContent и
+# спавнит его в pending_events. Зовётся раз в week tick из GameState.
+# Не делает ничего если:
+#   - AntigravityContent не загружен;
+#   - pending_events.size() >= WORLD_EVENT_PENDING_CAP;
+#   - с прошлого world-event прошло < WORLD_EVENT_MIN_GAP_WEEKS;
+#   - бросок RNG < WORLD_EVENT_BASE_RATE.
+static func maybe_spawn_world_event() -> void:
+	# AntigravityContent — autoload. Доступ через root (autoload — узел /root/<name>).
+	# Если AntigravityContent ещё не готов или сломан — тихо пропускаем тик.
+	var content: Node = _get_antigravity_content()
+	if content == null:
+		return
+	if not bool(content.call("is_loaded")):
+		return
+	# Cap на pending — не спамим.
+	if GameState.pending_events.size() >= WORLD_EVENT_PENDING_CAP:
+		return
+	# Глобальный gap между world-event'ами.
+	var weeks_since: int = TimeManager.current_week - GameState.last_world_event_week
+	if weeks_since < WORLD_EVENT_MIN_GAP_WEEKS:
+		return
+	# Шанс спавна.
+	var rng_seed_offset: int = 0x4076E7
+	var rng := RandomNumberGenerator.new()
+	rng.seed = GameState.events_rng.seed ^ rng_seed_offset ^ TimeManager.current_week
+	if rng.randf() >= WORLD_EVENT_BASE_RATE:
+		return
+	# Выбираем событие из эпохи. Уважаем cooldown через _pick_world_event.
+	var era_id: String = String(EraManager.current_era().get("id", ""))
+	var picked: Dictionary = _pick_world_event(content, era_id, rng)
+	if picked.is_empty():
+		return
+	_spawn_world_event(picked)
+
+
+# Получить AntigravityContent autoload-узел. Возвращает null если ещё не готов
+# или autoload удалён.
+static func _get_antigravity_content() -> Node:
+	var tree: SceneTree = Engine.get_main_loop() as SceneTree
+	if tree == null or tree.root == null:
+		return null
+	var node: Node = tree.root.get_node_or_null("AntigravityContent")
+	if node == null:
+		return null
+	if not node.has_method("get_event"):
+		return null
+	return node
+
+
+# Выбор события: фильтрация по era + cooldown_weeks + weight (RNG-вес).
+# Возвращает {} если пул пуст.
+static func _pick_world_event(content: Node, era_id: String, rng: RandomNumberGenerator) -> Dictionary:
+	var events_arr: Array = content.get("events")
+	if events_arr.is_empty():
+		return {}
+	var current_week: int = TimeManager.current_week
+	# Сбор кандидатов с учётом эпохи, cooldown, и формирование weighted-пула.
+	# weight: 1-10 (по умолчанию 5). Вероятность выбора = w / total_w.
+	var candidates: Array = []
+	var total_w: int = 0
+	for ev in events_arr:
+		if not ev is Dictionary:
+			continue
+		var ev_era: String = String(ev.get("era", ""))
+		if era_id != "" and ev_era != era_id and ev_era != "any":
+			continue
+		var ev_id: String = String(ev.get("id", ""))
+		if ev_id != "" and GameState.world_event_cooldowns.has(ev_id):
+			if int(GameState.world_event_cooldowns[ev_id]) > current_week:
+				continue
+		var w: int = clampi(int(ev.get("weight", 5)), 1, 10)
+		candidates.append({"ev": ev, "w": w})
+		total_w += w
+	if candidates.is_empty() or total_w <= 0:
+		return {}
+	var roll: int = rng.randi() % total_w
+	var acc: int = 0
+	for c in candidates:
+		acc += int(c["w"])
+		if roll < acc:
+			return c["ev"]
+	return candidates[candidates.size() - 1]["ev"]
+
+
+# Спавн world-event в GameState.pending_events. Поля приводятся к формату
+# remaining менеджера (id, options, default, deadline_week, summary).
+# Маркер world_event:true → _apply_choice диспатчит в _apply_world_choice.
+static func _spawn_world_event(ev: Dictionary) -> void:
+	var current_week: int = TimeManager.current_week
+	var ag_id: String = String(ev.get("id", ""))
+	var title: String = String(ev.get("title", ""))
+	var text: String = String(ev.get("text", ""))
+	var voice: String = String(ev.get("voice", "world"))
+	# Подстановки placeholder'ов (наша студия динамически — пока заглушка).
+	var placeholders: Dictionary = {
+		"title": title,
+		"cost": "",
+		"employee": GameState.team[0].employee_name if GameState.team.size() > 0 else "",
+		"studio": GameState.studio_name,
+	}
+	text = _substitute_world_placeholders(text, placeholders)
+	# Преобразуем cta_options в наш формат options. Минимум 2, иначе автогенерируем.
+	var raw_options: Array = ev.get("cta_options", [])
+	var options_out: Array = []
+	for raw in raw_options:
+		if not raw is Dictionary:
+			continue
+		var label_raw: Variant = raw.get("label", "")
+		var effect_raw: Variant = raw.get("effect", "ignore")
+		var label: String = "" if label_raw == null else _substitute_world_placeholders(str(label_raw), placeholders)
+		var effect: String = "ignore" if effect_raw == null else String(effect_raw)
+		# key = effect (стабилен между запусками)
+		options_out.append({
+			"key": effect,
+			"label": label,
+			"effect": effect,
+			"summary": "",
+		})
+	if options_out.is_empty():
+		options_out = [
+			{"key": "ignore", "label": "Принять к сведению", "effect": "ignore", "summary": ""},
+		]
+	var default_key: String = String(options_out[options_out.size() - 1].get("key", "ignore"))
+	# Формируем итоговое событие.
+	GameState._events_counter += 1
+	var packaged: Dictionary = {
+		"id": GameState._events_counter,
+		"type": String(ev.get("type", "world_event")),
+		"world_event": true,
+		"world_event_id": ag_id,
+		"voice": voice,
+		"title": title,
+		"summary": text,
+		"created_week": current_week,
+		"deadline_week": current_week + WORLD_EVENT_DECISION_DEADLINE_WEEKS,
+		"options": options_out,
+		"default": default_key,
+	}
+	GameState.pending_events.append(packaged)
+	GameState.event_log.append({
+		"week": current_week,
+		"type": "event_pending",
+		"event_id": packaged.id,
+		"event_type": packaged.type,
+		"world_event": true,
+		"world_event_id": ag_id,
+		"summary": title,
+	})
+	GameState.life_event_pending.emit(packaged)
+	GameState.last_world_event_week = current_week
+	# Регистрируем cooldown: следующая возможность — current + cooldown_weeks.
+	var cooldown: int = int(ev.get("cooldown_weeks", 0))
+	if ag_id != "" and cooldown > 0:
+		GameState.world_event_cooldowns[ag_id] = current_week + cooldown
+
+
+# Применить выбор игрока по world-event. Эффект ищется по effect-ключу
+# в WORLD_EVENT_EFFECT_MAP. Неизвестные effect'ы оставляют событие
+# «нарративом без механики» (только лог).
+static func _apply_world_choice(ev: Dictionary, choice: Dictionary) -> void:
+	var effect_key: String = String(choice.get("effect", choice.get("key", "ignore")))
+	var ag_id: String = String(ev.get("world_event_id", ""))
+	var effects: Dictionary = WORLD_EVENT_EFFECT_MAP.get(effect_key, {})
+	# Применяем числовые эффекты.
+	if effects.has("money"):
+		var dm: float = float(effects["money"])
+		if dm < 0.0:
+			GameState.spend_money(-dm)
+		else:
+			GameState.add_money(dm)
+	if effects.has("reputation"):
+		var dr: float = float(effects["reputation"])
+		if not is_zero_approx(dr):
+			ReputationManager.apply_change(dr, "мировое событие %s" % ag_id)
+	if effects.has("hype"):
+		# HypeManager имеет только private _set_hype. Минимально-инвазивно:
+		# двигаем GameState.hype через прямой emit (не плодим публичные API
+		# ради 600 событий с произвольной семантикой).
+		var dh: float = float(effects["hype"])
+		if not is_zero_approx(dh):
+			GameState.hype = clampf(GameState.hype + dh, 0.0, 100.0)
+			GameState.hype_changed.emit(GameState.hype, dh, "мировое событие %s" % ag_id)
+	# Лог исхода (для UI/event_log).
+	GameState.event_log.append({
+		"week": TimeManager.current_week,
+		"type": "event_resolved",
+		"world_event": true,
+		"world_event_id": ag_id,
+		"choice": effect_key,
+		"summary": String(effects.get("log", "")) if not effects.is_empty() else "нарративный исход",
+	})
+
+
+# Подстановка плейсхолдеров {title}/{cost}/{employee}/{studio}.
+static func _substitute_world_placeholders(text: String, placeholders: Dictionary) -> String:
+	var out: String = text
+	for key in placeholders.keys():
+		out = out.replace("{" + str(key) + "}", str(placeholders[key]))
 	return out

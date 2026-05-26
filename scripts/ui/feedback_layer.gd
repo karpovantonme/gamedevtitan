@@ -54,6 +54,9 @@ var _morale_milestone_state: Dictionary = {}
 # chip refs от phase_0_ui (сейчас не используются — pulse уже там)
 var _chip_refs: Dictionary = {}
 
+# Проход 13 / MediaTrends — последний показанный media event id (дедупликация).
+var _last_media_event_id: String = ""
+
 
 # ===========================================================================
 # Autoload lifecycle
@@ -69,6 +72,12 @@ func _ready() -> void:
 		TimeManager.tick.connect(_on_week_tick)
 	if Engine.has_singleton("GameState") or GameState != null:
 		GameState.morale_changed.connect(_on_morale_changed)
+
+	# Проход 13 / MediaTrends — подписка на MediaMultipliers сигналы.
+	# MediaMultipliers регистрируется как autoload после AntigravityContent.
+	if Engine.has_singleton("MediaMultipliers") or MediaMultipliers != null:
+		MediaMultipliers.media_event_started.connect(_on_media_event_started)
+		MediaMultipliers.decade_trend_changed.connect(_on_decade_trend_changed)
 
 
 # ===========================================================================
@@ -139,6 +148,50 @@ func _on_morale_changed(employee: Employee, _delta: float, _reason: String) -> v
 			_show_toast("%s — мораль падает" % employee.employee_name, "bad")
 			state["low_last_week"] = cur_week
 			_morale_milestone_state[emp_id] = state
+
+
+# ===========================================================================
+# Проход 13 / MediaTrends signal handlers
+# ===========================================================================
+
+# Новое media event активировано — показываем «warning» toast.
+# kind="warning" = оранжевая граница (между bad и era), ненавязчивый но заметный.
+func _on_media_event_started(event_data: Dictionary) -> void:
+	var event_id: String = str(event_data.get("id", ""))
+	# Дедупликация — один toast на событие.
+	if event_id != "" and event_id == _last_media_event_id:
+		return
+	_last_media_event_id = event_id
+
+	var name_str: String = str(event_data.get("name", ""))
+	if name_str.is_empty():
+		return
+
+	# Формируем список жанров для toast'а.
+	var multipliers: Dictionary = event_data.get("multipliers", {})
+	var genre_hint: String = ""
+	if not multipliers.is_empty():
+		var genres: Array = multipliers.keys()
+		genre_hint = ", ".join(genres.slice(0, 2))  # max 2 жанра, не перегружать строку
+		if multipliers.size() > 2:
+			genre_hint += " и др."
+
+	var text: String = "Культурный хит: «%s»" % name_str
+	if genre_hint != "":
+		text += " — %s в моде" % genre_hint
+
+	_show_toast(text, "warning")
+
+
+# Смена тренда десятилетия — низкоприоритетный «trend» toast (приглушённый).
+func _on_decade_trend_changed(trend_data: Dictionary) -> void:
+	var trend_text: String = str(trend_data.get("text", ""))
+	if trend_text.is_empty():
+		return
+	# Обрезаем до первого предложения для toast'а — не перегружать.
+	var dot_idx: int = trend_text.find(".")
+	var short_text: String = trend_text.substr(0, dot_idx + 1) if dot_idx > 0 else trend_text.substr(0, 80)
+	_show_toast("Тренд: " + short_text, "trend")
 
 
 # ===========================================================================
@@ -259,6 +312,11 @@ func _make_toast_sb(kind: String) -> StyleBoxFlat:
 		"warning":
 			# P10-S3: оранжевый — предупреждение (между bad-magenta и era-mustard).
 			sb.border_color = Color(0.9, 0.55, 0.1)
+		"trend":
+			# Проход 13 / MediaTrends: приглушённый синевато-серый — фоновый контекст,
+			# не срочность. Слабее "info", чтобы не конкурировать с era/good/bad.
+			sb.border_color = Color(0.5, 0.6, 0.72)
+			sb.bg_color = Color(Colors.PAPER_2.r, Colors.PAPER_2.g, Colors.PAPER_2.b, 0.85)
 		_:  # "info"
 			sb.border_color = Colors.INK_FAINT
 	return sb

@@ -104,13 +104,28 @@ static func evaluate(project: Project) -> Array:
 # (UI пропустит блок цитаты, ничего не сломается). Бонус: critic_d (ностальгик)
 # даёт remaster_quote если в студии есть хотя бы один remaster в анамнезе.
 # Плейсхолдеры подставляются: {genre}, {theme}, {title}.
+#
+# P13-A2: с шансом ANTIGRAVITY_PICK_CHANCE можем взять рецензию из
+# AntigravityContent (400 рецензий, индексированы по genre/era/score_bucket).
+# Это «дополнительный pool», не замена: ностальгик-remaster и data/critics.json
+# остаются первичными источниками. Antigravity-рецензия атрибутируется текущему
+# критику (имя оставляем) — текст обогащает арсенал, не разрушает архетипы.
 static func quote_for(critic_id: String, project: Project, score: int) -> String:
+	# Спец-цитата для ностальгика (critic_d), если был хоть один remaster — приоритет
+	# выше Antigravity: это уникальный нарратив, который нельзя терять.
 	var critic_data: Dictionary = ContentLoader.get_critic(critic_id)
+	if critic_id == "critic_d" and _studio_has_remaster() and not critic_data.is_empty() and critic_data.has("remaster_quote"):
+		return _fill_quote_placeholders(String(critic_data["remaster_quote"]), project)
+	# Antigravity-источник: 50% (детерминированно от critic_id+score+project.title).
+	# Если AntigravityContent не загружен / нет подходящей записи — fallback на
+	# data/critics.json.
+	if _should_use_antigravity_quote(critic_id, project, score):
+		var ag_text: String = _quote_from_antigravity(project, score)
+		if ag_text != "":
+			return _fill_quote_placeholders(ag_text, project)
+	# Fallback: data/critics.json (как было до P13-A2).
 	if critic_data.is_empty():
 		return ""
-	# Спец-цитата для ностальгика, если был хоть один remaster в студии.
-	if critic_id == "critic_d" and _studio_has_remaster() and critic_data.has("remaster_quote"):
-		return _fill_quote_placeholders(String(critic_data["remaster_quote"]), project)
 	var quotes: Dictionary = critic_data.get("quotes", {})
 	if quotes.is_empty():
 		return ""
@@ -133,6 +148,74 @@ static func quote_for(critic_id: String, project: Project, score: int) -> String
 	if raw == "":
 		return ""
 	return _fill_quote_placeholders(raw, project)
+
+
+# P13-A2: шанс взять цитату из AntigravityContent. ~50% и детерминированно
+# от seed(критик+score+project.title), чтобы тот же критик на том же релизе давал
+# стабильный результат в headless-режиме (sweep).
+const ANTIGRAVITY_PICK_CHANCE: float = 0.5
+
+static func _should_use_antigravity_quote(critic_id: String, project: Project, score: int) -> bool:
+	if project == null:
+		return false
+	# Детерминированный выбор: hash(critic_id + title + score) % 100.
+	var seed_str: String = critic_id + "|" + project.title + "|" + str(score)
+	var h: int = 0
+	for c in seed_str:
+		h = (h * 31 + c.unicode_at(0)) % 0x7FFFFFFF
+	return float(h % 100) < ANTIGRAVITY_PICK_CHANCE * 100.0
+
+
+# Достать цитату из AntigravityContent по genre/era/score_bucket. Возвращает
+# пустую строку если AntigravityContent не загружен или нет подходящей записи.
+static func _quote_from_antigravity(project: Project, score: int) -> String:
+	if project == null:
+		return ""
+	var content: Node = _get_antigravity_content()
+	if content == null:
+		return ""
+	if not bool(content.call("is_loaded")):
+		return ""
+	# Маппинг score → numeric bucket (как в AntigravityContent.critic_reviews).
+	var bucket: String = _score_to_antigravity_bucket(score)
+	# Era: текущая эпоха проекта (если у проекта есть era_id_at_release — берём её,
+	# иначе текущая эпоха игры). Проект может ещё не иметь release-метаданных,
+	# поэтому берём EraManager.current_era() как fallback.
+	var era_id: String = String(EraManager.current_era().get("id", ""))
+	# Если проект релизнут — используем era_id на момент релиза (через год недели).
+	if project != null and project.week_released > 0:
+		var rel_year: int = TimeManager.START_YEAR + int(project.week_released / TimeManager.WEEKS_PER_YEAR)
+		era_id = String(EraManager.era_at_year(rel_year).get("id", era_id))
+	if era_id == "":
+		return ""
+	# AntigravityContent.get_critic_review(genre, era, bucket) → строка или "".
+	var text: String = String(content.call("get_critic_review", project.genre_id, era_id, bucket))
+	return text
+
+
+# 0..100 score → строка bucket в формате Antigravity.
+static func _score_to_antigravity_bucket(score: int) -> String:
+	if score <= 30:
+		return "1-30"
+	if score <= 50:
+		return "31-50"
+	if score <= 70:
+		return "51-70"
+	if score <= 85:
+		return "71-85"
+	return "86-100"
+
+
+static func _get_antigravity_content() -> Node:
+	var tree: SceneTree = Engine.get_main_loop() as SceneTree
+	if tree == null or tree.root == null:
+		return null
+	var node: Node = tree.root.get_node_or_null("AntigravityContent")
+	if node == null:
+		return null
+	if not node.has_method("get_critic_review"):
+		return null
+	return node
 
 
 # P7-нарратив: архетип критика для tooltip / press cover (опциональное поле UI).

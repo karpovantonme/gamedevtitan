@@ -34,7 +34,12 @@ static func compute_revenue(project: Project, rating: int) -> float:
 	var hype_mult: float = 1.0 + (GameState.hype / 100.0) * HypeManager.HYPE_SALES_FACTOR
 	# Фанбаза — лояльные покупатели, доход поверх рейтингов (рубеж 3, H).
 	var fanbase_revenue: float = FanbaseManager.revenue_from_fanbase()
-	return base_revenue * hype_mult + fanbase_revenue
+	# Проход 13 / MediaTrends: культурный мультипликатор жанра (default 1.0).
+	# Активируется AntigravityContent media_events при совпадении жанра проекта.
+	var media_mult: float = MediaMultipliers.get_active_multiplier(
+		project.genre_id, TimeManager.current_week
+	)
+	return base_revenue * hype_mult * media_mult + fanbase_revenue
 
 
 # Раскладка для UI/headless: видно, из чего получился доход.
@@ -47,6 +52,10 @@ static func breakdown(project: Project, rating: int) -> Dictionary:
 	var base_revenue: float = audience * rating_factor * PRICE_PER_COPY * genre_bias_mult
 	var hype_mult: float = 1.0 + (GameState.hype / 100.0) * HypeManager.HYPE_SALES_FACTOR
 	var fanbase_revenue: float = FanbaseManager.revenue_from_fanbase()
+	# Проход 13 / MediaTrends: культурный мультипликатор — отображается в breakdown.
+	var media_mult: float = MediaMultipliers.get_active_multiplier(
+		project.genre_id, TimeManager.current_week
+	)
 	return {
 		"audience": audience,
 		"rating_factor": rating_factor,
@@ -56,7 +65,8 @@ static func breakdown(project: Project, rating: int) -> Dictionary:
 		"hype": GameState.hype,
 		"fanbase_revenue": fanbase_revenue,
 		"fanbase": GameState.fanbase,
-		"revenue": base_revenue * hype_mult + fanbase_revenue,
+		"media_mult": media_mult,
+		"revenue": base_revenue * hype_mult * media_mult + fanbase_revenue,
 		"weeks_in_dev": project.weeks_in_dev(TimeManager.current_week),
 	}
 

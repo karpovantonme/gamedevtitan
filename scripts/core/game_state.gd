@@ -116,6 +116,14 @@ var tutorial_custom_focus_open: bool = false  # toggle «свой выбор» �
 # < 2 — всегда; == 2 и rating < 60 — показ; иначе — пропуск.
 var game_reports_shown_count: int = 0
 
+# Проход 13 / A2 — мировые события из AntigravityContent (events.json, 600 шт.).
+# world_event_cooldowns: ev_id (String) -> next_eligible_week (int). Уважает
+# поле cooldown_weeks в событии. Параллельно с life-events и dev-events:
+# EventsManager.maybe_spawn_world_event() работает поверх существующего пайплайна,
+# не вытесняет старые источники событий.
+var world_event_cooldowns: Dictionary = {}
+var last_world_event_week: int = -999  # для глобального min-gap между world-event'ами
+
 
 func _ready() -> void:
 	reset()
@@ -175,6 +183,9 @@ func reset() -> void:
 	tutorial_upgrades_open = false
 	tutorial_custom_focus_open = false
 	game_reports_shown_count = 0
+	# Проход 13 / A2 — мировые события Antigravity.
+	world_event_cooldowns.clear()
+	last_world_event_week = -999
 	# Пролог стартует автоматически при новой партии (рубеж 7, C).
 	PrologueManager.start()
 	money_changed.emit(money)
@@ -309,6 +320,11 @@ func _on_week_tick(week: int) -> void:
 	# на pending_events.size() < 3, dev-event цикл — каждые 4-6 нед, только при
 	# активном проекте, ставит флаг dev_event:true в Dictionary.
 	DirectorEvents.maybe_spawn_dev_event()
+	# Проход 13 / A2 — мировые события Antigravity (events.json, 600 шт.).
+	# Работает поверх существующих life/dev/director потоков. Минимальный gap
+	# WORLD_EVENT_MIN_GAP_WEEKS между двумя world-event'ами + индивидуальный
+	# cooldown_weeks каждого id. Эпоха-фильтр через EraManager.current_era().
+	EventsManager.maybe_spawn_world_event()
 	# Эндгейм: переход (если пора), пересчёт давления, проверка целей.
 	EndgameManager.maybe_trigger_endgame()
 	if endgame_active:

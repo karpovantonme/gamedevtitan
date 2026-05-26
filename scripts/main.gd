@@ -23,6 +23,9 @@ extends Node
 #                                  соответствующий натюрморт. Используется только PO для
 #                                  снимков облика 8-бит / 16-бит, не идёт в release-билд.
 #   -- --p13a1-content-smoke    — Проход 13 / A1: smoke AntigravityContent singleton.
+#   -- --p13a2-content-smoke    — Проход 13 / A2: интеграция world events / competitor
+#                                  releases journal / critic quotes из AntigravityContent.
+#   -- --p13-mediatrends-smoke  — Проход 13 / MediaTrends: smoke MediaMultipliers + FeedbackLayer.
 #                                  Headless-only. Статистика + тестовые выборки API.
 # Двойное тире — стандартный разделитель Godot: всё после `--` идёт в user args.
 
@@ -133,6 +136,17 @@ func _ready() -> void:
 		# Печатает статистику загруженных данных и тестовые выборки API.
 		# Headless-only. Не требует UI.
 		_run_node("res://tests/test_p13a1_content_smoke.gd")
+		return
+	if "--p13a2-content-smoke" in user_args:
+		# Проход 13 / A2 — smoke-тест интеграции AntigravityContent в менеджеры
+		# (EventsManager world events, CompetitorReleasesJournal, CriticsManager).
+		# Headless-only.
+		_run_node("res://tests/test_p13a2_content_integration.gd")
+		return
+	if "--p13-mediatrends-smoke" in user_args:
+		# Проход 13 / MediaTrends — smoke-тест MediaMultipliers + FeedbackLayer.
+		# Headless-only. Не требует UI.
+		_run_node("res://tests/test_p13_mediatrends_smoke.gd")
 		return
 	# P8-S3: --p8s3-settings — показываем главное меню и сразу открываем SettingsModal
 	# через 0.5с для скриншота. Snapshot → studio/p8s3-settings.png.

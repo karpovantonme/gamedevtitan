@@ -101,6 +101,15 @@ var _plant_sway_angle: float = 0.0      # угол качания растени
 var _window_light_alpha: float = 0.0    # alpha дневного блика на полу (0.0..0.08)
 var _monitor_flicker: float = 1.0       # modulate-множитель мониторов (0.95..1.05)
 
+# Проход 13 / A3: TeamBubbles — speech overlay над персонажами.
+# Источник: AntigravityContent.get_team_reply(trigger, era).
+# _speech_bubbles: emp_id → Control (активный bubble). Макс 1 на сотрудника.
+# _last_idle_week: неделя последнего idle-тригера (раз в 4 недели).
+# _last_salary_bubble_week: неделя последнего salary_paid bubble.
+var _speech_bubbles: Dictionary = {}
+var _last_idle_week: int = -99
+var _last_salary_bubble_week: int = -99
+
 
 func _ready() -> void:
 	clip_contents = true
@@ -120,6 +129,9 @@ func _ready() -> void:
 	# Проход 3 / Этап 4 (Внук): morale_changed → пересчёт позы конкретного
 	# аватара (low_morale → съёженная поза, восстановление → обычная).
 	GameState.morale_changed.connect(_on_morale_changed)
+	# Проход 13 / A3: TeamBubbles — подписки на сигналы для speech bubbles.
+	GameState.project_released.connect(func(_rg): _trigger_team_bubble("project_released"))
+	GameState.payroll_charged.connect(func(_amt, _wk): _trigger_team_bubble("salary_paid"))
 	TimeManager.tick.connect(_on_week_tick)
 	# P3-долг (Редактор P2.2): plaque-layout пересчитывается на resize, не каждый
 	# кадр. _layout_project_poster теперь подписан на resized signal самого StudioRoom.
@@ -286,7 +298,21 @@ func _draw_desks() -> void:
 	# человечки «висели» на ней. Теперь стол = box: ромб-верх + 2 боковые грани.
 	# Высота вертикальной части ~ TILE_D × 0.65 (выглядит как «обеденный высоты»,
 	# не «журнальный столик»).
+	# Проход 13 / C#9 (Внук): era_dawn — гараж. Только занятые столы рисуются.
+	# Для других эпох — все SEAT_POSITIONS.
+	var dawn_mode: bool = (_drawn_era_id == "era_dawn")
+	# Собираем множество занятых тайлов для era_dawn.
+	var occupied_tiles: Array[Vector2] = []
+	if dawn_mode:
+		for ctrl in _avatars.values():
+			if ctrl != null and is_instance_valid(ctrl) and ctrl.has_meta("tile"):
+				var t: Vector2 = ctrl.get_meta("tile")
+				if not occupied_tiles.has(t):
+					occupied_tiles.append(t)
 	for tile in SEAT_POSITIONS:
+		# era_dawn: пропускаем пустые seats — гараж стартует с 1-2 столами.
+		if dawn_mode and not occupied_tiles.has(tile):
+			continue
 		var center: Vector2 = iso_point(tile)
 		var desk_w: float = TILE_W * 0.9
 		var desk_d: float = TILE_D * 0.9
@@ -1490,6 +1516,8 @@ func _animate_new_avatar(avatar: Control) -> void:
 	tw.tween_property(avatar, "scale", Vector2.ONE, Spacing.MOTION_BASE)
 	# `+` lime over-head — спавним отдельный label через _spawn_overhead_glyph.
 	_spawn_overhead_glyph(avatar, "+", Colors.LIME_2, 1.2)
+	# Проход 13 / A3: hire bubble.
+	_trigger_team_bubble("hire")
 
 
 func _on_project_started(_project) -> void:
@@ -1580,6 +1608,8 @@ func _on_employee_left(employee: Employee, _reason: String) -> void:
 	_avatars.erase(employee.id)
 	# Сразу обновляем _seen_emp_ids чтобы _on_team_changed не подумал что emp всё ещё тут.
 	_seen_emp_ids.erase(employee.id)
+	# Проход 13 / A3: fire bubble — оставшиеся реагируют.
+	_trigger_team_bubble("fire")
 
 
 # Проход 3 / Этап 4: morale пересекла порог 30 → переключить позу аватара
@@ -1616,6 +1646,10 @@ func _on_life_event_pending(event: Dictionary) -> void:
 	tw.tween_property(marker, "scale", Vector2.ONE, Spacing.MOTION_BASE)
 	# P3: пока life-event активен — скрываем stage-бэйдж этого сотрудника.
 	_hide_stage_badge_for(emp_id)
+	# Проход 13 / A3: crunch_start bubble при крантч/бёрнаут событиях.
+	var ev_type: String = String(event.get("type", ""))
+	if "crunch" in ev_type or "burnout" in ev_type or "overtime" in ev_type:
+		_trigger_team_bubble("crunch_start")
 
 
 func _on_life_event_resolved(event: Dictionary, _choice_key: String) -> void:
@@ -1634,6 +1668,10 @@ func _on_life_event_resolved(event: Dictionary, _choice_key: String) -> void:
 	_life_event_markers.erase(emp_id)
 	# P3: восстанавливаем stage-бэйдж (если активный проект и сотрудник доступен).
 	_show_stage_badge_for(emp_id)
+	# Проход 13 / A3: crunch_end bubble при разрешении crunch/burnout события.
+	var ev_type: String = String(event.get("type", ""))
+	if "crunch" in ev_type or "burnout" in ev_type or "overtime" in ev_type:
+		_trigger_team_bubble("crunch_end")
 
 
 # Публичный метод — звезда тренировки над аватаром. Вызывается из phase_0_ui
@@ -1672,6 +1710,72 @@ func _spawn_overhead_glyph(avatar: Control, text: String, color: Color, lifetime
 	tw.tween_property(lbl, "modulate:a", 0.0, lifetime * 0.7).set_delay(lifetime * 0.3)
 	tw.tween_property(lbl, "position:y", lbl.position.y - 40.0, lifetime)
 	tw.chain().tween_callback(lbl.queue_free)
+
+
+# =============================================================================
+# Проход 13 / A3: TeamBubbles — speech overlay над персонажами.
+# Источник: AntigravityContent.get_team_reply(trigger, era).
+# Показывается над случайным аватаром у которого нет активного bubble.
+# Макс 1 bubble на сотрудника. Lifetime 3-5с real-time. fade-in 0.2с, fade-out 0.4с.
+# Стиль: paper-фон + INK-рамка + text INK. Era-подпись маленьким шрифтом.
+# =============================================================================
+
+func _trigger_team_bubble(trigger: String) -> void:
+	if _avatars.is_empty():
+		return
+	# Получаем текст.
+	var era_id: String = _drawn_era_id if _drawn_era_id != "" else "era_dawn"
+	var text: String = AntigravityContent.get_team_reply(trigger, era_id)
+	if text == "":
+		return
+	# Выбираем случайного сотрудника без активного bubble.
+	var candidates: Array = []
+	for emp_id in _avatars.keys():
+		if not _speech_bubbles.has(emp_id):
+			candidates.append(emp_id)
+	if candidates.is_empty():
+		return
+	var picked_id: String = String(candidates[_rng.randi() % candidates.size()])
+	var avatar: Control = _avatars.get(picked_id)
+	if avatar == null or not is_instance_valid(avatar):
+		return
+	# Создаём bubble. Размер фиксирован (140×52) — не нужен await process_frame.
+	var bubble := _make_speech_bubble(text)
+	add_child(bubble)
+	# Позиция: над головой аватара, выровнено по центру.
+	var bx: float = avatar.position.x + (avatar.size.x - bubble.size.x) * 0.5
+	var by: float = avatar.position.y - bubble.size.y - 8.0
+	bubble.position = Vector2(bx, by)
+	# Clamp внутри комнаты.
+	bubble.position.x = clampf(bubble.position.x, 4.0, size.x - bubble.size.x - 4.0)
+	bubble.position.y = clampf(bubble.position.y, 4.0, size.y - bubble.size.y - 4.0)
+	# Анимация fade-in.
+	bubble.modulate.a = 0.0
+	var tw_in := create_tween()
+	tw_in.tween_property(bubble, "modulate:a", 1.0, 0.20)
+	_speech_bubbles[picked_id] = bubble
+	# Lifetime 3.5-4.5с.
+	var lifetime: float = _rng.randf_range(3.5, 4.5)
+	# fade-out и cleanup.
+	var tw_out := create_tween()
+	tw_out.tween_interval(lifetime)
+	tw_out.tween_property(bubble, "modulate:a", 0.0, 0.40)
+	tw_out.tween_callback(func() -> void:
+		_speech_bubbles.erase(picked_id)
+		if is_instance_valid(bubble):
+			bubble.queue_free())
+
+
+# paper-карточка: paper-фон + INK-рамка + текст. Размер фиксирован — нет зависимости
+# от Label autoresize (автосайз Label в Control.new() — ненадёжен за 1 кадр).
+func _make_speech_bubble(text: String) -> Control:
+	var panel := _SpeechBubblePanel.new()
+	panel.bubble_text = text
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# Фиксированный размер 140×52px — умещает 2-3 строки caps-текста.
+	panel.custom_minimum_size = Vector2(140.0, 52.0)
+	panel.size = Vector2(140.0, 52.0)
+	return panel
 
 
 # `!` маркер на постоянку (визуально как work-tick, но не fade'ится).
@@ -1739,11 +1843,33 @@ func _on_week_tick(week: int) -> void:
 	var current_era_id: String = String(EraManager.current_era().get("id", ""))
 	if current_era_id != "" and current_era_id != _drawn_era_id:
 		_start_era_furniture_crossfade(current_era_id)
+		_trigger_team_bubble("era_change")
 	# Проход 2 / Этап 1 (Артдир): idle-микроанимация — каждый ~3-й tick случайному
 	# аватару body-bounce (modulate.a 1 → 0.92 → 1). Третий канал «время идёт»
 	# даже когда проекта нет (без проекта work-ticks не спавнятся).
 	if week % 3 == 0 and not _avatars.is_empty():
 		_play_idle_microanim()
+	# Проход 13 / A3: idle bubble раз в 4 недели; low_morale bubble при morale < 40.
+	if week - _last_idle_week >= 4 and not _avatars.is_empty():
+		_last_idle_week = week
+		# Если проекта нет — idle; если низкий morale — low_morale.
+		var trigger: String = "idle"
+		if not GameState.team.is_empty():
+			var avg_morale: float = 0.0
+			for emp in GameState.team:
+				avg_morale += emp.morale
+			avg_morale /= float(GameState.team.size())
+			if avg_morale < 40.0:
+				trigger = "low_morale"
+		# deadline_close: проект активен и ≤ 3 недели до estimated_end.
+		if GameState.has_active_project():
+			var proj: Project = GameState.current_project
+			var weeks_left: int = max(0, int(proj.estimated_end_week) - week) if proj.has_method("get") else 0
+			if proj.get("estimated_end_week") != null:
+				weeks_left = max(0, int(proj.estimated_end_week) - week)
+				if weeks_left <= 3:
+					trigger = "deadline_close"
+		_trigger_team_bubble(trigger)
 
 
 # P9 / Этап 2: ambient tick — обновляет все мерцающие переменные сцены.
@@ -2006,10 +2132,33 @@ func _spawn_tick(employee_id: String, tick_type: String, multiplier: int) -> voi
 # _spawn_tick, но передаёт quality_label в _make_tick — рамка круга подсвечивается
 # в LIME / MUSTARD / MAGENTA соответственно.
 func _spawn_tick_with_quality(employee_id: String, tick_type: String, multiplier: int, quality_label: String) -> void:
+	# Проход 13 / C#8 (Внук): при multiplier > 1 — спавним отдельные кружки поштучно
+	# с интервалом 150ms. GameDev Tycoon style: каждый вклад виден отдельно.
+	if multiplier > 1:
+		_spawn_burst_ticks(employee_id, tick_type, multiplier, quality_label)
+		return
+	_spawn_single_tick(employee_id, tick_type, quality_label, 0.0)
+
+
+# Проход 13 / C#8: multiplier отдельными кружками 150ms-stepped.
+# Каждый круг — 26px (small), без «×N», одна буква стадии.
+func _spawn_burst_ticks(employee_id: String, tick_type: String, count: int, quality_label: String) -> void:
+	for k in count:
+		var delay: float = float(k) * 0.15
+		var timer := get_tree().create_timer(delay)
+		timer.timeout.connect(func() -> void:
+			if not is_instance_valid(self):
+				return
+			_spawn_single_tick(employee_id, tick_type, quality_label, 0.0, true))
+
+
+# Один кружок-тик. solo=true → маленький (26px) без «×N» (burst-режим).
+func _spawn_single_tick(employee_id: String, tick_type: String, quality_label: String, _delay: float, solo: bool = false) -> void:
 	if not _avatars.has(employee_id):
 		return
 	var anchor: Control = _avatars[employee_id]
-	var tick := _make_tick(tick_type, multiplier, quality_label)
+	# solo=true (burst-режим): один кружок без «×N», чуть меньше.
+	var tick := _make_tick(tick_type, 1, quality_label, solo)
 	add_child(tick)
 	# Старт — над головой, случайный horizontal + vertical offset. До правки P6/S2
 	# jitter был ±8px по X — при burst-режиме (2-3 тика подряд) они слипались
@@ -2036,17 +2185,22 @@ func _spawn_tick_with_quality(employee_id: String, tick_type: String, multiplier
 	_ticks.append(tick)
 
 
-func _make_tick(tick_type: String, multiplier: int, quality_label: String = "warm") -> Control:
+func _make_tick(tick_type: String, multiplier: int, quality_label: String = "warm", solo: bool = false) -> Control:
 	var wrap := Control.new()
 	# Проход 6 / Этап 2 (Внук): размер зависит от quality_label — hot увеличиваем
 	# до 34px, cold уменьшаем до 24px. «Сильный» тик заметнее, «слабый» меньше.
+	# Проход 13 / C#8: solo=true (burst-режим) → фиксированный маленький 26px без «×N».
 	var diameter: int = 28
-	if quality_label == "hot":
+	if solo:
+		diameter = 26
+	elif quality_label == "hot":
 		diameter = 34
 	elif quality_label == "cold":
 		diameter = 24
-	wrap.custom_minimum_size = Vector2(diameter * 2, diameter)
-	wrap.size = Vector2(diameter * 2, diameter)
+	# solo: круг без «×N» поле — размер только под круг.
+	var tick_width: int = diameter if solo else diameter * 2
+	wrap.custom_minimum_size = Vector2(tick_width, diameter)
+	wrap.size = Vector2(tick_width, diameter)
 	# P6 Этап 3a (фикс клика): work-tick декоративный, не должен блокировать клики
 	# по аватарам под ним. Default Control.mouse_filter=STOP — это было root-cause
 	# «никуда нажать нельзя» во время активного проекта.
@@ -2075,13 +2229,14 @@ func _make_tick(tick_type: String, multiplier: int, quality_label: String = "war
 	glyph.size = Vector2(diameter, diameter)
 	glyph.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	wrap.add_child(glyph)
-	# Множитель «×N» справа от круга.
-	var mul := Label.new()
-	mul.theme_type_variation = "caps"
-	mul.text = "×%d" % multiplier
-	mul.position = Vector2(diameter + 4, 4)
-	mul.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	wrap.add_child(mul)
+	# Множитель «×N» справа от круга — только в обычном (не solo) режиме.
+	if not solo and multiplier > 1:
+		var mul := Label.new()
+		mul.theme_type_variation = "caps"
+		mul.text = "×%d" % multiplier
+		mul.position = Vector2(diameter + 4, 4)
+		mul.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		wrap.add_child(mul)
 	return wrap
 
 
@@ -2746,8 +2901,20 @@ class _FurnitureOverlay extends Control:
 		# Натюрморт на каждом столе. Индекс seat'а передаём — детерминированно
 		# варьируем «вспомогательную мелочь» (один и тот же комплект, но трофеи
 		# и атрибуты — на разных столах разные, чтобы 6 столов не были близнецами).
+		# Проход 13 / C#9: era_dawn гараж — натюрморт только на занятых столах.
+		var occupied_dawn: Array[Vector2] = []
+		if era_id == "era_dawn":
+			for ctrl in parent_room._avatars.values():
+				if ctrl != null and is_instance_valid(ctrl as Node) and ctrl.has_meta("tile"):
+					var t: Vector2 = ctrl.get_meta("tile")
+					if not occupied_dawn.has(t):
+						occupied_dawn.append(t)
 		var seat_idx: int = 0
 		for tile in StudioRoom.SEAT_POSITIONS:
+			# era_dawn: пропускаем незанятые места.
+			if era_id == "era_dawn" and not occupied_dawn.has(tile):
+				seat_idx += 1
+				continue
 			var center: Vector2 = parent_room.iso_point(tile)
 			match era_id:
 				"era_dawn":  _draw_dawn_desk(center, seat_idx)
@@ -2764,6 +2931,9 @@ class _FurnitureOverlay extends Control:
 			"era_dawn":
 				_draw_dawn_wall_decor()
 				_draw_dawn_floor_props()
+				# Проход 13 / C#9: гараж-объекты — шкаф для дискет + паяльник на
+				# незанятом столе. Рисуем поверх пол-пропсов для читаемости.
+				_draw_dawn_garage_extras(occupied_dawn)
 			"era_8bit":
 				_draw_8bit_wall_decor()
 				_draw_8bit_floor_props()
@@ -3313,6 +3483,96 @@ class _FurnitureOverlay extends Control:
 			var p: Vector2 = inv * inv * start + 2.0 * inv * t * mid + t * t * end
 			draw_line(prev_pt, p, Colors.INK_2, max(2.0, pr._s(2.4)))
 			prev_pt = p
+
+	# Проход 13 / C#9: гараж-объекты era_dawn — шкаф для дискет у левой стены
+	# + паяльник на незанятом столе (если есть пустое место). occupied_dawn —
+	# список Vector2 занятых тайлов (от _avatars).
+	func _draw_dawn_garage_extras(occupied_dawn: Array[Vector2]) -> void:
+		var pr := parent_room
+		if pr == null:
+			return
+		# --- Шкаф для дискет / магнитных лент — у задней левой стены ---
+		# Позиция: между tile (0, 0) и tile (0, 1) у стены — iso_point(0.2, 0.4).
+		var cabinet_center: Vector2 = pr.iso_point(Vector2(0.4, 0.5)) + Vector2(pr._s(4.0), -pr._s(20.0))
+		_draw_dawn_floppy_cabinet(cabinet_center)
+		# --- Паяльник на незанятом тайле (если есть) ---
+		# Ищем первый свободный seat в SEAT_POSITIONS.
+		for tile in StudioRoom.SEAT_POSITIONS:
+			if occupied_dawn.has(tile):
+				continue
+			# Рисуем паяльник в центре этого тайла как «рабочее место гаражного инженера».
+			var iron_center: Vector2 = pr.iso_point(tile) + Vector2(pr._s(-6.0), pr._s(-8.0))
+			_draw_dawn_soldering_station(iron_center)
+			break  # только один незанятый тайл
+
+	# Шкаф для дискет/магнитных лент: вертикальный прямоугольник с выдвижными ящиками.
+	func _draw_dawn_floppy_cabinet(center: Vector2) -> void:
+		var pr := parent_room
+		var cw: float = pr._s(18.0)
+		var ch: float = pr._s(28.0)
+		var rect := Rect2(center.x - cw * 0.5, center.y - ch, cw, ch)
+		# Тень.
+		draw_rect(Rect2(rect.position + Vector2(2, 2), rect.size), Color(0, 0, 0, 0.22), true)
+		# Корпус — тёмный металлик.
+		draw_rect(rect, Colors.INK_SOFT.darkened(0.20), true)
+		draw_rect(rect, Colors.INK, false, max(0.8, pr._s(0.8)))
+		# 4 «ящика» с ручками — горизонтальные полосы.
+		var drawer_h: float = ch / 5.0
+		for d in 4:
+			var dy: float = rect.position.y + pr._s(2.0) + float(d) * (drawer_h + pr._s(0.5))
+			var drw_rect := Rect2(rect.position.x + pr._s(1.0), dy, cw - pr._s(2.0), drawer_h * 0.85)
+			draw_rect(drw_rect, Colors.INK_SOFT.darkened(0.08), true)
+			draw_rect(drw_rect, Colors.INK, false, max(0.5, pr._s(0.5)))
+			# Ручка — маленькая горизонтальная полоска по центру ящика.
+			var handle_cx: float = drw_rect.position.x + drw_rect.size.x * 0.5
+			var handle_y: float = drw_rect.position.y + drw_rect.size.y * 0.5
+			draw_line(
+				Vector2(handle_cx - pr._s(3.0), handle_y),
+				Vector2(handle_cx + pr._s(3.0), handle_y),
+				Colors.MUSTARD_2, max(1.0, pr._s(1.2))
+			)
+		# Верхняя полка — стопка дискет 5.25".
+		var shelf_top: float = rect.position.y - pr._s(1.0)
+		for k in 3:
+			var floppy_rect := Rect2(
+				rect.position.x + pr._s(1.0) + float(k) * pr._s(0.6),
+				shelf_top - pr._s(3.0) - float(k) * pr._s(0.8),
+				cw - pr._s(2.0),
+				pr._s(3.0)
+			)
+			draw_rect(floppy_rect, Colors.PAPER_3.darkened(0.08), true)
+			draw_rect(floppy_rect, Colors.INK_SOFT, false, max(0.4, pr._s(0.4)))
+		# Лейбл — «FLOPPY» в виде тонкого прямоугольника-нашивки.
+		draw_rect(
+			Rect2(rect.position.x + pr._s(2.0), rect.position.y + pr._s(1.0), cw - pr._s(4.0), pr._s(3.5)),
+			Colors.MUSTARD_TINT, true
+		)
+
+	# Паяльник-станция на незанятом тайле: ручка + жало + подставка + дымок.
+	func _draw_dawn_soldering_station(center: Vector2) -> void:
+		var pr := parent_room
+		# Подставка — горизонтальный прямоугольник.
+		var base_rect := Rect2(center.x - pr._s(10.0), center.y, pr._s(20.0), pr._s(4.0))
+		draw_rect(base_rect, Colors.INK_SOFT.darkened(0.20), true)
+		draw_rect(base_rect, Colors.INK, false, max(0.6, pr._s(0.6)))
+		# Губка для очистки — зелёный кружок справа на подставке.
+		draw_circle(
+			Vector2(base_rect.end.x - pr._s(4.0), base_rect.position.y + pr._s(2.0)),
+			max(1.5, pr._s(2.0)), Colors.LIME_2.darkened(0.30)
+		)
+		# Паяльник — ручка.
+		var handle_start: Vector2 = center + Vector2(-pr._s(6.0), -pr._s(2.0))
+		var handle_end: Vector2 = handle_start + Vector2(pr._s(11.0), pr._s(0.0))
+		draw_line(handle_start, handle_end, Colors.MUSTARD_2.lerp(Colors.INK, 0.25), max(2.0, pr._s(2.5)))
+		# Жало — тонкая линия, конец раскалён оранжевым.
+		var tip_start: Vector2 = handle_end
+		var tip_end: Vector2 = tip_start + Vector2(pr._s(7.0), -pr._s(1.5))
+		draw_line(tip_start, tip_end, Colors.INK_SOFT, max(1.0, pr._s(1.2)))
+		draw_circle(tip_end, max(0.8, pr._s(1.2)), Colors.ORANGE)
+		# Дымок — 2 маленькие изогнутые линии над жалом.
+		var smoke_base: Vector2 = tip_end + Vector2(0, -pr._s(3.0))
+		draw_line(smoke_base, smoke_base + Vector2(-pr._s(1.5), -pr._s(5.0)), Colors.INK_SOFT.lerp(Colors.PAPER_2, 0.5), max(0.6, pr._s(0.8)))
+		draw_line(smoke_base + Vector2(pr._s(2.0), -pr._s(1.0)), smoke_base + Vector2(pr._s(1.0), -pr._s(6.0)), Colors.INK_SOFT.lerp(Colors.PAPER_2, 0.5), max(0.6, pr._s(0.8)))
 
 	# =========================================================================
 	# Эпоха «8-бит» (1983-1988): «Второе пришествие из коробки». Восстание после
@@ -4791,3 +5051,66 @@ class _CircleDraw extends Control:
 		draw_circle(center, r, color)
 		# Outline ring — Проход 6 Этап 2: цвет/ширина настраиваемы для quality-подсветки.
 		draw_arc(center, r - outline_width * 0.5, 0, TAU, 32, outline_color, outline_width, true)
+
+
+# --- Проход 13 / A3: Speech bubble panel ---
+# paper-стилизованная карточка: PAPER_2 фон, INK рамка 1.5px, хвостик-треугольник снизу.
+# Текст рисуется через _draw (не через Label-child) — избегаем проблем с autoresize.
+# Размер задаётся снаружи (fixed 140×52). Текст обрезается по размеру через clip.
+class _SpeechBubblePanel extends Control:
+	var bubble_text: String = ""
+
+	func _ready() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		clip_contents = true
+
+	func _draw() -> void:
+		var w: float = size.x
+		# Резервируем 8px снизу под хвостик-треугольник.
+		var h: float = size.y - 8.0
+		# Лёгкая тень.
+		var sh_rect := Rect2(Vector2(2, 2), Vector2(w, h))
+		draw_rect(sh_rect, Color(0, 0, 0, 0.25), true)
+		# Фон — paper.
+		var bg_rect := Rect2(Vector2.ZERO, Vector2(w, h))
+		draw_rect(bg_rect, Colors.PAPER_2, true)
+		# INK-рамка.
+		draw_rect(bg_rect, Colors.INK, false, 1.5)
+		# Хвостик — маленький треугольник по центру низа.
+		var tail_cx: float = w * 0.5
+		var tail_pts := PackedVector2Array([
+			Vector2(tail_cx - 6.0, h),
+			Vector2(tail_cx + 6.0, h),
+			Vector2(tail_cx, h + 8.0),
+		])
+		draw_colored_polygon(tail_pts, Colors.PAPER_2)
+		draw_polyline(PackedVector2Array([tail_pts[0], tail_pts[2], tail_pts[1]]), Colors.INK, 1.5)
+		# Текст через draw_string — шрифт системный, но выглядит как caps (малый).
+		# Используем дефолтный шрифт Control'а.
+		if bubble_text == "":
+			return
+		var font: Font = get_theme_default_font()
+		var font_size: int = 10
+		var padding_x: float = 7.0
+		var padding_y: float = 5.0
+		var max_w: float = w - padding_x * 2.0
+		# Разбиваем текст на строки вручную (wrap by max_w).
+		var words: PackedStringArray = bubble_text.split(" ")
+		var lines: PackedStringArray = PackedStringArray()
+		var line: String = ""
+		for word in words:
+			var test_line: String = (line + " " + word).strip_edges() if line != "" else word
+			if font.get_string_size(test_line, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x > max_w and line != "":
+				lines.append(line)
+				line = word
+			else:
+				line = test_line
+		if line != "":
+			lines.append(line)
+		# Рисуем строки (макс 3).
+		var line_h: float = float(font_size) + 3.0
+		var total_lines: int = min(lines.size(), 3)
+		var text_block_h: float = float(total_lines) * line_h
+		var start_y: float = padding_y + (h - padding_y * 2.0 - text_block_h) * 0.5 + float(font_size)
+		for i in total_lines:
+			draw_string(font, Vector2(padding_x, start_y + float(i) * line_h), lines[i], HORIZONTAL_ALIGNMENT_LEFT, max_w, font_size, Colors.INK)

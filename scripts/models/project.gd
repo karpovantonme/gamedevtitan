@@ -33,6 +33,10 @@ var is_released: bool = false
 var week_started: int = 0
 var week_released: int = 0
 
+# P17-C: выбранные издания при релизе. Default ["standard"].
+# Заполняется EditionsModal перед вызовом ReleaseManager.release().
+var editions: Array = ["standard"]
+
 
 func _init(p_title: String, p_genre: String, p_theme: String, p_console: String, p_week_started: int = 0, p_focus: Dictionary = {}, p_parent_franchise: String = "") -> void:
 	title = p_title
@@ -101,6 +105,7 @@ func to_dict() -> Dictionary:
 		"is_released": is_released,
 		"week_started": week_started,
 		"week_released": week_released,
+		"editions": editions.duplicate(),
 	}
 
 
@@ -126,6 +131,12 @@ static func from_dict(d: Dictionary) -> Project:
 			p.quality[stage] = 0.0
 	p.is_released = bool(d.get("is_released", false))
 	p.week_released = int(d.get("week_released", 0))
+	# P17-C: editions (default ["standard"] если поле отсутствует в старых save).
+	var saved_editions: Variant = d.get("editions", null)
+	if typeof(saved_editions) == TYPE_ARRAY and not (saved_editions as Array).is_empty():
+		p.editions = (saved_editions as Array).duplicate()
+	else:
+		p.editions = ["standard"]
 	return p
 
 

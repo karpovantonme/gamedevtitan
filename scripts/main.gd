@@ -29,6 +29,12 @@ extends Node
 #                                  Headless-only. Статистика + тестовые выборки API.
 #   -- --p16b-test              — Проход 16 / B: smoke 4 тем эпох (8-bit/16-bit/Win98/Diablo).
 #   -- --p16d-glitch [era]      — Проход 16 / D: smoke эпохальных glitch-эффектов.
+#   -- --p17b-browser           — Проход 17 / B: UI-снимок Games Browser (1000+ карточек),
+#                                  snapshot → studio/p17b-games-browser.png.
+#   -- --p17c-editions          — Проход 17 / C: UI-снимок EditionsModal (4 карточки),
+#                                  snapshot → studio/p17c-editions.png.
+#   -- --p17a-market-smoke      — Проход 17 / A: smoke sequel fatigue тиерный,
+#                                  publisher contracts, sparkline backend (через test_loop.gd).
 #                                  Headless без era: проверка логики (bug_count/severity/сигналы).
 #                                  Графический с era (8bit|16bit|cd|online|modern|future):
 #                                  триггерит эффект severity=0.7 + snapshot → studio/p16d-glitch-<era>.png.
@@ -163,6 +169,75 @@ func _ready() -> void:
 		# Проход 16 / B — smoke-тест 4 тем эпох (8-bit Famicom, 16-bit Bullfrog,
 		# Win98 chrome, Diablo dark). Headless-only. Не требует UI.
 		_run_node("res://tests/test_p16b_era_themes.gd")
+		return
+	if "--p17a-market-smoke" in user_args:
+		# Проход 17 / A — headless smoke-тест рыночных механик:
+		#   sequel fatigue тиерный, publisher contracts, sparkline backend.
+		# Покрывается через test_loop.gd::_cover_p17a.
+		_run_node("res://tests/test_loop.gd")
+		return
+	if "--p17b-browser" in user_args:
+		# Проход 17 / B — UI-снимок Games Browser.
+		# Стартует UI, пропускает пролог, открывает GamesBrowser через 1.5с.
+		# Snapshot → studio/p17b-games-browser.png.
+		_start_ui()
+		var t_p17b_0: SceneTreeTimer = get_tree().create_timer(0.3)
+		t_p17b_0.timeout.connect(func():
+			PrologueManager.force_complete()
+			GameState.dev_skip_to_main_ui.emit())
+		var t_p17b_1: SceneTreeTimer = get_tree().create_timer(1.5)
+		t_p17b_1.timeout.connect(func():
+			var ui_nodes: Array = get_tree().get_nodes_in_group("phase_ui")
+			var target_parent: Node = get_tree().current_scene
+			if ui_nodes.size() > 0:
+				target_parent = ui_nodes[0]
+			var browser_script: GDScript = load("res://scripts/ui/games_browser.gd")
+			var browser: Control = browser_script.new() as Control
+			if browser != null:
+				target_parent.add_child(browser)
+				browser.call("appear"))
+		var t_p17b_snap: SceneTreeTimer = get_tree().create_timer(3.5)
+		t_p17b_snap.timeout.connect(func():
+			var img: Image = get_viewport().get_texture().get_image()
+			var snap_path: String = "/Users/antonkarpov/Vaults/MEDIATiger/GameDev/studio/p17b-games-browser.png"
+			img.save_png(snap_path)
+			print("[P17B] browser snapshot → ", snap_path))
+		return
+	if "--p17c-editions" in user_args:
+		# Проход 17 / C — UI-снимок EditionsModal с 4 карточками изданий.
+		# Стартует UI, пропускает пролог, инжектирует EditionsModal через 1с.
+		# Snapshot → studio/p17c-editions.png.
+		_start_ui()
+		var t_p17c: SceneTreeTimer = get_tree().create_timer(0.3)
+		t_p17c.timeout.connect(func():
+			PrologueManager.force_complete()
+			GameState.dev_skip_to_main_ui.emit())
+		var t_modal_p17c: SceneTreeTimer = get_tree().create_timer(1.5)
+		t_modal_p17c.timeout.connect(func():
+			# Найти PhaseUI в дереве и инжектировать EditionsModal.
+			var ui_nodes: Array = get_tree().get_nodes_in_group("phase_ui")
+			var target_parent: Node = null
+			if not ui_nodes.is_empty():
+				target_parent = ui_nodes[0]
+			else:
+				# Fallback — ищем Control-потомка корня.
+				for ch in get_children():
+					if ch is Control:
+						target_parent = ch
+						break
+			if target_parent == null:
+				target_parent = self
+			var ed_script = load("res://scripts/ui/editions_modal.gd")
+			var ed_modal: Control = ed_script.new()
+			target_parent.add_child(ed_modal)
+			ed_modal.call("populate", "era_8bit", false)
+			ed_modal.call("appear"))
+		var t_snap_p17c: SceneTreeTimer = get_tree().create_timer(3.0)
+		t_snap_p17c.timeout.connect(func():
+			var img: Image = get_viewport().get_texture().get_image()
+			var snap_path: String = "/Users/antonkarpov/Vaults/MEDIATiger/GameDev/studio/p17c-editions.png"
+			img.save_png(snap_path)
+			print("[P17C] editions snapshot → ", snap_path))
 		return
 	if "--p16d-glitch" in user_args:
 		# Проход 16 / D — эпохальные glitch-эффекты.

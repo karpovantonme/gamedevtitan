@@ -22,6 +22,52 @@ extends RefCounted
 const PRICE_PER_COPY: float = 700.0
 const RATING_EXPONENT: float = 1.4
 
+# Проход 17 / A — sparkline backend.
+# weekly_sales_history: {game_title: Array[float]} — еженедельные продажи после релиза.
+# HISTORY_WINDOW — максимум хранимых недель (FIFO).
+const HISTORY_WINDOW: int = 16
+
+# Статический словарь — живёт всю сессию, сбрасывается в reset_history().
+# Ключ — ReleasedGame.title (уникален в рамках одной партии для студии).
+static var _weekly_sales_history: Dictionary = {}
+
+
+# Сбросить историю при старте новой партии.
+static func reset_history() -> void:
+	_weekly_sales_history.clear()
+
+
+# Записать еженедельные продажи для игры (вызывается из GameState._on_week_tick
+# через hook on_post_release_week). FIFO: если > HISTORY_WINDOW — удаляем первый.
+static func record_weekly_sales(game_title: String, weekly_units: float) -> void:
+	if game_title == "":
+		return
+	if not _weekly_sales_history.has(game_title):
+		_weekly_sales_history[game_title] = []
+	var history: Array = _weekly_sales_history[game_title]
+	history.append(weekly_units)
+	if history.size() > HISTORY_WINDOW:
+		history.pop_front()
+	_weekly_sales_history[game_title] = history
+
+
+# API для P17-B (Games Browser sparkline).
+# Возвращает Array[float] истории продаж (≤16 элементов) или [] если нет данных.
+static func get_sparkline(game_title: String) -> Array:
+	if game_title == "":
+		return []
+	return Array(_weekly_sales_history.get(game_title, []))
+
+
+# Сериализация истории для SaveManager.
+static func weekly_sales_history_to_dict() -> Dictionary:
+	return _weekly_sales_history.duplicate(true)
+
+
+# Десериализация из SaveManager.
+static func weekly_sales_history_from_dict(d: Dictionary) -> void:
+	_weekly_sales_history = d.duplicate(true)
+
 
 static func compute_revenue(project: Project, rating: int) -> float:
 	if project == null:
@@ -39,7 +85,20 @@ static func compute_revenue(project: Project, rating: int) -> float:
 	var media_mult: float = MediaMultipliers.get_active_multiplier(
 		project.genre_id, TimeManager.current_week
 	)
-	return base_revenue * hype_mult * media_mult + fanbase_revenue
+	# Проход 17 / A #19 — сиквел-бонус к продажам (лояльные фанаты серии).
+	var sequel_bonus: float = sequel_sales_bonus(project)
+	return base_revenue * hype_mult * media_mult * sequel_bonus + fanbase_revenue
+
+
+# Проход 17 / A #19 — мультипликатор базовых продаж для сиквела.
+# Делегирует в FranchiseManager.sequel_sales_bonus для реального контракта.
+# Возвращает 1.0 если проект не является сиквелом.
+static func sequel_sales_bonus(project: Project) -> float:
+	if project == null:
+		return 1.0
+	if not project.is_sequel():
+		return 1.0
+	return FranchiseManager.sequel_sales_bonus(String(project.parent_franchise_id))
 
 
 # Раскладка для UI/headless: видно, из чего получился доход.
@@ -56,6 +115,8 @@ static func breakdown(project: Project, rating: int) -> Dictionary:
 	var media_mult: float = MediaMultipliers.get_active_multiplier(
 		project.genre_id, TimeManager.current_week
 	)
+	# Проход 17 / A #19: сиквел-бонус.
+	var seq_bonus: float = sequel_sales_bonus(project)
 	return {
 		"audience": audience,
 		"rating_factor": rating_factor,
@@ -66,7 +127,8 @@ static func breakdown(project: Project, rating: int) -> Dictionary:
 		"fanbase_revenue": fanbase_revenue,
 		"fanbase": GameState.fanbase,
 		"media_mult": media_mult,
-		"revenue": base_revenue * hype_mult * media_mult + fanbase_revenue,
+		"sequel_sales_bonus": seq_bonus,
+		"revenue": base_revenue * hype_mult * media_mult * seq_bonus + fanbase_revenue,
 		"weeks_in_dev": project.weeks_in_dev(TimeManager.current_week),
 	}
 

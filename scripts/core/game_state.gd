@@ -44,6 +44,11 @@ signal employee_returned(employee: Employee)
 # P16-D: эпохальный glitch при релизе игры с bug_count > 30.
 # Эмиттится ReleaseManager после релиза — EraGlitchEffect подписывается и триггерит визуальный эффект.
 signal release_glitch_triggered(era_id: String, severity: float)
+# Проход 17 / A #17 — контракты издателей.
+signal contract_accepted(contract: Dictionary)
+signal contract_overdue(contract: Dictionary, weeks_overdue: int)
+signal contract_completed(contract: Dictionary)
+signal franchise_locked_signal(franchise_id: String)
 
 # Проход 2 / Этап 1 dev signal — для --skip-prologue. UI ловит и сразу
 # переключает на main UI без показа recap-сцены пролога. Production-флоу
@@ -144,6 +149,27 @@ var last_world_event_week: int = -999  # для глобального min-gap �
 # При отсутствии кранча — stress -= STRESS_RECOVERY_PER_WEEK (минимум 0).
 var crunch_weeks_active: int = 0
 
+# Проход 17 / A #17 — контракты издателей.
+# active_contracts: Array[Dictionary], каждый Dictionary:
+#   advance       : float   — сумма аванса
+#   deadline_week : int     — неделя дедлайна
+#   penalty_per_week : float — штраф за просрочку (advance × 0.1)
+#   franchise_id  : String  — привязка к франшизе (если для сиквела, иначе "")
+#   required_rating : int   — минимальный рейтинг (50)
+#   accepted_week : int     — когда принят
+#   completed     : bool    — выполнен (игра выпущена в срок)
+#   overdue       : bool    — просрочен
+var active_contracts: Array = []
+
+# franchise_locked: {franchise_id: bool} — заблокированные издателем франшизы.
+# При рейтинге < required_rating по контракту → franchise_locked[id] = true.
+var franchise_locked: Dictionary = {}
+
+# Проход 17 / A — спавн-трекинг для publisher_offer событий.
+var last_publisher_offer_week: int = -999
+# Интервал спавна: 8-26 недель (random). Хранит следующую неделю спавна.
+var next_publisher_offer_week: int = -1
+
 
 func _ready() -> void:
 	reset()
@@ -210,6 +236,13 @@ func reset() -> void:
 	crunch_weeks_active = 0
 	# P15-A #5: культовые последователи.
 	cult_followers = 0
+	# Проход 17 / A #17 — контракты издателей.
+	active_contracts.clear()
+	franchise_locked.clear()
+	last_publisher_offer_week = -999
+	next_publisher_offer_week = -1
+	# Проход 17 / A — сброс истории продаж.
+	SalesManager.reset_history()
 	# Пролог стартует автоматически при новой партии (рубеж 7, C).
 	PrologueManager.start()
 	money_changed.emit(money)
@@ -360,6 +393,11 @@ func _on_week_tick(week: int) -> void:
 	CrisisManager.maybe_spawn_crisis()
 	# P14-A: выгорание — обновляем stress + crunch-счётчик каждую неделю.
 	_weekly_stress_pass()
+	# Проход 17 / A #17 — тик контрактов издателей + спавн новых предложений.
+	_tick_publisher_contracts(week)
+	_maybe_spawn_publisher_offer(week)
+	# Проход 17 / A — обновление weekly_sales_history для всех выпущенных игр.
+	_record_post_release_sales(week)
 
 
 func _track_money_history() -> void:
@@ -490,3 +528,187 @@ func _weekly_stress_pass() -> void:
 			# Только если absent_until_week в прошлом (только что вернулся).
 			if emp.absent_until_week <= TimeManager.current_week:
 				employee_returned.emit(emp)
+
+
+# --- Проход 17 / A #17 — контракты издателей ---
+
+# Эры в которых спавнится publisher_offer. С era_online студии издают сами — нет.
+const PUBLISHER_OFFER_ERAS: Array[String] = ["era_dawn", "era_8bit", "era_16bit", "era_cd"]
+# Интервал спавна: 8-26 недель случайно.
+const PUBLISHER_OFFER_MIN_GAP: int = 8
+const PUBLISHER_OFFER_MAX_GAP: int = 26
+# Дедлайн контракта: 4-12 недель.
+const PUBLISHER_DEADLINE_MIN: int = 4
+const PUBLISHER_DEADLINE_MAX: int = 12
+# Минимальный рейтинг по контракту (ниже → franchise_locked).
+const PUBLISHER_REQUIRED_RATING: int = 50
+
+
+func _maybe_spawn_publisher_offer(week: int) -> void:
+	# Не спавним если уже есть pending publisher_offer или active_contract без completed.
+	for ev in pending_events:
+		if String(ev.get("type", "")) == "publisher_offer":
+			return
+	# Проверить эру.
+	var era_id: String = String(EraManager.current_era().get("id", ""))
+	if not PUBLISHER_OFFER_ERAS.has(era_id):
+		return
+	# Инициализировать next_publisher_offer_week при первом вызове.
+	if next_publisher_offer_week < 0:
+		var gap: int = events_rng.randi_range(PUBLISHER_OFFER_MIN_GAP, PUBLISHER_OFFER_MAX_GAP)
+		next_publisher_offer_week = week + gap
+		return
+	if week < next_publisher_offer_week:
+		return
+	# Планируем следующий спавн.
+	var next_gap: int = events_rng.randi_range(PUBLISHER_OFFER_MIN_GAP, PUBLISHER_OFFER_MAX_GAP)
+	next_publisher_offer_week = week + next_gap
+	last_publisher_offer_week = week
+	# Рассчитываем аванс: зависит от репутации и эры.
+	var base_advance: float = 20000.0
+	match era_id:
+		"era_8bit":  base_advance = 30000.0
+		"era_16bit": base_advance = 50000.0
+		"era_cd":    base_advance = 80000.0
+	var rep_mult: float = 1.0 + (reputation / 100.0) * 0.5  # до 1.5× при max репутации
+	var advance: float = roundf(base_advance * rep_mult / 1000.0) * 1000.0
+	var deadline_weeks: int = events_rng.randi_range(PUBLISHER_DEADLINE_MIN, PUBLISHER_DEADLINE_MAX)
+	var penalty_per_week: float = roundf(advance * 0.1)
+	# Строим event в общий pending_events pipeline.
+	var summary: String = (
+		"Издатель предлагает контракт.\n" +
+		"Аванс: $%.0f | Дедлайн: %d нед. | Штраф за просрочку: $%.0f/нед.\n" +
+		"Условие: рейтинг ≥ %d — иначе франшиза заблокирована."
+	) % [advance, deadline_weeks, penalty_per_week, PUBLISHER_REQUIRED_RATING]
+	_events_counter += 1
+	var ev: Dictionary = {
+		"id": _events_counter,
+		"type": "publisher_offer",
+		"created_week": week,
+		"deadline_week": week + deadline_weeks,
+		"advance": advance,
+		"penalty_per_week": penalty_per_week,
+		"required_rating": PUBLISHER_REQUIRED_RATING,
+		"franchise_id": "",  # заполняется при accept если для сиквела
+		"summary": summary,
+		"options": [
+			{"key": "accept", "label": "Принять (аванс $%.0f)" % advance, "summary": "Издатель доволен. Аванс зачислен."},
+			{"key": "decline", "label": "Отказать", "summary": "Студия сохранила независимость."},
+		],
+		"default": "decline",
+	}
+	pending_events.append(ev)
+	event_log.append({
+		"week": week,
+		"type": "event_pending",
+		"event_id": ev.id,
+		"event_type": "publisher_offer",
+		"summary": summary,
+	})
+	life_event_pending.emit(ev)
+
+
+# Принять контракт издателя. Вызывается из EventsManager._apply_choice.
+func accept_publisher_contract(ev: Dictionary) -> void:
+	var advance: float = float(ev.get("advance", 0.0))
+	var deadline_week: int = int(ev.get("deadline_week", 0))
+	var penalty_per_week: float = float(ev.get("penalty_per_week", 0.0))
+	var franchise_id: String = String(ev.get("franchise_id", ""))
+	# Определить franshice_id для сиквела если не задан в event.
+	if franchise_id == "" and has_active_project() and current_project != null and current_project.is_sequel():
+		franchise_id = String(current_project.parent_franchise_id)
+	var contract: Dictionary = {
+		"advance": advance,
+		"deadline_week": deadline_week,
+		"penalty_per_week": penalty_per_week,
+		"franchise_id": franchise_id,
+		"required_rating": int(ev.get("required_rating", PUBLISHER_REQUIRED_RATING)),
+		"accepted_week": TimeManager.current_week,
+		"completed": false,
+		"overdue": false,
+	}
+	active_contracts.append(contract)
+	add_money(advance)
+	event_log.append({
+		"week": TimeManager.current_week,
+		"type": "publisher_contract_accepted",
+		"advance": advance,
+		"deadline_week": deadline_week,
+		"franchise_id": franchise_id,
+	})
+	contract_accepted.emit(contract)
+
+
+# Еженедельный тик активных контрактов.
+func _tick_publisher_contracts(week: int) -> void:
+	if active_contracts.is_empty():
+		return
+	for contract in active_contracts:
+		if bool(contract.get("completed", false)):
+			continue
+		var deadline: int = int(contract.get("deadline_week", 0))
+		if week <= deadline:
+			continue
+		# Просрочка.
+		var weeks_overdue: int = week - deadline
+		var penalty: float = float(contract.get("penalty_per_week", 0.0))
+		if penalty > 0.0:
+			spend_money(penalty)
+			event_log.append({
+				"week": week,
+				"type": "publisher_contract_overdue_penalty",
+				"weeks_overdue": weeks_overdue,
+				"penalty": penalty,
+				"franchise_id": contract.get("franchise_id", ""),
+			})
+		if not bool(contract.get("overdue", false)):
+			contract["overdue"] = true
+		contract_overdue.emit(contract, weeks_overdue)
+
+
+# Завершить контракт при релизе игры. Вызывается из ReleaseManager.release().
+func complete_publisher_contract_for_release(rating: int) -> void:
+	for contract in active_contracts:
+		if bool(contract.get("completed", false)):
+			continue
+		contract["completed"] = true
+		var franchise_id: String = String(contract.get("franchise_id", ""))
+		var required: int = int(contract.get("required_rating", PUBLISHER_REQUIRED_RATING))
+		if rating < required and franchise_id != "":
+			franchise_locked[franchise_id] = true
+			event_log.append({
+				"week": TimeManager.current_week,
+				"type": "franchise_locked",
+				"franchise_id": franchise_id,
+				"rating": rating,
+				"required_rating": required,
+			})
+			franchise_locked_signal.emit(franchise_id)
+		event_log.append({
+			"week": TimeManager.current_week,
+			"type": "publisher_contract_completed",
+			"franchise_id": franchise_id,
+			"rating": rating,
+			"locked": rating < required,
+		})
+		contract_completed.emit(contract)
+
+
+# --- Проход 17 / A — еженедельная запись продаж после релиза ---
+
+# Записать post-release weekly sales для всех выпущенных игр.
+# Модель: продажи затухают — каждую неделю decay_factor от пика.
+const POST_RELEASE_DECAY: float = 0.92
+const POST_RELEASE_INITIAL_UNITS_PER_WEEK: float = 0.15  # доля sales_units в первую неделю
+
+func _record_post_release_sales(week: int) -> void:
+	for rg in released_games:
+		var weeks_since: int = week - int(rg.week_released)
+		if weeks_since <= 0:
+			continue
+		# Только первые HISTORY_WINDOW + 4 недели (после этого продажи пренебрежимо малы).
+		if weeks_since > SalesManager.HISTORY_WINDOW + 4:
+			continue
+		var initial: float = float(rg.sales_units) * POST_RELEASE_INITIAL_UNITS_PER_WEEK
+		var weekly_units: float = initial * pow(POST_RELEASE_DECAY, float(weeks_since - 1))
+		SalesManager.record_weekly_sales(rg.title, weekly_units)

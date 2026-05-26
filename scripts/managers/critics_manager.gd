@@ -84,6 +84,13 @@ static func ensure_generated() -> void:
 
 
 # Оценка одного критика — прозрачная формула.
+# Проход 17 / A #19: архетип-модификаторы для сиквелов.
+#   «Циничный ветеран» (archetype == "cynical_veteran") → дополнительно -10
+#     если проект является сиквелом (project.parent_franchise_id != "").
+#   «Слепой поклонник» (archetype == "blind_fan") → игнорирует sequel-penalty
+#     (нет дополнительного штрафа; базовый fatigue_penalty из baseline уже
+#      применён — его убрать нельзя без доступа к PressRating, поэтому
+#      компенсируем +fatigue_penalty для этого критика).
 static func critic_score(critic: Dictionary, project: Project, baseline: float) -> float:
 	if critic.is_empty() or project == null:
 		return 0.0
@@ -92,6 +99,17 @@ static func critic_score(critic: Dictionary, project: Project, baseline: float) 
 	var severity: float = float(critic.get("severity", 1.0))
 	# Mood-фактор центрирован: 0.75..1.25 (при mood=50 → 1.0).
 	var raw: float = baseline * bias_for_genre * (0.75 + mood / 200.0) * severity
+	# Проход 17 / A #19: архетип-модификатор сиквельного штрафа.
+	var archetype: String = archetype_for(String(critic.get("id", "")))
+	if project.is_sequel():
+		if archetype == "cynical_veteran":
+			# Дополнительно -10 на сиквел (поверх базового fatigue из baseline).
+			raw -= 10.0
+		elif archetype == "blind_fan":
+			# Компенсируем fatigue-штраф из baseline для этого критика.
+			var franchise_id: String = String(project.parent_franchise_id)
+			var fatigue: float = float(FranchiseManager.sequel_fatigue_penalty(franchise_id))
+			raw += fatigue
 	return clampf(raw, 0.0, 100.0)
 
 

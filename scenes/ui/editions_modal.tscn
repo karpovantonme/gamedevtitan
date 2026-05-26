@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3 uid="uid://editions_modal_p17c"]
+
+[ext_resource type="Script" path="res://scripts/ui/editions_modal.gd" id="1_editions"]
+
+[node name="EditionsModal" type="Control"]
+script = ExtResource("1_editions")

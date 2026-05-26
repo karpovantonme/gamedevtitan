@@ -321,6 +321,11 @@ static func _apply_choice(ev: Dictionary, choice: Dictionary) -> void:
 		# P4: мягкое банкротство.
 		"crisis":
 			CrisisManager.apply_choice(ev, String(choice.get("key", "")))
+		# Проход 17 / A #17 — контракты издателей.
+		"publisher_offer":
+			var choice_key: String = String(choice.get("key", ""))
+			if choice_key == "accept":
+				GameState.accept_publisher_contract(ev)
 
 
 static func _apply_burnout(_ev: Dictionary, choice: Dictionary, emp: Employee) -> void:

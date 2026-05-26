@@ -18,6 +18,26 @@ const FAILURE_MORALE_PENALTY: float = 5.0
 const SUCCESS_RELATIONSHIP_BOOST: float = 5.0
 const FAILURE_RELATIONSHIP_PENALTY: float = 5.0
 
+# P17-C: множители изданий. Дублируют EditionsModal.EDITION_* — источник истины для расчёта.
+const EDITION_PRICE_MULTIPLIER: Dictionary = {
+	"standard":   1.0,
+	"deluxe":     1.3,
+	"collectors": 2.0,
+	"digital":    0.7,
+}
+const EDITION_SALES_FRACTION: Dictionary = {
+	"standard":   1.0,
+	"deluxe":     0.20,
+	"collectors": 0.07,
+	"digital":    1.5,
+}
+const EDITION_RATING_BONUS: Dictionary = {
+	"standard":   0,
+	"deluxe":     5,
+	"collectors": 10,
+	"digital":    0,
+}
+
 # P15-A #5: кэш cult_combinations.json. Загружается один раз.
 static var _cult_combinations: Array = []
 static var _cult_loaded: bool = false
@@ -35,9 +55,14 @@ static func release(project: Project) -> ReleasedGame:
 	if not can_release(project):
 		push_error("ReleaseManager.release: project не готов к релизу")
 		return null
-	var rating: int = PressRating.score(project)
+	# P17-C: rating bonus от изданий (deluxe/collectors) применяется ДО PressRating.score
+	# через project.editions. Бонус накапливается и передаётся отдельным аргументом.
+	var edition_rating_bonus: int = _compute_edition_rating_bonus(project)
+	var rating: int = PressRating.score(project) + edition_rating_bonus
 	var was_bubble: bool = HypeManager.evaluate_bubble(rating)
-	var revenue: float = SalesManager.compute_revenue(project, rating)
+	# P17-C: базовый доход от SalesManager (standard tier), затем корректировка по изданиям.
+	var base_revenue: float = SalesManager.compute_revenue(project, rating)
+	var revenue: float = _compute_editions_revenue(project, rating, base_revenue)
 	var week: int = TimeManager.current_week
 	project.is_released = true
 	project.week_released = week
@@ -74,6 +99,8 @@ static func release(project: Project) -> ReleasedGame:
 	CriticsManager.clear_promo_for(project)
 	# Эндгейм (рубеж 6): prestige за качественные релизы, проверка целей.
 	EndgameManager.on_release(released_index)
+	# Проход 17 / A #17 — завершить publisher contracts при релизе.
+	GameState.complete_publisher_contract_for_release(rating)
 	# Текущий проект «закрывается» — игрок может начать новый.
 	GameState.current_project = null
 	# P16-D: эпохальный glitch — если bug_count > 30 (bug_count ≈ 100 - rating).
@@ -210,3 +237,59 @@ static func _check_cult_resonance(project: Project) -> void:
 		GameState.cult_resonance_triggered.emit(combo.duplicate(true))
 		# Только одно совпадение за релиз — первое найденное.
 		return
+
+
+# --- P17-C: Editions ---
+
+# Суммировать rating_bonus от всех выбранных изданий.
+static func _compute_edition_rating_bonus(project: Project) -> int:
+	if project == null:
+		return 0
+	var total: int = 0
+	for ed_id in project.editions:
+		total += int(EDITION_RATING_BONUS.get(String(ed_id), 0))
+	return total
+
+
+# Пересчитать revenue с учётом всех изданий.
+# Алгоритм:
+#   • Для каждого издания вычисляем: units = standard_units × SALES_FRACTION, price = standard_price × PRICE_MULTIPLIER.
+#   • Revenue издания = units × price.
+#   • base_revenue (от SalesManager) трактуем как standard edition revenue.
+#     Вычисляем standard_price = base_revenue / max(1, standard_units), где
+#     standard_units = sales_breakdown.audience × rating_factor × hype_mult.
+#   • Если editions = ["standard"] — возвращаем base_revenue без изменений (совместимость).
+#   • Collectors добавляет +10 reputation (side-effect).
+static func _compute_editions_revenue(project: Project, rating: int, base_revenue: float) -> float:
+	if project == null:
+		return base_revenue
+	var eds: Array = project.editions
+	# Только стандарт — нет изменений.
+	if eds.size() <= 1 and (eds.is_empty() or String(eds[0]) == "standard"):
+		return base_revenue
+	# Получаем breakdown для standard_units.
+	var breakdown: Dictionary = SalesManager.breakdown(project, rating)
+	var audience: float = float(breakdown.get("audience", 0.0))
+	var rating_factor: float = float(breakdown.get("rating_factor", 0.0))
+	var hype_mult: float = float(breakdown.get("hype_mult", 1.0))
+	var standard_units: float = maxf(1.0, audience * rating_factor * hype_mult)
+	# Подразумеваем, что base_revenue = standard_units × standard_price_per_unit.
+	var standard_price_per_unit: float = base_revenue / standard_units
+	var total_revenue: float = 0.0
+	var has_standard: bool = false
+	for ed_id_v in eds:
+		var ed_id: String = String(ed_id_v)
+		var price_mult: float = float(EDITION_PRICE_MULTIPLIER.get(ed_id, 1.0))
+		var sales_frac: float = float(EDITION_SALES_FRACTION.get(ed_id, 1.0))
+		var ed_units: float = standard_units * sales_frac
+		var ed_price: float = standard_price_per_unit * price_mult
+		total_revenue += ed_units * ed_price
+		if ed_id == "standard":
+			has_standard = true
+		# Collectors: +10 репутации (side-effect при первом упоминании).
+		if ed_id == "collectors":
+			ReputationManager.apply_change(10.0, "коллекционное издание: %s" % project.title)
+	# Если standard не выбран явно (нестандартная ситуация) — добавляем base.
+	if not has_standard:
+		total_revenue += base_revenue
+	return maxf(0.0, total_revenue)

@@ -274,6 +274,13 @@ func _serialize_game_state() -> Dictionary:
 		"cult_followers": GameState.cult_followers,
 		# P15-A §3: критики — publication state (runtime, не в critics.json).
 		"critic_publication_state": CriticsManager.publication_state_to_dict(),
+		# Проход 17 / A #17 — контракты издателей и заблокированные франшизы.
+		"active_contracts": GameState.active_contracts.duplicate(true),
+		"franchise_locked": GameState.franchise_locked.duplicate(true),
+		"last_publisher_offer_week": GameState.last_publisher_offer_week,
+		"next_publisher_offer_week": GameState.next_publisher_offer_week,
+		# Проход 17 / A — sparkline история продаж.
+		"weekly_sales_history": SalesManager.weekly_sales_history_to_dict(),
 	}
 
 
@@ -376,6 +383,19 @@ func _apply_game_state(d: Dictionary) -> void:
 	var pub_state: Variant = d.get("critic_publication_state", {})
 	if typeof(pub_state) == TYPE_DICTIONARY:
 		CriticsManager.publication_state_from_dict(pub_state)
+	# Проход 17 / A #17 — контракты издателей и заблокированные франшизы.
+	var raw_contracts: Variant = d.get("active_contracts", [])
+	if typeof(raw_contracts) == TYPE_ARRAY:
+		GameState.active_contracts = Array(raw_contracts).duplicate(true)
+	var raw_locked: Variant = d.get("franchise_locked", {})
+	if typeof(raw_locked) == TYPE_DICTIONARY:
+		GameState.franchise_locked = Dictionary(raw_locked).duplicate(true)
+	GameState.last_publisher_offer_week = int(d.get("last_publisher_offer_week", -999))
+	GameState.next_publisher_offer_week = int(d.get("next_publisher_offer_week", -1))
+	# Проход 17 / A — sparkline история продаж.
+	var raw_sales_history: Variant = d.get("weekly_sales_history", {})
+	if typeof(raw_sales_history) == TYPE_DICTIONARY:
+		SalesManager.weekly_sales_history_from_dict(raw_sales_history)
 	# Финальные emit'ы — чтобы UI подхватил восстановленные значения.
 	GameState.money_changed.emit(GameState.money)
 	GameState.team_changed.emit()

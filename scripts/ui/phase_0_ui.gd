@@ -320,6 +320,8 @@ var _hud_upgrades_btn: Button      # «🏢 Студия» — tech/маркет
 var _hud_log_btn: Button           # «📜 журнал»
 # P15-B: кнопка «📰 Пресса» — открывает Press Room экран.
 var _hud_press_btn: Button
+# P17-B: кнопка «Индустрия» — открывает Games Browser (каталог всех игр).
+var _hud_industry_btn: Button
 # Проход 2 / Этап 2: project-modal (Артдир правило 8) — открывается кликом по плакату.
 var _project_modal: Control
 var _project_modal_visible: bool = false
@@ -2174,6 +2176,15 @@ func _build_hud_bar() -> void:
 	_hud_press_btn.pressed.connect(_on_press_room_toggle)
 	hud_inner.add_child(_hud_press_btn)
 
+	# P17-B: кнопка «Индустрия» — Games Browser (каталог всех игр индустрии).
+	_hud_industry_btn = Button.new()
+	_hud_industry_btn.text = "📊 Индустрия"
+	_hud_industry_btn.tooltip_text = "Каталог всех игр индустрии: конкуренты + твои релизы.\nФильтры по жанру, эпохе, году. Сортировка по оценке/году/тиражу.\n\nEsc — закрыть."
+	_hud_industry_btn.focus_mode = Control.FOCUS_NONE
+	_hud_industry_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_hud_industry_btn.pressed.connect(_on_industry_browser_toggle)
+	hud_inner.add_child(_hud_industry_btn)
+
 	# Журнал-кнопка — переехала из speed-bar. Со старой логикой badge + wobble.
 	_log_button_wrap = HBoxContainer.new()
 	_log_button_wrap.add_theme_constant_override("separation", Spacing.SPACE_1)
@@ -2531,6 +2542,27 @@ func _on_press_room_toggle() -> void:
 			_hud_press_btn.button_pressed = false
 	)
 	press_room.appear()
+
+
+# P17-B: Games Browser — открывается как fullscreen overlay поверх игры.
+# Используем load() вместо прямого class_name из-за позднего парсинга GDScript.
+const _BROWSER_SCRIPT: String = "res://scripts/ui/games_browser.gd"
+func _on_industry_browser_toggle() -> void:
+	# Если уже открыт — не открываем второй раз.
+	for child in get_children():
+		if child.get_script() != null and child.get_script().resource_path == _BROWSER_SCRIPT:
+			return
+	var browser_script: GDScript = load(_BROWSER_SCRIPT)
+	var browser: Control = browser_script.new() as Control
+	if browser == null:
+		push_warning("GamesBrowser: не удалось создать из %s" % _BROWSER_SCRIPT)
+		return
+	add_child(browser)
+	browser.connect("dismissed", func():
+		if _hud_industry_btn != null:
+			_hud_industry_btn.button_pressed = false
+	)
+	browser.call("appear")
 
 
 func _on_budget_chip_pressed() -> void:
@@ -4158,10 +4190,54 @@ func _on_release_pressed() -> void:
 				# Просто записываем в project metadata.
 				if GameState.current_project != null:
 					GameState.current_project.set_meta("promo_recipients", recipients)
-			_do_release(project)
+			# P17-C: после distribution → editions modal.
+			_open_editions_modal(project)
 		)
 		return
-	_do_release(project)
+	# P17-C: прямо к editions modal (promo уже распределено).
+	_open_editions_modal(project)
+
+
+# P17-C: трекер проектов, для которых editions уже выбраны.
+var _editions_selected_projects: Array[String] = []
+# P17-C: preload чтобы EditionsModal был доступен без editor-scan кеша.
+const _EditionsModalScript = preload("res://scripts/ui/editions_modal.gd")
+
+
+# P17-C: открыть EditionsModal между distribution и release.
+# Если editions уже выбраны для этого проекта — сразу релиз.
+func _open_editions_modal(project: Project) -> void:
+	if project == null or project.is_released:
+		return
+	var proj_key: String = project.title
+	if _editions_selected_projects.has(proj_key):
+		_do_release(project)
+		return
+	# Не показываем дубль.
+	for child in get_children():
+		if child.get_script() == _EditionsModalScript:
+			return
+	var era_id: String = String(EraManager.current_era().get("id", "era_dawn"))
+	# Проверяем активный контракт издателя (P17-A — publisher_trolls).
+	# Если поле не существует ещё — graceful fallback.
+	var has_contract: bool = false
+	if GameState.has_method("has_active_publisher_contract"):
+		has_contract = GameState.has_active_publisher_contract()
+	elif GameState.get("active_contracts") != null:
+		has_contract = not (GameState.active_contracts as Array).is_empty()
+	var ed_modal: Control = _EditionsModalScript.new()
+	add_child(ed_modal)
+	(ed_modal as Object).call("populate", era_id, has_contract)
+	(ed_modal as Object).call("appear")
+	(ed_modal as Object).connect("confirmed", func(editions: Array):
+		_editions_selected_projects.append(proj_key)
+		# Записываем выбор в project.editions.
+		if GameState.current_project != null:
+			GameState.current_project.editions = editions.duplicate()
+		elif project != null:
+			project.editions = editions.duplicate()
+		_do_release(project)
+	)
 
 
 # Фактический релиз — вынесен из _on_release_pressed для вызова после distribution modal.

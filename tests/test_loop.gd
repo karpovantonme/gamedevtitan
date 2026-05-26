@@ -74,6 +74,8 @@ func _run_main_body() -> void:
 	_cover_p3s5_first_game_affordable()
 	_cover_p10_tradeoffs()
 	_cover_p14a_synergy_burnout()
+	_cover_p17a()
+	_cover_p17b()
 
 	# 3 цикла — каждый в своей эпохе, чтобы покрыть весь путь временной линии.
 	# Между циклами двигаем время до старта нужной эпохи: payroll списывается,
@@ -1676,17 +1678,18 @@ func _cover_p10_tradeoffs() -> void:
 		"last_week": TimeManager.current_week,
 		"has_remaster": false,
 	}
-	_assert(FranchiseManager.sequel_fatigue_penalty(test_fid) == FranchiseManager.SEQUEL_FATIGUE_PENALTY,
-		"серия с 3 частями должна давать штраф %d" % FranchiseManager.SEQUEL_FATIGUE_PENALTY)
+	# Проход 17 / A #19 — тиерный штраф: release_count=3 → next=4 → penalty=10.
+	_assert(FranchiseManager.sequel_fatigue_penalty(test_fid) == 10,
+		"серия с 3 частями: следующий сиквел (#4) → штраф 10 (P17 тиерный)")
 	var p_sequel := Project.new("TestSeries III", "rpg", "fantasy", "home_pc", TimeManager.current_week, {}, test_fid)
 	var baseline_new_ip: float = PressRating.baseline_score(p_new_ip)
 	var baseline_sequel: float = PressRating.baseline_score(p_sequel)
 	_assert(baseline_sequel < baseline_new_ip or is_equal_approx(baseline_new_ip, 0.0),
 		"baseline сиквела утомлённой серии должен быть ниже нового IP (fatigue penalty)")
-	# Проверяем: серия из 2 частей — ещё без штрафа.
+	# Проверяем: серия из 2 частей — следующий сиквел #3 → штраф 5 (не 0).
 	GameState.franchises[test_fid]["release_count"] = 2
-	_assert(FranchiseManager.sequel_fatigue_penalty(test_fid) == 0,
-		"серия из 2 частей — штрафа ещё нет (порог %d)" % FranchiseManager.SEQUEL_FATIGUE_THRESHOLD)
+	_assert(FranchiseManager.sequel_fatigue_penalty(test_fid) == 5,
+		"серия из 2 частей: следующий сиквел (#3) → штраф 5 (P17 тиерный)")
 	# Убираем тестовую запись.
 	GameState.franchises.erase(test_fid)
 
@@ -1889,6 +1892,168 @@ func _cover_p14a_synergy_burnout() -> void:
 	GameState.crunch_weeks_active = saved_crunch
 	TimeManager.current_week = saved_week
 	# Отключаем сигнал (GDScript lambda: нельзя disconnect без ссылки, но ok — тест завершается).
+
+
+# Проход 17 / A — покрытие: sequel exhaustion, publisher contracts, sparkline.
+func _cover_p17a() -> void:
+	# --- #19 Sequel fatigue тиерный ---
+	# Создаём фиктивную франшизу в GameState и проверяем расчёт по release_count.
+	var fid: String = "test_franchise_p17"
+	GameState.franchises[fid] = {
+		"id": fid, "name": "TestFR", "genre_id": "rpg",
+		"release_count": 0, "release_indices": [],
+		"first_week": 0, "last_week": 0, "has_remaster": false,
+	}
+	# next_number == 1 (оригинал) → 0
+	_assert(FranchiseManager.sequel_fatigue_penalty(fid) == 0, "p17a: sequel #1 fatigue = 0")
+	_assert(FranchiseManager.sequel_sales_bonus(fid) == 1.0, "p17a: sequel #1 sales_bonus = 1.0")
+
+	GameState.franchises[fid]["release_count"] = 1
+	# next_number == 2 → fatigue 0, bonus 1.0
+	_assert(FranchiseManager.sequel_fatigue_penalty(fid) == 0, "p17a: sequel #2 fatigue = 0")
+	_assert(FranchiseManager.sequel_sales_bonus(fid) == 1.0, "p17a: sequel #2 sales_bonus = 1.0")
+
+	GameState.franchises[fid]["release_count"] = 2
+	# next_number == 3 → fatigue 5, bonus 1.20
+	_assert(FranchiseManager.sequel_fatigue_penalty(fid) == 5, "p17a: sequel #3 fatigue = 5")
+	_assert(is_equal_approx(FranchiseManager.sequel_sales_bonus(fid), 1.20), "p17a: sequel #3 sales_bonus = 1.20")
+
+	GameState.franchises[fid]["release_count"] = 3
+	# next_number == 4 → fatigue 10, bonus 1.30
+	_assert(FranchiseManager.sequel_fatigue_penalty(fid) == 10, "p17a: sequel #4 fatigue = 10")
+	_assert(is_equal_approx(FranchiseManager.sequel_sales_bonus(fid), 1.30), "p17a: sequel #4 sales_bonus = 1.30")
+
+	GameState.franchises[fid]["release_count"] = 4
+	# next_number == 5 → fatigue 15, bonus 1.40
+	_assert(FranchiseManager.sequel_fatigue_penalty(fid) == 15, "p17a: sequel #5 fatigue = 15")
+	_assert(is_equal_approx(FranchiseManager.sequel_sales_bonus(fid), 1.40), "p17a: sequel #5+ sales_bonus = 1.40")
+
+	GameState.franchises[fid]["release_count"] = 10
+	_assert(FranchiseManager.sequel_fatigue_penalty(fid) == 15, "p17a: sequel #11+ fatigue = 15 (cap)")
+	_assert(is_equal_approx(FranchiseManager.sequel_sales_bonus(fid), 1.40), "p17a: sequel #11+ sales_bonus = 1.40 (cap)")
+
+	# --- #17 Publisher contracts ---
+	var saved_contracts: Array = GameState.active_contracts.duplicate(true)
+	var saved_locked: Dictionary = GameState.franchise_locked.duplicate(true)
+	var saved_money: float = GameState.money
+
+	GameState.active_contracts.clear()
+	GameState.franchise_locked.clear()
+
+	# Принять контракт вручную (simulate accept_publisher_contract).
+	var test_advance: float = 25000.0
+	var test_deadline: int = TimeManager.current_week + 8
+	var mock_ev: Dictionary = {
+		"advance": test_advance,
+		"deadline_week": test_deadline,
+		"penalty_per_week": test_advance * 0.1,
+		"franchise_id": "",
+		"required_rating": 50,
+	}
+	GameState.accept_publisher_contract(mock_ev)
+	_assert(GameState.active_contracts.size() == 1, "p17a: active_contracts должен содержать 1 контракт после accept")
+	_assert(is_equal_approx(GameState.money, saved_money + test_advance), "p17a: деньги += advance после accept")
+
+	# Проверить complete с рейтингом >= 50 (не блокирует франшизу).
+	GameState.active_contracts[0]["franchise_id"] = fid
+	GameState.complete_publisher_contract_for_release(75)
+	_assert(bool(GameState.active_contracts[0].get("completed", false)), "p17a: контракт должен быть completed")
+	_assert(not GameState.franchise_locked.get(fid, false), "p17a: franchise не должна быть locked при rating >= 50")
+
+	# Проверить complete с рейтингом < 50 (блокирует).
+	GameState.active_contracts.clear()
+	GameState.franchise_locked.clear()
+	var lock_ev: Dictionary = {
+		"advance": 10000.0,
+		"deadline_week": TimeManager.current_week + 6,
+		"penalty_per_week": 1000.0,
+		"franchise_id": fid,
+		"required_rating": 50,
+	}
+	GameState.accept_publisher_contract(lock_ev)
+	GameState.complete_publisher_contract_for_release(30)
+	_assert(GameState.franchise_locked.get(fid, false), "p17a: franchise должна быть locked при rating < 50")
+
+	# --- Sparkline backend ---
+	SalesManager.reset_history()
+	SalesManager.record_weekly_sales("TestGame", 1000.0)
+	SalesManager.record_weekly_sales("TestGame", 900.0)
+	SalesManager.record_weekly_sales("TestGame", 810.0)
+	var spark: Array = SalesManager.get_sparkline("TestGame")
+	_assert(spark.size() == 3, "p17a: sparkline.size() = 3, факт %d" % spark.size())
+	_assert(is_equal_approx(float(spark[0]), 1000.0), "p17a: sparkline[0] = 1000")
+	_assert(is_equal_approx(float(spark[2]), 810.0), "p17a: sparkline[2] = 810")
+	# FIFO: добавить 14 ещё — размер должен не превысить HISTORY_WINDOW (16).
+	for i in 14:
+		SalesManager.record_weekly_sales("TestGame", 100.0 - float(i))
+	spark = SalesManager.get_sparkline("TestGame")
+	_assert(spark.size() <= SalesManager.HISTORY_WINDOW, "p17a: sparkline не превышает HISTORY_WINDOW (%d), факт %d" % [SalesManager.HISTORY_WINDOW, spark.size()])
+	_assert(SalesManager.get_sparkline("NonExistent") == [], "p17a: get_sparkline для несуществующей игры = []")
+
+	# Restore.
+	GameState.active_contracts = saved_contracts
+	GameState.franchise_locked = saved_locked
+	GameState.franchises.erase(fid)
+	GameState.money = saved_money
+	SalesManager.reset_history()
+
+
+# Проход 17 / B — покрытие: CompetitorGames API + sparkline.
+func _cover_p17b() -> void:
+	# --- CompetitorGames.get_all() ---
+	var all: Array = CompetitorGames.get_all()
+	_assert(all.size() >= 100, "p17b: CompetitorGames.get_all() >= 100 записей, факт %d" % all.size())
+
+	# Каждый элемент имеет обязательные поля.
+	var first = all[0]
+	_assert(first != null, "p17b: first element не null")
+	_assert(first.id != "", "p17b: CompetitorGame.id не пустой")
+	_assert(first.title != "", "p17b: CompetitorGame.title не пустой")
+	_assert(first.era_id != "", "p17b: CompetitorGame.era_id не пустой")
+	_assert(first.rating >= 0 and first.rating <= 100, "p17b: CompetitorGame.rating в диапазоне 0-100, факт %d" % first.rating)
+	_assert(first.sales >= 0.0, "p17b: CompetitorGame.sales >= 0, факт %f" % first.sales)
+
+	# --- Фильтрация по жанру ---
+	var rpg_games: Array = CompetitorGames.filter("rpg", "", 0, 0)
+	for g in rpg_games:
+		_assert(g.genre == "rpg", "p17b: filter genre=rpg вернул игру с genre='%s'" % g.genre)
+
+	# --- Фильтрация по эпохе ---
+	var era_games: Array = CompetitorGames.filter("", "era_8bit", 0, 0)
+	for g in era_games:
+		_assert(g.era_id == "era_8bit", "p17b: filter era_8bit вернул игру с era='%s'" % g.era_id)
+
+	# --- Фильтр by year range ---
+	var year_games: Array = CompetitorGames.filter("", "", 1983, 1990)
+	for g in year_games:
+		_assert(g.year >= 1983 and g.year <= 1990,
+			"p17b: filter year 1983-1990 вернул игру year=%d" % g.year)
+
+	# --- Sparkline static ---
+	var spark: Array = CompetitorGames.generate_sparkline("test_game_id", 100.0, 16)
+	_assert(spark.size() == 16, "p17b: sparkline.size() == 16, факт %d" % spark.size())
+	for v in spark:
+		_assert(float(v) >= 0.0, "p17b: sparkline значение >= 0.0, факт %f" % float(v))
+	# Peak: одна из первых 3 точек должна быть наибольшей (peak_week 0-2).
+	var max_v: float = 0.0
+	var max_idx: int = 0
+	for i: int in spark.size():
+		if float(spark[i]) > max_v:
+			max_v = float(spark[i])
+			max_idx = i
+	_assert(max_idx <= 3, "p17b: sparkline peak в первых 3 неделях (week %d)" % max_idx)
+
+	# Детерминизм: два вызова с тем же game_id дают тот же результат.
+	var spark2: Array = CompetitorGames.generate_sparkline("test_game_id", 100.0, 16)
+	for i: int in spark.size():
+		_assert(is_equal_approx(float(spark[i]), float(spark2[i])),
+			"p17b: sparkline детерминирована: spark[%d]=%f != spark2[%d]=%f" % [i, float(spark[i]), i, float(spark2[i])])
+
+	# --- Кэш инвалидируется ---
+	var size_before: int = CompetitorGames.get_all().size()
+	CompetitorGames._cache_dirty = true
+	var size_after: int = CompetitorGames.get_all().size()
+	_assert(size_before == size_after, "p17b: после принудительной инвалидации кэша размер совпадает (нет потерь)")
 
 
 func _assert(cond: bool, msg: String) -> void:

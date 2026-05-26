@@ -27,6 +27,11 @@ extends Node
 #                                  releases journal / critic quotes из AntigravityContent.
 #   -- --p13-mediatrends-smoke  — Проход 13 / MediaTrends: smoke MediaMultipliers + FeedbackLayer.
 #                                  Headless-only. Статистика + тестовые выборки API.
+#   -- --p16b-test              — Проход 16 / B: smoke 4 тем эпох (8-bit/16-bit/Win98/Diablo).
+#   -- --p16d-glitch [era]      — Проход 16 / D: smoke эпохальных glitch-эффектов.
+#                                  Headless без era: проверка логики (bug_count/severity/сигналы).
+#                                  Графический с era (8bit|16bit|cd|online|modern|future):
+#                                  триггерит эффект severity=0.7 + snapshot → studio/p16d-glitch-<era>.png.
 # Двойное тире — стандартный разделитель Godot: всё после `--` идёт в user args.
 
 
@@ -153,6 +158,24 @@ func _ready() -> void:
 		# Headless-only. Проверяет cult_combinations.json, critic_genre_affinity.json,
 		# send_promo_copy, get_modifier_for_genre, _check_cult_resonance, cult_followers.
 		_run_node("res://tests/test_p15a.gd")
+		return
+	if "--p16b-test" in user_args:
+		# Проход 16 / B — smoke-тест 4 тем эпох (8-bit Famicom, 16-bit Bullfrog,
+		# Win98 chrome, Diablo dark). Headless-only. Не требует UI.
+		_run_node("res://tests/test_p16b_era_themes.gd")
+		return
+	if "--p16d-glitch" in user_args:
+		# Проход 16 / D — эпохальные glitch-эффекты.
+		# Headless: smoke-тест логики (bug_count, severity, сигналы).
+		# Графический: --p16d-glitch <era> триггерит эффект + snapshot через 2с.
+		# Era aliases: 8bit | 16bit | cd | online | modern | future
+		var p16d_args: PackedStringArray = user_args
+		var p16d_idx_check: int = p16d_args.find("--p16d-glitch")
+		var has_era_arg: bool = (p16d_idx_check + 1 < p16d_args.size() and not p16d_args[p16d_idx_check + 1].begins_with("--"))
+		if has_era_arg:
+			# Графический: нужен UI.
+			_start_ui()
+		_run_node("res://tests/test_p16d_glitch.gd")
 		return
 	# P8-S3: --p8s3-settings — показываем главное меню и сразу открываем SettingsModal
 	# через 0.5с для скриншота. Snapshot → studio/p8s3-settings.png.

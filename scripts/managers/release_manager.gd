@@ -76,7 +76,28 @@ static func release(project: Project) -> ReleasedGame:
 	EndgameManager.on_release(released_index)
 	# Текущий проект «закрывается» — игрок может начать новый.
 	GameState.current_project = null
+	# P16-D: эпохальный glitch — если bug_count > 30 (bug_count ≈ 100 - rating).
+	_maybe_emit_glitch(released)
 	return released
+
+
+# P16-D: вычислить bug_count и эмитить release_glitch_triggered если порог превышен.
+# Bug_count = 100 - rating (inverse rating), порог = 30.
+# Severity = (bug_count - 30) / 70, clamp 0..1.
+static func _maybe_emit_glitch(rg: ReleasedGame) -> void:
+	if rg == null:
+		return
+	var bug_count: int = clampi(100 - rg.rating, 0, 100)
+	if bug_count <= 30:
+		return
+	# Определяем era_id на момент релиза (тот же паттерн что в _check_cult_resonance).
+	var rel_year: int = TimeManager.START_YEAR + int(rg.week_released / TimeManager.WEEKS_PER_YEAR)
+	var era_dict: Dictionary = EraManager.era_at_year(rel_year)
+	var era_id: String = String(era_dict.get("id", ""))
+	if era_id == "":
+		era_id = String(EraManager.current_era().get("id", "era_8bit"))
+	var severity: float = clampf(float(bug_count - 30) / 70.0, 0.0, 1.0)
+	GameState.release_glitch_triggered.emit(era_id, severity)
 
 
 # Эффекты релиза на слой репутации и приёма (рубеж 3):

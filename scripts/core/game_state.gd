@@ -41,6 +41,9 @@ signal critic_changed_publication(critic_id: String, old_pub: String, new_pub: S
 signal stress_changed(employee: Employee, new_stress: int)
 signal burnout_started(employee: Employee)
 signal employee_returned(employee: Employee)
+# P16-D: эпохальный glitch при релизе игры с bug_count > 30.
+# Эмиттится ReleaseManager после релиза — EraGlitchEffect подписывается и триггерит визуальный эффект.
+signal release_glitch_triggered(era_id: String, severity: float)
 
 # Проход 2 / Этап 1 dev signal — для --skip-prologue. UI ловит и сразу
 # переключает на main UI без показа recap-сцены пролога. Production-флоу

@@ -399,6 +399,8 @@ func _ready() -> void:
 	GameState.finale_completed.connect(_on_finale_completed)
 	# P6: greed-chip обновляется реактивно из MoralityTracker.record.
 	GameState.greed_changed.connect(_on_greed_changed)
+	# P16-D: эпохальный glitch — подключаем EraGlitchEffect к сигналу релиза.
+	_init_era_glitch_effect()
 	TimeManager.tick.connect(_on_week_tick)
 
 	_start_button.pressed.connect(_on_start_pressed)
@@ -7954,3 +7956,19 @@ func _show_layoff_picker(event_id: int) -> void:
 		if is_instance_valid(modal):
 			modal.queue_free())
 	vbox.add_child(cancel)
+
+
+# --- P16-D: Era Glitch Effect ---
+
+# Инициализировать EraGlitchEffect и подключить к сигналу GameState.release_glitch_triggered.
+func _init_era_glitch_effect() -> void:
+	var glitch_effect := EraGlitchEffect.new()
+	glitch_effect.name = "EraGlitchEffect"
+	# CanvasLayer добавляем к родителю этого Control (scene root), а не к self.
+	# Это гарантирует layer поверх всего UI.
+	var parent: Node = get_parent()
+	if parent == null:
+		parent = self
+	parent.add_child(glitch_effect)
+	# Подписываем на сигнал релиза.
+	GameState.release_glitch_triggered.connect(glitch_effect.trigger)

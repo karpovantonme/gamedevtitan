@@ -2997,13 +2997,17 @@ func _build_setup_panel(panel: VBoxContainer) -> void:
 	hire_title.text = "Кандидаты на найм:"
 	_hire_section_wrap.add_child(hire_title)
 	# Внутренний скролл — листает только список (P1 §«ScrollContainer policy»).
+	# P12 #3: увеличен min_height 240→360 и добавлен SIZE_EXPAND_FILL vertical
+	# чтобы кандидаты в нижней части списка были кликабельны (скролл докручивался).
 	var hire_scroll := ScrollContainer.new()
-	hire_scroll.custom_minimum_size = Vector2(0, 240)
+	hire_scroll.custom_minimum_size = Vector2(0, 360)
+	hire_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	hire_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	hire_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
 	_hire_section_wrap.add_child(hire_scroll)
 	_hire_list = VBoxContainer.new()
 	_hire_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_hire_list.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_hire_list.add_theme_constant_override("separation", Spacing.SPACE_2)
 	hire_scroll.add_child(_hire_list)
 
@@ -3519,6 +3523,11 @@ func _refill_ip_choices() -> void:
 			float(s.get("weight", 0.0)),
 		]
 		_ip_choice_button.add_item(label, i)
+	# P12 #10: явно выставляем «Новый IP» (index 0) как дефолт при каждом rebuild.
+	# До этого после релиза OptionButton мог удерживать выбор index 1 (первая
+	# франшиза) → _on_ip_choice_changed получал id=0 (франшиза) → жанр залочен
+	# даже если игрок хотел Новый IP. select(0) гарантирует чистый старт.
+	_ip_choice_button.select(0)
 	_on_ip_choice_changed(_ip_choice_button.get_selected_id())
 
 
@@ -4503,7 +4512,10 @@ func _on_project_progressed(project: Project) -> void:
 		# P5 Задача 3: enable release button когда проект готов.
 		# Раньше включалось из _on_next_week_pressed — теперь автоматически
 		# каждый tick (release-кнопка слышит готовность).
-		if project.is_finished():
+		# P12 #2: guard is_released — ReleaseManager.release() может эмитить
+		# project_progressed ещё раз до обнуления current_project, тогда
+		# _maybe_auto_pop_project_modal открыл бы project_modal поверх release_modal.
+		if project.is_finished() and not project.is_released:
 			_release_button.disabled = false
 			# Проход 4 / Этап 1: значимый модал всплывает сам. Проект готов к релизу
 			# (все 4 стадии >= 1.0) — поднимаем project_modal автоматически. Игра

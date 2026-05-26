@@ -520,6 +520,14 @@ static func _spawn_expo_opportunity(escalation: int) -> Dictionary:
 		var fopts: Dictionary = flavor.get("options", {})
 		opt_accept = String(fopts.get("accept", opt_accept))
 		opt_skip = String(fopts.get("skip", opt_skip))
+	# P12 #11: подставляем {title} актуальным названием активного проекта.
+	# Fallback «вашу игру» если проекта нет (событие иногда спавнится до старта).
+	var project_title: String = "вашу игру"
+	if GameState.has_active_project() and GameState.current_project != null:
+		project_title = GameState.current_project.title
+	summary = summary.replace("{title}", project_title)
+	opt_accept = opt_accept.replace("{title}", project_title)
+	opt_skip = opt_skip.replace("{title}", project_title)
 	return {
 		"type": "expo_opportunity",
 		"escalation": escalation,

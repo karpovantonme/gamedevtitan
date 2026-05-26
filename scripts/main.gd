@@ -120,6 +120,12 @@ func _ready() -> void:
 		# («наполненная середина» проекта). См. tests/test_p10s2_dev_events.gd.
 		_run_node("res://tests/test_p10s2_dev_events.gd")
 		return
+	if "--p10s3-stories" in user_args:
+		# Проход 10 / Этап 3 — headless-тест эмерджентных историй (StoryFeedback).
+		# Спавнит state'ы для 4 историй и проверяет детекцию.
+		# См. tests/test_p10s3_stories.gd.
+		_run_node("res://tests/test_p10s3_stories.gd")
+		return
 	# P8-S3: --p8s3-settings — показываем главное меню и сразу открываем SettingsModal
 	# через 0.5с для скриншота. Snapshot → studio/p8s3-settings.png.
 	if "--p8s3-settings" in user_args:

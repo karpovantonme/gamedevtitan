@@ -256,6 +256,9 @@ func _make_toast_sb(kind: String) -> StyleBoxFlat:
 			sb.border_color = Colors.MAGENTA_2
 		"era":
 			sb.border_color = Colors.MUSTARD_2
+		"warning":
+			# P10-S3: оранжевый — предупреждение (между bad-magenta и era-mustard).
+			sb.border_color = Color(0.9, 0.55, 0.1)
 		_:  # "info"
 			sb.border_color = Colors.INK_FAINT
 	return sb

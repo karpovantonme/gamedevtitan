@@ -24,6 +24,11 @@ const TECH_LEVEL_MIN: float = 1.0  # стартовое значение
 const TRAIN_SKILL_STEP: float = 0.05
 const TRAIN_SKILL_CAP: float = 0.95
 const TRAIN_COST: float = 2500.0
+# Проход 10 / Этап 4 — решения с ценой (2026-05-25).
+# Тренировка стоит денег (было) + времени (добавлено): сотрудник 2 недели
+# «учится» и не вносит вклад в текущий проект. Это делает выбор «тренировать
+# сейчас vs ждать окончания разработки» реальным компромиссом.
+const TRAIN_UNAVAILABILITY_WEEKS: int = 2
 
 # --- Разблокировки ---
 const UNLOCKS: Dictionary = {
@@ -130,6 +135,9 @@ static func can_train(employee_id: String, stage: String) -> bool:
 	var emp: Employee = GameState.find_employee(employee_id)
 	if emp == null:
 		return false
+	# Уже в тренировке или на больничном — нельзя послать снова.
+	if not emp.is_available():
+		return false
 	if not stage in ["design", "code", "art", "sound"]:
 		return false
 	return emp.skill_for(stage) + TRAIN_SKILL_STEP <= TRAIN_SKILL_CAP + 0.0001
@@ -144,5 +152,8 @@ static func train(employee_id: String, stage: String) -> bool:
 	GameState.spend_money(TRAIN_COST)
 	var current: float = emp.skill_for(stage)
 	emp.skills[stage] = min(TRAIN_SKILL_CAP, current + TRAIN_SKILL_STEP)
+	# Проход 10 / Этап 4: цена во времени — 2 недели недоступности.
+	# Сотрудник «учится» и не вносит вклад в текущий проект.
+	emp.unavailable_until_week = TimeManager.current_week + TRAIN_UNAVAILABILITY_WEEKS
 	GameState.team_changed.emit()
 	return true

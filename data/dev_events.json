@@ -1,0 +1,105 @@
+{
+  "_comment": "P10-S2 — события 'наполненной середины' проекта. Спавнятся только при активном проекте (DirectorEvents.try_spawn_dev_event), частота 4-6 недель. Эффекты применяются через Project.quality/progress + GameState.money/morale/hype. Структура: event_type -> {variations: [{summary, options:[{key,label_pattern,summary,effects:{...}}]}], applicable_when (опц.)}. Поля effects: quality_delta {stage:value} | progress_delta {stage:value (-0.05 = -5%)} | money | morale_team | hype | reputation | weeks_delay (для затяжки)). Плейсхолдеры: {project} — название проекта, {employee} — имя сотрудника (если применимо), {genre} — название жанра, {n_bugs} — число багов.",
+  "bug_wave": {
+    "applicable_when": "project_min_progress:0.4 project_max_progress:0.85",
+    "variations": [
+      {
+        "summary": "В коде «{project}» обнаружено {n_bugs} серьёзных багов — крашится на третьей миссии, сейвы иногда теряются. Тестеры пишут красное.",
+        "options": [
+          {"key": "refactor", "label_pattern": "Неделя на рефакторинг (-1 неделя, +код)", "summary": "Команда села и переписала проблемное место. Это всегда дольше, чем кажется.", "effects": {"weeks_delay": 1, "quality_delta": {"code": 8.0}, "morale_team": -3.0}},
+          {"key": "ship_buggy", "label_pattern": "Выпустить как есть (быстро, рейтинг просядет)", "summary": "Решили отгрузить. Багрепорты — это работа постродовая, а сейчас сроки.", "effects": {"quality_delta": {"code": -12.0}, "reputation": -2.0}}
+        ]
+      },
+      {
+        "summary": "{employee} нашёл системную дырку в архитектуре «{project}» — лечится только переделкой. Это не «один баг», это «месяц ошибки, который теперь видно».",
+        "options": [
+          {"key": "refactor", "label_pattern": "Переписать (-1 неделя, +код)", "summary": "{employee} переделал. Команда уважает, бэклог в шоке.", "effects": {"weeks_delay": 1, "quality_delta": {"code": 10.0}, "morale_team": 2.0}},
+          {"key": "ship_buggy", "label_pattern": "Закрыть глаза (просядет рейтинг)", "summary": "Прикрыли костылём. Игроки заметят — но позже.", "effects": {"quality_delta": {"code": -10.0}, "reputation": -1.0}}
+        ]
+      }
+    ]
+  },
+  "team_idea": {
+    "applicable_when": "project_min_progress:0.2 project_max_progress:0.75",
+    "variations": [
+      {
+        "summary": "{employee} подошёл с идеей: «У нас в {project} визуал бы заиграл, если добавить освещение в катсцены. Это +неделя, но картинку другая».",
+        "options": [
+          {"key": "accept", "label_pattern": "Дать неделю (-1 неделя, +арт)", "summary": "{employee} ушёл делать. Команда смотрит — у него горят глаза, это видно.", "effects": {"weeks_delay": 1, "quality_delta": {"art": 12.0}, "morale_team": 4.0}},
+          {"key": "decline", "label_pattern": "Не сейчас (нет эффекта, лёгкое разочарование)", "summary": "{employee} кивнул. Идея осталась в блокноте — может, для следующей.", "effects": {"morale_team": -2.0}}
+        ]
+      },
+      {
+        "summary": "{employee} принёс эскизы для звукового слоя «{project}» — хочет неделю на эксперимент. Никто не просил, но звучит интересно.",
+        "options": [
+          {"key": "accept", "label_pattern": "Дать неделю (-1 неделя, +звук)", "summary": "{employee} сделал. Команда послушала — это и правда другая игра.", "effects": {"weeks_delay": 1, "quality_delta": {"sound": 12.0}, "morale_team": 3.0}},
+          {"key": "decline", "label_pattern": "Сосредоточиться на главном", "summary": "{employee} понял. Звук останется как был — это понятно.", "effects": {"morale_team": -1.0}}
+        ]
+      },
+      {
+        "summary": "{employee} предлагает добавить в «{project}» побочную систему — мини-игру в меню. «Не на критическом пути, но запомнится». Неделя работы.",
+        "options": [
+          {"key": "accept", "label_pattern": "Пробовать (-1 неделя, +дизайн)", "summary": "Мини-игра ушла в проект. На презентациях её обычно показывают первой.", "effects": {"weeks_delay": 1, "quality_delta": {"design": 10.0}, "morale_team": 3.0}},
+          {"key": "decline", "label_pattern": "Оставить как есть", "summary": "{employee} не настаивал. Мини-игра вернётся в следующий блокнот.", "effects": {}}
+        ]
+      }
+    ]
+  },
+  "publisher_preview": {
+    "applicable_when": "project_min_progress:0.3 project_max_progress:0.8",
+    "variations": [
+      {
+        "summary": "Издатель пишет: «Покажите билд через 4 недели — дадим бонус $5000, и попадёте в зимний каталог». Сроки реальные.",
+        "options": [
+          {"key": "accept", "label_pattern": "Согласиться ($5000 бонус + хайп, если успеть)", "summary": "Сжали зубы, отправили билд. Деньги пришли, упоминание в каталоге — пришло.", "effects": {"money": 5000.0, "hype": 15.0, "morale_team": -2.0}},
+          {"key": "decline", "label_pattern": "Отказаться (доделаем спокойно)", "summary": "Поблагодарили, сказали «в этот раз нет». Каталог уйдёт без нас.", "effects": {}}
+        ]
+      },
+      {
+        "summary": "На студию вышли из небольшого издателя — хотят эксклюзивный превью на их канале. Бонус $4000, но требуют, чтобы билд был отполирован.",
+        "options": [
+          {"key": "accept", "label_pattern": "Полировать к превью ($4000 + хайп, -арт-звук на финал)", "summary": "Превью прошло. Канал был довольный, команда — выжата.", "effects": {"money": 4000.0, "hype": 12.0, "quality_delta": {"art": -3.0, "sound": -3.0}}},
+          {"key": "decline", "label_pattern": "Спасибо, нет — сосредоточимся", "summary": "Отказались. Превью получит кто-то другой.", "effects": {}}
+        ]
+      }
+    ]
+  },
+  "tech_pivot": {
+    "applicable_when": "project_min_progress:0.25 project_max_progress:0.6",
+    "variations": [
+      {
+        "summary": "{employee} тестировал новый инструмент рендеринга. «Если перевести {project} сейчас — будет лучше всё. Но это две недели простоя».",
+        "options": [
+          {"key": "migrate", "label_pattern": "Мигрировать (-2 недели, +все стадии)", "summary": "Перешли. Первая неделя была плохой. Вторая — стало понятно, что это того стоило.", "effects": {"weeks_delay": 2, "quality_delta": {"design": 4.0, "code": 4.0, "art": 4.0, "sound": 4.0}, "morale_team": -3.0}},
+          {"key": "stay", "label_pattern": "Остаться на старом (стабильно)", "summary": "Решили не рисковать. {employee} закрыл вкладку с инструкциями.", "effects": {}}
+        ]
+      },
+      {
+        "summary": "Конкуренты выпустили open-source кусок, который решает половину проблем «{project}». Интегрировать — неделя, но юристы морщатся.",
+        "options": [
+          {"key": "integrate", "label_pattern": "Интегрировать (-1 неделя, +код, юр. риск)", "summary": "Подключили. Код стал лучше. Юристы пишут отчёт, его не читали.", "effects": {"weeks_delay": 1, "quality_delta": {"code": 10.0}, "reputation": -1.0}},
+          {"key": "decline", "label_pattern": "Не лезть (свой путь)", "summary": "Сделали по-своему. Дольше, но без открытых вопросов.", "effects": {}}
+        ]
+      }
+    ]
+  },
+  "polish_dilemma": {
+    "applicable_when": "project_min_progress:0.7 project_max_progress:0.95",
+    "variations": [
+      {
+        "summary": "До конца «{project}» осталось немного. {employee} говорит: «Можно отполировать ещё неделю — главное меню, переходы, мелочи. Или релизим как есть».",
+        "options": [
+          {"key": "polish", "label_pattern": "Полировать (-1 неделя, +дизайн)", "summary": "Команда вложилась. Меню стало приятным. Маленькие вещи, которые игроки замечают молча.", "effects": {"weeks_delay": 1, "quality_delta": {"design": 8.0}, "morale_team": 3.0}},
+          {"key": "ship", "label_pattern": "Релизить сейчас (быстрее)", "summary": "Сборку отправили. Полировка осталась в TODO — куда же без него.", "effects": {}}
+        ]
+      },
+      {
+        "summary": "QA из команды говорит: «В „{project}“ есть ощущение незавершённости — звук резко обрывается на финале. Это неделя на доводку».",
+        "options": [
+          {"key": "polish", "label_pattern": "Доделать звук (-1 неделя, +звук)", "summary": "Финал звучит. Это видно — в смысле, слышно.", "effects": {"weeks_delay": 1, "quality_delta": {"sound": 8.0}, "morale_team": 2.0}},
+          {"key": "ship", "label_pattern": "Так сойдёт", "summary": "Решили выпустить. Финал такой — это вопрос вкуса.", "effects": {}}
+        ]
+      }
+    ]
+  }
+}

@@ -19,6 +19,14 @@ const RECENT_RELEASES_FOR_WEIGHT: int = 3
 # Веса последних релизов: последний — 1.0, предпоследний — 0.6, тот что до — 0.3.
 const WEIGHT_DECAY: Array[float] = [1.0, 0.6, 0.3]
 
+# Проход 10 / Этап 4 — sequel fatigue (2026-05-25).
+# Если серия выпустила 3 части подряд (release_count >= SEQUEL_FATIGUE_THRESHOLD),
+# рейтинг нового сиквела получает штраф SEQUEL_FATIGUE_PENALTY баллов.
+# Это делает выбор «сиквел vs новый IP» реальным: серия даёт хайп-бонус,
+# но при затянутом цикле — штраф утомления от аудитории.
+const SEQUEL_FATIGUE_THRESHOLD: int = 3
+const SEQUEL_FATIGUE_PENALTY: int = 5
+
 
 # Создаёт новую франшизу для только что выпущенного релиза (новый IP).
 # Возвращает id созданной записи.
@@ -133,6 +141,22 @@ static func next_sequel_title(franchise_id: String) -> String:
 static func genre_for_franchise(franchise_id: String) -> String:
 	var record: Dictionary = GameState.franchises.get(franchise_id, {})
 	return String(record.get("genre_id", ""))
+
+
+# Проход 10 / Этап 4 — sequel fatigue.
+# Возвращает штраф к рейтингу (0 или SEQUEL_FATIGUE_PENALTY) для сиквела
+# данной франшизы. Штраф включается при release_count >= SEQUEL_FATIGUE_THRESHOLD.
+# Вызывается из PressRating.baseline_score() при расчёте рейтинга.
+static func sequel_fatigue_penalty(franchise_id: String) -> int:
+	if franchise_id == "":
+		return 0
+	var record: Dictionary = GameState.franchises.get(franchise_id, {})
+	if record.is_empty():
+		return 0
+	var count: int = int(record.get("release_count", 0))
+	if count >= SEQUEL_FATIGUE_THRESHOLD:
+		return SEQUEL_FATIGUE_PENALTY
+	return 0
 
 
 # --- internals ---

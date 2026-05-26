@@ -70,6 +70,12 @@ var money_history: Array[float] = []  # rolling buffer для дирижёра, 
 var last_director_tick_week: int = 0  # когда DirectorManager в последний раз тикал
 var last_director_event_week: int = 0  # последний впрыск — для кулдауна
 var market_downturn_end_week: int = 0  # пока current_week < этого, audience × 0.7 (рубеж 5 + шаг 0 рубежа 6)
+# P10-S2: режиссёр темпа dev-событий (in-project события «наполненной середины»).
+# last_dev_event_week — для cooldown 4-6 нед между впрысками.
+# dev_events_spawned_for_project — счётчик за текущий проект; сбрасывается при
+# project_started (CAP_PER_PROJECT в DirectorEvents).
+var last_dev_event_week: int = 0
+var dev_events_spawned_for_project: int = 0
 var endgame_active: bool = false           # рубеж 6: игрок в эндгейм-режиме
 var endgame_offered: bool = false          # campaign_complete уже создан (не дублировать)
 var endgame_pressure: int = 0              # 0..4, ось богатство → давление
@@ -142,6 +148,9 @@ func reset() -> void:
 	last_director_tick_week = 0
 	last_director_event_week = 0
 	market_downturn_end_week = 0
+	# P10-S2: сброс трекинга dev-событий.
+	last_dev_event_week = 0
+	dev_events_spawned_for_project = 0
 	endgame_active = false
 	endgame_offered = false
 	endgame_pressure = 0
@@ -255,6 +264,11 @@ func find_employee(id: String) -> Employee:
 func set_current_project(project: Project) -> void:
 	current_project = project
 	if project != null:
+		# P10-S2: сброс счётчиков dev-event на новый проект. last_dev_event_week
+		# тоже обнуляем, чтобы первое dev-событие могло появиться не раньше чем
+		# через DEV_EVENT_MIN_GAP_IN_PROJECT недель с момента старта.
+		dev_events_spawned_for_project = 0
+		last_dev_event_week = TimeManager.current_week
 		project_started.emit(project)
 
 
@@ -289,6 +303,12 @@ func _on_week_tick(week: int) -> void:
 	# Дирижёр темпа: трекинг money_history + квартальный тик.
 	_track_money_history()
 	DirectorManager.maybe_tick()
+	# P10-S2 — режиссёр темпа dev-событий (in-project «наполненная середина»).
+	# Спавнит развилки во время активной разработки чаще, чем основной дирижёр.
+	# Не конфликтует с DirectorManager: тот живёт квартально (13 нед) и сидит
+	# на pending_events.size() < 3, dev-event цикл — каждые 4-6 нед, только при
+	# активном проекте, ставит флаг dev_event:true в Dictionary.
+	DirectorEvents.maybe_spawn_dev_event()
 	# Эндгейм: переход (если пора), пересчёт давления, проверка целей.
 	EndgameManager.maybe_trigger_endgame()
 	if endgame_active:

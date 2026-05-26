@@ -72,6 +72,7 @@ func _run_main_body() -> void:
 	_cover_p7_narrative()
 	_cover_p2s5_onboarding()
 	_cover_p3s5_first_game_affordable()
+	_cover_p10_tradeoffs()
 
 	# 3 цикла — каждый в своей эпохе, чтобы покрыть весь путь временной линии.
 	# Между циклами двигаем время до старта нужной эпохи: payroll списывается,
@@ -178,6 +179,11 @@ func _cover_hiring_atom() -> void:
 	_assert(is_equal_approx(GameState.money, money_before - cost), "после найма деньги должны упасть на стоимость найма")
 	_assert(HiringManager.is_already_hired(candidate_id), "после найма is_already_hired должен быть true")
 	_assert(not HiringManager.can_hire(first), "повторный найм того же кандидата должен быть запрещён")
+	# Проход 10 / Этап 4: онбординг задаётся в hire(). Проверяем и сбрасываем —
+	# последующие тесты (focus, quality, morale) ожидают полную команду доступной.
+	_assert(hired != null and hired.unavailable_until_week > 0, "новый сотрудник должен быть недоступен (онбординг)")
+	if hired != null:
+		hired.unavailable_until_week = 0
 
 
 # Фокус-модель: для одного проекта проверяем, что 1 тик с разными фокусами
@@ -195,6 +201,49 @@ func _cover_focus_model() -> void:
 	var bd: Dictionary = DevelopmentSim.tick_breakdown(p_design, GameState.team)
 	_assert(bd.has("design") and bd.has("code"), "tick_breakdown должен включать все стадии")
 	_assert(float(bd["design"]["focus_share"]) > float(bd["code"]["focus_share"]), "focus_share design > code при фокусе 1:0")
+
+	# Проход 10 / Этап 1 (вовлечённость разработки): live-корректировка фокуса.
+	# Проверяем что set_focus pro-rata пересчитывает остальные стадии и сумма = 1.0.
+	var p_live := Project.new("live-focus", "rpg", "fantasy", "home_pc", 0, {"design": 0.25, "code": 0.25, "art": 0.25, "sound": 0.25})
+	# 1) Поднимаем design 0.25 → 0.50; ожидаем code/art/sound по ~0.166.
+	p_live.set_focus("design", 0.50)
+	var sum_after: float = 0.0
+	for s in ["design", "code", "art", "sound"]:
+		sum_after += float(p_live.focus_weights.get(s, 0.0))
+	_assert(is_equal_approx(sum_after, 1.0), "после set_focus сумма focus_weights должна быть 1.0, факт %.4f" % sum_after)
+	_assert(is_equal_approx(float(p_live.focus_weights["design"]), 0.50), "design должен стать 0.50, факт %.4f" % p_live.focus_weights["design"])
+	# Остальные три должны быть равны между собой (pro-rata от равных).
+	_assert(is_equal_approx(float(p_live.focus_weights["code"]), float(p_live.focus_weights["art"])), "pro-rata: code == art при равных стартовых")
+	_assert(is_equal_approx(float(p_live.focus_weights["code"]), float(p_live.focus_weights["sound"])), "pro-rata: code == sound при равных стартовых")
+	# 2) Сигнал focus_changed эмитится при set_focus.
+	var emit_counter: Dictionary = {"count": 0}
+	p_live.focus_changed.connect(func(): emit_counter["count"] += 1)
+	p_live.set_focus("art", 0.40)
+	_assert(int(emit_counter["count"]) == 1, "focus_changed должен эмититься один раз на один set_focus, факт %d" % int(emit_counter["count"]))
+	# 3) DevelopmentSim ловит свежие веса на следующем тике — full flip.
+	var p_tick := Project.new("live-tick", "rpg", "fantasy", "home_pc", 0, {"design": 1.0, "code": 0.0, "art": 0.0, "sound": 0.0})
+	DevelopmentSim.tick_project(p_tick, GameState.team)
+	var prog_design_after_first_tick: float = float(p_tick.progress.get("design", 0.0))
+	var prog_code_after_first_tick: float = float(p_tick.progress.get("code", 0.0))
+	# Перекидываем фокус на code — второй тик должен дать code прирост сильнее, чем design.
+	p_tick.set_focus("code", 1.0)
+	DevelopmentSim.tick_project(p_tick, GameState.team)
+	var prog_design_delta: float = float(p_tick.progress.get("design", 0.0)) - prog_design_after_first_tick
+	var prog_code_delta: float = float(p_tick.progress.get("code", 0.0)) - prog_code_after_first_tick
+	_assert(prog_code_delta > prog_design_delta,
+		"после set_focus(code, 1.0) второй тик должен ускорить code сильнее design (live focus читается каждый тик), факт code Δ=%.4f vs design Δ=%.4f" % [prog_code_delta, prog_design_delta])
+	# 4) Edge: set_focus на released проекте — no-op.
+	p_live.is_released = true
+	var weights_before_released: Dictionary = p_live.focus_weights.duplicate()
+	p_live.set_focus("sound", 0.99)
+	_assert(is_equal_approx(float(p_live.focus_weights["sound"]), float(weights_before_released["sound"])),
+		"set_focus на released проекте должен быть no-op")
+	# 5) Edge: незнакомый stage — no-op.
+	p_live.is_released = false
+	var weights_before_bad: Dictionary = p_live.focus_weights.duplicate()
+	p_live.set_focus("unknown_stage", 0.5)
+	_assert(is_equal_approx(float(p_live.focus_weights["design"]), float(weights_before_bad["design"])),
+		"set_focus с неизвестным stage должен быть no-op (design не изменился)")
 
 
 # Слой мира: эпохи и доступность консолей по году.
@@ -273,6 +322,9 @@ func _cover_upgrades() -> void:
 	_assert(emp.skill_for("code") > skill_before, "после тренировки skill_for(code) должен вырасти")
 	_assert(is_equal_approx(emp.skill_for("code"), min(UpgradesManager.TRAIN_SKILL_CAP, skill_before + UpgradesManager.TRAIN_SKILL_STEP)),
 		"шаг тренировки должен быть %.2f с кэпом %.2f" % [UpgradesManager.TRAIN_SKILL_STEP, UpgradesManager.TRAIN_SKILL_CAP])
+	# Проход 10 / Этап 4: после теста тренировки сбрасываем unavailability — последующие
+	# тесты (мораль, quality) зависят от доступности этого сотрудника.
+	emp.unavailable_until_week = 0
 
 
 # Блок 1 рубежа 2: мораль как система.
@@ -1566,6 +1618,77 @@ func _cover_p3s5_first_game_affordable() -> void:
 	_assert(int(forecast.cost) <= 60000,
 		"после правки экономики стартовая игра должна стоить ≤ 60k, факт %d" % int(forecast.cost))
 	# Восстанавливаем money — дальше идут 3-cycle тесты, им нужен прежний state.
+	GameState.money = saved_money
+
+
+# Проход 10 / Этап 4 — решения с ценой.
+# Три ключевых трейдоффа: тренировка (время), онбординг (время), sequel fatigue (рейтинг).
+func _cover_p10_tradeoffs() -> void:
+	var saved_money: float = GameState.money
+	GameState.money = 500000.0  # не зависим от состояния предыдущих тестов
+
+	# --- 1. Тренировка: цена во времени ---
+	var emp: Employee = GameState.team[0]
+	# Сбрасываем unavailability если осталась от предыдущего теста.
+	emp.unavailable_until_week = 0
+	_assert(emp.is_available(), "сотрудник должен быть доступен перед тренировкой")
+	_assert(UpgradesManager.can_train(emp.id, "design"), "тренировка должна быть возможна")
+	var trained: bool = UpgradesManager.train(emp.id, "design")
+	_assert(trained, "train() должен вернуть true")
+	_assert(not emp.is_available(), "после тренировки сотрудник недоступен на %d нед." % UpgradesManager.TRAIN_UNAVAILABILITY_WEEKS)
+	_assert(emp.unavailable_until_week == TimeManager.current_week + UpgradesManager.TRAIN_UNAVAILABILITY_WEEKS,
+		"unavailable_until_week должен быть current_week + %d" % UpgradesManager.TRAIN_UNAVAILABILITY_WEEKS)
+	_assert(not UpgradesManager.can_train(emp.id, "art"), "повторная тренировка недоступного сотрудника запрещена")
+	# Восстанавливаем доступность для следующих тестов.
+	emp.unavailable_until_week = 0
+
+	# --- 2. Онбординг: новый найм недоступен 2 недели ---
+	# Находим не нанятого кандидата.
+	var candidate: Dictionary = {}
+	for c in HiringManager.candidates():
+		if not HiringManager.is_already_hired(String(c.get("id", ""))):
+			candidate = c
+			break
+	if not candidate.is_empty():
+		var new_emp: Employee = HiringManager.hire(String(candidate.get("id", "")))
+		_assert(new_emp != null, "найм должен сработать")
+		_assert(not new_emp.is_available(), "новый сотрудник недоступен первые %d нед. (онбординг)" % HiringManager.ONBOARDING_WEEKS)
+		_assert(new_emp.unavailable_until_week == TimeManager.current_week + HiringManager.ONBOARDING_WEEKS,
+			"unavailable_until_week нового сотрудника = current_week + %d" % HiringManager.ONBOARDING_WEEKS)
+		# Убираем его из команды — не хотим менять баланс sweep.
+		GameState.team.erase(new_emp)
+
+	# --- 3. Sequel fatigue: 3-я+ часть серии получает штраф к baseline ---
+	# Создаём минимальный проект-сиквел через GameState напрямую (без реального релиза).
+	var p_new_ip := Project.new("NoFranchise", "rpg", "fantasy", "home_pc", TimeManager.current_week)
+	_assert(FranchiseManager.sequel_fatigue_penalty("") == 0, "нет франшизы → 0 штраф")
+	# Искусственная запись: серия с 3 частями.
+	GameState._franchise_counter += 1
+	var test_fid: String = "franchise_%d" % GameState._franchise_counter
+	GameState.franchises[test_fid] = {
+		"id": test_fid,
+		"name": "TestSeries",
+		"genre_id": "rpg",
+		"release_count": 3,
+		"release_indices": [],
+		"first_week": 1,
+		"last_week": TimeManager.current_week,
+		"has_remaster": false,
+	}
+	_assert(FranchiseManager.sequel_fatigue_penalty(test_fid) == FranchiseManager.SEQUEL_FATIGUE_PENALTY,
+		"серия с 3 частями должна давать штраф %d" % FranchiseManager.SEQUEL_FATIGUE_PENALTY)
+	var p_sequel := Project.new("TestSeries III", "rpg", "fantasy", "home_pc", TimeManager.current_week, {}, test_fid)
+	var baseline_new_ip: float = PressRating.baseline_score(p_new_ip)
+	var baseline_sequel: float = PressRating.baseline_score(p_sequel)
+	_assert(baseline_sequel < baseline_new_ip or is_equal_approx(baseline_new_ip, 0.0),
+		"baseline сиквела утомлённой серии должен быть ниже нового IP (fatigue penalty)")
+	# Проверяем: серия из 2 частей — ещё без штрафа.
+	GameState.franchises[test_fid]["release_count"] = 2
+	_assert(FranchiseManager.sequel_fatigue_penalty(test_fid) == 0,
+		"серия из 2 частей — штрафа ещё нет (порог %d)" % FranchiseManager.SEQUEL_FATIGUE_THRESHOLD)
+	# Убираем тестовую запись.
+	GameState.franchises.erase(test_fid)
+
 	GameState.money = saved_money
 
 

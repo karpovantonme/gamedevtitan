@@ -10,6 +10,11 @@ extends RefCounted
 # Процедурная генерация и Фаза 1+.
 
 const HIRE_COST_WEEKS: int = 4
+# Проход 10 / Этап 4 — решения с ценой (2026-05-25).
+# Новый сотрудник 2 недели «онбординг» — знакомится с командой, проектом,
+# инструментами. Не вносит вклад в разработку (payroll всё равно идёт).
+# Делает выбор «нанять сейчас vs подождать конца проекта» реальным.
+const ONBOARDING_WEEKS: int = 2
 
 const CANDIDATES_POOL: Array = [
 	# Юниоры — дешёвые, но слабые. Запас под раннюю студию с минимумом денег.
@@ -108,6 +113,8 @@ static func hire(candidate_id: String) -> Employee:
 		candidate.get("skills", {}) as Dictionary,
 		float(candidate.get("salary", 0.0)),
 	)
+	# Проход 10 / Этап 4: онбординг — 2 недели не работает над проектом.
+	employee.unavailable_until_week = TimeManager.current_week + ONBOARDING_WEEKS
 	GameState.add_employee(employee)
 	return employee
 

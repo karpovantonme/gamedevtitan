@@ -88,6 +88,13 @@ func _ready() -> void:
 		_start_ui()
 		_run_node("res://tests/test_p6s2_depth.gd")
 		return
+	if "--p10s1-focus-live" in user_args:
+		# Проход 10 / Этап 1 — disposable injector для скриншот-проверки live-focus
+		# block'а в project_modal: 4 слайдера фокуса, которые меняются по ходу
+		# разработки + pro-rata пересчёт остальных (см. tests/test_p10s1_focus_live.gd).
+		_start_ui()
+		_run_node("res://tests/test_p10s1_focus_live.gd")
+		return
 	if "--p8s2-audio-smoke" in user_args:
 		# Проход 8 / Этап 2 — smoke-тест звукового слоя (audio.gd). Headless-only.
 		_run_node("res://tests/test_p8s2_audio_smoke.gd")
@@ -107,6 +114,11 @@ func _ready() -> void:
 		# Snapshot /tmp/p7s1-cover.png. См. tests/test_p7s1_cover.gd.
 		_start_ui()
 		_run_node("res://tests/test_p7s1_cover.gd")
+		return
+	if "--p10s2-dev-events" in user_args:
+		# Проход 10 / Этап 2 — headless-инжектор для проверки спавна dev-events
+		# («наполненная середина» проекта). См. tests/test_p10s2_dev_events.gd.
+		_run_node("res://tests/test_p10s2_dev_events.gd")
 		return
 	# P8-S3: --p8s3-settings — показываем главное меню и сразу открываем SettingsModal
 	# через 0.5с для скриншота. Snapshot → studio/p8s3-settings.png.

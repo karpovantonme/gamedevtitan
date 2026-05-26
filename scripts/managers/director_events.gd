@@ -84,6 +84,267 @@ static func apply_choice(ev: Dictionary, choice_key: String) -> void:
 		"expo_opportunity": _apply_expo_opportunity(ev, choice_key)
 
 
+# --- P10-S2 — события «наполненной середины» (in-project dev events) ---
+# Идея: GameDevTycoon-like развилки во время разработки. Спавнятся, только пока
+# идёт активный проект и progress попадает в applicable_when. Эффекты применяются
+# к Project.quality (стадия), GameState.money / hype / reputation / morale.
+# Режиссёр темпа: каждые 4-6 недель если идёт проект (cooldown через
+# GameState.last_dev_event_week). Cap: максимум 3 на средний проект (~24 нед).
+
+const DEV_EVENT_MIN_GAP_IN_PROJECT: int = 4
+const DEV_EVENT_MAX_GAP_IN_PROJECT: int = 6
+const DEV_EVENT_BASE_RATE: float = 0.55   # на тике после MIN_GAP — шанс впрыска
+const DEV_EVENT_CAP_PER_PROJECT: int = 3  # больше 3 dev-event'ов на один проект — нет
+const DEV_EVENT_DEADLINE_WEEKS: int = 3   # игроку — 3 недели на решение (короче чем дирижёрское)
+
+
+# Главный вход для GameState._on_week_tick. Решает: пора ли впрыснуть dev-event
+# в активный проект. Не делает ничего если проекта нет или режиссёр уже
+# впрыснул что-то этим тиком (PENDING-cap, project_cap, cooldown).
+static func maybe_spawn_dev_event() -> void:
+	if not GameState.has_active_project():
+		return
+	if GameState.current_project.is_finished():
+		return
+	# Не дублируем — пока есть pending dev-event, новый не спавним. Игрок должен
+	# увидеть последствия предыдущего решения, иначе модал-спам.
+	for ev in GameState.pending_events:
+		if bool(ev.get("dev_event", false)):
+			return
+	# Cap на проект: не больше DEV_EVENT_CAP_PER_PROJECT.
+	if GameState.dev_events_spawned_for_project >= DEV_EVENT_CAP_PER_PROJECT:
+		return
+	# Cooldown от последнего dev-event.
+	var weeks_since: int = TimeManager.current_week - GameState.last_dev_event_week
+	if weeks_since < DEV_EVENT_MIN_GAP_IN_PROJECT:
+		return
+	# После MIN_GAP — бросок по base_rate. На MAX_GAP — гарантированный впрыск
+	# (rate возрастает до 1.0 линейно).
+	var rng := RandomNumberGenerator.new()
+	rng.seed = GameState.events_rng.seed ^ 0xDEFE17 ^ TimeManager.current_week
+	var t: float = clampf(
+		float(weeks_since - DEV_EVENT_MIN_GAP_IN_PROJECT) / float(maxi(1, DEV_EVENT_MAX_GAP_IN_PROJECT - DEV_EVENT_MIN_GAP_IN_PROJECT)),
+		0.0, 1.0,
+	)
+	var threshold: float = lerpf(DEV_EVENT_BASE_RATE, 1.0, t)
+	if rng.randf() >= threshold:
+		return
+	# Выбираем применимый тип события (фильтр applicable_when по progress).
+	var event_type: String = _pick_applicable_dev_event(rng)
+	if event_type == "":
+		return
+	# Спавним.
+	_spawn_dev_event(event_type, rng)
+	GameState.last_dev_event_week = TimeManager.current_week
+	GameState.dev_events_spawned_for_project += 1
+
+
+# Применение dev-event choice (диспатч из EventsManager._apply_choice).
+static func apply_dev_choice(ev: Dictionary, choice_key: String) -> void:
+	var options: Array = ev.get("options", [])
+	var picked: Dictionary = {}
+	for opt in options:
+		if String(opt.get("key", "")) == choice_key:
+			picked = opt
+			break
+	if picked.is_empty():
+		# Fallback — берём default-вариант. Если не нашёлся — ничего не делаем.
+		var default_key: String = String(ev.get("default", ""))
+		if default_key != "" and default_key != choice_key:
+			for opt in options:
+				if String(opt.get("key", "")) == default_key:
+					picked = opt
+					break
+		if picked.is_empty():
+			return
+	var effects: Dictionary = picked.get("effects", {})
+	if effects.is_empty():
+		return
+	_apply_dev_effects(effects, ev)
+
+
+# --- внутренние: спавн dev-event ---
+
+static func _pick_applicable_dev_event(rng: RandomNumberGenerator) -> String:
+	var all_types: Array = ContentLoader.dev_event_types()
+	if all_types.is_empty():
+		return ""
+	var project: Project = GameState.current_project
+	var progress_avg: float = _project_progress_avg(project)
+	var candidates: Array = []
+	for t in all_types:
+		var spec: Dictionary = ContentLoader.get_dev_event(String(t))
+		if spec.is_empty():
+			continue
+		if not _is_dev_event_applicable(spec, progress_avg):
+			continue
+		candidates.append(String(t))
+	if candidates.is_empty():
+		return ""
+	return String(candidates[rng.randi() % candidates.size()])
+
+
+static func _is_dev_event_applicable(spec: Dictionary, progress_avg: float) -> bool:
+	# applicable_when — строка "project_min_progress:X project_max_progress:Y".
+	var rule: String = String(spec.get("applicable_when", ""))
+	if rule == "":
+		return true
+	var min_p: float = 0.0
+	var max_p: float = 1.0
+	for token in rule.split(" "):
+		var t: String = String(token)
+		if t.begins_with("project_min_progress:"):
+			min_p = float(t.substr("project_min_progress:".length()))
+		elif t.begins_with("project_max_progress:"):
+			max_p = float(t.substr("project_max_progress:".length()))
+	return progress_avg >= min_p and progress_avg <= max_p
+
+
+static func _project_progress_avg(project: Project) -> float:
+	if project == null:
+		return 0.0
+	var sum: float = 0.0
+	for stage in Project.STAGES:
+		sum += float(project.progress.get(stage, 0.0))
+	return sum / float(Project.STAGES.size())
+
+
+static func _spawn_dev_event(event_type: String, rng: RandomNumberGenerator) -> void:
+	var spec: Dictionary = ContentLoader.get_dev_event(event_type)
+	if spec.is_empty():
+		return
+	var variations: Array = spec.get("variations", [])
+	if variations.is_empty():
+		return
+	var picked: Dictionary = variations[rng.randi() % variations.size()]
+	# Подстановка плейсхолдеров.
+	var project: Project = GameState.current_project
+	var project_title: String = project.title if project != null else ""
+	var employee_name: String = _pick_employee_for_event(rng)
+	var genre_name: String = ""
+	if project != null:
+		genre_name = String(ContentLoader.get_genre(project.genre_id).get("name", project.genre_id))
+	var n_bugs: int = rng.randi_range(3, 9)
+	var summary: String = String(picked.get("summary", ""))
+	summary = _substitute_placeholders(summary, project_title, employee_name, genre_name, n_bugs)
+	var options_out: Array = []
+	for opt in picked.get("options", []):
+		var key: String = String(opt.get("key", ""))
+		var label: String = String(opt.get("label_pattern", opt.get("label", key)))
+		var opt_summary: String = String(opt.get("summary", ""))
+		label = _substitute_placeholders(label, project_title, employee_name, genre_name, n_bugs)
+		opt_summary = _substitute_placeholders(opt_summary, project_title, employee_name, genre_name, n_bugs)
+		options_out.append({
+			"key": key,
+			"label": label,
+			"summary": opt_summary,
+			"effects": opt.get("effects", {}),
+		})
+	# Default — последний вариант (обычно «не делать»).
+	var default_key: String = ""
+	if not options_out.is_empty():
+		default_key = String(options_out[options_out.size() - 1].get("key", ""))
+	var ev: Dictionary = {
+		"type": event_type,
+		"dev_event": true,
+		"project_title": project_title,
+		"created_week": TimeManager.current_week,
+		"deadline_week": TimeManager.current_week + DEV_EVENT_DEADLINE_WEEKS,
+		"summary": summary,
+		"options": options_out,
+		"default": default_key,
+	}
+	GameState._events_counter += 1
+	ev["id"] = GameState._events_counter
+	GameState.pending_events.append(ev)
+	GameState.event_log.append({
+		"week": TimeManager.current_week,
+		"type": "event_pending",
+		"event_id": ev.id,
+		"event_type": event_type,
+		"dev_event": true,
+		"summary": summary,
+	})
+	GameState.life_event_pending.emit(ev)
+
+
+static func _pick_employee_for_event(rng: RandomNumberGenerator) -> String:
+	# Выбираем случайного доступного сотрудника. Не критично — это
+	# nominally плейсхолдер; если команда пуста, возвращаем «команда».
+	var available: Array = []
+	for emp in GameState.team:
+		if emp.is_available():
+			available.append(emp)
+	if available.is_empty():
+		return "команда"
+	var e: Employee = available[rng.randi() % available.size()]
+	return e.employee_name
+
+
+static func _substitute_placeholders(text: String, project_title: String, employee_name: String, genre_name: String, n_bugs: int) -> String:
+	var out: String = text
+	out = out.replace("{project}", project_title)
+	out = out.replace("{employee}", employee_name)
+	out = out.replace("{genre}", genre_name)
+	out = out.replace("{n_bugs}", str(n_bugs))
+	return out
+
+
+# --- внутренние: применение effects к Project / GameState ---
+
+static func _apply_dev_effects(effects: Dictionary, ev: Dictionary) -> void:
+	# weeks_delay — отброс прогресса по всем стадиям на эквивалент N недель.
+	# По текущему DevSim ~ 0.02-0.04 progress/нед на стадию. Берём 0.025/нед
+	# равномерно: 1 неделя = -0.025 от прогресса каждой стадии (стадия не уходит
+	# в отрицательное). Это «команда отвлеклась на рефакторинг/полировку».
+	var weeks_delay: int = int(effects.get("weeks_delay", 0))
+	if weeks_delay > 0 and GameState.has_active_project():
+		var project: Project = GameState.current_project
+		var per_stage_loss: float = 0.025 * float(weeks_delay)
+		for stage in Project.STAGES:
+			var p: float = float(project.progress.get(stage, 0.0))
+			project.progress[stage] = max(0.0, p - per_stage_loss)
+	# quality_delta — модификатор накопленного качества стадии.
+	var q_delta: Dictionary = effects.get("quality_delta", {})
+	if not q_delta.is_empty() and GameState.has_active_project():
+		var project2: Project = GameState.current_project
+		for stage in Project.STAGES:
+			if q_delta.has(stage):
+				var d: float = float(q_delta[stage])
+				project2.quality[stage] = max(0.0, float(project2.quality.get(stage, 0.0)) + d)
+	# progress_delta — прямой сдвиг прогресса (редко используется, на случай).
+	var p_delta: Dictionary = effects.get("progress_delta", {})
+	if not p_delta.is_empty() and GameState.has_active_project():
+		var project3: Project = GameState.current_project
+		for stage in Project.STAGES:
+			if p_delta.has(stage):
+				var d2: float = float(p_delta[stage])
+				project3.progress[stage] = clampf(float(project3.progress.get(stage, 0.0)) + d2, 0.0, 1.0)
+	# money — добавляет (бонус) или списывает (cost).
+	if effects.has("money"):
+		var m: float = float(effects["money"])
+		if m >= 0.0:
+			GameState.add_money(m)
+		else:
+			GameState.spend_money(-m)
+	# morale_team — изменение морали всех доступных сотрудников.
+	if effects.has("morale_team"):
+		var dm: float = float(effects["morale_team"])
+		var reason: String = "dev-event: %s" % String(ev.get("type", ""))
+		for emp in GameState.team:
+			if emp.is_available():
+				MoraleManager.apply_change(emp, dm, reason)
+	# hype — относительный сдвиг (через apply_franchise_bonus как «общий + к хайпу»).
+	if effects.has("hype"):
+		var dh: float = float(effects["hype"])
+		if dh > 0.0:
+			HypeManager.apply_franchise_bonus(dh, "dev-event hype", 0.0)
+	# reputation — прямой сдвиг.
+	if effects.has("reputation"):
+		var dr: float = float(effects["reputation"])
+		ReputationManager.apply_change(dr, "dev-event: %s" % String(ev.get("type", "")))
+
+
 # --- спавны (создание Dictionary события) ---
 
 static func _spawn_market_downturn(escalation: int) -> Dictionary:

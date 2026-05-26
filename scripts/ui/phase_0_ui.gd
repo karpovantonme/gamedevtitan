@@ -134,6 +134,20 @@ var _project_info_label: Label
 # Проход 2 / Этап 3 (Артдир): фокус отдельной строкой — «Фокус: Сбалансированно»
 # вместо «Фокус: Дизайн=0.25, Код=0.25, ...» в _project_info_label.
 var _project_focus_label: Label
+# Проход 10 / Этап 1: live-focus block в _dev_panel_card. 4 слайдера + value-label'ы,
+# которые крутятся прямо в project_modal по ходу разработки. Drag → Project.set_focus
+# → DevelopmentSim ловит свежие веса на следующем tick. Виден только когда есть
+# current_project (управляется через _refresh_live_focus_sliders при показе модала
+# и project_progressed). Отдельные имена («_live_*») чтобы не путать со setup-drawer'ом
+# (там _focus_sliders/_focus_value_labels — UI старта проекта).
+var _live_focus_block: VBoxContainer
+var _live_focus_sliders: Dictionary = {}      # stage -> HSlider
+var _live_focus_value_labels: Dictionary = {} # stage -> Label
+# Guard: programmatic-обновление слайдеров (после set_focus pro-rata) не должно
+# триггерить рекурсивный set_focus на «других» стадиях. true во время
+# _sync_live_focus_sliders_from_project — все value_changed игнорируются как
+# user-input.
+var _live_focus_internal_change: bool = false
 # Проход 4 / Этап 3 (прозрачность): блок «Что влияет на результат» в project_modal.
 # 3 строки — фокус ↔ жанр / навыки команды / тренд платформы. Без сырых чисел.
 # Обновляется в _refresh_project_factors при показе модала и project_progressed.
@@ -3289,6 +3303,53 @@ func _build_dev_panel(panel: VBoxContainer) -> void:
 	_project_focus_label.text = ""
 	panel.add_child(_project_focus_label)
 
+	# Проход 10 / Этап 1 (вовлечённость разработки, 2026-05-25):
+	# Live-focus block — 4 слайдера прямо в project_modal. Игрок крутит фокус
+	# ПО ХОДУ, DevelopmentSim читает свежие веса каждый тик. До этого фокус
+	# задавался один раз в setup-drawer и не менялся — теперь это череда решений.
+	_live_focus_block = VBoxContainer.new()
+	_live_focus_block.add_theme_constant_override("separation", Spacing.SPACE_1)
+	_live_focus_block.visible = false  # видим только когда есть active project
+	panel.add_child(_live_focus_block)
+	var live_focus_title := Label.new()
+	live_focus_title.text = "ФОКУС РАЗРАБОТКИ (можно менять по ходу):"
+	live_focus_title.theme_type_variation = "caps"
+	live_focus_title.add_theme_color_override("font_color", Colors.INK)
+	_live_focus_block.add_child(live_focus_title)
+	var live_focus_hint := Label.new()
+	live_focus_hint.text = "перетяни долю стадии — остальные подстроятся"
+	live_focus_hint.theme_type_variation = "small"
+	live_focus_hint.add_theme_color_override("font_color", Colors.INK_SOFT)
+	_live_focus_block.add_child(live_focus_hint)
+	var live_grid := GridContainer.new()
+	live_grid.columns = 3
+	live_grid.add_theme_constant_override("h_separation", Spacing.SPACE_2)
+	live_grid.add_theme_constant_override("v_separation", Spacing.SPACE_1)
+	_live_focus_block.add_child(live_grid)
+	for stage in STAGES:
+		var name_label := Label.new()
+		name_label.text = STAGE_LABEL.get(stage, stage)
+		name_label.custom_minimum_size = Vector2(80, 0)
+		live_grid.add_child(name_label)
+		var slider := HSlider.new()
+		slider.min_value = 0.0
+		slider.max_value = 1.0
+		slider.step = 0.01
+		slider.value = 0.25
+		slider.custom_minimum_size = Vector2(220, 0)
+		slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		slider.focus_mode = Control.FOCUS_NONE
+		live_grid.add_child(slider)
+		_live_focus_sliders[stage] = slider
+		var value_label := Label.new()
+		value_label.text = "25%"
+		value_label.theme_type_variation = "small"
+		value_label.custom_minimum_size = Vector2(48, 0)
+		value_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		live_grid.add_child(value_label)
+		_live_focus_value_labels[stage] = value_label
+		slider.value_changed.connect(_on_live_focus_changed.bind(stage))
+
 	var stage_title := Label.new()
 	stage_title.text = "Прогресс по стадиям (параллельно):"
 	panel.add_child(stage_title)
@@ -3778,6 +3839,10 @@ func _show_dev_panel() -> void:
 	# Проход 4 / Этап 3: обновляем факторы влияния «за что» — фокус ↔ жанр,
 	# навыки команды, тренд платформы. Видно в project_modal вместе со стадиями.
 	_refresh_project_factors()
+	# Проход 10 / Этап 1: подтягиваем live-focus слайдеры под текущий проект и
+	# показываем сам блок. При повторных открытиях project_modal — слайдеры
+	# отражают актуальные focus_weights (включая последние правки игрока).
+	_refresh_live_focus_sliders()
 	_release_button.disabled = true
 	# _release_button в project_modal enable'ится в _on_project_progressed
 	# когда project.is_finished().
@@ -3796,6 +3861,83 @@ func _on_focus_changed(_value: float, stage: String) -> void:
 		_refresh_focus_preset_styles()
 	# P4: пересчёт прогноза БЮДЖЕТ — через debounce 200ms.
 	_mark_budget_dirty()
+
+
+# Проход 10 / Этап 1 (вовлечённость разработки, 2026-05-25):
+# Live-focus слайдер в project_modal — игрок тянет долю стадии по ходу разработки.
+# Не путать со setup-drawer'овским _on_focus_changed (тот для старта проекта).
+#
+# Поток:
+#   user drag → value_changed → этот метод → Project.set_focus(stage, value)
+#   → set_focus pro-rata пересчитывает остальные 3 веса → emit focus_changed
+#   → _on_project_focus_changed синхронизирует слайдеры остальных стадий + labels
+#   + обновляет _project_focus_label и _refresh_project_factors.
+#
+# Guard _live_focus_internal_change: когда set_focus pro-rata перетягивает
+# «другие» слайдеры через _sync_live_focus_sliders_from_project, их value_changed
+# не должен снова вызвать set_focus (это сломало бы pro-rata математику).
+func _on_live_focus_changed(value: float, stage: String) -> void:
+	if _live_focus_internal_change:
+		return
+	var project: Project = GameState.current_project
+	if project == null or project.is_released:
+		return
+	project.set_focus(stage, value)
+
+
+# Проход 10 / Этап 1: подтягиваем UI-слайдеры под актуальные focus_weights проекта.
+# Вызывается:
+#   • при показе _dev_panel (через _refresh_live_focus_sliders)
+#   • из _on_project_focus_changed (когда set_focus pro-rata изменил остальные веса)
+#   • при старте нового проекта (_on_project_started — _show_dev_panel зовёт)
+#
+# Guard _live_focus_internal_change блокирует _on_live_focus_changed на время
+# programmatic-обновления — иначе set_focus(art, 0.166) → pro-rata пересчёт →
+# set_focus(design, ...) и цепочка ломается.
+func _sync_live_focus_sliders_from_project() -> void:
+	var project: Project = GameState.current_project
+	if project == null:
+		return
+	_live_focus_internal_change = true
+	for stage in STAGES:
+		var slider: HSlider = _live_focus_sliders.get(stage)
+		var lbl: Label = _live_focus_value_labels.get(stage)
+		var w: float = float(project.focus_weights.get(stage, 0.25))
+		if slider != null:
+			slider.value = w
+		if lbl != null:
+			lbl.text = "%d%%" % roundi(w * 100.0)
+	_live_focus_internal_change = false
+
+
+# Сигнал project.focus_changed → подтянуть слайдеры остальных стадий +
+# обновить факторы влияния (новая фокус-раскладка ↔ жанр).
+func _on_project_focus_changed() -> void:
+	_sync_live_focus_sliders_from_project()
+	# Обновляем «Что влияет на результат» — фокус ↔ жанр изменился.
+	_refresh_project_factors()
+	# И верхнюю строку «Фокус: ...» в info-карточке (preset-label или «свой расклад»).
+	var project: Project = GameState.current_project
+	if project != null and _project_focus_label != null:
+		_project_focus_label.text = "Фокус: %s" % _format_focus_preset_label(project.focus_weights)
+
+
+# Показать live-focus block в project_modal и засинкать слайдеры с проектом.
+# Сам блок может быть скрыт (нет проекта / released) — управляется здесь.
+# Также idempotent-подписка на project.focus_changed — нужна для save/load пути
+# (save_manager.gd:323 присваивает GameState.current_project = Project.from_dict
+# без emit project_started, поэтому _on_project_started в этот путь не попадает).
+func _refresh_live_focus_sliders() -> void:
+	if _live_focus_block == null:
+		return
+	var project: Project = GameState.current_project
+	var should_show: bool = project != null and not project.is_released
+	_live_focus_block.visible = should_show
+	if should_show:
+		# Подписка идемпотентна — повторное открытие модала не плодит коннект.
+		if not project.focus_changed.is_connected(_on_project_focus_changed):
+			project.focus_changed.connect(_on_project_focus_changed)
+		_sync_live_focus_sliders_from_project()
 
 
 func _collect_focus_weights() -> Dictionary:
@@ -4289,6 +4431,12 @@ func _on_money_changed(value: float) -> void:
 
 func _on_project_started(project: Project) -> void:
 	_show_dev_panel()
+	# Проход 10 / Этап 1: подписываемся на live-focus_changed нового проекта.
+	# RefCounted Project пересоздаётся на каждом старте, так что подписка одноразовая
+	# на инстанс. Disconnect перед reconnect не нужен — старый Project уже не
+	# существует к этому моменту (GameState.current_project перезаписан).
+	if project != null and not project.focus_changed.is_connected(_on_project_focus_changed):
+		project.focus_changed.connect(_on_project_focus_changed)
 	# Проход 5 / Этап 1: проект начат — кнопка «Новый проект» становится disabled.
 	_refresh_new_project_btn_state()
 	# Закрываем drawer «Новый проект» если он открыт.
@@ -4397,6 +4545,11 @@ func _on_project_released(rg: ReleasedGame) -> void:
 		_flash_card(_dev_panel_card, true)
 	_last_progress_milestone = 0.0
 	_last_hype_risk = ""
+	# Проход 10 / Этап 1: после релиза live-focus бесполезен (проект больше не
+	# тикает) — скрываем блок. Setup-drawer на следующий проект использует свой
+	# отдельный _focus_sliders/_focus_preset_buttons (не связаны с live-блоком).
+	if _live_focus_block != null:
+		_live_focus_block.visible = false
 	_update_studio_caption()
 
 

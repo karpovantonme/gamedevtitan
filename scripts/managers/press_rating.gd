@@ -33,6 +33,7 @@ static func score(project: Project) -> int:
 # Базовая (внутрисистемная) оценка — БЕЗ clamp в 0..100 и без мнения критиков.
 # Используется CriticsManager как «объективная подложка», на которую критики
 # накладывают свои уклоны.
+# Проход 10 / Этап 4: вычитает sequel fatigue penalty если серия утомлённая (≥3 части).
 static func baseline_score(project: Project) -> float:
 	if project == null:
 		return 0.0
@@ -41,7 +42,10 @@ static func baseline_score(project: Project) -> float:
 	var theme_mult: float = _theme_genre_fit(project.theme_id, project.genre_id)
 	var console_mult: float = _console_genre_bias(project.console_id, project.genre_id)
 	var power_mult: float = _power_multiplier(project.console_id)
-	return normalized * theme_mult * console_mult * power_mult
+	var base: float = normalized * theme_mult * console_mult * power_mult
+	# Sequel fatigue: аудитория устаёт от затянутой серии.
+	var fatigue: int = FranchiseManager.sequel_fatigue_penalty(project.parent_franchise_id)
+	return base - float(fatigue)
 
 
 # Раскладка факторов для UI/headless-логов: всё видно — игроку понятно,

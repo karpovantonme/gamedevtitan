@@ -146,6 +146,10 @@ func _resolve_choice(ev: Dictionary) -> String:
 		return "enter"
 	if String(ev.get("type", "")) == "campaign_complete":
 		return "begin"
+	# P10-S2: dev-events (в проекте). AI берёт «качество» когда оно дёшево
+	# (хватает на цену + проект ещё не на финише), иначе пропускает.
+	if bool(ev.get("dev_event", false)):
+		return _resolve_dev_event_choice(ev)
 	match String(ev.get("type", "")):
 		"burnout":
 			return "rest" if GameState.money > EventsManager.COST_BURNOUT_REST * 3 else "talk"
@@ -185,6 +189,36 @@ func _resolve_choice(ev: Dictionary) -> String:
 				return "investor"
 			return "endure"
 	return String(ev.get("default", ""))
+
+
+# P10-S2: AI sweep'а для dev-events — берёт «качество» если есть запас денег и
+# проект ещё не близок к 100% (weeks_delay не критичен). Иначе — пропуск.
+# publisher_preview всегда accept (даёт деньги и хайп — net-positive для AI).
+func _resolve_dev_event_choice(ev: Dictionary) -> String:
+	var t: String = String(ev.get("type", ""))
+	var options: Array = ev.get("options", [])
+	if options.is_empty():
+		return String(ev.get("default", ""))
+	match t:
+		"publisher_preview":
+			# accept всегда — бонус $4-5k и хайп.
+			return "accept"
+		"bug_wave":
+			# Refactor если есть запас (>= $20k), иначе ship_buggy.
+			return "refactor" if GameState.money >= 20000.0 else "ship_buggy"
+		"team_idea":
+			# accept если хороший money buffer (>= $25k) — иначе пропуск.
+			return "accept" if GameState.money >= 25000.0 else "decline"
+		"tech_pivot":
+			# Дорогое решение: 2 нед задержки. Берём только при big money buffer.
+			if GameState.money >= 40000.0:
+				return "migrate" if options.size() > 0 and String(options[0].get("key", "")) == "migrate" else "integrate"
+			return "stay" if options.size() > 0 and String(options[options.size()-1].get("key", "")) == "stay" else "decline"
+		"polish_dilemma":
+			# Поздняя стадия — polish если деньги есть, иначе ship.
+			return "polish" if GameState.money >= 15000.0 else "ship"
+	# Generic fallback — первый вариант.
+	return String(options[0].get("key", ev.get("default", "")))
 
 
 func _complete_prologue_safely() -> void:
@@ -359,3 +393,4 @@ static func _avg(arr: Array[int]) -> float:
 	var s: float = 0.0
 	for v in arr: s += float(v)
 	return s / float(arr.size())
+

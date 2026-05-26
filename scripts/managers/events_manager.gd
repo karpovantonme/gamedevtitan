@@ -262,6 +262,12 @@ static func _check_quit(emp: Employee, team: Array[Employee]) -> Dictionary:
 # --- применение выбора ---
 
 static func _apply_choice(ev: Dictionary, choice: Dictionary) -> void:
+	# P10-S2 — dev-events приоритетно: они отличаются от life-events флагом
+	# ev["dev_event"]=true и имеют свой набор типов из data/dev_events.json.
+	# Диспатч идёт первым, чтобы не зависеть от точного списка типов.
+	if bool(ev.get("dev_event", false)):
+		DirectorEvents.apply_dev_choice(ev, String(choice.get("key", "")))
+		return
 	match String(ev.get("type", "")):
 		"burnout":
 			_apply_burnout(ev, choice, GameState.find_employee(String(ev.get("employee_id", ""))))

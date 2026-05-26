@@ -8,6 +8,14 @@ extends RefCounted
 # игрок задаёт focus_weights — куда направить усилия команды. Веса нормируются
 # так, чтобы их сумма была 1. Стадия с нулевым фокусом всё равно продвигается
 # по MIN_FOCUS_FRACTION (см. DevelopmentSim) — без «мёртвых» стадий.
+#
+# Проход 10 / Этап 1 (вовлечённость разработки, 2026-05-25):
+# focus_weights теперь редактируется ПО ХОДУ разработки через set_focus().
+# DevelopmentSim читает focus_weights каждый тик — изменение применяется мгновенно
+# к следующему тику симуляции. Сигнал focus_changed уведомляет UI о новой
+# раскладке (live-обновление слайдеров + блока «Что влияет на результат»).
+
+signal focus_changed  # focus_weights изменился; параметры не нужны — UI читает project.focus_weights напрямую
 
 const STAGES: Array[String] = ["design", "code", "art", "sound"]
 
@@ -119,6 +127,56 @@ static func from_dict(d: Dictionary) -> Project:
 	p.is_released = bool(d.get("is_released", false))
 	p.week_released = int(d.get("week_released", 0))
 	return p
+
+
+# Проход 10 / Этап 1: live-корректировка фокуса.
+# Игрок крутит слайдер стадии в project_modal — этот метод устанавливает
+# новый вес для `stage` и pro-rata пересчитывает остальные три так,
+# чтобы сумма снова была 1.0.
+#
+# Принцип pro-rata: «забираем разницу у остальных пропорционально их текущим
+# долям». Если игрок поднимает design 0.25 → 0.50, оставшиеся 0.50 делятся
+# между code/art/sound в той же пропорции, в какой были (равной — по 0.166).
+# Если у остальных все нули — раздаём поровну (fallback на равные доли).
+#
+# Edge cases:
+# - new_value <= 0.0 → ставим 0.0 для stage, остальные делят 1.0 pro-rata.
+# - new_value >= 1.0 → ставим 1.0 для stage, остальные = 0.0 (DevelopmentSim
+#   всё равно подтянет MIN_FOCUS_FRACTION = 0.2 для каждой стадии).
+# - неизвестный stage → no-op (защита от опечаток).
+# - после релиза проекта — no-op (focus_weights уже не влияет).
+func set_focus(stage: String, new_value: float) -> void:
+	if is_released:
+		return
+	if not (stage in STAGES):
+		return
+	new_value = clampf(new_value, 0.0, 1.0)
+	var remainder: float = 1.0 - new_value
+	# Сумма текущих долей у «остальных» стадий — основа pro-rata.
+	var others_sum: float = 0.0
+	for s in STAGES:
+		if s == stage:
+			continue
+		others_sum += max(0.0, float(focus_weights.get(s, 0.0)))
+	var out: Dictionary = {}
+	out[stage] = new_value
+	if others_sum > 0.0001:
+		# Pro-rata: каждая «другая» стадия получает свой share от remainder.
+		for s in STAGES:
+			if s == stage:
+				continue
+			var prev: float = max(0.0, float(focus_weights.get(s, 0.0)))
+			out[s] = remainder * (prev / others_sum)
+	else:
+		# Fallback — все «другие» = 0 (или одна стадия = 1.0). Делим remainder поровну.
+		var equal_share: float = remainder / float(STAGES.size() - 1)
+		for s in STAGES:
+			if s == stage:
+				continue
+			out[s] = equal_share
+	# Финальная нормализация — страхует от плавающих ошибок суммы.
+	focus_weights = _normalize_focus(out)
+	focus_changed.emit()
 
 
 # --- internals ---

@@ -11,6 +11,8 @@ const PATH_ERAS: String = "res://data/eras.json"
 const PATH_CRITICS: String = "res://data/critics.json"
 const PATH_EVENT_FLAVOR: String = "res://data/event_flavor.json"
 const PATH_UI_STRINGS: String = "res://data/ui_strings.json"
+# P10-S2 — события «наполненной середины» проекта.
+const PATH_DEV_EVENTS: String = "res://data/dev_events.json"
 
 var consoles: Dictionary = {}  # id -> {name, audience, power, era_id, release_year, obsolete_year, genre_bias}
 var genres: Dictionary = {}    # id -> {name, stage_weights}
@@ -21,6 +23,9 @@ var eras: Dictionary = {}      # id -> {name, start_year, end_year, tech_baselin
 var critics: Dictionary = {}      # id -> {name, archetype, description, quotes:{high,good,medium,low}, [remaster_quote]}
 var event_flavor: Dictionary = {} # event_type -> {variations:[{summary, options_summary:{key:text}}], [by_genre/by_age]}
 var ui_strings: Dictionary = {}   # ключ-категория -> массив строк / dict
+# P10-S2: dev_events — события активной разработки. Корень — Dictionary
+# event_type -> {variations:[{summary, options:[{key,label_pattern,summary,effects}]}], applicable_when?}.
+var dev_events: Dictionary = {}
 
 var _loaded: bool = false
 
@@ -39,10 +44,13 @@ func load_all() -> void:
 	critics = _load_collection_optional(PATH_CRITICS, "critics")
 	event_flavor = _load_dict_optional(PATH_EVENT_FLAVOR)
 	ui_strings = _load_dict_optional(PATH_UI_STRINGS)
+	# P10-S2: dev_events — опциональный. Отсутствие → DirectorEvents просто не
+	# спавнит dev-события (in-project середина остаётся как было до P10-S2).
+	dev_events = _load_dict_optional(PATH_DEV_EVENTS)
 	_loaded = true
-	print("[ContentLoader] consoles=%d genres=%d themes=%d eras=%d critics=%d event_flavor=%d ui_strings=%d" % [
+	print("[ContentLoader] consoles=%d genres=%d themes=%d eras=%d critics=%d event_flavor=%d ui_strings=%d dev_events=%d" % [
 		consoles.size(), genres.size(), themes.size(), eras.size(),
-		critics.size(), event_flavor.size(), ui_strings.size(),
+		critics.size(), event_flavor.size(), ui_strings.size(), dev_events.size(),
 	])
 
 
@@ -96,6 +104,16 @@ func get_event_flavor(event_type: String) -> Dictionary:
 # P7-нарратив: доступ к UI-строкам.
 func get_ui_strings(category: String) -> Variant:
 	return ui_strings.get(category, null)
+
+
+# P10-S2: доступ к описанию dev-event (in-project event). {} если нет.
+func get_dev_event(event_type: String) -> Dictionary:
+	return dev_events.get(event_type, {})
+
+
+# P10-S2: список зарегистрированных dev-event типов (для DirectorEvents выбора).
+func dev_event_types() -> Array:
+	return dev_events.keys()
 
 
 # --- internals ---

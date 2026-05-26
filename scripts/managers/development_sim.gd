@@ -104,9 +104,12 @@ static func _team_skill_sum_no_absent(team: Array[Employee], stage: String) -> f
 		if emp.is_on_sick_leave():
 			continue
 		var skill: float = emp.skill_for(stage)
-		# P14-A: выгоревший сотрудник работает вполсилы.
+		# P14-A: выгоревший сотрудник работает медленнее.
+		# Проход 14+15 / балансовая калибровка: 0.5 → 0.7 (мягче). Sweep после Волны 1
+		# показал, что комбинация burnout × synergy_clamp × media_mult ломает петлю
+		# на 1-2 проекте. Penalty 0.5 в комбинации был слишком агрессивен.
 		if emp.burnout_active:
-			skill *= 0.5
+			skill *= 0.7
 		total += skill
 	return total
 

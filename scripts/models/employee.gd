@@ -29,7 +29,10 @@ const BURNOUT_ABSENT_MIN_WEEKS: int = 5
 const BURNOUT_ABSENT_MAX_WEEKS: int = 10
 # Константа восстановления стресса за неделю — зеркало GameState.STRESS_RECOVERY_PER_WEEK.
 # Тесты ссылаются на Employee.STRESS_RECOVERY_PER_WEEK; GameState тоже хранит копию.
-const STRESS_RECOVERY_PER_WEEK: int = 20
+# Проход 14+15 / балансовая калибровка (2026-05-25): 20 → 30. Sweep после Волны 1
+# P14+P15 показал 0/10 партий ≥3 релизов; burnout+sick leave косят команду на
+# 1-2 проекте. Ускоряем recovery — стресс сходит за 4 нед вместо 5-6 нед.
+const STRESS_RECOVERY_PER_WEEK: int = 30
 
 var id: String
 var employee_name: String

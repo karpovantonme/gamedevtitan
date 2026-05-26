@@ -429,10 +429,17 @@ func _trigger_unpaid_wages_departure() -> void:
 # При stress >= BURNOUT_THRESHOLD → burnout_active = true, сигнал burnout_started.
 # При burnout && stress == 0 → burnout_active = false.
 # С 10% вероятностью за неделю при burnout_active → больничный BURNOUT_ABSENT_MIN..MAX нед.
-const CRUNCH_THRESHOLD_WEEKS: int = 3
-const CRUNCH_STRESS_PER_WEEK: int = 5
-const STRESS_RECOVERY_PER_WEEK: int = 20
-const BURNOUT_ABSENT_CHANCE: float = 0.10
+# Проход 14+15 / балансовая калибровка (2026-05-25). Sweep после Волны 1 показал
+# 0/10 партий ≥3 релизов и avg рейтинг 31 (baseline P13 был 56). Burnout+sick leave
+# на 1-2 проекте ломали петлю.
+#   CRUNCH_THRESHOLD_WEEKS: 3 → 5 — первая игра ~48 нед, не должна сразу триггерить кранч.
+#   CRUNCH_STRESS_PER_WEEK: 5 → 3 — мягче накопление (порог 100 достигается дольше).
+#   STRESS_RECOVERY_PER_WEEK: 20 → 30 — быстрее восстанавливается.
+#   BURNOUT_ABSENT_CHANCE:  0.10 → 0.05 — больничный 5%/нед вместо 10%/нед.
+const CRUNCH_THRESHOLD_WEEKS: int = 5
+const CRUNCH_STRESS_PER_WEEK: int = 3
+const STRESS_RECOVERY_PER_WEEK: int = 30
+const BURNOUT_ABSENT_CHANCE: float = 0.05
 
 func _weekly_stress_pass() -> void:
 	# Обновляем счётчик кранча: если есть активный незавершённый проект — кранч идёт.

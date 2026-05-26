@@ -270,6 +270,10 @@ func _serialize_game_state() -> Dictionary:
 		"tutorial_upgrades_open": GameState.tutorial_upgrades_open,
 		"tutorial_custom_focus_open": GameState.tutorial_custom_focus_open,
 		"game_reports_shown_count": GameState.game_reports_shown_count,
+		# P15-A #5: cult_followers.
+		"cult_followers": GameState.cult_followers,
+		# P15-A §3: критики — publication state (runtime, не в critics.json).
+		"critic_publication_state": CriticsManager.publication_state_to_dict(),
 	}
 
 
@@ -366,6 +370,12 @@ func _apply_game_state(d: Dictionary) -> void:
 	GameState.tutorial_upgrades_open = bool(d.get("tutorial_upgrades_open", false))
 	GameState.tutorial_custom_focus_open = bool(d.get("tutorial_custom_focus_open", false))
 	GameState.game_reports_shown_count = int(d.get("game_reports_shown_count", 0))
+	# P15-A #5: cult_followers.
+	GameState.cult_followers = int(d.get("cult_followers", 0))
+	# P15-A §3: publication state критиков.
+	var pub_state: Variant = d.get("critic_publication_state", {})
+	if typeof(pub_state) == TYPE_DICTIONARY:
+		CriticsManager.publication_state_from_dict(pub_state)
 	# Финальные emit'ы — чтобы UI подхватил восстановленные значения.
 	GameState.money_changed.emit(GameState.money)
 	GameState.team_changed.emit()

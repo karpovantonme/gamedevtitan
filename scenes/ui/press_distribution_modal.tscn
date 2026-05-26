@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3 uid="uid://press_dist_modal_p15b"]
+
+[ext_resource type="Script" path="res://scripts/ui/press_distribution_modal.gd" id="1_dist"]
+
+[node name="PressDistributionModal" type="Control"]
+script = ExtResource("1_dist")

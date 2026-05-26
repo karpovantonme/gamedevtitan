@@ -31,6 +31,16 @@ signal finale_completed(branch: String)
 # P6: «прозрачная связь» по правилу 7 CLAUDE.md — greed-chip в HUD подписывается
 # на этот сигнал и обновляется реактивно. Эмиттится из MoralityTracker.record.
 signal greed_changed(new_value: int, delta: int, reason: String)
+# P15-A #5: культовый резонанс — cult_followers растут при попадании в культовое сочетание.
+signal cult_followers_changed(new_value: int, delta: int, reason: String)
+# P15-A #5: культовая комбинация сработала при релизе — UI показывает золотую печать.
+signal cult_resonance_triggered(combination_data: Dictionary)
+# P15-A §3: критик перешёл в другое издание (Press Room timeline обновляется).
+signal critic_changed_publication(critic_id: String, old_pub: String, new_pub: String)
+# P14-A: сигналы стресса и выгорания.
+signal stress_changed(employee: Employee, new_stress: int)
+signal burnout_started(employee: Employee)
+signal employee_returned(employee: Employee)
 
 # Проход 2 / Этап 1 dev signal — для --skip-prologue. UI ловит и сразу
 # переключает на main UI без показа recap-сцены пролога. Production-флоу
@@ -88,6 +98,8 @@ var prologue_scene_index: int = 0
 var prologue_choices: Dictionary = {}      # scene_id → choice_key
 var greed_score: int = 0                   # MoralityTracker накапливает
 var finale_state: String = "not_started"   # not_started / in_progress / completed
+# P15-A #5: культовые последователи — особая аудитория, которая ценит «правильные» сочетания.
+var cult_followers: int = 0
 var finale_level: int = 0
 var finale_branch: String = ""             # default / negative
 var finale_offered: bool = false
@@ -123,6 +135,11 @@ var game_reports_shown_count: int = 0
 # не вытесняет старые источники событий.
 var world_event_cooldowns: Dictionary = {}
 var last_world_event_week: int = -999  # для глобального min-gap между world-event'ами
+# P14-A: трекинг кранча для выгорания.
+# crunch_weeks_active — сколько недель подряд идёт активный проект (без перерыва).
+# Если > CRUNCH_THRESHOLD_WEEKS — каждую неделю stress += CRUNCH_STRESS_PER_WEEK.
+# При отсутствии кранча — stress -= STRESS_RECOVERY_PER_WEEK (минимум 0).
+var crunch_weeks_active: int = 0
 
 
 func _ready() -> void:
@@ -186,6 +203,10 @@ func reset() -> void:
 	# Проход 13 / A2 — мировые события Antigravity.
 	world_event_cooldowns.clear()
 	last_world_event_week = -999
+	# P14-A: сброс счётчика кранча.
+	crunch_weeks_active = 0
+	# P15-A #5: культовые последователи.
+	cult_followers = 0
 	# Пролог стартует автоматически при новой партии (рубеж 7, C).
 	PrologueManager.start()
 	money_changed.emit(money)
@@ -334,6 +355,8 @@ func _on_week_tick(week: int) -> void:
 		FinaleManager.maybe_trigger_finale()
 	# P4: мягкое банкротство — спавн КРИЗИС'а если money < 0 и cooldown прошёл.
 	CrisisManager.maybe_spawn_crisis()
+	# P14-A: выгорание — обновляем stress + crunch-счётчик каждую неделю.
+	_weekly_stress_pass()
 
 
 func _track_money_history() -> void:
@@ -397,3 +420,63 @@ func _trigger_unpaid_wages_departure() -> void:
 	# Сбрасываем счётчик — даём игроку UNPAID_WAGES_THRESHOLD недель передышки.
 	consecutive_weeks_in_red = 0
 	remove_employee(victim.id, "unpaid_wages")
+
+
+# P14-A: еженедельный стресс-пасс.
+# Логика кранча: если active project идёт > CRUNCH_THRESHOLD_WEEKS недель без перерыва
+# — все сотрудники получают +CRUNCH_STRESS_PER_WEEK стресса.
+# Без кранча — stress -= STRESS_RECOVERY_PER_WEEK (до 0).
+# При stress >= BURNOUT_THRESHOLD → burnout_active = true, сигнал burnout_started.
+# При burnout && stress == 0 → burnout_active = false.
+# С 10% вероятностью за неделю при burnout_active → больничный BURNOUT_ABSENT_MIN..MAX нед.
+const CRUNCH_THRESHOLD_WEEKS: int = 3
+const CRUNCH_STRESS_PER_WEEK: int = 5
+const STRESS_RECOVERY_PER_WEEK: int = 20
+const BURNOUT_ABSENT_CHANCE: float = 0.10
+
+func _weekly_stress_pass() -> void:
+	# Обновляем счётчик кранча: если есть активный незавершённый проект — кранч идёт.
+	if has_active_project() and not current_project.is_finished():
+		crunch_weeks_active += 1
+	else:
+		crunch_weeks_active = 0
+	var in_crunch: bool = crunch_weeks_active > CRUNCH_THRESHOLD_WEEKS
+
+	for emp in team:
+		var old_stress: int = emp.stress
+		var old_burnout: bool = emp.burnout_active
+
+		# Drift стресса.
+		if in_crunch:
+			emp.stress = min(Employee.STRESS_MAX, emp.stress + CRUNCH_STRESS_PER_WEEK)
+		else:
+			emp.stress = max(Employee.STRESS_MIN, emp.stress - STRESS_RECOVERY_PER_WEEK)
+
+		# Эмитим stress_changed если изменилось.
+		if emp.stress != old_stress:
+			stress_changed.emit(emp, emp.stress)
+
+		# Переход в выгорание.
+		if emp.stress >= Employee.BURNOUT_THRESHOLD and not emp.burnout_active:
+			emp.burnout_active = true
+			burnout_started.emit(emp)
+
+		# Снятие выгорания: только при stress == 0.
+		if emp.burnout_active and emp.stress == Employee.STRESS_MIN:
+			emp.burnout_active = false
+
+		# Больничный при выгорании: 10%/нед, только если ещё не на больничном.
+		if emp.burnout_active and not emp.is_on_sick_leave():
+			if events_rng.randf() < BURNOUT_ABSENT_CHANCE:
+				var absent_weeks: int = events_rng.randi_range(
+					Employee.BURNOUT_ABSENT_MIN_WEEKS,
+					Employee.BURNOUT_ABSENT_MAX_WEEKS
+				)
+				emp.absent_until_week = TimeManager.current_week + absent_weeks
+
+		# Возврат с больничного: был на больничном, теперь вернулся.
+		# (is_on_sick_leave() уже учитывает current_week — если false, значит вернулся)
+		if old_burnout and emp.burnout_active and not emp.is_on_sick_leave() and emp.absent_until_week > 0:
+			# Только если absent_until_week в прошлом (только что вернулся).
+			if emp.absent_until_week <= TimeManager.current_week:
+				employee_returned.emit(emp)

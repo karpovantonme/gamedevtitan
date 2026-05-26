@@ -213,6 +213,9 @@ var _prologue_buttons_tween: Tween
 var _prologue_in_summary: bool = false
 # P8-S3: pause overlay — открывается по ESC когда нет других активных модалов.
 var _pause_overlay: PauseOverlay = null
+# Проход 14 / Поток B: StudioRoomV3 fullscreen overlay. Открывается через
+# _open_studio_room_v3() — Sonnet-P15-B зовёт от HUD кнопки «🏢 Студия».
+var _studio_room_v3_overlay: StudioRoomV3 = null
 var _finale_panel: VBoxContainer
 var _finale_panel_card: PanelContainer
 var _finale_panel_wrap: CenterContainer    # P6 Задача 5 (попутный fix)
@@ -315,6 +318,8 @@ var _hud_upgrades_btn: Button      # «🏢 Студия» — tech/маркет
 # _hud_release_btn удалена (Проход 5 / Этап 2): кнопка «Выпустить игру» перенесена
 # исключительно в project_modal — один путь к релизу.
 var _hud_log_btn: Button           # «📜 журнал»
+# P15-B: кнопка «📰 Пресса» — открывает Press Room экран.
+var _hud_press_btn: Button
 # Проход 2 / Этап 2: project-modal (Артдир правило 8) — открывается кликом по плакату.
 var _project_modal: Control
 var _project_modal_visible: bool = false
@@ -765,6 +770,30 @@ func _on_pause_overlay_closed() -> void:
 func _on_pause_to_main_menu() -> void:
 	# Перезагружаем главную сцену — main.gd снова запустит _start_main_menu().
 	get_tree().reload_current_scene()
+
+
+# Проход 14 / Поток B: открыть StudioRoomV3 fullscreen overlay.
+# Вызывается из HUD кнопки «🏢 Студия» (Sonnet-P15-B координирует).
+# Idempotent: повторный вызов закроет overlay (toggle-семантика).
+func _open_studio_room_v3() -> void:
+	if _studio_room_v3_overlay != null and is_instance_valid(_studio_room_v3_overlay):
+		# Toggle: уже открыт → закрыть.
+		_close_studio_room_v3()
+		return
+	_studio_room_v3_overlay = StudioRoomV3.new()
+	add_child(_studio_room_v3_overlay)
+	_studio_room_v3_overlay.dismissed.connect(_on_studio_room_v3_dismissed)
+	_studio_room_v3_overlay.employee_clicked.connect(_on_studio_employee_clicked)
+
+
+func _close_studio_room_v3() -> void:
+	if _studio_room_v3_overlay != null and is_instance_valid(_studio_room_v3_overlay):
+		_studio_room_v3_overlay.queue_free()
+	_studio_room_v3_overlay = null
+
+
+func _on_studio_room_v3_dismissed() -> void:
+	_studio_room_v3_overlay = null
 
 
 func _on_prologue_panel_gui_input(event: InputEvent) -> void:
@@ -2134,6 +2163,15 @@ func _build_hud_bar() -> void:
 	# Кнопка «Выпустить игру» удалена из HUD (Проход 5 / Этап 2 — один путь к релизу).
 	# Релиз доступен только через project_modal (клик по плакату или авто-всплытие).
 
+	# P15-B: кнопка «Пресса» — открывает Press Room экран.
+	_hud_press_btn = Button.new()
+	_hud_press_btn.text = "📰 Пресса"
+	_hud_press_btn.tooltip_text = "Пресс-комната: все издания, критики и их обзоры твоих игр.\n\nEsc — закрыть."
+	_hud_press_btn.focus_mode = Control.FOCUS_NONE
+	_hud_press_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_hud_press_btn.pressed.connect(_on_press_room_toggle)
+	hud_inner.add_child(_hud_press_btn)
+
 	# Журнал-кнопка — переехала из speed-bar. Со старой логикой badge + wobble.
 	_log_button_wrap = HBoxContainer.new()
 	_log_button_wrap.add_theme_constant_override("separation", Spacing.SPACE_1)
@@ -2476,6 +2514,21 @@ func _on_upgrades_drawer_toggle() -> void:
 		_upgrades_drawer_tween = _drawer_fade(_upgrades_drawer, _upgrades_drawer_visible, _upgrades_drawer_tween)
 	if _upgrades_drawer_visible:
 		_close_other_drawers("upgrades")
+
+
+# P15-B: Press Room — открывается как fullscreen overlay поверх игры.
+func _on_press_room_toggle() -> void:
+	# Если уже открыт — не открываем второй раз.
+	for child in get_children():
+		if child is PressRoom:
+			return
+	var press_room := PressRoom.new()
+	add_child(press_room)
+	press_room.dismissed.connect(func():
+		if _hud_press_btn != null:
+			_hud_press_btn.button_pressed = false
+	)
+	press_room.appear()
 
 
 func _on_budget_chip_pressed() -> void:
@@ -4071,6 +4124,9 @@ func _on_start_pressed() -> void:
 
 # --- разработка ---
 
+# P15-B: трекер проектов, для которых промо уже распределено.
+var _promo_distributed_projects: Array[String] = []
+
 func _on_release_pressed() -> void:
 	var project: Project = GameState.current_project
 	# P12 #14: кнопка в режиме «Применить и закрыть» когда проект не готов.
@@ -4078,6 +4134,37 @@ func _on_release_pressed() -> void:
 		_close_project_modal()
 		return
 	if not ReleaseManager.can_release(project):
+		return
+	# P15-B: если промо ещё не распределено для этого проекта — показываем модал.
+	var proj_key: String = project.title
+	if not _promo_distributed_projects.has(proj_key):
+		# Не показываем дубль.
+		for child in get_children():
+			if child is PressDistributionModal:
+				return
+		var era_id: String = String(EraManager.current_era().get("id", "era_dawn"))
+		var dist_modal := PressDistributionModal.new()
+		add_child(dist_modal)
+		dist_modal.populate(era_id)
+		dist_modal.appear()
+		dist_modal.confirmed.connect(func(recipients: Array):
+			_promo_distributed_projects.append(proj_key)
+			# Сохраняем recipients в GameState (поле promo_recipients на project или глобально).
+			if GameState.has_method("set_promo_recipients"):
+				GameState.set_promo_recipients(recipients)
+			else:
+				# Просто записываем в project metadata.
+				if GameState.current_project != null:
+					GameState.current_project.set_meta("promo_recipients", recipients)
+			_do_release(project)
+		)
+		return
+	_do_release(project)
+
+
+# Фактический релиз — вынесен из _on_release_pressed для вызова после distribution modal.
+func _do_release(project: Project) -> void:
+	if project == null or project.is_released:
 		return
 	var rating_breakdown: Dictionary = PressRating.breakdown(project)
 	# P5: snapshot статов ДО релиза — потом считаем delta для модала.

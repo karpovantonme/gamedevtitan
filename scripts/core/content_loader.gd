@@ -13,6 +13,8 @@ const PATH_EVENT_FLAVOR: String = "res://data/event_flavor.json"
 const PATH_UI_STRINGS: String = "res://data/ui_strings.json"
 # P10-S2 — события «наполненной середины» проекта.
 const PATH_DEV_EVENTS: String = "res://data/dev_events.json"
+# P15-B: издания прессы.
+const PATH_PUBLICATIONS: String = "res://data/publications.json"
 
 var consoles: Dictionary = {}  # id -> {name, audience, power, era_id, release_year, obsolete_year, genre_bias}
 var genres: Dictionary = {}    # id -> {name, stage_weights}
@@ -26,6 +28,8 @@ var ui_strings: Dictionary = {}   # ключ-категория -> массив 
 # P10-S2: dev_events — события активной разработки. Корень — Dictionary
 # event_type -> {variations:[{summary, options:[{key,label_pattern,summary,effects}]}], applicable_when?}.
 var dev_events: Dictionary = {}
+# P15-B: издания прессы. Опционально — CriticsManager/PressRoom работают без него.
+var publications: Dictionary = {}  # id -> {name, circulation, editorial_policy, ...}
 
 var _loaded: bool = false
 
@@ -47,10 +51,13 @@ func load_all() -> void:
 	# P10-S2: dev_events — опциональный. Отсутствие → DirectorEvents просто не
 	# спавнит dev-события (in-project середина остаётся как было до P10-S2).
 	dev_events = _load_dict_optional(PATH_DEV_EVENTS)
+	# P15-B: издания прессы — опционально.
+	publications = _load_collection_optional(PATH_PUBLICATIONS, "publications")
 	_loaded = true
-	print("[ContentLoader] consoles=%d genres=%d themes=%d eras=%d critics=%d event_flavor=%d ui_strings=%d dev_events=%d" % [
+	print("[ContentLoader] consoles=%d genres=%d themes=%d eras=%d critics=%d event_flavor=%d ui_strings=%d dev_events=%d publications=%d" % [
 		consoles.size(), genres.size(), themes.size(), eras.size(),
 		critics.size(), event_flavor.size(), ui_strings.size(), dev_events.size(),
+		publications.size(),
 	])
 
 
@@ -104,6 +111,11 @@ func get_event_flavor(event_type: String) -> Dictionary:
 # P7-нарратив: доступ к UI-строкам.
 func get_ui_strings(category: String) -> Variant:
 	return ui_strings.get(category, null)
+
+
+# P15-B: доступ к изданию по id.
+func get_publication(id: String) -> Dictionary:
+	return publications.get(id, {})
 
 
 # P10-S2: доступ к описанию dev-event (in-project event). {} если нет.

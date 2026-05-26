@@ -1,0 +1,70 @@
+{
+  "_comment": "P15-B. 5 изданий прессы. Критики ссылаются на publication_id через CriticsManager. era_active — список эпох когда издание активно. color — акцентный HEX для Press Room UI.",
+  "publications": [
+    {
+      "id": "pub_igrotekhnika",
+      "name": "Игротехника",
+      "circulation": 340000,
+      "editorial_policy": "Серьёзная техническая критика. Уважают инженерное мастерство, жёстки к казуальным трендам. Семь лет на рынке.",
+      "tagline": "«журнал тех, кто их делает»",
+      "origin": "СССР · с 1978 · ежемесячник",
+      "influence_multiplier": 0.82,
+      "preferred_genres": ["rpg", "strategy"],
+      "disliked_patterns": ["sequels"],
+      "color": "#3A6B8C",
+      "era_active": ["era_dawn", "era_8bit", "era_16bit"]
+    },
+    {
+      "id": "pub_mega_press",
+      "name": "Mega-Press",
+      "circulation": 520000,
+      "editorial_policy": "Массовый охват, нейтральная позиция. Любят шутеры и экшн. Самый большой тираж в Европе.",
+      "tagline": "«самый большой — значит, самый важный»",
+      "origin": "ФРГ · с 1982 · еженедельник",
+      "influence_multiplier": 1.05,
+      "preferred_genres": ["action", "shooter"],
+      "disliked_patterns": [],
+      "color": "#8C3A3A",
+      "era_active": ["era_8bit", "era_16bit"]
+    },
+    {
+      "id": "pub_console_gazette",
+      "name": "Console Gazette",
+      "circulation": 180000,
+      "editorial_policy": "Британский прагматизм. Обожают платформеры и приключения, не терпят скучной стратегии.",
+      "tagline": "«мнение тех, кто играет каждый день»",
+      "origin": "UK · с 1981 · ежемесячник",
+      "influence_multiplier": 0.74,
+      "preferred_genres": ["platformer", "adventure"],
+      "disliked_patterns": ["strategy"],
+      "color": "#5A3A8C",
+      "era_active": ["era_dawn", "era_8bit", "era_16bit"]
+    },
+    {
+      "id": "pub_8bit_hero",
+      "name": "8-Bit Hero",
+      "circulation": 90000,
+      "editorial_policy": "Хардкорный японский зин. Культовые оценки только за настоящую сложность и инновацию. Небольшой тираж — огромное влияние на нишу.",
+      "tagline": "«только для тех, кто понимает»",
+      "origin": "JPN · с 1984 · зин",
+      "influence_multiplier": 0.91,
+      "preferred_genres": ["puzzle", "action"],
+      "disliked_patterns": ["casual"],
+      "color": "#8C7A3A",
+      "era_active": ["era_8bit", "era_16bit"]
+    },
+    {
+      "id": "pub_pixel_print",
+      "name": "Pixel & Print",
+      "circulation": 60000,
+      "editorial_policy": "Инди-манифест на BBS. Продвигают эксперименты и антимейнстримный подход. Маленький тираж, но культовая аудитория.",
+      "tagline": "«если все ставят восемь — мы ставим три или десять»",
+      "origin": "indie · с 1985 · цифровой BBS",
+      "influence_multiplier": 0.68,
+      "preferred_genres": ["puzzle", "rpg"],
+      "disliked_patterns": ["sequels", "casual"],
+      "color": "#3A8C5A",
+      "era_active": ["era_8bit", "era_16bit"]
+    }
+  ]
+}

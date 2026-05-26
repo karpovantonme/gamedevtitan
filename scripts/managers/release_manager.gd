@@ -9,6 +9,7 @@ extends RefCounted
 # поэтому доход релиза = gross revenue от SalesManager (без вычетов).
 # Рубеж 2: успех/провал релиза бьёт по морали и отношениям команды
 # (карта механик: «Мораль. Входы: ... успех/провал»).
+# P15-A #5: культовый резонанс — дополнительная проверка сочетания при релизе.
 
 const SUCCESS_RATING_THRESHOLD: int = 70
 const FAILURE_RATING_THRESHOLD: int = 40
@@ -16,6 +17,10 @@ const SUCCESS_MORALE_BOOST: float = 5.0
 const FAILURE_MORALE_PENALTY: float = 5.0
 const SUCCESS_RELATIONSHIP_BOOST: float = 5.0
 const FAILURE_RELATIONSHIP_PENALTY: float = 5.0
+
+# P15-A #5: кэш cult_combinations.json. Загружается один раз.
+static var _cult_combinations: Array = []
+static var _cult_loaded: bool = false
 
 
 static func can_release(project: Project) -> bool:
@@ -63,6 +68,10 @@ static func release(project: Project) -> ReleasedGame:
 		FranchiseManager.create_for_release(released_index)
 	_apply_human_layer_effects(rating)
 	_apply_reception_effects(project, rating, was_bubble)
+	# P15-A #5: культовый резонанс — после основных эффектов.
+	_check_cult_resonance(project)
+	# P15-A #7: очищаем промо-данные (релиз завершён).
+	CriticsManager.clear_promo_for(project)
 	# Эндгейм (рубеж 6): prestige за качественные релизы, проверка целей.
 	EndgameManager.on_release(released_index)
 	# Текущий проект «закрывается» — игрок может начать новый.
@@ -108,3 +117,75 @@ static func _apply_team_delta(morale_delta: float, relationship_delta: float, re
 	for i in GameState.team.size():
 		for j in range(i + 1, GameState.team.size()):
 			RelationshipsManager.apply_change(GameState.team[i].id, GameState.team[j].id, relationship_delta, reason)
+
+
+# --- P15-A #5: культовый резонанс ---
+
+# Загрузить cult_combinations.json (кэш, один раз за сессию).
+static func _ensure_cult_loaded() -> void:
+	if _cult_loaded:
+		return
+	_cult_loaded = true
+	var path: String = "res://data/cult_combinations.json"
+	if not FileAccess.file_exists(path):
+		return
+	var f := FileAccess.open(path, FileAccess.READ)
+	if f == null:
+		return
+	var text: String = f.get_as_text()
+	f.close()
+	var parsed: Variant = JSON.parse_string(text)
+	if typeof(parsed) != TYPE_DICTIONARY:
+		return
+	var arr: Variant = parsed.get("combinations", [])
+	if typeof(arr) == TYPE_ARRAY:
+		_cult_combinations = arr
+
+
+# Проверить культовый резонанс для выпущенного проекта.
+# Если жанр+тема+эпоха совпали — применить бонусы и эмитить сигнал.
+static func _check_cult_resonance(project: Project) -> void:
+	if project == null:
+		return
+	_ensure_cult_loaded()
+	if _cult_combinations.is_empty():
+		return
+	# Определить era_id на момент релиза.
+	var rel_year: int = TimeManager.START_YEAR + int(project.week_released / TimeManager.WEEKS_PER_YEAR)
+	var era_id: String = String(EraManager.era_at_year(rel_year).get("id", ""))
+	if era_id == "":
+		era_id = String(EraManager.current_era().get("id", ""))
+	# Ищем совпадение в cult_combinations.
+	for combo in _cult_combinations:
+		if typeof(combo) != TYPE_DICTIONARY:
+			continue
+		var cg: String = String(combo.get("genre_id", ""))
+		var ct: String = String(combo.get("theme_id", ""))
+		var ce: String = String(combo.get("era_id", ""))
+		if cg != project.genre_id or ct != project.theme_id or ce != era_id:
+			continue
+		# Совпадение!
+		var bonus_rep: int = int(combo.get("bonus_reputation", 0))
+		var bonus_cult: int = int(combo.get("bonus_cult_followers", 0))
+		# Применить бонусы.
+		if bonus_rep > 0:
+			ReputationManager.apply_change(float(bonus_rep), "культовый резонанс: %s" % String(combo.get("resonance_name", "")))
+		if bonus_cult > 0:
+			var old_val: int = GameState.cult_followers
+			GameState.cult_followers += bonus_cult
+			GameState.cult_followers_changed.emit(GameState.cult_followers, bonus_cult, "культовый резонанс: %s" % String(combo.get("resonance_name", "")))
+			GameState.event_log.append({
+				"week": TimeManager.current_week,
+				"type": "cult_resonance",
+				"project_title": project.title,
+				"combination_id": String(combo.get("id", "")),
+				"resonance_name": String(combo.get("resonance_name", "")),
+				"bonus_reputation": bonus_rep,
+				"bonus_cult_followers": bonus_cult,
+				"cult_followers_before": old_val,
+				"cult_followers_after": GameState.cult_followers,
+			})
+		# Сигнал для UI (release_modal покажет золотую печать).
+		GameState.cult_resonance_triggered.emit(combo.duplicate(true))
+		# Только одно совпадение за релиз — первое найденное.
+		return

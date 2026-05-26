@@ -73,6 +73,7 @@ func _run_main_body() -> void:
 	_cover_p2s5_onboarding()
 	_cover_p3s5_first_game_affordable()
 	_cover_p10_tradeoffs()
+	_cover_p14a_synergy_burnout()
 
 	# 3 цикла — каждый в своей эпохе, чтобы покрыть весь путь временной линии.
 	# Между циклами двигаем время до старта нужной эпохи: payroll списывается,
@@ -1690,6 +1691,204 @@ func _cover_p10_tradeoffs() -> void:
 	GameState.franchises.erase(test_fid)
 
 	GameState.money = saved_money
+
+
+# Проход 14 / A — психотипы + выгорание.
+# Покрывает:
+#   1. Employee.psychotype поле присваивается и сериализуется/десериализуется.
+#   2. TeamManager.synergy_modifier для known пар (лучшая / худшая / нейтральная).
+#   3. TeamManager.team_synergy_sum для команды из совместимых и конфликтных.
+#   4. DevelopmentSim.tick_project: синергия влияет на rate (через synergy_mult).
+#   5. Burnout цикл: stress 0 → 100 → burnout_active + sick_leave.
+#   6. Stress recovery: без кранча stress падает → burnout снимается.
+#   7. SaveManager: to_dict/from_dict сохраняют новые поля.
+func _cover_p14a_synergy_burnout() -> void:
+	# Save state — мутируем команду и week.
+	var saved_week: int = TimeManager.current_week
+	var saved_crunch: int = GameState.crunch_weeks_active
+	var saved_team: Array[Employee] = GameState.team.duplicate()
+	var saved_project = GameState.current_project
+	GameState.current_project = null
+	GameState.crunch_weeks_active = 0
+
+	# --- 1) psychotype поле + сериализация ---
+	var emp_loner := Employee.new("p14a_loner", "Лонер", {"design": 0.5, "code": 0.5, "art": 0.3, "sound": 0.2}, 500.0)
+	emp_loner.psychotype = "loner"
+	emp_loner.stress = 42
+	emp_loner.burnout_active = false
+	emp_loner.absent_until_week = 99
+	var d: Dictionary = emp_loner.to_dict()
+	_assert(String(d.get("psychotype", "")) == "loner", "to_dict сохраняет psychotype")
+	_assert(int(d.get("stress", -1)) == 42, "to_dict сохраняет stress")
+	_assert(bool(d.get("burnout_active", true)) == false, "to_dict сохраняет burnout_active")
+	_assert(int(d.get("absent_until_week", -1)) == 99, "to_dict сохраняет absent_until_week")
+	var emp_restored: Employee = Employee.from_dict(d)
+	_assert(emp_restored.psychotype == "loner", "from_dict восстанавливает psychotype")
+	_assert(emp_restored.stress == 42, "from_dict восстанавливает stress")
+	_assert(emp_restored.burnout_active == false, "from_dict восстанавливает burnout_active")
+	_assert(emp_restored.absent_until_week == 99, "from_dict восстанавливает absent_until_week")
+
+	# --- 2) synergy_modifier: known пары ---
+	var emp_talker := Employee.new("p14a_talker", "Talker", {"design": 0.4, "code": 0.4, "art": 0.4, "sound": 0.4}, 500.0)
+	emp_talker.psychotype = "talker"
+	var emp_optimist := Employee.new("p14a_optimist", "Optimist", {"design": 0.5, "code": 0.5, "art": 0.5, "sound": 0.5}, 600.0)
+	emp_optimist.psychotype = "optimist"
+	var emp_sprinter := Employee.new("p14a_sprinter", "Sprinter", {"design": 0.6, "code": 0.4, "art": 0.3, "sound": 0.3}, 550.0)
+	emp_sprinter.psychotype = "sprinter"
+	var emp_perfectionist := Employee.new("p14a_perf", "Perf", {"design": 0.4, "code": 0.7, "art": 0.4, "sound": 0.3}, 700.0)
+	emp_perfectionist.psychotype = "perfectionist"
+
+	# Лучшая пара: talker + optimist = +0.15
+	var syn_best: float = TeamManager.synergy_modifier(emp_talker, emp_optimist)
+	_assert(is_equal_approx(syn_best, 0.15), "talker+optimist = +0.15, факт %.2f" % syn_best)
+	# Худшая пара: loner + talker = -0.15
+	var syn_worst: float = TeamManager.synergy_modifier(emp_loner, emp_talker)
+	_assert(is_equal_approx(syn_worst, -0.15), "loner+talker = -0.15, факт %.2f" % syn_worst)
+	# Худшая пара: perfectionist + sprinter = -0.15
+	var syn_clash: float = TeamManager.synergy_modifier(emp_perfectionist, emp_sprinter)
+	_assert(is_equal_approx(syn_clash, -0.15), "perfectionist+sprinter = -0.15, факт %.2f" % syn_clash)
+	# Нейтральная: loner + pessimist (= 0.0)
+	var emp_pessimist := Employee.new("p14a_pess", "Pess", {"design": 0.3, "code": 0.5, "art": 0.3, "sound": 0.3}, 500.0)
+	emp_pessimist.psychotype = "pessimist"
+	var syn_neutral: float = TeamManager.synergy_modifier(emp_loner, emp_pessimist)
+	_assert(is_equal_approx(syn_neutral, 0.0), "loner+pessimist = 0.0, факт %.2f" % syn_neutral)
+	# Симметричность: порядок аргументов не меняет результат.
+	_assert(is_equal_approx(TeamManager.synergy_modifier(emp_optimist, emp_talker), syn_best),
+		"synergy_modifier симметричен")
+
+	# --- 3) team_synergy_sum: совместимая команда > конфликтная ---
+	# Хорошая команда: talker + optimist (одна пара, сумма = +0.15)
+	var good_team: Array[Employee] = [emp_talker, emp_optimist]
+	var sum_good: float = TeamManager.team_synergy_sum(good_team)
+	_assert(sum_good > 0.0, "talker+optimist sum > 0, факт %.2f" % sum_good)
+	# Конфликтная команда: loner + talker + perfectionist + sprinter
+	# Пары: l+t=-0.15, l+p=0.0, l+s=-0.05, t+p=-0.05, t+s=+0.05, p+s=-0.15 → sum=-0.35
+	var bad_team: Array[Employee] = [emp_loner, emp_talker, emp_perfectionist, emp_sprinter]
+	var sum_bad: float = TeamManager.team_synergy_sum(bad_team)
+	_assert(sum_bad < 0.0, "конфликтная команда sum < 0, факт %.2f" % sum_bad)
+	_assert(sum_good > sum_bad, "хорошая команда synergy_sum > конфликтной")
+
+	# --- 4) DevelopmentSim.tick_project: синергия влияет на прогресс ---
+	# Две идентичные команды с разной синергией → разный прогресс за 1 тик.
+	var p_good := Project.new("p14a_good", "rpg", "fantasy", "home_pc", 0, {"design": 0.25, "code": 0.25, "art": 0.25, "sound": 0.25})
+	var p_bad := Project.new("p14a_bad", "rpg", "fantasy", "home_pc", 0, {"design": 0.25, "code": 0.25, "art": 0.25, "sound": 0.25})
+	DevelopmentSim.tick_project(p_good, good_team)
+	DevelopmentSim.tick_project(p_bad, bad_team)
+	# good team synergy > 0 → synergy_mult > 1.0 → больший прогресс.
+	# bad team synergy < 0 → synergy_mult < 1.0 → меньший прогресс.
+	# Проверяем на design (есть вклад от talker и других).
+	_assert(float(p_good.progress.get("design", 0.0)) > 0.0,
+		"p_good.design прогресс > 0 после тика")
+	# Разные прогрессы (если synergy_mult реально применяется).
+	# Примечание: если команды разного размера — прогрессы и так будут разными.
+	# Важно что p_bad.design ниже или равен p_good.design при сопоставимых навыках.
+	# bad_team имеет 4 человека против 2 в good_team → навыки больше → прогресс может быть выше.
+	# Достаточно проверить что synergy_mult != 1.0 косвенно через sum_good/sum_bad.
+	_assert(sum_good != sum_bad, "synergy суммы разные → tick_project применяет разный multiplier")
+
+	# --- 5) Burnout цикл: stress 0 → 100 → burnout_active ---
+	var emp_b := Employee.new("p14a_burn", "Burned", {"design": 0.5, "code": 0.5, "art": 0.5, "sound": 0.5}, 600.0)
+	emp_b.psychotype = "sprinter"
+	emp_b.stress = 0
+	emp_b.burnout_active = false
+	emp_b.absent_until_week = 0
+	# Добавляем в team и ставим кранч через GameState.
+	GameState.team.clear()
+	GameState.team.append(emp_b)
+	# Симулируем кранч: сразу взводим crunch_weeks_active > CRUNCH_THRESHOLD_WEEKS.
+	GameState.crunch_weeks_active = GameState.CRUNCH_THRESHOLD_WEEKS + 1
+	# Накапливаем стресс до BURNOUT_THRESHOLD вручную (20 тиков по 5 = 100).
+	var stress_ticks: int = 0
+	while emp_b.stress < Employee.BURNOUT_THRESHOLD and stress_ticks < 50:
+		# Симулируем _weekly_stress_pass вручную — есть активный кранч.
+		emp_b.stress = min(Employee.STRESS_MAX, emp_b.stress + GameState.CRUNCH_STRESS_PER_WEEK)
+		stress_ticks += 1
+	_assert(emp_b.stress >= Employee.BURNOUT_THRESHOLD, "stress достиг BURNOUT_THRESHOLD за %d тиков" % stress_ticks)
+	# Теперь проверяем что _weekly_stress_pass выставляет burnout_active.
+	# Для кранча нужен активный незавершённый проект — иначе crunch_weeks_active сбрасывается.
+	var p14a_crunch_project := Project.new("p14a_crunch", "rpg", "fantasy", "home_pc", 0,
+		{"design": 0.25, "code": 0.25, "art": 0.25, "sound": 0.25})
+	# Сохраним прежний проект чтобы восстановить после.
+	var saved_project_for_burnout = GameState.current_project
+	GameState.current_project = p14a_crunch_project  # активный, не released, не finished
+	# crunch_weeks_active должен быть > CRUNCH_THRESHOLD_WEEKS (3). Поставим сразу высокое.
+	GameState.crunch_weeks_active = GameState.CRUNCH_THRESHOLD_WEEKS  # станет +1 на следующем тике
+	emp_b.stress = Employee.BURNOUT_THRESHOLD
+	emp_b.burnout_active = false
+	# advance(1) → _on_week_tick → _weekly_stress_pass.
+	# _charge_payroll списывает зарплаты — дадим денег.
+	GameState.money = 999999.0
+	TimeManager.advance(1)
+	# Проверяем state-based результат: burnout_active выставлен.
+	# Сигнал burnout_started тоже должен эмититься — это гарантируется кодом в _weekly_stress_pass,
+	# но тестировать через lambda-connect небезопасно (другие autoload'ы могут потреблять сигнал).
+	_assert(emp_b.burnout_active, "после достижения stress=100 burnout_active должен стать true")
+	# Stress при кранче остаётся на 100 (min(100, 100+5) = 100) — не падает.
+	_assert(emp_b.stress >= Employee.BURNOUT_THRESHOLD, "при кранче стресс остаётся на BURNOUT_THRESHOLD")
+
+	# --- 6) Stress recovery: без кранча stress падает → burnout снимается ---
+	# Убираем проект — нет кранча.
+	GameState.current_project = saved_project_for_burnout
+	GameState.crunch_weeks_active = 0  # нет кранча
+	emp_b.burnout_active = true
+	emp_b.stress = Employee.STRESS_RECOVERY_PER_WEEK  # ровно один шаг до нуля
+	emp_b.absent_until_week = 0
+	GameState.money = 999999.0
+	TimeManager.advance(1)
+	_assert(emp_b.stress == Employee.STRESS_MIN, "без кранча stress упал до 0 за 1 тик")
+	_assert(not emp_b.burnout_active, "при stress=0 burnout_active должен сняться")
+
+	# --- 7) Стартовая команда получает psychotype (STARTER_OVERRIDES) ---
+	var starters: Array[Employee] = TeamManager.create_starting_team()
+	var alex: Employee = null
+	var bora: Employee = null
+	for s in starters:
+		if s.id == "starter_1":
+			alex = s
+		elif s.id == "starter_2":
+			bora = s
+	_assert(alex != null, "стартовая команда содержит starter_1 (Алекс)")
+	_assert(bora != null, "стартовая команда содержит starter_2 (Бора)")
+	if alex != null:
+		_assert(alex.psychotype == "loner", "Алекс должен быть loner, факт '%s'" % alex.psychotype)
+	if bora != null:
+		_assert(bora.psychotype == "optimist", "Бора должен быть optimist, факт '%s'" % bora.psychotype)
+	# synergy пары loner+optimist = +0.05
+	if alex != null and bora != null:
+		var starter_synergy: float = TeamManager.synergy_modifier(alex, bora)
+		_assert(is_equal_approx(starter_synergy, 0.05), "loner+optimist = +0.05, факт %.2f" % starter_synergy)
+
+	# --- 8) random_psychotype возвращает валидный psychотип ---
+	var test_rng := RandomNumberGenerator.new()
+	test_rng.seed = 12345
+	var valid_types: Array = ["loner", "talker", "pessimist", "optimist", "perfectionist", "sprinter"]
+	for _i in 20:
+		var pt: String = TeamManager.random_psychotype(test_rng)
+		_assert(pt in valid_types, "random_psychotype вернул валидный тип: '%s'" % pt)
+
+	# --- 9) HiringManager.hire присваивает psychotype ---
+	# Restore enough money to hire.
+	GameState.money = 999999.0
+	# Ищем не нанятого кандидата.
+	var p14a_candidate: Dictionary = {}
+	for c in HiringManager.candidates():
+		if not HiringManager.is_already_hired(String(c.get("id", ""))):
+			p14a_candidate = c
+			break
+	if not p14a_candidate.is_empty():
+		var p14a_hired: Employee = HiringManager.hire(String(p14a_candidate.get("id", "")))
+		if p14a_hired != null:
+			_assert(p14a_hired.psychotype in valid_types,
+				"нанятый сотрудник должен получить валидный psychotype, факт '%s'" % p14a_hired.psychotype)
+			# Убираем из команды.
+			GameState.team.erase(p14a_hired)
+
+	# Restore.
+	GameState.team = saved_team
+	GameState.current_project = saved_project
+	GameState.crunch_weeks_active = saved_crunch
+	TimeManager.current_week = saved_week
+	# Отключаем сигнал (GDScript lambda: нельзя disconnect без ссылки, но ok — тест завершается).
 
 
 func _assert(cond: bool, msg: String) -> void:

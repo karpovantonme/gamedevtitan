@@ -20,6 +20,14 @@ signal choice_selected(event_id: int, choice_key: String)
 const VIGNETTE_HEIGHT: int = 180
 const MODAL_MAX_WIDTH: int = 640
 
+# P15-B D5: цвета виньетки по эпохе. Затемнение по краям + цветовой акцент.
+const ERA_VIGNETTE_COLOR: Dictionary = {
+	"era_dawn":  Color(0.30, 0.18, 0.08, 0.45),  # коричневый
+	"era_8bit":  Color(0.55, 0.45, 0.05, 0.45),  # жёлтый / горчичный
+	"era_16bit": Color(0.35, 0.05, 0.40, 0.45),  # пурпурный
+}
+const ERA_VIGNETTE_DEFAULT: Color = Color(0.0, 0.0, 0.0, 0.45)
+
 var _event_id: int = -1
 var _scrim: ColorRect
 var _card: PanelContainer
@@ -29,6 +37,8 @@ var _meta_label: Label
 var _title_label: Label
 var _description_label: Label
 var _options_box: HBoxContainer
+# P15-B D5: виньетка-оверлей (затемнение по краям экрана с цветовым акцентом эпохи).
+var _vignette_overlay: ColorRect
 
 
 # Соответствие типов событий → имеющимся виньеткам в assets/vignettes/.
@@ -64,6 +74,33 @@ func _build_layout() -> void:
 	add_child(_scrim)
 	# Проход 4 / Этап 1: scrim-click — клик в пустое место закрывает модал.
 	_install_scrim_click(_scrim)
+
+	# P15-B D5: виньетка-оверлей — затемнение по краям + цветовой акцент эпохи.
+	# Рисуется поверх scrim, под card-wrap, через CanvasTexture с радиальным gradient.
+	# Используем градиентный ColorRect: custom draw через shader-lite (просто ColorRect
+	# с прозрачным центром через GradientTexture2D).
+	_vignette_overlay = ColorRect.new()
+	_vignette_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_vignette_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# Цвет по текущей эпохе — применяется в populate() когда эпоха известна.
+	_vignette_overlay.color = Color(0.0, 0.0, 0.0, 0.0)  # прозрачный до populate
+	# GradientTexture2D: прозрачный центр → акцент по краям (радиальный).
+	var grad := Gradient.new()
+	grad.set_color(0, Color(0, 0, 0, 0))      # центр прозрачный
+	grad.set_color(1, Color(0, 0, 0, 1))      # край (цвет будет модулирован)
+	var grad_tex := GradientTexture2D.new()
+	grad_tex.gradient = grad
+	grad_tex.fill = GradientTexture2D.FILL_RADIAL
+	grad_tex.fill_from = Vector2(0.5, 0.5)
+	grad_tex.fill_to = Vector2(1.0, 0.5)
+	var tex_rect := TextureRect.new()
+	tex_rect.texture = grad_tex
+	tex_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	tex_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	tex_rect.stretch_mode = TextureRect.STRETCH_SCALE
+	tex_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_vignette_overlay.add_child(tex_rect)
+	add_child(_vignette_overlay)
 	# Card — центр экрана, max-width 640px.
 	# Проход 2 / Этап 1: было `PRESET_CENTER + position = -size/2` —
 	# баг центрирования (переписывает абсолютную координату вместо
@@ -114,10 +151,12 @@ func populate(event: Dictionary) -> void:
 	_meta_label.text = "СОБЫТИЕ · %s" % event_type.to_upper()
 	_title_label.text = String(event.get("summary", ""))
 	_description_label.text = ""
-	# Vignette.
+	# Vignette image.
 	var vignette_path: String = String(VIGNETTE_MAP.get(event_type, "res://assets/vignettes/cat-in-studio.svg"))
 	if ResourceLoader.exists(vignette_path):
 		_vignette_rect.texture = load(vignette_path)
+	# P15-B D5: применяем цветовой акцент виньетки по эпохе текущей игры.
+	_apply_era_vignette()
 	# Опции — кнопки.
 	for child in _options_box.get_children():
 		child.queue_free()
@@ -127,6 +166,16 @@ func populate(event: Dictionary) -> void:
 		var key: String = String(opt.get("key", ""))
 		btn.pressed.connect(_on_choice_pressed.bind(key))
 		_options_box.add_child(btn)
+
+
+# P15-B D5: выставляем modulate виньетки по текущей эпохе.
+func _apply_era_vignette() -> void:
+	if _vignette_overlay == null:
+		return
+	# EraManager.current_era() возвращает текущую эпоху (safe — always returns dict).
+	var era_id: String = String(EraManager.current_era().get("id", ""))
+	var vignette_color: Color = ERA_VIGNETTE_COLOR.get(era_id, ERA_VIGNETTE_DEFAULT)
+	_vignette_overlay.modulate = vignette_color
 
 
 func _on_choice_pressed(choice_key: String) -> void:

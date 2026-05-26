@@ -115,6 +115,9 @@ static func hire(candidate_id: String) -> Employee:
 	)
 	# Проход 10 / Этап 4: онбординг — 2 недели не работает над проектом.
 	employee.unavailable_until_week = TimeManager.current_week + ONBOARDING_WEEKS
+	# Проход 14 / A: рандомный психотип при найме через взвешенный пул.
+	# Используем events_rng GameState для детерминизма в headless / sweep.
+	employee.psychotype = TeamManager.random_psychotype(GameState.events_rng)
 	GameState.add_employee(employee)
 	return employee
 

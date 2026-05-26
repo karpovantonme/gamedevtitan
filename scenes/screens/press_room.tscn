@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3 uid="uid://press_room_p15b"]
+
+[ext_resource type="Script" path="res://scripts/ui/press_room.gd" id="1_press"]
+
+[node name="PressRoom" type="Control"]
+script = ExtResource("1_press")

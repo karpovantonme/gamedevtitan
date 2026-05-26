@@ -41,21 +41,30 @@ const MIN_FOCUS_FRACTION: float = 0.2  # доля усилий на «забыт
 
 
 # Один тик симуляции для активного проекта.
+# P14-A: интегрируется synergy_mult от психотипов команды.
+#   synergy_mult = clamp(1.0 + team_synergy_sum * 0.1, 0.7, 1.3)
+# Это минимальный impact — не ломает sweep, но делает подбор команды значимым.
+# Также: сотрудники на больничном (is_on_sick_leave) пропускают вклад в тик
+# (team_skill_sum уже учитывает is_available, burnout-absent тоже через absent check).
 static func tick_project(project: Project, team: Array[Employee]) -> void:
 	if project == null or project.is_released or project.is_finished():
 		return
 	var tech_speed: float = UpgradesManager.tech_speed_mult()
 	var morale_mult: float = MoraleManager.team_morale_mult(team)
+	# P14-A: синергетический множитель по психотипам команды.
+	var synergy_sum: float = TeamManager.team_synergy_sum(team)
+	var synergy_mult: float = clampf(1.0 + synergy_sum * 0.1, 0.7, 1.3)
 	for stage in STAGES:
 		var focus_share: float = _focus_share(project, stage)
-		var team_skill: float = TeamManager.team_skill_sum(team, stage)
+		# P14-A: burnout absent — исключаем сотрудников на больничном из вклада.
+		var team_skill: float = _team_skill_sum_no_absent(team, stage)
 		var effective: float = team_skill * focus_share
 		var stage_weight: float = _stage_weight_for_genre(project.genre_id, stage)
 		var unlock_q_mult: float = UpgradesManager.unlock_quality_mult(stage)
 
-		var rate: float = (BASE_RATE + effective * RATE_PER_SKILL) * tech_speed
+		var rate: float = (BASE_RATE + effective * RATE_PER_SKILL) * tech_speed * synergy_mult
 		project.progress[stage] = min(1.0, float(project.progress.get(stage, 0.0)) + rate)
-		project.quality[stage] = float(project.quality.get(stage, 0.0)) + effective * QUALITY_PER_SKILL * stage_weight * unlock_q_mult * morale_mult
+		project.quality[stage] = float(project.quality.get(stage, 0.0)) + effective * QUALITY_PER_SKILL * stage_weight * unlock_q_mult * morale_mult * synergy_mult
 
 
 # Раскладка для UI/логов: видно, как фокус, команда, апгрейды и мораль формируют движение.
@@ -82,6 +91,24 @@ static func tick_breakdown(project: Project, team: Array[Employee]) -> Dictionar
 			"quality_per_tick": effective * QUALITY_PER_SKILL * stage_weight * unlock_q_mult * morale_mult,
 		}
 	return out
+
+
+# P14-A: team_skill_sum с учётом burnout absent_until_week (помимо is_available).
+# Сотрудник на больничном (is_on_sick_leave) не вносит вклад в тик.
+# Burnout без больничного — вклад × 0.5 (через burnout_active).
+static func _team_skill_sum_no_absent(team: Array[Employee], stage: String) -> float:
+	var total: float = 0.0
+	for emp in team:
+		if not emp.is_available():
+			continue
+		if emp.is_on_sick_leave():
+			continue
+		var skill: float = emp.skill_for(stage)
+		# P14-A: выгоревший сотрудник работает вполсилы.
+		if emp.burnout_active:
+			skill *= 0.5
+		total += skill
+	return total
 
 
 static func _focus_share(project: Project, stage: String) -> float:

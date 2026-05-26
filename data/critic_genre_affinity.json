@@ -1,0 +1,53 @@
+{
+  "_comment": "P15-A #7. Модификаторы оценки критика по жанру. При отправке промо-копии — базовый score критика корректируется на affinity[critic_id][genre_id]. Диапазон: -15..+15. Логика: critic_a (грубый объективист) уважает код → любит strategy/simulation, не любит platformer/sports. critic_b (академический) любит narrative → adventure/rpg, не любит racing/sports. critic_c (циничный англичанин) любит экшн и шутеры, презирает simulation. critic_d (ностальгик) любит ретро-жанры platformer/adventure, боится shooter/racing как «бездушных».",
+  "affinity": {
+    "critic_a": {
+      "action": 0,
+      "rpg": -5,
+      "strategy": 10,
+      "puzzle": 8,
+      "simulation": 12,
+      "racing": -8,
+      "sports": -10,
+      "shooter": 5,
+      "adventure": -3,
+      "platformer": -12
+    },
+    "critic_b": {
+      "action": -5,
+      "rpg": 12,
+      "strategy": 8,
+      "puzzle": 10,
+      "simulation": 5,
+      "racing": -15,
+      "sports": -12,
+      "shooter": -8,
+      "adventure": 15,
+      "platformer": -3
+    },
+    "critic_c": {
+      "action": 15,
+      "rpg": -5,
+      "strategy": -8,
+      "puzzle": -3,
+      "simulation": -15,
+      "racing": 10,
+      "sports": 5,
+      "shooter": 12,
+      "adventure": 0,
+      "platformer": 8
+    },
+    "critic_d": {
+      "action": 5,
+      "rpg": 10,
+      "strategy": 3,
+      "puzzle": 12,
+      "simulation": -5,
+      "racing": -12,
+      "sports": -8,
+      "shooter": -10,
+      "adventure": 15,
+      "platformer": 15
+    }
+  }
+}

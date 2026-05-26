@@ -37,6 +37,35 @@ const MOOD_ECHO_BAD: float = -5.0
 
 const RNG_OFFSET: int = 0xC2117C5  # отдельная ветка RNG, не конфликтует с events_rng
 
+# P15-A #7: Genre affinity modifiers. Загружается из data/critic_genre_affinity.json.
+# Runtime-кэш; не хранится в GameState (данные статичны).
+static var _affinity_cache: Dictionary = {}
+static var _affinity_loaded: bool = false
+
+# P15-A §3: Runtime-state критиков (publication, history, goodwill, last_reviews).
+# Хранится как словарь critic_id → state Dictionary.
+# Инициализируется в _ensure_publication_state() при первом вызове.
+# Не кладётся в data/critics.json — данные там защищены.
+static var _critic_state: Dictionary = {}  # critic_id → {publication_id, publication_history, goodwill, last_reviews}
+static var _pub_state_initialized: bool = false
+
+# P15-A: данные публикаций. Загружаются из data/publications.json если файл есть.
+# Fallback: детерминированные заглушки по 4 критикам.
+const DEFAULT_PUBLICATIONS: Array[String] = ["pub_igrotechnika", "pub_megapress", "pub_gamebit", "pub_retrovibe"]
+
+# Максимум отзывов в last_reviews на критика.
+const LAST_REVIEWS_CAP: int = 10
+
+# Шанс перехода критика в другое издание (раз в год проверяется). 0..1.
+const PUBLICATION_TRANSFER_CHANCE: float = 0.08
+
+# Promo recipients хранятся как дополнительное поле в объектах проектов (runtime).
+# Ключ в project_meta — "_promo_recipients": Array[String].
+# Поскольку Project — RefCounted без произвольных полей, используем параллельный
+# словарь keyed по project title (достаточно для текущего паса — у игрока один
+# проект за раз). Сбрасывается при новом проекте.
+static var _promo_sent: Dictionary = {}  # project_title → Array[String] critic_ids
+
 
 static func ensure_generated() -> void:
 	if not GameState.critics.is_empty():
@@ -86,6 +115,9 @@ static func evaluate(project: Project) -> Array:
 	var out: Array = []
 	for critic in GameState.critics:
 		var score: int = int(roundf(critic_score(critic, project, baseline)))
+		var q: String = quote_for(String(critic.id), project, score)
+		# P15-A §3: фиксируем обзор в last_reviews критика.
+		_push_review(String(critic.id), project, score, q)
 		out.append({
 			"id": critic.id,
 			"name": critic.name,
@@ -93,7 +125,7 @@ static func evaluate(project: Project) -> Array:
 			"genre_bias": float(critic.get("genre_bias", {}).get(project.genre_id, 1.0)),
 			"mood": float(critic.get("mood", STARTING_MOOD)),
 			"severity": float(critic.get("severity", 1.0)),
-			"quote": quote_for(String(critic.id), project, score),
+			"quote": q,
 			"archetype": archetype_for(String(critic.id)),
 		})
 	return out
@@ -245,6 +277,288 @@ static func _fill_quote_placeholders(template: String, project: Project) -> Stri
 	return out
 
 
+# --- P15-A: publication state, goodwill, last_reviews ---
+
+# Инициализировать runtime-state для критика (если ещё нет).
+static func _ensure_publication_state() -> void:
+	if _pub_state_initialized:
+		return
+	_pub_state_initialized = true
+	for i in CRITICS_COUNT:
+		var cid: String = CRITIC_IDS[i]
+		if _critic_state.has(cid):
+			continue
+		var pub_id: String = DEFAULT_PUBLICATIONS[i]
+		# Если publications.json существует — взяли бы оттуда, но файл создаётся P15-B.
+		# Пробуем загрузить, fallback на детерминированный DEFAULT.
+		var pubs: Array = _load_publications()
+		if pubs.size() > i:
+			pub_id = String(pubs[i].get("id", DEFAULT_PUBLICATIONS[i]))
+		_critic_state[cid] = {
+			"publication_id": pub_id,
+			"publication_history": [{"pub_id": pub_id, "joined_week": -1, "left_week": -1}],
+			"goodwill": {},          # franchise_id → int
+			"last_reviews": [],      # Array of {project_id, score, quote, week}
+		}
+
+
+static func _load_publications() -> Array:
+	var path: String = "res://data/publications.json"
+	if not FileAccess.file_exists(path):
+		return []
+	var f := FileAccess.open(path, FileAccess.READ)
+	if f == null:
+		return []
+	var text: String = f.get_as_text()
+	f.close()
+	var parsed: Variant = JSON.parse_string(text)
+	if typeof(parsed) != TYPE_DICTIONARY:
+		return []
+	var arr: Variant = parsed.get("publications", [])
+	if typeof(arr) == TYPE_ARRAY:
+		return arr
+	return []
+
+
+# P15-A §3: Получить текущее издание критика.
+static func get_publication_id(critic_id: String) -> String:
+	_ensure_publication_state()
+	if not _critic_state.has(critic_id):
+		return "unknown"
+	return String(_critic_state[critic_id].get("publication_id", "unknown"))
+
+
+# P15-A §3: Получить историю переходов критика.
+static func get_publication_history(critic_id: String) -> Array:
+	_ensure_publication_state()
+	if not _critic_state.has(critic_id):
+		return []
+	return Array(_critic_state[critic_id].get("publication_history", []))
+
+
+# P15-A §3: Получить goodwill критика по конкретной франшизе.
+static func get_goodwill(critic_id: String, franchise_id: String) -> int:
+	_ensure_publication_state()
+	if not _critic_state.has(critic_id):
+		return 0
+	var gw: Dictionary = _critic_state[critic_id].get("goodwill", {})
+	return int(gw.get(franchise_id, 0))
+
+
+# P15-A §3: Изменить goodwill критика к франшизе.
+static func modify_goodwill(critic_id: String, franchise_id: String, delta: int) -> void:
+	_ensure_publication_state()
+	if not _critic_state.has(critic_id):
+		return
+	var gw: Dictionary = _critic_state[critic_id].get("goodwill", {})
+	var current: int = int(gw.get(franchise_id, 0))
+	gw[franchise_id] = clampi(current + delta, -100, 100)
+	_critic_state[critic_id]["goodwill"] = gw
+
+
+# P15-A §3: Получить последние N обзоров критика.
+static func get_last_reviews(critic_id: String) -> Array:
+	_ensure_publication_state()
+	if not _critic_state.has(critic_id):
+		return []
+	return Array(_critic_state[critic_id].get("last_reviews", []))
+
+
+# P15-A: Добавить обзор в last_reviews критика (вызывается из quote_for).
+static func _push_review(critic_id: String, project: Project, score: int, quote: String) -> void:
+	_ensure_publication_state()
+	if not _critic_state.has(critic_id):
+		return
+	var reviews: Array = _critic_state[critic_id].get("last_reviews", [])
+	reviews.append({
+		"project_title": project.title if project != null else "",
+		"genre_id": project.genre_id if project != null else "",
+		"score": score,
+		"quote": quote,
+		"week": TimeManager.current_week,
+	})
+	# Держим не более LAST_REVIEWS_CAP записей.
+	while reviews.size() > LAST_REVIEWS_CAP:
+		reviews.pop_front()
+	_critic_state[critic_id]["last_reviews"] = reviews
+
+
+# P15-A: Ежегодная проверка переходов критиков между изданиями.
+# Вызывается из annual_mood_drift() (уже вызывается раз в год из GameState._on_week_tick).
+static func maybe_transfer_publications(rng: RandomNumberGenerator) -> void:
+	_ensure_publication_state()
+	var pubs: Array = _load_publications()
+	var available_pubs: Array[String] = []
+	if pubs.is_empty():
+		available_pubs.assign(DEFAULT_PUBLICATIONS)
+	else:
+		for p in pubs:
+			available_pubs.append(String(p.get("id", "")))
+	if available_pubs.size() < 2:
+		return
+	for cid in CRITIC_IDS:
+		if not _critic_state.has(cid):
+			continue
+		# PUBLICATION_TRANSFER_CHANCE раз в год — случайный переход.
+		if rng.randf() >= PUBLICATION_TRANSFER_CHANCE:
+			continue
+		var current_pub: String = String(_critic_state[cid].get("publication_id", ""))
+		# Выбрать другое издание.
+		var candidates: Array[String] = []
+		for p in available_pubs:
+			if p != current_pub and p != "":
+				candidates.append(p)
+		if candidates.is_empty():
+			continue
+		var new_pub: String = candidates[rng.randi() % candidates.size()]
+		# Обновить историю.
+		var history: Array = _critic_state[cid].get("publication_history", [])
+		if not history.is_empty():
+			history[-1]["left_week"] = TimeManager.current_week
+		history.append({"pub_id": new_pub, "joined_week": TimeManager.current_week, "left_week": -1})
+		_critic_state[cid]["publication_id"] = new_pub
+		_critic_state[cid]["publication_history"] = history
+		# Сигнал — UI Press Room обновит timeline.
+		GameState.critic_changed_publication.emit(cid, current_pub, new_pub)
+
+
+# --- P15-A #7: Genre affinity и promo-copy ---
+
+# Загрузить affinity из data/critic_genre_affinity.json (кэшируется).
+static func _ensure_affinity_loaded() -> void:
+	if _affinity_loaded:
+		return
+	_affinity_loaded = true
+	var path: String = "res://data/critic_genre_affinity.json"
+	if not FileAccess.file_exists(path):
+		return
+	var f := FileAccess.open(path, FileAccess.READ)
+	if f == null:
+		return
+	var text: String = f.get_as_text()
+	f.close()
+	var parsed: Variant = JSON.parse_string(text)
+	if typeof(parsed) != TYPE_DICTIONARY:
+		return
+	var aff: Variant = parsed.get("affinity", {})
+	if typeof(aff) == TYPE_DICTIONARY:
+		_affinity_cache = aff
+
+
+# P15-A #7: Получить affinity-модификатор для критика и жанра.
+# Возвращает int в диапазоне -15..+15 (0 если данных нет).
+static func get_modifier_for_genre(critic_id: String, genre_id: String) -> int:
+	_ensure_affinity_loaded()
+	if not _affinity_cache.has(critic_id):
+		return 0
+	var critic_aff: Variant = _affinity_cache[critic_id]
+	if typeof(critic_aff) != TYPE_DICTIONARY:
+		return 0
+	return int(critic_aff.get(genre_id, 0))
+
+
+# P15-A #7: Записать факт отправки промо-копии критику для данного проекта.
+# Project.promo_recipients реализован как parallel dict (Project — RefCounted без
+# произвольных полей). Ключ — project.title.
+static func send_promo_copy(critic_id: String, project: Project) -> void:
+	if project == null:
+		return
+	var key: String = project.title
+	if not _promo_sent.has(key):
+		_promo_sent[key] = []
+	var recipients: Array = _promo_sent[key]
+	if critic_id not in recipients:
+		recipients.append(critic_id)
+	GameState.event_log.append({
+		"week": TimeManager.current_week,
+		"type": "promo_copy_sent",
+		"critic_id": critic_id,
+		"project_title": project.title,
+	})
+
+
+# P15-A #7: Проверить, получил ли критик промо-копию для данного проекта.
+static func has_received_promo(critic_id: String, project: Project) -> bool:
+	if project == null:
+		return false
+	var key: String = project.title
+	if not _promo_sent.has(key):
+		return false
+	return critic_id in _promo_sent[key]
+
+
+# P15-A #7: Список критиков, получивших промо-копию для данного проекта.
+static func promo_recipients_for(project: Project) -> Array:
+	if project == null:
+		return []
+	return Array(_promo_sent.get(project.title, []))
+
+
+# P15-A #7: Очистить промо-данные для проекта (вызывать после релиза).
+static func clear_promo_for(project: Project) -> void:
+	if project == null:
+		return
+	_promo_sent.erase(project.title)
+
+
+# --- P15-A: расширенный evaluate с учётом промо и affinity ---
+
+# Расширенный evaluate: если критик получил промо-копию — гарантированно пишет
+# обзор и его score корректируется на affinity modifier.
+# Без промо-копии — 50/50 random (детерминированный от seed).
+static func evaluate_with_promo(project: Project) -> Array:
+	ensure_generated()
+	var baseline: float = PressRating.baseline_score(project)
+	var out: Array = []
+	for critic in GameState.critics:
+		var cid: String = String(critic.id)
+		# Пишет ли критик обзор?
+		var writes_review: bool = has_received_promo(cid, project)
+		if not writes_review:
+			# 50/50 детерминированный.
+			var seed_str: String = cid + "|" + project.title + "|review_chance"
+			var h: int = 0
+			for c in seed_str:
+				h = (h * 31 + c.unicode_at(0)) % 0x7FFFFFFF
+			writes_review = (h % 2 == 0)
+		if not writes_review:
+			continue
+		# Базовая оценка.
+		var base_score: int = int(roundf(critic_score(critic, project, baseline)))
+		# Affinity modifier если промо-копия.
+		var affinity_mod: int = 0
+		if has_received_promo(cid, project):
+			affinity_mod = get_modifier_for_genre(cid, project.genre_id)
+		var final_score: int = clampi(base_score + affinity_mod, 0, 100)
+		var q: String = quote_for(cid, project, final_score)
+		out.append({
+			"id": cid,
+			"name": critic.name,
+			"score": final_score,
+			"affinity_mod": affinity_mod,
+			"had_promo": has_received_promo(cid, project),
+			"genre_bias": float(critic.get("genre_bias", {}).get(project.genre_id, 1.0)),
+			"mood": float(critic.get("mood", STARTING_MOOD)),
+			"severity": float(critic.get("severity", 1.0)),
+			"quote": q,
+			"archetype": archetype_for(cid),
+			"publication_id": get_publication_id(cid),
+		})
+	return out
+
+
+# P15-A #5: Сериализация publication_state (для SaveManager).
+static func publication_state_to_dict() -> Dictionary:
+	_ensure_publication_state()
+	return _critic_state.duplicate(true)
+
+
+# P15-A #5: Восстановление publication_state из save (для SaveManager).
+static func publication_state_from_dict(d: Dictionary) -> void:
+	_critic_state = d.duplicate(true)
+	_pub_state_initialized = true
+
+
 # После релиза — эхо в mood критика, если жанр совпадает с его уклоном.
 # «Любимый жанр» — тот, где genre_bias > 1.0 (положительный уклон).
 static func apply_release_echo(project: Project, rating: int) -> void:
@@ -275,6 +589,8 @@ static func annual_mood_drift() -> void:
 		else:
 			new_value = min(STARTING_MOOD, current + step)
 		_set_mood(critic, new_value, "ежегодный drift")
+	# P15-A §3: ежегодная проверка переходов критиков между изданиями.
+	maybe_transfer_publications(GameState.events_rng)
 
 
 # --- internals ---

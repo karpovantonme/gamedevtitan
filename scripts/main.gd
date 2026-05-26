@@ -148,6 +148,12 @@ func _ready() -> void:
 		# Headless-only. Не требует UI.
 		_run_node("res://tests/test_p13_mediatrends_smoke.gd")
 		return
+	if "--p15a-cult-targeting-smoke" in user_args:
+		# Проход 15 / A — smoke-тест культового резонанса + таргет-рассылки прессы.
+		# Headless-only. Проверяет cult_combinations.json, critic_genre_affinity.json,
+		# send_promo_copy, get_modifier_for_genre, _check_cult_resonance, cult_followers.
+		_run_node("res://tests/test_p15a.gd")
+		return
 	# P8-S3: --p8s3-settings — показываем главное меню и сразу открываем SettingsModal
 	# через 0.5с для скриншота. Snapshot → studio/p8s3-settings.png.
 	if "--p8s3-settings" in user_args:
@@ -190,7 +196,8 @@ func _ready() -> void:
 		"--skip-prologue" in user_args or
 		"--open-drawer" in user_args or
 		"--inject-events" in user_args or
-		"--era" in user_args
+		"--era" in user_args or
+		"--p14b-studio-v3" in user_args
 	)
 	if has_dev_skip:
 		_start_ui()
@@ -223,6 +230,13 @@ func _ready() -> void:
 				var era_key: String = String(user_args[i + 1])
 				var t4: SceneTreeTimer = get_tree().create_timer(0.5)
 				t4.timeout.connect(_inject_era.bind(era_key))
+			elif String(user_args[i]) == "--p14b-studio-v3":
+				# Проход 14 / Поток B — открыть StudioRoomV3 overlay для снимка.
+				# Если в args ещё есть --p14b-stress-burnout — впрыснем визуальные кейсы:
+				# Алекс stress=92, Бора stress=55 + active_until_week вперёд.
+				var inject_burnout: bool = "--p14b-stress-burnout" in user_args
+				var t5: SceneTreeTimer = get_tree().create_timer(1.2)
+				t5.timeout.connect(_open_studio_room_v3.bind(inject_burnout))
 			i += 1
 	else:
 		_start_main_menu()
@@ -246,6 +260,33 @@ func _open_drawer(which: String) -> void:
 			return
 		for c in node.get_children():
 			queue.append(c)
+
+
+# Проход 14 / Поток B — dev-флаг: открыть StudioRoomV3 overlay поверх UI.
+# Опционально (если passed inject_burnout=true) — инжектирует stress в команду
+# для демонстрации stress-bars + sick-leave pill.
+# Использование:
+#   --skip-prologue --p14b-studio-v3 --snapshot 3 /path/to/snap.png --snapshot-quit
+#   --skip-prologue --p14b-studio-v3 --p14b-stress-burnout --snapshot 3 ... (с burnout-кейсами)
+func _open_studio_room_v3(inject_burnout: bool = false) -> void:
+	if inject_burnout:
+		# Инжектируем тестовые значения stress (для визуала). Не идёт в release.
+		if GameState.team.size() >= 1:
+			GameState.team[0].stress = 92  # MAGENTA + pulse
+			GameState.team[0].burnout_active = true
+			GameState.team[0].absent_until_week = TimeManager.current_week + 7
+		if GameState.team.size() >= 2:
+			GameState.team[1].stress = 55  # MUSTARD
+	# Найти phase_0_ui и позвать _open_studio_room_v3.
+	var queue: Array = [get_tree().root]
+	while not queue.is_empty():
+		var node: Node = queue.pop_front()
+		if node.has_method("_open_studio_room_v3") and node.get_script() != null and String(node.get_script().resource_path).ends_with("phase_0_ui.gd"):
+			node.call("_open_studio_room_v3")
+			return
+		for c in node.get_children():
+			queue.append(c)
+	printerr("[main] --p14b-studio-v3: phase_0_ui не найден")
 
 
 # Проход 3 / Этап 3 — dev-инжектор смены эпохи для снимков 8-бит и 16-бит.

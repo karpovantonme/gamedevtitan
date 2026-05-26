@@ -143,7 +143,10 @@ func populate(emp: Employee) -> void:
 	rels_value.theme_type_variation = "small"
 	rels_value.text = ", ".join(rels_text) if rels_text.size() > 0 else "—"
 	box.add_child(rels_value)
-	# Кнопки: тренировки и увольнение.
+	# Кнопки: тренировки.
+	# P9 Этап 4 — UX-вылизывание:
+	#   • train-кнопки disabled получают tooltip с объяснением причины;
+	#   • «Закрыть» — отдельной строкой с tooltip (ESC тоже работает).
 	box.add_child(HSeparator.new())
 	var btns_box := VBoxContainer.new()
 	btns_box.add_theme_constant_override("separation", Spacing.SPACE_2)
@@ -153,15 +156,22 @@ func populate(emp: Employee) -> void:
 	btns_box.add_child(train_label)
 	var train_row := HBoxContainer.new()
 	train_row.add_theme_constant_override("separation", Spacing.SPACE_2)
+	var stage_names: Dictionary = {"design":"Дизайн","code":"Код","art":"Арт","sound":"Звук"}
 	for stage in ["design", "code", "art", "sound"]:
 		var btn := Button.new()
-		btn.text = "+%s" % ({"design":"Дизайн","code":"Код","art":"Арт","sound":"Звук"}).get(stage, stage)
-		btn.disabled = not UpgradesManager.can_train(emp.id, stage)
+		btn.text = "+%s" % stage_names.get(stage, stage)
+		var can: bool = UpgradesManager.can_train(emp.id, stage)
+		btn.disabled = not can
+		if not can:
+			btn.tooltip_text = "Нет денег (нужно %.0f$), навык максимальный или сотрудник временно недоступен." % UpgradesManager.TRAIN_COST
+		else:
+			btn.tooltip_text = "Прокачать %s на +0.1 за %.0f$." % [stage_names.get(stage, stage), UpgradesManager.TRAIN_COST]
 		btn.pressed.connect(_on_train_button.bind(stage))
 		train_row.add_child(btn)
 	btns_box.add_child(train_row)
 	var close_btn := Button.new()
 	close_btn.text = "Закрыть"
+	close_btn.tooltip_text = "Закрыть карточку. Также: Esc или клик вне карточки."
 	close_btn.pressed.connect(_dismiss)
 	btns_box.add_child(close_btn)
 	box.add_child(btns_box)

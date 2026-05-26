@@ -91,6 +91,16 @@ var _drawn_era_id: String = ""
 # исчезает через 1.5с после релиз-celebration (fade-out 0.6с).
 var _project_poster: Control = null
 
+# P9 / Этапы 1+2: ambient animation variables.
+# Один таймер _ambient_timer обновляет все мерцающие переменные раз в ~0.1с.
+# Все значения используются в _draw — queue_redraw() вызывается там же.
+# Не создаёт отдельные Timer'ы под каждый элемент.
+var _ambient_time: float = 0.0          # глобальное время ambient (накапливается)
+var _sun_flicker_alpha: float = 1.0     # alpha блика солнца в окне (0.85..1.0)
+var _plant_sway_angle: float = 0.0      # угол качания растения (рад, ±0.035)
+var _window_light_alpha: float = 0.0    # alpha дневного блика на полу (0.0..0.08)
+var _monitor_flicker: float = 1.0       # modulate-множитель мониторов (0.95..1.05)
+
 
 func _ready() -> void:
 	clip_contents = true
@@ -139,6 +149,15 @@ func _ready() -> void:
 	# P10-B1: первичный layout аватаров — после _draw (когда _origin корректен).
 	# Раньше это делалось в _process автоматически каждый кадр, теперь — один раз.
 	call_deferred("_relayout_seats")
+	# P9 / Этап 2: ambient animation timer — один общий, раз в 0.1с обновляет все
+	# мерцающие переменные (_sun_flicker_alpha, _plant_sway_angle, и т.д.).
+	# Не плодит отдельные Timer'ы под каждый элемент сцены.
+	var _ambient_tmr := Timer.new()
+	_ambient_tmr.wait_time = 0.10
+	_ambient_tmr.one_shot = false
+	_ambient_tmr.timeout.connect(_on_ambient_tick)
+	add_child(_ambient_tmr)
+	_ambient_tmr.start()
 
 
 func _compute_scale() -> float:
@@ -191,6 +210,9 @@ func _draw() -> void:
 	# Проход 3 / Этап 2: ковёр поверх пола, под стенами.
 	_draw_floor_rug()
 	_draw_floor_scuffs()
+	# P9 / Этап 1: световой блик от окна (утреннее солнце на полу около окна,
+	# диагональный полупрозрачный LIGHT_AMBER параллелограмм).
+	_draw_window_light_patch()
 	_draw_walls()
 	# Проход 3 / Этап 2: декор стен поверх wall-полигонов, под мебелью.
 	_draw_wall_back_left_decor()   # постеры, доска заметок
@@ -283,6 +305,19 @@ func _draw_desks() -> void:
 		# Правая грань (right-face): trapezoid от top_s и top_e вверху, вниз.
 		var right_br: Vector2 = top_e + Vector2(0, desk_thickness)
 		var right_pts := PackedVector2Array([top_s, top_e, right_br, front_br])
+		# P9 / Этап 1: полупрозрачная oval-тень под каждым столом.
+		# Нарисовать ДО стола (на полу), чтобы стол перекрыл тень у основания.
+		var sh_cx: float = center.x
+		var sh_cy: float = center.y + desk_thickness * 0.9
+		var sh_rx: float = TILE_W * 0.48
+		var sh_ry: float = TILE_D * 0.30
+		var sh_pts := PackedVector2Array()
+		var sh_col: Color = Colors.INK
+		sh_col.a = 0.15
+		for si in 16:
+			var ang: float = (float(si) / 16.0) * TAU
+			sh_pts.append(Vector2(sh_cx + cos(ang) * sh_rx, sh_cy + sin(ang) * sh_ry))
+		draw_colored_polygon(sh_pts, sh_col)
 		# Рисуем грани сначала (под верхней плоскостью).
 		draw_colored_polygon(front_pts, Colors.INK_SOFT.darkened(0.18))
 		draw_polyline(PackedVector2Array([top_w, top_s, front_br, front_bl, top_w]), Colors.INK, 1.0)
@@ -291,6 +326,10 @@ func _draw_desks() -> void:
 		# Верхняя плоскость поверх.
 		draw_colored_polygon(top_pts, Colors.INK_SOFT)
 		draw_polyline(PackedVector2Array([top_n, top_e, top_s, top_w, top_n]), Colors.INK, 1.0)
+		# P9 / Этап 1: блик верхней грани стола (CRT-бок) — тонкая светлая полоска вверху.
+		var highlight_col: Color = Colors.PAPER_2
+		highlight_col.a = 0.55
+		draw_line(top_n + Vector2(0, max(1.0, _s(1.0))), top_e + Vector2(0, max(1.0, _s(1.0))), highlight_col, max(1.0, _s(1.2)))
 
 
 # =============================================================================
@@ -331,11 +370,15 @@ func _draw_floor_rug() -> void:
 # (передний ряд y=4, X={1,4,7}). Размеры пятен через _s() — растут с scale.
 func _draw_floor_scuffs() -> void:
 	var scuff_color: Color = Colors.PAPER_3.darkened(0.12)
+	# P9 / Этап 1: добавлены 3 новые зоны прохода между рядами столов.
 	var spots: Array[Vector2] = [
 		Vector2(1.2, 4.3),  # под передним левым столом (X=1)
 		Vector2(5.3, 4.4),  # под передним средним (X=5)
 		Vector2(9.4, 4.3),  # под передним правым (X=9)
 		Vector2(0.6, 5.4),  # перед кофе-уголком
+		Vector2(3.0, 2.8),  # зона прохода по центру (между рядами Y=1 и Y=4)
+		Vector2(7.2, 2.7),  # правая зона прохода
+		Vector2(5.0, 5.2),  # перед диваном (часто ходят)
 	]
 	for tile in spots:
 		var c: Vector2 = iso_point(tile)
@@ -347,6 +390,20 @@ func _draw_floor_scuffs() -> void:
 			var ang: float = (float(i) / 16.0) * TAU
 			pts.append(c + Vector2(cos(ang) * rx, sin(ang) * ry))
 		draw_colored_polygon(pts, scuff_color)
+
+
+# P9 / Этап 1: мягкий жёлтый световой блик от окна на полу. Окно расположено
+# на правой стене у tile x=3. Свет падает диагонально от стены внутрь комнаты,
+# создавая трапецию MUSTARD_TINT на полу. alpha анимируется через _window_light_alpha.
+func _draw_window_light_patch() -> void:
+	# Основание трапеции — у правой стены, примерно tile (3..6, 0..2).
+	var light_color: Color = Colors.MUSTARD_TINT
+	light_color.a = _window_light_alpha
+	var p0: Vector2 = iso_point(Vector2(3.5, 0.2))
+	var p1: Vector2 = iso_point(Vector2(6.0, 0.2))
+	var p2: Vector2 = iso_point(Vector2(7.5, 2.0))
+	var p3: Vector2 = iso_point(Vector2(4.0, 2.0))
+	draw_colored_polygon(PackedVector2Array([p0, p1, p2, p3]), light_color)
 
 
 # Кабели от back-стены к back-row столам. Тонкие чёрные линии-«провода».
@@ -574,8 +631,16 @@ func _draw_wall_window(anchor: Vector2, w: float, h: float) -> void:
 	])
 	draw_colored_polygon(hill_pts, Colors.BLUE_2.lerp(Colors.INK, 0.3))
 	# Солнце — верхняя правая зона окна.
+	# P9 / Этап 2: alpha мерцает через _sun_flicker_alpha (0.85..1.0, period 5с).
 	var sun_center: Vector2 = tl.lerp(tr, 0.78).lerp(bl.lerp(br, 0.78), 0.30)
-	draw_circle(sun_center, max(5.0, min(w, h) * 0.08), Colors.MUSTARD)
+	var sun_r: float = max(5.0, min(w, h) * 0.08)
+	var sun_col: Color = Colors.MUSTARD
+	sun_col.a = _sun_flicker_alpha
+	draw_circle(sun_center, sun_r, sun_col)
+	# Мягкий ореол вокруг солнца (большой круг с низким alpha).
+	var halo_col: Color = Colors.MUSTARD_TINT
+	halo_col.a = _sun_flicker_alpha * 0.30
+	draw_circle(sun_center, sun_r * 1.8, halo_col)
 	# Переплёт — крест (vertical + horizontal) в iso-пространстве.
 	var mull_w: float = max(2.5, w * 0.04)
 	var mid_left: Vector2 = tl.lerp(bl, 0.5)
@@ -604,6 +669,15 @@ func _draw_wall_shelf(anchor: Vector2, w: float, h: float) -> void:
 	var shelf_quad: PackedVector2Array = _iso_aligned_rect(left_anchor, w, shelf_t, slope_y)
 	draw_colored_polygon(shelf_quad, Colors.INK_SOFT)
 	draw_polyline(PackedVector2Array([shelf_quad[0], shelf_quad[1], shelf_quad[2], shelf_quad[3], shelf_quad[0]]), Colors.INK, max(0.6, w * 0.010))
+	# P9 / Этап 1: «пыль/потёртость» — 3 мелкие тёмные точки на поверхности полки.
+	# Располагаем в пустых местах между книгами (правый край полки).
+	var dust_col: Color = Colors.INK
+	dust_col.a = 0.28
+	for di in 3:
+		var dust_ux: float = 0.70 + float(di) * 0.09
+		var dust_uy: float = 0.35
+		var dp: Vector2 = _iso_pt_in_quad(shelf_quad, dust_ux, dust_uy)
+		draw_circle(dp, max(0.8, w * 0.012), dust_col)
 	# Книги — стоят корешками вверх. Каждый корешок — параллелограмм. По мере
 	# движения вправо книги «уходят вглубь» = поднимаются по iso-плоскости.
 	var book_colors: Array[Color] = [Colors.MAGENTA_2, Colors.BLUE_2, Colors.LIME_2, Colors.ORANGE_2, Colors.VIOLET_2]
@@ -760,17 +834,32 @@ func _draw_corner_plant() -> void:
 	draw_polyline(PackedVector2Array([pot_pts[0], pot_pts[1], pot_pts[2], pot_pts[3], pot_pts[0]]), Colors.INK, max(1.0, _s(1.0)))
 	# Грунт — тёмная полоска сверху.
 	draw_rect(Rect2(base.x - _s(9.0), pot_top_y - 1, _s(18.0), max(2.0, _s(2.0))), Colors.INK_2, true)
+	# P9 / Этап 2: листья качаются — применяем _plant_sway_angle через матрицу поворота.
+	# Центр поворота — основание листьев (base.y). Угол из _ambient_time-синусоиды.
+	var sway: float = _plant_sway_angle
+	var cos_s: float = cos(sway)
+	var sin_s: float = sin(sway)
 	# Листья — 3 «капли» эллипсов разных оттенков LIME.
 	var leaf_colors: Array[Color] = [Colors.LIME_2, Colors.LIME_2.darkened(0.10), Colors.LIME.lerp(Colors.INK, 0.15)]
 	var leaf_offsets: Array[Vector2] = [Vector2(_s(-6.0), _s(-10.0)), Vector2(0, _s(-16.0)), Vector2(_s(7.0), _s(-8.0))]
 	for i in 3:
-		var lc: Vector2 = base + leaf_offsets[i]
+		# Точка листа относительно основания горшка (pivot = base.y уровень).
+		var raw_offset: Vector2 = leaf_offsets[i]
+		# Вращаем offset вокруг (0,0) на sway угол.
+		var swayed: Vector2 = Vector2(
+			raw_offset.x * cos_s - raw_offset.y * sin_s,
+			raw_offset.x * sin_s + raw_offset.y * cos_s
+		)
+		var lc: Vector2 = base + swayed
 		var lpts := PackedVector2Array()
 		var rx: float = _s(5.0 + float(i) * 0.5)
 		var ry: float = _s(8.0 + float(i % 2) * 1.5)
 		for j in 14:
 			var ang: float = (float(j) / 14.0) * TAU
-			lpts.append(lc + Vector2(cos(ang) * rx, sin(ang) * ry - ry * 0.2))
+			# Также применяем лёгкий поворот оси ellipse для реалистичности.
+			var ex: float = cos(ang) * rx
+			var ey: float = sin(ang) * ry - ry * 0.2
+			lpts.append(lc + Vector2(ex * cos_s - ey * sin_s, ex * sin_s + ey * cos_s))
 		draw_colored_polygon(lpts, leaf_colors[i])
 		draw_polyline(lpts + PackedVector2Array([lpts[0]]), Colors.INK_SOFT, max(0.6, _s(0.6)))
 
@@ -811,6 +900,17 @@ func _draw_corner_sofa() -> void:
 	var pillow_rect := Rect2(pillow_center.x - _s(6.0), pillow_center.y - _s(4.0), _s(12.0), _s(8.0))
 	draw_rect(pillow_rect, Colors.MAGENTA_TINT, true)
 	draw_rect(pillow_rect, Colors.MAGENTA_2, false, max(0.8, _s(0.8)))
+	# P9 / Этап 1: швы дивана — тонкие ink-линии, имитирующие простроченные швы.
+	var seam_col: Color = Colors.INK
+	seam_col.a = 0.40
+	# Центральный шов основания — горизонтальный по средней линии ромба.
+	var seam_mid_l: Vector2 = seat_top + Vector2(-seat_w * 0.5, 0)
+	var seam_mid_r: Vector2 = seat_top + Vector2(seat_w * 0.5, 0)
+	draw_line(seam_mid_l, seam_mid_r, seam_col, max(0.8, _s(0.8)))
+	# Шов спинки — горизонтальный по центру высоты.
+	var back_mid_l: Vector2 = back_pts[0].lerp(back_pts[3], 0.5)
+	var back_mid_r: Vector2 = back_pts[1].lerp(back_pts[2], 0.5)
+	draw_line(back_mid_l, back_mid_r, seam_col, max(0.8, _s(0.8)))
 	# Торшер — рядом с диваном (правее, ближе к стене).
 	var lamp_base: Vector2 = base + Vector2(_s(20.0), _s(-4.0))
 	# Подставка.
@@ -990,6 +1090,8 @@ func _make_seated_avatar(emp: Employee, tile: Vector2) -> Control:
 	overlay.custom_minimum_size = Vector2(size_px, size_px)
 	overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	overlay.scarf_color = _scarf_color_for(emp.id)
+	# P9 / Этап 1: передаём текущую эпоху — overlay учитывает «дух эпохи» в шарфе.
+	overlay.era_id = _drawn_era_id if _drawn_era_id != "" else "era_dawn"
 	wrap.add_child(overlay)
 	wrap.set_meta("overlay", overlay)
 	# Запустить blink-loop (раз в 3-5с короткое моргание).
@@ -1495,8 +1597,39 @@ func _on_week_tick(week: int) -> void:
 		_play_idle_microanim()
 
 
-# Body-bounce одного случайного аватара. Лёгкий fade модуляции — «дышит».
-# 0.92×1.0× не сильный, чтобы не привлекать лишнего внимания.
+# P9 / Этап 2: ambient tick — обновляет все мерцающие переменные сцены.
+# Вызывается раз в 0.1с (10 fps ambient) — не нагружает render-поток.
+# Каждая переменная — медленный sin по своей частоте.
+# queue_redraw() в конце — один вызов на весь набор изменений.
+func _on_ambient_tick() -> void:
+	_ambient_time += 0.10
+	# Солнце в окне: alpha 0.85..1.0, period ≈5с (omega = TAU/5).
+	_sun_flicker_alpha = 0.85 + 0.15 * (0.5 + 0.5 * sin(_ambient_time * TAU / 5.0))
+	# Растение: угол ±0.035 рад, period ≈6с (медленное «покачивание на ветру»).
+	_plant_sway_angle = 0.035 * sin(_ambient_time * TAU / 6.0)
+	# Дневной блик на полу: alpha 0.0..0.08, period ≈8с (медленное плавание света).
+	_window_light_alpha = 0.04 + 0.04 * sin(_ambient_time * TAU / 8.0)
+	# Монитор: 0.95..1.05, period ≈4с.
+	_monitor_flicker = 1.0 + 0.05 * sin(_ambient_time * TAU / 4.0)
+	# Применяем flicker к furniture overlay через modulate.r/g/b (лёгкое мерцание экрана).
+	# Защита от конфликта с crossfade: не трогаем modulate если идёт переход
+	# (_furniture_overlay_next != null) — crossfade tween управляет modulate.a.
+	if _furniture_overlay != null and is_instance_valid(_furniture_overlay) and _furniture_overlay_next == null:
+		var f: float = _monitor_flicker
+		# Только r/g/b — не трогаем alpha (управляется crossfade).
+		_furniture_overlay.modulate.r = f
+		_furniture_overlay.modulate.g = f
+		_furniture_overlay.modulate.b = f
+	queue_redraw()
+
+
+# Body-bounce одного случайного аватара.
+# P9 / Этап 2: расширено — учитывает позу (pose meta) и morale.
+# resting:
+#   - high_morale (>80): быстрый pep Y-пульс (±4px, period 1.2с)
+#   - low_morale (<30): медленный тяжёлый пульс (±3px, period 2.8с)
+#   - normal: обычный fade-дыхание (как раньше)
+# working: проявляем «печатает» — Y-пульс ±2px + brief modulate dim.
 func _play_idle_microanim() -> void:
 	var ids: Array = _avatars.keys()
 	if ids.is_empty():
@@ -1508,9 +1641,49 @@ func _play_idle_microanim() -> void:
 	# Пропускаем если уже в fade-out / другой анимации (modulate.a меньше 1).
 	if avatar.modulate.a < 0.99:
 		return
-	var tw: Tween = create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-	tw.tween_property(avatar, "modulate:a", 0.92, Spacing.MOTION_FAST)
-	tw.tween_property(avatar, "modulate:a", 1.0, Spacing.MOTION_FAST)
+	var pose: String = String(avatar.get_meta("pose", "resting"))
+	var emp_id: String = String(avatar.get_meta("emp_id", ""))
+	var morale: float = 50.0
+	for emp in GameState.team:
+		if emp.id == emp_id:
+			morale = emp.morale
+			break
+	var base_y: float = avatar.position.y
+	if pose == "working":
+		# «Печатает»: быстрый лёгкий Y-пульс ±2px + dim + мерцание рук.
+		var ov: Variant = avatar.get_meta("overlay", null)
+		if ov != null and ov is _AvatarOverlay and is_instance_valid(ov as Node):
+			var overlay_ref: _AvatarOverlay = ov as _AvatarOverlay
+			overlay_ref.typing_hands = true
+			overlay_ref.queue_redraw()
+			# Сброс через ~1с (одно мерцание «руки»).
+			var t_off := get_tree().create_timer(0.9)
+			t_off.timeout.connect(func() -> void:
+				if is_instance_valid(overlay_ref):
+					overlay_ref.typing_hands = false
+					overlay_ref.queue_redraw())
+		var tw: Tween = create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+		tw.set_parallel(true)
+		tw.tween_property(avatar, "position:y", base_y - 2.0, 0.18)
+		tw.tween_property(avatar, "modulate:a", 0.94, 0.18)
+		tw.chain().set_parallel(true)
+		tw.tween_property(avatar, "position:y", base_y, 0.18)
+		tw.tween_property(avatar, "modulate:a", 1.0, 0.18)
+	elif morale < 30.0:
+		# low_morale: медленный тяжёлый пульс (±3px, 2.8с period → duration 1.4с).
+		var tw: Tween = create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+		tw.tween_property(avatar, "position:y", base_y + 3.0, 1.4)
+		tw.tween_property(avatar, "position:y", base_y, 1.4)
+	elif morale > 80.0:
+		# high_morale pep: быстрый лёгкий подпрыг ±4px, 1.2с period.
+		var tw: Tween = create_tween().set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		tw.tween_property(avatar, "position:y", base_y - 4.0, 0.30)
+		tw.tween_property(avatar, "position:y", base_y, 0.35)
+	else:
+		# Normal resting: обычный fade-дыхание (как раньше).
+		var tw: Tween = create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+		tw.tween_property(avatar, "modulate:a", 0.92, Spacing.MOTION_FAST)
+		tw.tween_property(avatar, "modulate:a", 1.0, Spacing.MOTION_FAST)
 
 
 # --- Work-ticks (HANDOFF §9.3 + P2 §«Расширение work-ticks») ---
@@ -1853,6 +2026,20 @@ func _finalize_era_crossfade(new_era_id: String) -> void:
 	_furniture_overlay = _furniture_overlay_next
 	_furniture_overlay_next = null
 	_drawn_era_id = new_era_id
+	# P9 / Этап 1: при смене эры обновляем era_id у всех avatar overlay'ев —
+	# шарф меняет «дух эпохи» без пересоздания аватаров.
+	_update_avatar_overlays_era(new_era_id)
+
+
+func _update_avatar_overlays_era(era_id: String) -> void:
+	for emp_id in _avatars.keys():
+		var avatar: Control = _avatars[emp_id]
+		if avatar == null or not is_instance_valid(avatar):
+			continue
+		var ov: Variant = avatar.get_meta("overlay", null)
+		if ov != null and ov is _AvatarOverlay and is_instance_valid(ov as Node):
+			(ov as _AvatarOverlay).era_id = era_id
+			(ov as _AvatarOverlay).queue_redraw()
 
 
 # =============================================================================
@@ -2277,6 +2464,12 @@ func _install_hover_feedback(ctrl: Control, scale_to: float = 1.05) -> void:
 class _AvatarOverlay extends Control:
 	var scarf_color: Color = Color.WHITE
 	var blinking: bool = false
+	# P9 / Этап 1: era_id передаётся при создании аватара. Влияет на яркость шарфа:
+	# era_dawn → приглушённый (saturation 0.6), era_8bit/16bit → яркий (saturation 1.0).
+	var era_id: String = "era_dawn"
+	# P9 / Этап 2: typing_hands — при working-позе рисуем короткие горизонтальные
+	# штрихи «руки на клавиатуре» в нижней части аватара.
+	var typing_hands: bool = false
 
 	func _ready() -> void:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -2284,23 +2477,42 @@ class _AvatarOverlay extends Control:
 		queue_redraw()
 
 	func _draw() -> void:
+		# P9 / Этап 1: «дух эпохи» в шарфе — в 8-bit/16-bit шарф ярче.
+		var draw_scarf: Color = scarf_color
+		if era_id == "era_dawn":
+			# Заря: приглушённый — уменьшаем насыщенность lerp к серому.
+			draw_scarf = scarf_color.lerp(Color(0.55, 0.50, 0.45, 1.0), 0.35)
+		elif era_id == "era_8bit":
+			# 8-bit: ярче оригинала — подталкиваем к насыщенному.
+			draw_scarf = scarf_color.lerp(Color(1.0, 1.0, 1.0, 1.0), 0.12)
+		# era_16bit: оставляем scarf_color без изменений (уже насыщенный).
 		# Шарф — заметная полоса под лицом, нижняя треть. До правки была 4px на 48 —
 		# почти невидно; теперь ~7px с контуром 2px.
 		var scarf_y: float = size.y * 0.62
 		var scarf_h: float = max(4.0, size.y * 0.14)
 		var scarf_x: float = size.x * 0.12
 		var scarf_w: float = size.x * 0.76
-		draw_rect(Rect2(scarf_x, scarf_y, scarf_w, scarf_h), scarf_color, true)
+		draw_rect(Rect2(scarf_x, scarf_y, scarf_w, scarf_h), draw_scarf, true)
 		draw_rect(Rect2(scarf_x, scarf_y, scarf_w, scarf_h), Colors.INK, false, max(1.5, size.y * 0.04))
 		# Узелок шарфа — маленький квадратик слева.
 		var knot_size: float = max(3.0, size.y * 0.06)
-		draw_rect(Rect2(scarf_x - knot_size * 0.4, scarf_y + scarf_h * 0.2, knot_size, knot_size * 1.3), scarf_color.darkened(0.15), true)
+		draw_rect(Rect2(scarf_x - knot_size * 0.4, scarf_y + scarf_h * 0.2, knot_size, knot_size * 1.3), draw_scarf.darkened(0.15), true)
 		draw_rect(Rect2(scarf_x - knot_size * 0.4, scarf_y + scarf_h * 0.2, knot_size, knot_size * 1.3), Colors.INK, false, max(1.0, size.y * 0.03))
 		# Моргание — чёрная полоска по eye-line, перекрывает глаза SVG на 80мс.
 		if blinking:
 			var eye_y: float = size.y * 0.40
 			var eye_h: float = max(2.0, size.y * 0.06)
 			draw_rect(Rect2(size.x * 0.28, eye_y, size.x * 0.44, eye_h), Colors.INK, true)
+		# P9 / Этап 2: «руки на клавиатуре» при typing — 2 коротких горизонтальных
+		# штриха в нижней части аватара (ниже шарфа). Мерцают раз в ~1с через
+		# typing_hands bool, который переключается в _play_idle_microanim working-ветке.
+		if typing_hands:
+			var hands_y: float = size.y * 0.86
+			var hands_col: Color = Colors.INK
+			hands_col.a = 0.75
+			var hw: float = size.x * 0.22
+			draw_line(Vector2(size.x * 0.22, hands_y), Vector2(size.x * 0.22 + hw, hands_y), hands_col, max(1.5, size.y * 0.04))
+			draw_line(Vector2(size.x * 0.55, hands_y), Vector2(size.x * 0.55 + hw, hands_y), hands_col, max(1.5, size.y * 0.04))
 
 
 class _FurnitureOverlay extends Control:

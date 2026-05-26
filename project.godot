@@ -27,6 +27,7 @@ Snapshot="*res://scripts/core/snapshot.gd"
 MCPRuntime="*uid://cd58tcwsx36il"
 Audio="*res://scripts/core/audio.gd"
 SettingsManager="*res://scripts/core/settings_manager.gd"
+Feedback="*res://scripts/ui/feedback_layer.gd"
 
 [debug]
 

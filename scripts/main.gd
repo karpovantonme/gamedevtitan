@@ -129,6 +129,19 @@ func _ready() -> void:
 			print("[P8S3] settings snapshot → ", snap_path))
 		return
 
+	# P9-S3: --p9s3-feedback-burst — dev-флаг для проверки FeedbackLayer.
+	# Skip prologue → искусственно эмит changes на каждом chip → показывает
+	# era-toast + morale-milestone toast'ы. Snapshot после 2.5с.
+	if "--p9s3-feedback-burst" in user_args:
+		_start_ui()
+		var t_fb: SceneTreeTimer = get_tree().create_timer(0.5)
+		t_fb.timeout.connect(func():
+			PrologueManager.force_complete()
+			GameState.dev_skip_to_main_ui.emit())
+		var t_burst: SceneTreeTimer = get_tree().create_timer(1.5)
+		t_burst.timeout.connect(_inject_feedback_burst)
+		return
+
 	# Проход 7 / Этап 2 — главное меню при обычном старте.
 	# Если нет dev-флагов — показываем MainMenu перед игрой.
 	# Dev-флаги --skip-prologue / --open-drawer / --inject-events / --era
@@ -279,6 +292,39 @@ func _start_ui() -> void:
 # Инстанцирует MainMenu; при «Новая игра» удаляет меню и запускает _start_ui().
 # При «Продолжить» (P8-S1) — load save, потом _start_ui() с уже восстановленным GameState.
 # При «Выход» — quit.
+# P9-S3: искусственный burst для проверки FeedbackLayer.
+# Эмитит смену эры + крайние значения морали → показывает era-toast и morale-toast'ы.
+func _inject_feedback_burst() -> void:
+	# Эмит изменений HUD chips — phase_0_ui._pulse_chip срабатывает через существующие
+	# signal handlers money_changed / reputation_changed / hype_changed / fanbase_changed.
+	GameState.money_changed.emit(GameState.money + 5000.0)
+	GameState.reputation_changed.emit(GameState.reputation + 5.0, 5.0, "feedback_burst")
+	GameState.hype_changed.emit(GameState.hype + 10.0, 10.0, "feedback_burst")
+	GameState.fanbase_changed.emit(GameState.fanbase + 250.0, 250.0, "feedback_burst")
+
+	# Эра: сдвигаем в era_8bit чтобы FeedbackLayer._on_week_tick детектил смену.
+	TimeManager.current_week = (1985 - TimeManager.START_YEAR) * TimeManager.WEEKS_PER_YEAR
+	TimeManager.tick.emit(TimeManager.current_week)
+
+	# Мораль: если есть команда — устанавливаем крайние значения и эмитим morale_changed.
+	if GameState.team.size() >= 1:
+		var emp_high: Employee = GameState.team[0]
+		emp_high.morale = 92.0  # выше MORALE_HIGH_THRESHOLD=90
+		GameState.morale_changed.emit(emp_high, 5.0, "feedback_burst_high")
+	if GameState.team.size() >= 2:
+		var emp_low: Employee = GameState.team[1]
+		emp_low.morale = 18.0   # ниже MORALE_LOW_THRESHOLD=20
+		GameState.morale_changed.emit(emp_low, -5.0, "feedback_burst_low")
+
+	# Snapshot через 1с.
+	var snap_path: String = "/Users/antonkarpov/Vaults/MEDIATiger/GameDev/studio/p9s3-feedback-burst.png"
+	var t_snap: SceneTreeTimer = get_tree().create_timer(1.0)
+	t_snap.timeout.connect(func():
+		var img: Image = get_viewport().get_texture().get_image()
+		img.save_png(snap_path)
+		print("[P9S3] feedback-burst snapshot → ", snap_path))
+
+
 func _start_main_menu() -> void:
 	var menu_scene: PackedScene = load("res://scenes/ui/main_menu.tscn")
 	if menu_scene == null:

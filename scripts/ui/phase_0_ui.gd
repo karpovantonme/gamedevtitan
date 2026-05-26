@@ -257,6 +257,12 @@ var _budget_refresh_timer: Timer
 # P4: money chip state — для restore base stylebox + остановки breathing.
 var _money_chip_state: String = "normal"  # "normal" / "low_runway" / "zero"
 var _money_chip_breathing_tween: Tween    # бесконечный slow breathing при zero
+# P9 Этап 4 — UX-вылизывание: tween'ы для плавного fade-in/out drawer'ов (0.22с EASE_OUT).
+var _setup_drawer_tween: Tween
+var _team_drawer_tween: Tween
+var _upgrades_drawer_tween: Tween
+var _log_drawer_tween: Tween
+var _shelf_modal_tween: Tween
 # Проход 2 / Этап 2 — _speed_bar удалена. Speed-control живёт в HUD-cluster.
 var _speed_buttons: Array[Button] = []
 var _speed_status_label: Label
@@ -684,6 +690,16 @@ func _unhandled_input(event: InputEvent) -> void:
 		# Проход 5 / Этап 4: ESC закрывает shelf_modal.
 		if key.keycode == KEY_ESCAPE and _shelf_modal_visible:
 			_close_shelf_modal()
+			get_viewport().set_input_as_handled()
+			return
+		# P9 Этап 4: ESC закрывает открытый drawer (любой один за раз).
+		if key.keycode == KEY_ESCAPE and (_setup_drawer_visible or _team_drawer_visible or _upgrades_drawer_visible):
+			if _setup_drawer_visible:
+				_on_setup_drawer_toggle()
+			elif _team_drawer_visible:
+				_on_team_drawer_toggle()
+			elif _upgrades_drawer_visible:
+				_on_upgrades_drawer_toggle()
 			get_viewport().set_input_as_handled()
 			return
 		# P8-S3: ESC открывает pause-overlay когда нет других модалов и
@@ -1794,11 +1810,14 @@ func _build_layout() -> void:
 	_endgame_panel_card.visible = false  # видна только в эндгейме
 
 	# Caption «Сейчас всё спокойно» — empty state ленты событий.
+	# P9 Этап 4: добавлен tooltip, em-dash для «тишина — сообщение» GDT-стиль.
 	_events_caption_label = Label.new()
 	_events_caption_label.theme_type_variation = "small"
-	_events_caption_label.text = "Сейчас всё спокойно"
+	_events_caption_label.text = "— Сейчас всё спокойно —"
 	_events_caption_label.add_theme_color_override("font_color", Colors.INK_SOFT)
 	_events_caption_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_events_caption_label.tooltip_text = "Нет активных событий. Работа идёт без помех."
+	_events_caption_label.mouse_filter = Control.MOUSE_FILTER_STOP
 	_events_caption_label.visible = false  # включается из _rebuild_events_panel когда лента пуста
 	_right_column_vbox.add_child(_events_caption_label)
 
@@ -2221,6 +2240,7 @@ func _build_setup_drawer() -> void:
 	var close_btn := Button.new()
 	close_btn.text = "✕"
 	close_btn.focus_mode = Control.FOCUS_NONE
+	close_btn.tooltip_text = "Закрыть (Esc)"
 	close_btn.pressed.connect(_on_setup_drawer_toggle)
 	header.add_child(close_btn)
 	# Перемещаем _setup_panel_card из hidden_storage в drawer.
@@ -2265,6 +2285,7 @@ func _build_upgrades_drawer() -> void:
 	var close_btn := Button.new()
 	close_btn.text = "✕"
 	close_btn.focus_mode = Control.FOCUS_NONE
+	close_btn.tooltip_text = "Закрыть (Esc)"
 	close_btn.pressed.connect(_on_upgrades_drawer_toggle)
 	header.add_child(close_btn)
 	# Перемещаем _upgrades_panel_card в drawer.
@@ -2309,6 +2330,7 @@ func _build_team_drawer() -> void:
 	var close_btn := Button.new()
 	close_btn.text = "✕"
 	close_btn.focus_mode = Control.FOCUS_NONE
+	close_btn.tooltip_text = "Закрыть (Esc)"
 	close_btn.pressed.connect(_on_team_drawer_toggle)
 	header.add_child(close_btn)
 	# Scroll общий — оба блока (команда + найм) внутри одного скролла.
@@ -2362,6 +2384,7 @@ func _build_budget_popup() -> void:
 	var close_btn := Button.new()
 	close_btn.text = "✕"
 	close_btn.focus_mode = Control.FOCUS_NONE
+	close_btn.tooltip_text = "Закрыть (Esc)"
 	close_btn.pressed.connect(_on_budget_chip_pressed)  # тот же toggle
 	header.add_child(close_btn)
 	# Перемещаем _budget_panel_card в popup.
@@ -2372,6 +2395,29 @@ func _build_budget_popup() -> void:
 	_budget_panel_card.visible = true
 
 
+# P9 Этап 4 — UX-вылизывание: fade in/out для drawer/popup.
+# show=true → visible+α0→1 (0.22с EASE_OUT); show=false → α1→0 (0.18с) → hidden.
+func _drawer_fade(node: CanvasItem, show: bool, tween_ref: Tween) -> Tween:
+	if node == null:
+		return tween_ref
+	const FADE_IN: float = Spacing.MOTION_BASE      # 0.22с
+	const FADE_OUT: float = Spacing.MOTION_FAST + 0.06  # 0.18с — быстрее убирается
+	if tween_ref != null and tween_ref.is_valid():
+		tween_ref.kill()
+	var tw: Tween = create_tween()
+	tw.set_ease(Tween.EASE_OUT)
+	tw.set_trans(Tween.TRANS_QUART)
+	if show:
+		node.modulate.a = 0.0
+		node.visible = true
+		tw.tween_property(node, "modulate:a", 1.0, FADE_IN)
+	else:
+		node.modulate.a = 1.0
+		tw.tween_property(node, "modulate:a", 0.0, FADE_OUT)
+		tw.tween_callback(func(): node.visible = false)
+	return tw
+
+
 func _on_setup_drawer_toggle() -> void:
 	# Проход 5 / Этап 1: disabled когда есть активный проект.
 	if not _setup_drawer_visible and GameState.has_active_project():
@@ -2379,7 +2425,7 @@ func _on_setup_drawer_toggle() -> void:
 		return
 	_setup_drawer_visible = not _setup_drawer_visible
 	if _setup_drawer != null:
-		_setup_drawer.visible = _setup_drawer_visible
+		_setup_drawer_tween = _drawer_fade(_setup_drawer, _setup_drawer_visible, _setup_drawer_tween)
 	# При открытии — закрываем другие drawer'ы (single-drawer-at-a-time policy).
 	if _setup_drawer_visible:
 		_close_other_drawers("setup")
@@ -2390,7 +2436,7 @@ func _on_setup_drawer_toggle() -> void:
 func _on_team_drawer_toggle() -> void:
 	_team_drawer_visible = not _team_drawer_visible
 	if _team_drawer != null:
-		_team_drawer.visible = _team_drawer_visible
+		_team_drawer_tween = _drawer_fade(_team_drawer, _team_drawer_visible, _team_drawer_tween)
 	if _team_drawer_visible:
 		_close_other_drawers("team")
 		_rebuild_team_panel()
@@ -2400,7 +2446,7 @@ func _on_team_drawer_toggle() -> void:
 func _on_upgrades_drawer_toggle() -> void:
 	_upgrades_drawer_visible = not _upgrades_drawer_visible
 	if _upgrades_drawer != null:
-		_upgrades_drawer.visible = _upgrades_drawer_visible
+		_upgrades_drawer_tween = _drawer_fade(_upgrades_drawer, _upgrades_drawer_visible, _upgrades_drawer_tween)
 	if _upgrades_drawer_visible:
 		_close_other_drawers("upgrades")
 
@@ -2421,6 +2467,8 @@ func _refresh_new_project_btn_state() -> void:
 		return
 	var has_project: bool = GameState.has_active_project()
 	_hud_new_project_btn.disabled = has_project
+	# P9 Этап 4: явный визуальный disabled — снижаем opacity до 0.45 для disabled.
+	_hud_new_project_btn.modulate.a = 0.45 if has_project else 1.0
 	if has_project:
 		_hud_new_project_btn.tooltip_text = "Активный проект уже есть.\nЗавершите его перед стартом нового."
 	else:
@@ -2438,6 +2486,8 @@ func _refresh_team_btn_state() -> void:
 	# Enabled если: найм уже открыт ИЛИ в команде уже есть кто-то (стартовый сотрудник).
 	var enabled: bool = hiring_open or has_team
 	_hud_team_btn.disabled = not enabled
+	# P9 Этап 4: явный визуальный disabled — snижаем opacity.
+	_hud_team_btn.modulate.a = 0.45 if not enabled else 1.0
 	if not enabled:
 		_hud_team_btn.tooltip_text = "Найм откроется после первого релиза.\nТы сам пока справляешься."
 	else:
@@ -2482,16 +2532,13 @@ func _relocate_hire_section() -> void:
 func _close_other_drawers(except_name: String) -> void:
 	if except_name != "setup" and _setup_drawer_visible:
 		_setup_drawer_visible = false
-		if _setup_drawer != null:
-			_setup_drawer.visible = false
+		_setup_drawer_tween = _drawer_fade(_setup_drawer, false, _setup_drawer_tween)
 	if except_name != "team" and _team_drawer_visible:
 		_team_drawer_visible = false
-		if _team_drawer != null:
-			_team_drawer.visible = false
+		_team_drawer_tween = _drawer_fade(_team_drawer, false, _team_drawer_tween)
 	if except_name != "upgrades" and _upgrades_drawer_visible:
 		_upgrades_drawer_visible = false
-		if _upgrades_drawer != null:
-			_upgrades_drawer.visible = false
+		_upgrades_drawer_tween = _drawer_fade(_upgrades_drawer, false, _upgrades_drawer_tween)
 	if except_name != "budget" and _budget_popup_visible:
 		_budget_popup_visible = false
 		if _budget_popup != null:
@@ -2627,7 +2674,7 @@ func _make_speed_active_stylebox() -> StyleBoxFlat:
 # Toggle для drawer'а журнала.
 func _on_log_drawer_toggle() -> void:
 	_log_drawer_visible = not _log_drawer_visible
-	_log_drawer.visible = _log_drawer_visible
+	_log_drawer_tween = _drawer_fade(_log_drawer, _log_drawer_visible, _log_drawer_tween)
 	# P2: открытие drawer'а сбрасывает счётчик непрочитанных + badge скрыт.
 	if _log_drawer_visible:
 		_log_unread_count = 0
@@ -4698,8 +4745,9 @@ func _show_project_modal() -> void:
 	# Лениво создаём model, переиспользуем при повторных открытиях.
 	if _project_modal == null or not is_instance_valid(_project_modal):
 		_build_project_modal()
-	_project_modal.visible = true
 	_project_modal_visible = true
+	# P9 Этап 4: плавный fade-in (0.22с).
+	_drawer_fade(_project_modal, true, null)
 	_refresh_stage_bars()
 	# Проход 4 / Этап 3 (прозрачность): обновляем факторы при каждом показе модала.
 	# Игрок открыл модал — увидел сразу, ЗА ЧТО будет результат, до релиза.
@@ -4760,6 +4808,7 @@ func _build_project_modal() -> void:
 	var close_btn := Button.new()
 	close_btn.text = "✕"
 	close_btn.focus_mode = Control.FOCUS_NONE
+	close_btn.tooltip_text = "Закрыть (Esc или клик вне карточки)"
 	close_btn.pressed.connect(_close_project_modal)
 	header.add_child(close_btn)
 	# Перемещаем _dev_panel_card сюда. Это переиспользует существующий контент:
@@ -4787,9 +4836,10 @@ func _on_project_modal_scrim_input(event: InputEvent) -> void:
 func _close_project_modal() -> void:
 	if _project_modal == null or not is_instance_valid(_project_modal):
 		return
-	_project_modal.visible = false
 	_project_modal_visible = false
 	TimeManager.pop_modal_pause()
+	# P9 Этап 4: fade-out (0.18с) → скрыть.
+	_drawer_fade(_project_modal, false, null)
 
 
 # =============================================================================
@@ -5270,8 +5320,9 @@ func _show_shelf_modal(focus_index: int = -1) -> void:
 		_shelf_modal.queue_free()
 		_shelf_modal = null
 	_build_shelf_modal()
-	_shelf_modal.visible = true
 	_shelf_modal_visible = true
+	# P9 Этап 4: плавный fade-in модала (0.22с EASE_OUT).
+	_shelf_modal_tween = _drawer_fade(_shelf_modal, true, _shelf_modal_tween)
 	TimeManager.push_modal_pause()
 
 
@@ -5310,6 +5361,7 @@ func _build_shelf_modal() -> void:
 	var close_btn := Button.new()
 	close_btn.text = "✕"
 	close_btn.focus_mode = Control.FOCUS_NONE
+	close_btn.tooltip_text = "Закрыть (Esc или клик вне карточки)"
 	close_btn.pressed.connect(_close_shelf_modal)
 	header.add_child(close_btn)
 	# Список релизов — ScrollContainer для большого количества.
@@ -5401,9 +5453,10 @@ func _on_shelf_modal_scrim_input(event: InputEvent) -> void:
 func _close_shelf_modal() -> void:
 	if _shelf_modal == null or not is_instance_valid(_shelf_modal):
 		return
-	_shelf_modal.visible = false
 	_shelf_modal_visible = false
 	TimeManager.pop_modal_pause()
+	# P9 Этап 4: fade-out (0.18с) → затем скрыть.
+	_shelf_modal_tween = _drawer_fade(_shelf_modal, false, _shelf_modal_tween)
 
 
 # P5 Задача 5: 5-7 «купюр» летят от modal_center к money chip по bezier-дуге.
@@ -7217,8 +7270,11 @@ func _refresh_economy_ui() -> void:
 	_refresh_money_chip_state()
 	_refresh_budget_panel()
 	# Кнопка «Начать проект» — disabled если money < PROJECT_START_COST.
+	# P9 Этап 4: явный visual-disabled — opacity 0.45 когда disabled.
 	if _start_button != null:
-		_start_button.disabled = GameState.money < ProjectManager.PROJECT_START_COST
+		var not_enough: bool = GameState.money < ProjectManager.PROJECT_START_COST
+		_start_button.disabled = not_enough
+		_start_button.modulate.a = 0.45 if not_enough else 1.0
 
 
 # Runway = money / weekly_payroll (в неделях, целое). См. EconomyForecast.runway.

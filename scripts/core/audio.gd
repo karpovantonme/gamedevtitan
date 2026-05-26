@@ -321,38 +321,15 @@ func _gen_arpeggio(freqs: Array, note_amp: float, note_dur_s: float,
 	return _make_wav(samples)
 
 
-# Процедурный ambient-loop: тихие sine ноты разной высоты, сменяются плавно.
-# Генерирует duration_s секунд PCM.
+# Процедурный ambient-loop: SILENCE (нулевой PCM).
+# Оригинальный sus-chord с плохой loop-точкой давал щелчок каждые ~2с.
+# Временно заменён на тишину — плейсхолдер до появления реального трека (Suno).
+# Чтобы восстановить оригинал — заменить тело на _gen_ambient_loop_sus_chord().
 func _gen_ambient_loop(duration_s: float) -> AudioStreamWAV:
 	var n := int(SAMPLE_RATE * duration_s)
 	var samples := PackedFloat32Array()
 	samples.resize(n)
-
-	# Четыре наложенных sine на тихой амплитуде
-	# Ноты C3-G3-E3-B3 (гармоничный sus-chord)
-	const FREQS := [130.8, 196.0, 164.8, 246.9]
-	const AMP   := 0.08  # тихо — фон
-
-	for i in n:
-		var s := 0.0
-		for fi in FREQS.size():
-			# медленный LFO на амплитуде каждой ноты (0.1..1.0 Hz) для живости
-			var lfo_rate := 0.1 + fi * 0.07
-			var lfo := 0.5 + 0.5 * sin(TAU * lfo_rate * float(i) / SAMPLE_RATE)
-			s += AMP * lfo * sin(TAU * FREQS[fi] * float(i) / SAMPLE_RATE)
-		samples[i] = clamp(s, -1.0, 1.0)
-
-	# Небольшой crossfade на стыке loop (последние 0.2s → первые 0.2s)
-	var fade_n := int(SAMPLE_RATE * 0.2)
-	for i in fade_n:
-		var alpha := float(i) / float(fade_n)
-		var head_i := i
-		var tail_i := n - fade_n + i
-		var head_v := samples[head_i]
-		var tail_v := samples[tail_i]
-		samples[tail_i] = lerp(tail_v, 0.0, alpha)          # tail → тишина
-		samples[head_i] = lerp(0.0, head_v, alpha)          # head из тишины
-
+	# Все сэмплы = 0.0 → тишина, без discontinuity при loop'е
 	return _make_wav(samples)
 
 

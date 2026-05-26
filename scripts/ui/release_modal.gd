@@ -579,26 +579,30 @@ func _build_sales(rg: ReleasedGame, project: Project) -> void:
 		if _final_sales_units < 0:
 			_final_sales_units = 0
 	_final_revenue = int(roundf(rg.revenue))
-	# Top-row: units (LEFT) + revenue (RIGHT). Газетно — в одну линию.
+	# Top-row: только «≈ N копий» — итоговый доход убран (#18: продажи отвязаны от момента релиза).
+	# Revenue label создаём but hidden — чтобы _animate_sales / _skip_reveal не падали.
 	var top_row := HBoxContainer.new()
 	top_row.add_theme_constant_override("separation", Spacing.SPACE_4)
-	# Label копий.
+	# Label копий + «Игра вышла, продажи стартовали».
 	_sales_units_label = Label.new()
 	_sales_units_label.text = "≈ 0 копий"
 	_sales_units_label.theme_type_variation = "h2"
 	_sales_units_label.add_theme_color_override("font_color", Colors.INK)
 	_sales_units_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top_row.add_child(_sales_units_label)
-	# Label revenue.
+	# Revenue label — скрыт (#18). Сохраняем ссылку для совместимости с animate/skip.
 	_sales_revenue_label = Label.new()
-	_sales_revenue_label.text = "Доход: $ 0"
-	_sales_revenue_label.theme_type_variation = "h3"
-	_sales_revenue_label.add_theme_color_override("font_color", Colors.MUSTARD_2)
-	_sales_revenue_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_sales_revenue_label.visible = false
 	top_row.add_child(_sales_revenue_label)
 	_content.add_child(top_row)
-	# P2-S4: sparkline 12 баров недельных продаж (синтетическая RELEASE_CURVE).
-	_build_sales_sparkline(rg)
+	# Подпись-статус релиза вместо sparkline.
+	var launched_lbl := Label.new()
+	launched_lbl.text = "Игра вышла — продажи стартовали"
+	launched_lbl.theme_type_variation = "small"
+	launched_lbl.add_theme_color_override("font_color", Colors.INK_SOFT)
+	_content.add_child(launched_lbl)
+	# Sparkline убрана (#18): _build_sales_sparkline(rg) не вызывается.
+	# _sparkline_bars остаётся пустым — animate/skip итерируют по нему без проблем.
 
 
 # P2-S4: спарклайн продаж — 12 баров через ColorRect, без _draw().

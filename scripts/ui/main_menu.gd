@@ -17,7 +17,7 @@ signal continue_pressed
 signal quit_pressed
 
 const CARD_WIDTH  := 480
-const CARD_HEIGHT := 360
+const CARD_HEIGHT := 420
 
 var _bg:    ColorRect
 var _card:  PanelContainer
@@ -83,15 +83,23 @@ func _build_layout() -> void:
 	_card.add_child(margin)
 
 	# Логотип — TextureRect с logo_gamedevtitan.png.
-	# Fallback: Label «GameDevTitan» если PNG не найден.
+	# Грузим через Image.load_from_file чтобы обойти .import valid=false
+	# (PNG не прошёл через editor import pipeline, но файл существует).
+	# Fallback: Label «GameDevTitan» если PNG не загружается.
 	const LOGO_PATH: String = "res://assets/generated/menu/logo_gamedevtitan.png"
+	var _logo_tex: Texture2D = null
 	if ResourceLoader.exists(LOGO_PATH):
+		var _img := Image.new()
+		var _err := _img.load(ProjectSettings.globalize_path(LOGO_PATH))
+		if _err == OK and not _img.is_empty():
+			_logo_tex = ImageTexture.create_from_image(_img)
+	if _logo_tex != null:
 		var logo_rect := TextureRect.new()
-		logo_rect.texture = load(LOGO_PATH)
+		logo_rect.texture = _logo_tex
 		logo_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		logo_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		logo_rect.custom_minimum_size = Vector2(360, 80)
-		logo_rect.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		logo_rect.custom_minimum_size = Vector2(360, 140)
+		logo_rect.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		vbox.add_child(logo_rect)
 	else:
 		var title := Label.new()

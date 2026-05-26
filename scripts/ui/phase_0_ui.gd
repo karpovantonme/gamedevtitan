@@ -3863,14 +3863,26 @@ func _show_dev_panel() -> void:
 	# показываем сам блок. При повторных открытиях project_modal — слайдеры
 	# отражают актуальные focus_weights (включая последние правки игрока).
 	_refresh_live_focus_sliders()
-	_release_button.disabled = true
-	# _release_button в project_modal enable'ится в _on_project_progressed
-	# когда project.is_finished().
+	# P12 #14: кнопка адаптируется под состояние проекта.
+	# Готов → «Выпустить игру», enabled. Не готов → «Применить и закрыть», enabled.
+	# Убираем disabled-состояние — крестик единственный exit воспринимался как «отмена».
+	var _proj: Project = GameState.current_project
+	if _proj != null and _proj.is_finished() and not _proj.is_released:
+		_release_button.text = "Выпустить игру"
+		_release_button.disabled = false
+	else:
+		_release_button.text = "Применить и закрыть"
+		_release_button.disabled = false
 
 
 # --- старт проекта ---
 
 func _on_focus_changed(_value: float, stage: String) -> void:
+	# P12 #13: нормализация — сумма 4 слайдеров = 1.0.
+	# При ручном изменении пересчитываем остальные 3 пропорционально их текущим значениям.
+	# Guard _focus_preset_internal_change исключает рекурсию при programmatic-записи.
+	if not _focus_preset_internal_change:
+		_normalize_focus_sliders(stage)
 	var label: Label = _focus_value_labels.get(stage)
 	if label != null:
 		label.text = "%.2f" % _focus_sliders[stage].value
@@ -3881,6 +3893,42 @@ func _on_focus_changed(_value: float, stage: String) -> void:
 		_refresh_focus_preset_styles()
 	# P4: пересчёт прогноза БЮДЖЕТ — через debounce 200ms.
 	_mark_budget_dirty()
+
+
+# P12 #13: нормализация setup-drawer фокус-слайдеров — сумма = 1.0.
+# changed_stage — стадия которую тащил игрок; её значение не меняем.
+# Остальные 3 пересчитываем пропорционально их текущим значениям.
+# Если sum_others == 0 — делим оставшееся поровну.
+func _normalize_focus_sliders(changed_stage: String) -> void:
+	var changed_slider: HSlider = _focus_sliders.get(changed_stage)
+	if changed_slider == null:
+		return
+	var changed_val: float = clampf(float(changed_slider.value), 0.0, 1.0)
+	var remaining: float = clampf(1.0 - changed_val, 0.0, 1.0)
+	var other_stages: Array[String] = []
+	for s in STAGES:
+		if s != changed_stage:
+			other_stages.append(s)
+	var sum_others: float = 0.0
+	for s in other_stages:
+		var sl: HSlider = _focus_sliders.get(s)
+		if sl != null:
+			sum_others += clampf(float(sl.value), 0.0, 1.0)
+	_focus_preset_internal_change = true
+	for s in other_stages:
+		var slider: HSlider = _focus_sliders.get(s)
+		var lbl: Label = _focus_value_labels.get(s)
+		if slider == null:
+			continue
+		var new_val: float
+		if sum_others > 0.001:
+			new_val = clampf(float(slider.value) / sum_others * remaining, 0.0, 1.0)
+		else:
+			new_val = remaining / float(other_stages.size())
+		slider.value = new_val
+		if lbl != null:
+			lbl.text = "%.2f" % new_val
+	_focus_preset_internal_change = false
 
 
 # Проход 10 / Этап 1 (вовлечённость разработки, 2026-05-25):
@@ -4022,7 +4070,9 @@ func _on_start_pressed() -> void:
 
 func _on_release_pressed() -> void:
 	var project: Project = GameState.current_project
-	if project == null:
+	# P12 #14: кнопка в режиме «Применить и закрыть» когда проект не готов.
+	if project == null or not project.is_finished() or project.is_released:
+		_close_project_modal()
 		return
 	if not ReleaseManager.can_release(project):
 		return
@@ -4516,6 +4566,8 @@ func _on_project_progressed(project: Project) -> void:
 		# project_progressed ещё раз до обнуления current_project, тогда
 		# _maybe_auto_pop_project_modal открыл бы project_modal поверх release_modal.
 		if project.is_finished() and not project.is_released:
+			# P12 #14: синхронизируем текст кнопки при смене состояния.
+			_release_button.text = "Выпустить игру"
 			_release_button.disabled = false
 			# Проход 4 / Этап 1: значимый модал всплывает сам. Проект готов к релизу
 			# (все 4 стадии >= 1.0) — поднимаем project_modal автоматически. Игра
@@ -4710,9 +4762,12 @@ func _build_employee_skill_strip(skills: Dictionary) -> HBoxContainer:
 			fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			bar_wrap.add_child(fill)
 		pair.add_child(bar_wrap)
-		# Глиф «Д» / «К» / «А» / «З» под полоской.
+		# Глиф «Д20» / «К50» / «А30» / «З40» под полоской — буква + число (skill×100).
+		# P12 #6: число рядом с буквой — кандидаты перестают быть «одинаковыми на глаз».
+		var skill_val_for_label: float = clampf(float(skills.get(stage, 0.0)), 0.0, 1.0)
+		var skill_num: int = int(round(skill_val_for_label * 100.0))
 		var glyph := Label.new()
-		glyph.text = String(_STAGE_GLYPHS.get(stage, "?"))
+		glyph.text = "%s%d" % [String(_STAGE_GLYPHS.get(stage, "?")), skill_num]
 		glyph.theme_type_variation = "xs"
 		glyph.add_theme_color_override("font_color", Colors.INK_SOFT)
 		glyph.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -7232,17 +7287,27 @@ func _show_toast(text: String, kind: String = "info") -> void:
 	var tw_in: Tween = create_tween().set_parallel(true).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	tw_in.tween_property(toast, "modulate:a", 1.0, Spacing.MOTION_BASE)
 	tw_in.tween_property(toast, "scale", Vector2.ONE, Spacing.MOTION_BASE)
-	# Dwell + fade-out. Цепочка через delay.
-	var tw_out: Tween = create_tween()
-	tw_out.tween_interval(dwell)
-	tw_out.tween_property(toast, "modulate:a", 0.0, Spacing.MOTION_SLOW)
-	tw_out.parallel().tween_property(toast, "position:y", toast.position.y - 12.0, Spacing.MOTION_SLOW)
-	tw_out.tween_callback(func():
-		_remove_toast(toast))
-	toast.set_meta("dismiss_tween", tw_out)
+	# P12 #12: dwell через real-time timer — игнорирует TimeManager.speed (×3 не мелькает).
+	# get_tree().create_timer(dwell, true) → process_always=true → не зависит от пауз.
+	# Fade-out tween стартует из callback'а таймера, а не через tween_interval.
+	var fade_start_y: float = toast.position.y
+	var dismiss_timer: SceneTreeTimer = get_tree().create_timer(dwell, true)
+	dismiss_timer.timeout.connect(func():
+		# Guard: если _fast_dismiss_toast успел убрать meta — toast уже уходит, не дублируем.
+		if not is_instance_valid(toast) or not toast.has_meta("dismiss_timer"):
+			return
+		toast.remove_meta("dismiss_timer")
+		var tw_out: Tween = create_tween()
+		tw_out.tween_property(toast, "modulate:a", 0.0, Spacing.MOTION_SLOW)
+		tw_out.parallel().tween_property(toast, "position:y", fade_start_y - 12.0, Spacing.MOTION_SLOW)
+		tw_out.tween_callback(func():
+			_remove_toast(toast))
+		toast.set_meta("dismiss_tween", tw_out))
+	toast.set_meta("dismiss_timer", dismiss_timer)
 
 
 # Ускоренный dismiss — для случая «стек полон, приходит новый».
+# P12 #12: убиваем и tween (если уже идёт fade) и dismiss_tween (если он сохранён).
 func _fast_dismiss_toast(toast: PanelContainer) -> void:
 	if not is_instance_valid(toast):
 		return
@@ -7250,6 +7315,9 @@ func _fast_dismiss_toast(toast: PanelContainer) -> void:
 		var prev: Variant = toast.get_meta("dismiss_tween")
 		if prev != null and prev is Tween:
 			(prev as Tween).kill()
+	# Таймер нельзя cancel напрямую — просто убираем meta чтобы callback не дёрнулся.
+	if toast.has_meta("dismiss_timer"):
+		toast.remove_meta("dismiss_timer")
 	var tw: Tween = create_tween()
 	tw.tween_property(toast, "modulate:a", 0.0, Spacing.MOTION_FAST)
 	tw.tween_callback(func():

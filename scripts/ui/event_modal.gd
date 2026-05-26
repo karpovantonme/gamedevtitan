@@ -83,8 +83,8 @@ func _build_layout() -> void:
 	# Vignette TextureRect.
 	_vignette_rect = TextureRect.new()
 	_vignette_rect.custom_minimum_size = Vector2(0, VIGNETTE_HEIGHT)
-	_vignette_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	_vignette_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	_vignette_rect.expand_mode = TextureRect.EXPAND_FIT_WIDTH_PROPORTIONAL
+	_vignette_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT
 	_content.add_child(_vignette_rect)
 	# Meta (xs caps).
 	_meta_label = Label.new()

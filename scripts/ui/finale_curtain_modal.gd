@@ -126,7 +126,6 @@ func populate(event: Dictionary) -> void:
 		if not label_text.ends_with("→"):
 			label_text = "%s →" % label_text
 	_close_button.text = label_text
-	_close_button.theme_type_variation = "h3"
 	_close_button.custom_minimum_size = Vector2(200, 0)
 	_close_button.modulate.a = 0.0
 	_close_button.pressed.connect(_on_close_pressed)

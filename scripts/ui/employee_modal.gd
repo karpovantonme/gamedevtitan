@@ -63,6 +63,7 @@ func populate(emp: Employee) -> void:
 	header.add_theme_constant_override("separation", Spacing.SPACE_3)
 	header.add_child(_make_avatar(emp))
 	var name_box := VBoxContainer.new()
+	name_box.add_theme_constant_override("separation", Spacing.SPACE_1)
 	var name_lbl := Label.new()
 	name_lbl.text = emp.employee_name
 	name_lbl.theme_type_variation = "h2"
@@ -111,7 +112,7 @@ func populate(emp: Employee) -> void:
 	var morale_lbl := Label.new()
 	morale_lbl.text = "♥ Мораль"
 	morale_lbl.add_theme_color_override("font_color", morale_color)
-	morale_lbl.custom_minimum_size = Vector2(120, 0)
+	morale_lbl.custom_minimum_size = Vector2(80, 0)
 	morale_row.add_child(morale_lbl)
 	var morale_bar := ProgressBar.new()
 	morale_bar.min_value = 0.0
@@ -152,7 +153,7 @@ func populate(emp: Employee) -> void:
 	btns_box.add_theme_constant_override("separation", Spacing.SPACE_2)
 	var train_label := Label.new()
 	train_label.theme_type_variation = "caps"
-	train_label.text = "Тренировать (%.0f$)" % UpgradesManager.TRAIN_COST
+	train_label.text = "Тренировать ($ %.0f)" % UpgradesManager.TRAIN_COST
 	btns_box.add_child(train_label)
 	var train_row := HBoxContainer.new()
 	train_row.add_theme_constant_override("separation", Spacing.SPACE_2)
@@ -165,7 +166,7 @@ func populate(emp: Employee) -> void:
 		if not can:
 			btn.tooltip_text = "Нет денег (нужно %.0f$), навык максимальный или сотрудник временно недоступен." % UpgradesManager.TRAIN_COST
 		else:
-			btn.tooltip_text = "Прокачать %s на +0.1 за %.0f$." % [stage_names.get(stage, stage), UpgradesManager.TRAIN_COST]
+			btn.tooltip_text = "Прокачать %s за $ %.0f." % [stage_names.get(stage, stage), UpgradesManager.TRAIN_COST]
 		btn.pressed.connect(_on_train_button.bind(stage))
 		train_row.add_child(btn)
 	btns_box.add_child(train_row)

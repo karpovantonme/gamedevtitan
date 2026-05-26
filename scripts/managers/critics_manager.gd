@@ -121,7 +121,15 @@ static func quote_for(critic_id: String, project: Project, score: int) -> String
 		bucket = "good"
 	elif score >= 40:
 		bucket = "medium"
-	var raw: String = String(quotes.get(bucket, ""))
+	var raw_val: Variant = quotes.get(bucket, "")
+	var raw: String = ""
+	if typeof(raw_val) == TYPE_ARRAY and not (raw_val as Array).is_empty():
+		# Проход 11: bucket-значение может быть массивом вариаций.
+		# Детерминированный выбор по score чтобы один проект давал одну цитату.
+		var arr: Array = raw_val as Array
+		raw = String(arr[score % arr.size()])
+	elif typeof(raw_val) == TYPE_STRING:
+		raw = raw_val
 	if raw == "":
 		return ""
 	return _fill_quote_placeholders(raw, project)

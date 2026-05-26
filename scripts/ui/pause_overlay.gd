@@ -130,7 +130,8 @@ func _build_layout() -> void:
 	confirm_btns.alignment = BoxContainer.ALIGNMENT_CENTER
 	_confirm_wrap.add_child(confirm_btns)
 
-	var btn_yes := _make_button_small("Сохранить и выйти")
+	# «Сохранить и выйти» — primary (accent mustard), остальные — ghost.
+	var btn_yes := _make_button_accent_small("Сохранить и выйти")
 	var btn_no  := _make_button_small("Выйти без сохранения")
 	confirm_btns.add_child(btn_yes)
 	confirm_btns.add_child(btn_no)
@@ -150,6 +151,7 @@ func _make_button(label_text: String, primary: bool) -> Button:
 	btn.text = label_text
 	btn.focus_mode = Control.FOCUS_ALL
 	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 
 	var bg_normal := Colors.PAPER_2 if not primary else Colors.MUSTARD_TINT
 	var border_normal := Colors.INK if not primary else Colors.MUSTARD_2
@@ -207,6 +209,14 @@ func _make_button(label_text: String, primary: bool) -> Button:
 
 func _make_button_small(label_text: String) -> Button:
 	var btn := _make_button(label_text, false)
+	btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	btn.add_theme_font_size_override("font_size", Spacing.FS_SM)
+	return btn
+
+
+# Primary-accent small кнопка (mustard) для «Сохранить и выйти» в confirm-диалоге.
+func _make_button_accent_small(label_text: String) -> Button:
+	var btn := _make_button(label_text, true)
 	btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	btn.add_theme_font_size_override("font_size", Spacing.FS_SM)
 	return btn

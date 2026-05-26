@@ -111,7 +111,7 @@ func _build_layout() -> void:
 func populate(event: Dictionary) -> void:
 	_event_id = int(event.get("id", -1))
 	var event_type: String = String(event.get("type", ""))
-	_meta_label.text = "СОБЫТИЕ · #%d · %s" % [_event_id, event_type.to_upper()]
+	_meta_label.text = "СОБЫТИЕ · %s" % event_type.to_upper()
 	_title_label.text = String(event.get("summary", ""))
 	_description_label.text = ""
 	# Vignette.

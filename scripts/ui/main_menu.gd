@@ -80,12 +80,12 @@ func _build_layout() -> void:
 	title.add_theme_color_override("font_color", Colors.INK)
 	vbox.add_child(title)
 
-	# Subtitle.
+	# Subtitle — INK_SOFT (~4.8:1 на PAPER_2) вместо INK_FAINT (~3.2:1).
 	var subtitle := Label.new()
 	subtitle.text = "трибьют игровому сообществу"
 	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	subtitle.add_theme_font_size_override("font_size", Spacing.FS_SM)
-	subtitle.add_theme_color_override("font_color", Colors.INK_FAINT)
+	subtitle.add_theme_color_override("font_color", Colors.INK_SOFT)
 	vbox.add_child(subtitle)
 
 	# Разделитель.
@@ -145,6 +145,7 @@ func _make_button(label_text: String, enabled: bool,
 	btn.focus_mode = Control.FOCUS_ALL
 	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	btn.tooltip_text = tooltip_text
+	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 
 	# Normal StyleBox.
 	var sn := StyleBoxFlat.new()
@@ -209,6 +210,10 @@ func _make_button(label_text: String, enabled: bool,
 	btn.add_theme_color_override("font_hover_color",    Colors.INK)
 	btn.add_theme_color_override("font_pressed_color",  Colors.INK)
 	btn.add_theme_color_override("font_disabled_color", Colors.INK_FAINT)
+
+	# Disabled: снижаем opacity всей кнопки до 0.45 (P8-S4).
+	if not enabled:
+		btn.self_modulate.a = 0.45
 
 	return btn
 

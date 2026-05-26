@@ -161,35 +161,48 @@ func _make_slider_row(label_text: String, default_val: float,
 
 
 func _style_slider(slider: HSlider) -> void:
-	# Трек — линия ink_faint.
+	# Трек — paper_3 фон с INK_FAINT border 1px, высота ~6px через expand_margin.
 	var track_s := StyleBoxFlat.new()
-	track_s.bg_color = Colors.INK_FAINT
-	track_s.set_content_margin_all(0)
-	track_s.corner_radius_top_left     = 2
-	track_s.corner_radius_top_right    = 2
-	track_s.corner_radius_bottom_left  = 2
-	track_s.corner_radius_bottom_right = 2
+	track_s.bg_color = Colors.PAPER_3
+	track_s.border_color = Colors.INK_FAINT
+	track_s.set_border_width_all(1)
+	track_s.corner_radius_top_left     = Spacing.R_SM
+	track_s.corner_radius_top_right    = Spacing.R_SM
+	track_s.corner_radius_bottom_left  = Spacing.R_SM
+	track_s.corner_radius_bottom_right = Spacing.R_SM
+	# expand_margin даёт визуальную высоту трека ~6px вертикально.
+	track_s.expand_margin_top    = 3.0
+	track_s.expand_margin_bottom = 3.0
 	slider.add_theme_stylebox_override("slider", track_s)
 
-	# Заполненная часть — mustard.
+	# Заполненная часть — mustard с теми же радиусами.
 	var fill_s := StyleBoxFlat.new()
 	fill_s.bg_color = Colors.MUSTARD
-	fill_s.set_content_margin_all(0)
-	fill_s.corner_radius_top_left     = 2
-	fill_s.corner_radius_top_right    = 2
-	fill_s.corner_radius_bottom_left  = 2
-	fill_s.corner_radius_bottom_right = 2
+	fill_s.corner_radius_top_left     = Spacing.R_SM
+	fill_s.corner_radius_top_right    = Spacing.R_SM
+	fill_s.corner_radius_bottom_left  = Spacing.R_SM
+	fill_s.corner_radius_bottom_right = Spacing.R_SM
+	fill_s.expand_margin_top    = 3.0
+	fill_s.expand_margin_bottom = 3.0
 	slider.add_theme_stylebox_override("grabber_area", fill_s)
 
-	# Гравер — ink точка.
+	# Grabber (обычный) — ink круг 12×12.
 	var grabber_s := StyleBoxFlat.new()
 	grabber_s.bg_color = Colors.INK
-	grabber_s.set_content_margin_all(0)
 	grabber_s.corner_radius_top_left     = 6
 	grabber_s.corner_radius_top_right    = 6
 	grabber_s.corner_radius_bottom_left  = 6
 	grabber_s.corner_radius_bottom_right = 6
-	slider.add_theme_stylebox_override("grabber_highlight", grabber_s)
+	slider.add_theme_stylebox_override("grabber", grabber_s)
+
+	# Grabber highlight (hover/focus) — чуть светлее ink.
+	var grabber_hl := StyleBoxFlat.new()
+	grabber_hl.bg_color = Colors.INK_2
+	grabber_hl.corner_radius_top_left     = 7
+	grabber_hl.corner_radius_top_right    = 7
+	grabber_hl.corner_radius_bottom_left  = 7
+	grabber_hl.corner_radius_bottom_right = 7
+	slider.add_theme_stylebox_override("grabber_highlight", grabber_hl)
 
 	slider.add_theme_constant_override("grabber_offset", 0)
 
@@ -199,6 +212,7 @@ func _make_button(label_text: String) -> Button:
 	btn.text = label_text
 	btn.focus_mode = Control.FOCUS_ALL
 	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 
 	var sn := StyleBoxFlat.new()
 	sn.bg_color = Colors.MUSTARD_TINT

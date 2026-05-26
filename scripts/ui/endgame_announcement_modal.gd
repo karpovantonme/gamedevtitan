@@ -122,7 +122,7 @@ func populate(event: Dictionary, goal_labels: Array) -> void:
 	_content.add_child(_divider)
 	# 4. Goals header.
 	_goals_header = Label.new()
-	_goals_header.text = "ВПЕРЕДИ ПЯТЬ ВЕРШИН:"
+	_goals_header.text = "ВПЕРЕДИ ПЯТЬ ВЕРШИН"
 	_goals_header.theme_type_variation = "caps"
 	_goals_header.add_theme_color_override("font_color", Colors.INK)
 	_goals_header.modulate.a = 0.0
@@ -234,7 +234,6 @@ func _build_close_button(options: Array) -> void:
 		if not label_text.ends_with("→"):
 			label_text = "%s →" % label_text
 	_close_button.text = label_text
-	_close_button.theme_type_variation = "h3"
 	_close_button.custom_minimum_size = Vector2(220, 0)
 	_close_button.modulate.a = 0.0
 	_close_button.pressed.connect(_on_close_pressed)

@@ -820,8 +820,24 @@ func _draw_corner_coffee() -> void:
 # заднего seat (1,1), растение торчало «короной» над головой аватара.
 # Перевод к левой стене (0.3, 2.7) — между рядами Y=1 и Y=4, далеко влево
 # от любого SEAT.
+# Проход «Заря / Антигравитация — Волна 1» (Senior-инженер, 2026-05-25): если
+# plant_potted.png доступен — рисуем его вместо процедурного растения. PNG
+# нейтральный (горшок + листья), подходит всем эпохам. Анимация качания через
+# _plant_sway_angle для PNG не применяется (статичное растение), но статичный
+# PNG читается чище процедуры.
 func _draw_corner_plant() -> void:
 	var base: Vector2 = iso_point(Vector2(0.3, 2.7)) + Vector2(_s(-8.0), _s(-2.0))
+	# PNG-замена: plant_potted.png ~36×56 (центр выше base на 12px — растение
+	# растёт вверх от пола, нижний край горшка примерно на уровне base.y).
+	var plant_png_path: String = "res://assets/generated/office_dawn/plant_potted.png"
+	if ResourceLoader.exists(plant_png_path):
+		var tex: Texture2D = load(plant_png_path) as Texture2D
+		if tex != null:
+			var plant_w: float = _s(36.0)
+			var plant_h: float = _s(56.0)
+			var plant_center: Vector2 = base + Vector2(0, _s(-12.0))
+			draw_texture_rect(tex, Rect2(plant_center.x - plant_w * 0.5, plant_center.y - plant_h * 0.5, plant_w, plant_h), false)
+			return
 	# Горшок — трапеция.
 	var pot_top_y: float = base.y
 	var pot_pts := PackedVector2Array([
@@ -1064,12 +1080,16 @@ func _make_seated_avatar(emp: Employee, tile: Vector2) -> Control:
 	if ResourceLoader.exists(svg_path):
 		var tex := TextureRect.new()
 		tex.texture = load(svg_path)
-		tex.expand_mode = TextureRect.EXPAND_FIT_WIDTH_PROPORTIONAL
+		# Проход «Заря / Антигравитация — Волна 1»: для PNG-портретов Antigravity
+		# (native 1024×1024) ставим EXPAND_IGNORE_SIZE — TextureRect не раздувается
+		# до размера текстуры, а уважает явный size_px×size_px. Для старых SVG
+		# (96×96) поведение то же — STRETCH_KEEP_ASPECT_CENTERED центрирует в 56×56.
+		tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		tex.custom_minimum_size = Vector2(size_px, size_px)
 		tex.size = Vector2(size_px, size_px)
 		# Анкер TOP_LEFT (без PRESET_FULL_RECT) — TextureRect занимает ровно
-		# 48×48 в углу wrap'а; SVG скейлится через STRETCH_KEEP_ASPECT_CENTERED.
+		# 56×56 в углу wrap'а; контент скейлится через STRETCH_KEEP_ASPECT_CENTERED.
 		tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		wrap.add_child(tex)
 	else:
@@ -1105,16 +1125,66 @@ func _make_seated_avatar(emp: Employee, tile: Vector2) -> Control:
 
 
 func _avatar_svg_for(employee_id: String) -> String:
-	const PATHS: Array[String] = [
+	# Проход «Заря / Антигравитация — Волна 1» (Senior-инженер, 2026-05-25):
+	# Antigravity сгенерировал 13 PNG портретов в assets/generated/characters/.
+	# Маппинг:
+	# - starter_1 (Алекс, design 0.55 + code 0.45) → designer_m_01 (дизайнер).
+	# - starter_2 (Бора, code 0.55 + art 0.55 + sound 0.40) → coder_m_01 (программист).
+	# - остальные стартовые/командные emp.id → по hash из 7 PNG без _staff_ префикса.
+	# - hire_* (кандидаты найма) → по hash из 6 _staff_ PNG.
+	#
+	# Fallback на старые SVG-плейсхолдеры (assets/characters/*.svg) если PNG не
+	# найден (мера на случай если ассеты не импортированы Godot'ом). Каждая ветка
+	# проверяется через ResourceLoader.exists, иначе следующая по приоритету.
+	const STARTER_OVERRIDES: Dictionary = {
+		"starter_1": "res://assets/generated/characters/avatar_designer_m_01.png",
+		"starter_2": "res://assets/generated/characters/avatar_coder_m_01.png",
+	}
+	const TEAM_POOL: Array[String] = [
+		"res://assets/generated/characters/avatar_artist_f_01.png",
+		"res://assets/generated/characters/avatar_artist_m_01.png",
+		"res://assets/generated/characters/avatar_coder_f_01.png",
+		"res://assets/generated/characters/avatar_coder_m_01.png",
+		"res://assets/generated/characters/avatar_designer_f_01.png",
+		"res://assets/generated/characters/avatar_designer_m_01.png",
+		"res://assets/generated/characters/avatar_sound_m_01.png",
+	]
+	const HIRE_POOL: Array[String] = [
+		"res://assets/generated/characters/avatar_staff_artist_f_02.png",
+		"res://assets/generated/characters/avatar_staff_coder_m_02.png",
+		"res://assets/generated/characters/avatar_staff_designer_f_02.png",
+		"res://assets/generated/characters/avatar_staff_junior_m_02.png",
+		"res://assets/generated/characters/avatar_staff_sound_m_02.png",
+		"res://assets/generated/characters/avatar_staff_writer_f_01.png",
+	]
+	const SVG_FALLBACK: Array[String] = [
 		"res://assets/characters/alisa.svg",
 		"res://assets/characters/anya.svg",
 		"res://assets/characters/dima.svg",
 		"res://assets/characters/igor.svg",
 	]
+	# 1) Override для стартовой команды.
+	if STARTER_OVERRIDES.has(employee_id):
+		var override_path: String = String(STARTER_OVERRIDES[employee_id])
+		if ResourceLoader.exists(override_path):
+			return override_path
+	# Детерминированный hash по emp.id (тот же что был — сохраняет стабильность).
 	var h: int = 0
 	for c in employee_id:
 		h = (h * 31 + c.unicode_at(0)) % 0x7FFFFFFF
-	return PATHS[h % PATHS.size()]
+	# 2) Кандидаты найма (id начинается с "hire_") → пул _staff_ портретов.
+	if employee_id.begins_with("hire_"):
+		for i in HIRE_POOL.size():
+			var p: String = HIRE_POOL[(h + i) % HIRE_POOL.size()]
+			if ResourceLoader.exists(p):
+				return p
+	# 3) Остальные (стартовые без override, кастомные id) → пул TEAM_POOL.
+	for i in TEAM_POOL.size():
+		var p: String = TEAM_POOL[(h + i) % TEAM_POOL.size()]
+		if ResourceLoader.exists(p):
+			return p
+	# 4) Fallback на старые SVG-плейсхолдеры.
+	return SVG_FALLBACK[h % SVG_FALLBACK.size()]
 
 
 # Проход 3 / Этап 4: цвет «шарфа» аватара — детерминированно по emp.id.
@@ -2552,6 +2622,37 @@ class _FurnitureOverlay extends Control:
 		# Контур INK.
 		draw_polyline(PackedVector2Array([pts[0], pts[1], pts[2], pts[3], pts[0]]), Colors.INK, max(1.0, w * 0.04))
 
+	# Проход «Заря / Антигравитация — Волна 1» (Senior-инженер, 2026-05-25): PNG-кэш
+	# для era_dawn натюрморта. ResourceLoader.exists+load() через каждый _draw() ел
+	# бы CPU — кэшируем Texture2D'ы один раз. Загрузка ленивая (при первом обращении).
+	# Если файл не существует или загрузка не удалась — null (caller рисует процедурно).
+	static var _png_cache: Dictionary = {}
+
+	func _get_png(path: String) -> Texture2D:
+		if _png_cache.has(path):
+			return _png_cache[path] as Texture2D
+		var tex: Texture2D = null
+		if ResourceLoader.exists(path):
+			var res: Resource = load(path)
+			if res is Texture2D:
+				tex = res
+		_png_cache[path] = tex
+		return tex
+
+	# Helper: рисует PNG по центру anchor с заданными w/h (центрирование +
+	# proportional scale). Возвращает true если PNG нашёлся и нарисован, false —
+	# если caller должен показать процедурный fallback.
+	func _draw_centered_png(path: String, center: Vector2, w: float, h: float, mod: Color = Color.WHITE) -> bool:
+		var tex: Texture2D = _get_png(path)
+		if tex == null:
+			return false
+		var dest_rect := Rect2(center.x - w * 0.5, center.y - h * 0.5, w, h)
+		# draw_texture_rect масштабирует текстуру до dest_rect — для нашего use-case
+		# (наложение поверх процедуры) точное соответствие границам важнее aspect.
+		# При нужде можно перейти на _draw_centered_png_kar (keep aspect ratio).
+		draw_texture_rect(tex, dest_rect, false, mod)
+		return true
+
 	func _draw() -> void:
 		if parent_room == null:
 			return
@@ -2596,7 +2697,23 @@ class _FurnitureOverlay extends Control:
 	# от seat_idx. Один общий комплект — узнаваемо, что эпоха одна на всех столах.
 	# Проход 3 / Этап 3 (Внук): все pixel-сonstants — через _s(), масштабируется
 	# вместе с iso-сценой. Старая версия 32×14 жёстко — тонула при scale 2.2.
+	# Проход «Заря / Антигравитация — Волна 1» (Senior-инженер, 2026-05-25): если
+	# доступен ассет desk_dawn_pc.png — рисуем его поверх центра стола (~80×80 в iso),
+	# плюс chair_dawn.png рядом. Процедурный натюрморт остаётся как fallback.
 	func _draw_dawn_desk(center: Vector2, seat_idx: int = 0) -> void:
+		# --- PNG: desk_dawn_pc (полный стол с CRT) ---
+		# desk_dawn_pc.png — комплектный стол из 1024×1024. Размер на сцене ~96×80
+		# (footprint тайла + extension поверх "толщины" процедурного стола из
+		# StudioRoom._draw_desks). Iso-смещение -8 вверх, чтобы центр PNG совпал с
+		# центром столешницы. chair_dawn.png зарезервирован под отдельный декор-
+		# объект (например, на пустом тайле углу комнаты), пока не используется
+		# чтобы не дублировать «сиденье», уже подразумеваемое в PNG-столе.
+		var desk_png_path: String = "res://assets/generated/office_dawn/desk_dawn_pc.png"
+		var desk_anchor: Vector2 = center + Vector2(0, _s(-8.0))
+		var desk_png_w: float = _s(96.0)
+		var desk_png_h: float = _s(80.0)
+		if _draw_centered_png(desk_png_path, desk_anchor, desk_png_w, desk_png_h):
+			return
 		# --- Главное: маленький CRT-телетайп с деревянной панелью (Odyssey/2600 эра) ---
 		# Деревянная нижняя панель — чуть шире/ниже корпуса (характерная "wood grain"
 		# отделка домашних приставок 70-х; Atari 2600 — деревянная вставка спереди).
@@ -2795,14 +2912,19 @@ class _FurnitureOverlay extends Control:
 	# Мини-постеры на левой стене: Space Invaders + Pong. Размер ~30×38 (меньше
 	# нейтральных STUDIO/GAME=44×56), располагаются между и рядом — игрок видит
 	# «эпоха пришла поверх обжитого офиса».
+	# Проход «Заря / Антигравитация — Волна 1» (Senior-инженер, 2026-05-25): если
+	# доступны poster_dawn_01.png/poster_dawn_02.png — рисуем их вместо процедурных
+	# Pong/Invaders. Иначе fallback на процедурные.
 	func _draw_dawn_left_wall_posters() -> void:
 		var pr := parent_room
 		# Pong-плакат: y=2.2 (между STUDIO y=1.2 и whiteboard y=3.0).
 		var pong_anchor: Vector2 = pr.iso_point(Vector2(0.0, 2.2)) + Vector2(pr._s(8.0), -pr.WALL_HEIGHT + pr._s(50.0))
-		_draw_dawn_pong_poster(pong_anchor, pr._s(30.0), pr._s(22.0))
+		if not _draw_centered_png("res://assets/generated/office_dawn/poster_dawn_01.png", pong_anchor, pr._s(30.0), pr._s(22.0)):
+			_draw_dawn_pong_poster(pong_anchor, pr._s(30.0), pr._s(22.0))
 		# Space Invaders плакат: y=3.9 (между whiteboard y=3.0 и GAME y=4.8).
 		var si_anchor: Vector2 = pr.iso_point(Vector2(0.0, 3.9)) + Vector2(pr._s(8.0), -pr.WALL_HEIGHT + pr._s(56.0))
-		_draw_dawn_invaders_poster(si_anchor, pr._s(30.0), pr._s(36.0))
+		if not _draw_centered_png("res://assets/generated/office_dawn/poster_dawn_02.png", si_anchor, pr._s(30.0), pr._s(36.0)):
+			_draw_dawn_invaders_poster(si_anchor, pr._s(30.0), pr._s(36.0))
 
 	# Pong-плакат: paper-фон, INK border, две вертикальные «ракетки» по краям +
 	# маленький точечный «мяч» по центру. Узнаваемо за 1 секунду.
@@ -2866,11 +2988,18 @@ class _FurnitureOverlay extends Control:
 	# На полке (правая стена, поверх 5 корешков Этапа 2): Atari-консоль трофей в
 	# самом правом углу + журнал Byte + пачка перфокарт. Этап 2 нарисовал
 	# нейтральные корешки — мы добавляем era-трофеи поверх.
+	# Проход «Заря / Антигравитация — Волна 1» (Senior-инженер, 2026-05-25): если
+	# bookshelf_dawn.png доступен — рисуем его вместо процедурных трофеев. PNG уже
+	# содержит и полку, и книги, и Atari-консоль (era-полное изображение).
 	func _draw_dawn_right_wall_shelf_trophies() -> void:
 		var pr := parent_room
 		# Якорь полки — тот же что в _draw_wall_back_right_decor: tile x=6.5,
 		# offset Y = -WALL_HEIGHT + _s(70).
 		var shelf_anchor: Vector2 = pr.iso_point(Vector2(6.5, 0.0)) + Vector2(0, -pr.WALL_HEIGHT + pr._s(70.0))
+		# PNG-замена: bookshelf_dawn.png ~56×42 (центр совпадает с shelf_anchor,
+		# слегка приподнят, чтобы стоять «на полке» процедурной полки Этапа 2).
+		if _draw_centered_png("res://assets/generated/office_dawn/bookshelf_dawn.png", shelf_anchor + Vector2(0, pr._s(-12.0)), pr._s(60.0), pr._s(44.0)):
+			return
 		# Шкала: w=56, расположение элементов на верхней плоскости полки.
 		# Слева — журнал Byte (стоит «обложкой к зрителю»).
 		var byte_anchor: Vector2 = shelf_anchor + Vector2(pr._s(-22.0), pr._s(-10.0))
@@ -2911,6 +3040,10 @@ class _FurnitureOverlay extends Control:
 	# силуэт универсала-car 70-х в нижней четверти стекла. Этап 2 нарисовал
 	# небо + холмы + солнце — этот штрих превращает «вид на холмы» в «вид из
 	# гаража на стоянку».
+	# Проход «Заря / Антигравитация — Волна 1» (Senior-инженер, 2026-05-25): если
+	# window_dawn.png доступен — рисуем его вместо процедурных гаражных штрихов.
+	# PNG содержит финальное окно (стекло + рама + вид) — закрывает процедурное
+	# окно из _draw_wall_window полностью.
 	func _draw_dawn_right_wall_window_garage() -> void:
 		var pr := parent_room
 		# Якорь окна из _draw_wall_back_right_decor: tile x=3.0, offset Y =
@@ -2918,6 +3051,9 @@ class _FurnitureOverlay extends Control:
 		var win_anchor: Vector2 = pr.iso_point(Vector2(3.0, 0.0)) + Vector2(0, -pr.WALL_HEIGHT + pr._s(26.0))
 		var w: float = pr._s(70.0)
 		var h: float = pr._s(50.0)
+		# PNG-замена: window_dawn.png 70×50 в той же позиции (поверх процедурного окна).
+		if _draw_centered_png("res://assets/generated/office_dawn/window_dawn.png", win_anchor, w, h):
+			return
 		var rect := Rect2(win_anchor.x - w * 0.5, win_anchor.y - h * 0.5, w, h)
 		# --- Гаражный навес — толстая балка сверху, поверх рамы окна ---
 		var beam_h: float = max(3.0, pr._s(4.5))

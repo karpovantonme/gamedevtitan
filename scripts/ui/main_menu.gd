@@ -31,11 +31,21 @@ func _ready() -> void:
 
 
 func _build_layout() -> void:
-	# Тёплый paper-фон на весь экран.
+	# Фоновое изображение меню (menu_background.png) поверх paper-цвета.
+	# Используем ColorRect как fallback если PNG не загружен.
 	_bg = ColorRect.new()
 	_bg.color = Colors.PAPER
 	_bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(_bg)
+	const BG_PATH: String = "res://assets/generated/menu/menu_background.png"
+	if ResourceLoader.exists(BG_PATH):
+		var bg_tex := TextureRect.new()
+		bg_tex.texture = load(BG_PATH)
+		bg_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		bg_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		bg_tex.set_anchors_preset(Control.PRESET_FULL_RECT)
+		bg_tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(bg_tex)
 
 	# CenterContainer — держит карточку по центру.
 	var center := CenterContainer.new()
@@ -72,13 +82,24 @@ func _build_layout() -> void:
 	margin.add_child(vbox)
 	_card.add_child(margin)
 
-	# Заголовок.
-	var title := Label.new()
-	title.text = "GameDevTitan"
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", Spacing.FS_H1)
-	title.add_theme_color_override("font_color", Colors.INK)
-	vbox.add_child(title)
+	# Логотип — TextureRect с logo_gamedevtitan.png.
+	# Fallback: Label «GameDevTitan» если PNG не найден.
+	const LOGO_PATH: String = "res://assets/generated/menu/logo_gamedevtitan.png"
+	if ResourceLoader.exists(LOGO_PATH):
+		var logo_rect := TextureRect.new()
+		logo_rect.texture = load(LOGO_PATH)
+		logo_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		logo_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		logo_rect.custom_minimum_size = Vector2(360, 80)
+		logo_rect.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		vbox.add_child(logo_rect)
+	else:
+		var title := Label.new()
+		title.text = "GameDevTitan"
+		title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		title.add_theme_font_size_override("font_size", Spacing.FS_H1)
+		title.add_theme_color_override("font_color", Colors.INK)
+		vbox.add_child(title)
 
 	# Subtitle — INK_SOFT (~4.8:1 на PAPER_2) вместо INK_FAINT (~3.2:1).
 	var subtitle := Label.new()

@@ -5870,13 +5870,26 @@ func _build_event_card(ev: Dictionary) -> PanelContainer:
 	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	content.mouse_filter = Control.MOUSE_FILTER_PASS
 	hb.add_child(content)
-	# Header «нед N · тип» (короткое название типа на русском)
+	# Header row: иконка 24×24 (если есть PNG) + «нед N · тип».
+	var header_row := HBoxContainer.new()
+	header_row.add_theme_constant_override("separation", Spacing.SPACE_2)
+	header_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	content.add_child(header_row)
+	var icon_path: String = _event_icon_path(String(ev.get("type", "")))
+	if icon_path != "" and ResourceLoader.exists(icon_path):
+		var icon_rect := TextureRect.new()
+		icon_rect.texture = load(icon_path)
+		icon_rect.custom_minimum_size = Vector2(24, 24)
+		icon_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		icon_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		icon_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		header_row.add_child(icon_rect)
 	var header_lbl := Label.new()
 	header_lbl.theme_type_variation = "xs"
 	header_lbl.text = "нед %d · %s" % [TimeManager.current_week, _event_type_label(String(ev.get("type", "")))]
 	header_lbl.add_theme_color_override("font_color", Colors.INK_SOFT)
 	header_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	content.add_child(header_lbl)
+	header_row.add_child(header_lbl)
 	# Подзаголовок — имя сотрудника (если есть) или summary первые 60 chars
 	var emp_id: String = String(ev.get("employee_id", ""))
 	var sub_text: String = ""
@@ -5923,6 +5936,19 @@ func _build_event_card(ev: Dictionary) -> PanelContainer:
 	open_btn.pressed.connect(_on_event_card_open_pressed.bind(ev))
 	bottom.add_child(open_btn)
 	return card
+
+
+# Маппинг типа события на PNG-иконку 24×24 (assets/generated/events/).
+# Типы без соответствия → "" → иконка не показывается (текущее поведение).
+func _event_icon_path(event_type: String) -> String:
+	match event_type:
+		"burnout":                    return "res://assets/generated/events/event_burnout.png"
+		"bug_wave":                   return "res://assets/generated/events/event_bug_wave.png"
+		"era_change", "era_changed":  return "res://assets/generated/events/event_era_change.png"
+		"talent_poach":               return "res://assets/generated/events/event_hire_offer.png"
+		"press_acclaim":              return "res://assets/generated/events/event_press_acclaim.png"
+		"press_pan":                  return "res://assets/generated/events/event_press_pan.png"
+		_:                            return ""
 
 
 # Цвет color-strip по типу события (Артдир §«События в боковую ленту»).

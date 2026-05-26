@@ -76,6 +76,9 @@ var console_id: String = ""
 var era_id: String = ""
 var _seed: int = 0
 var _rng := RandomNumberGenerator.new()
+# PNG-ассет обложки. Загружается в populate() через get_box_art_path().
+# null → процедурный _draw (fallback).
+var _box_art_texture: Texture2D = null
 
 
 func _ready() -> void:
@@ -83,6 +86,20 @@ func _ready() -> void:
 	if size == Vector2.ZERO:
 		custom_minimum_size = Vector2(DEFAULT_W, DEFAULT_H)
 		size = Vector2(DEFAULT_W, DEFAULT_H)
+
+
+# Детерминированный путь к PNG-ассету по эпохе консоли.
+# Индекс шаблона: hash(genre+theme) % 5 + 1, диапазон 1..5.
+# Fallback: cover_<genre>_<theme>.png (genre×theme комбинации).
+func get_box_art_path(p_genre: String, p_theme: String, p_console: String) -> String:
+	var console_data: Dictionary = ContentLoader.get_console(p_console)
+	var c_era_id: String = String(console_data.get("era_id", "era_dawn"))
+	var template_idx: int = (abs(hash(p_genre + p_theme)) % 5) + 1
+	match c_era_id:
+		"era_dawn":  return "res://assets/generated/covers/cover_era1_template%d.png" % template_idx
+		"era_8bit":  return "res://assets/generated/covers/cover_era2_template%d.png" % template_idx
+		"era_16bit": return "res://assets/generated/covers/cover_era3_template%d.png" % template_idx
+		_:           return "res://assets/generated/covers/cover_%s_%s.png" % [p_genre, p_theme]
 
 
 # Единая точка входа. era_id выводится из console_id через ContentLoader.
@@ -98,6 +115,12 @@ func populate(p_title: String, p_genre: String, p_theme: String, p_console: Stri
 	# всегда рисуется одинаково — иначе на каждом redraw мотив «дёргался» бы.
 	_seed = abs(hash("%s|%s|%s|%s" % [p_title, p_genre, p_theme, p_console]))
 	_rng.seed = _seed
+	# Попытка загрузить PNG-ассет. ResourceLoader.exists → load.
+	# Если файла нет — _box_art_texture остаётся null, рисуем процедурно.
+	_box_art_texture = null
+	var art_path: String = get_box_art_path(p_genre, p_theme, p_console)
+	if ResourceLoader.exists(art_path):
+		_box_art_texture = ResourceLoader.load(art_path, "Texture2D") as Texture2D
 	queue_redraw()
 
 
@@ -107,9 +130,20 @@ func _draw() -> void:
 	if size.x <= 0 or size.y <= 0:
 		return
 	var rect := Rect2(Vector2.ZERO, size)
+	var era_style: Dictionary = ERA_STYLES.get(era_id, ERA_STYLES["era_8bit"])
+
+	# PNG-ветка: есть ассет — рисуем PNG + title-подпись поверх.
+	if _box_art_texture != null:
+		draw_texture_rect(_box_art_texture, rect, false)
+		_draw_title_block(rect, era_style)
+		# Тонкая INK-рамка поверх PNG (согласованность с era-стилем).
+		var border_w: float = float(era_style.get("border", 1.5))
+		draw_rect(rect, Colors.INK, false, border_w)
+		return
+
+	# Процедурная ветка (fallback когда PNG нет).
 	var bg_color: Color = _color_for_theme(theme_id)
 	var genre_color: Color = _color_for_genre(genre_id)
-	var era_style: Dictionary = ERA_STYLES.get(era_id, ERA_STYLES["era_8bit"])
 
 	# 1. Фон.
 	draw_rect(rect, bg_color, true)

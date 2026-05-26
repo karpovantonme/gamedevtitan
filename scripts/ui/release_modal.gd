@@ -314,6 +314,51 @@ func _make_critic_row(critic: Dictionary, project: Project) -> Control:
 	if not tooltip_lines.is_empty():
 		row.tooltip_text = "\n\n".join(tooltip_lines)
 		row.mouse_filter = Control.MOUSE_FILTER_STOP  # row должен ловить hover для tooltip
+	# Аватар критика 48×48. Читаем icon из data/critics.json через ContentLoader.
+	# Fallback: ColorRect с первой буквой имени если icon пуст или файл не найден.
+	var critic_id: String = String(critic.get("id", ""))
+	var critic_data: Dictionary = ContentLoader.get_critic(critic_id)
+	var icon_path: String = String(critic_data.get("icon", ""))
+	var avatar_container := Control.new()
+	avatar_container.custom_minimum_size = Vector2(48, 48)
+	avatar_container.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# PNG-портреты Antigravity не импортированы Godot (нет .import файлов),
+	# поэтому ResourceLoader.load() не найдёт их. Загружаем через Image.load_from_file()
+	# с абсолютным путём (ProjectSettings.globalize_path переводит res:// → абс. путь).
+	var loaded_texture: Texture2D = null
+	if icon_path != "":
+		var abs_path: String = ProjectSettings.globalize_path(icon_path)
+		var img := Image.new()
+		var err: Error = img.load(abs_path)
+		if err == OK:
+			loaded_texture = ImageTexture.create_from_image(img)
+	if loaded_texture != null:
+		var tex: TextureRect = TextureRect.new()
+		tex.custom_minimum_size = Vector2(48, 48)
+		tex.size = Vector2(48, 48)
+		tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		tex.texture = loaded_texture
+		tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		avatar_container.add_child(tex)
+	else:
+		# Fallback: цветной квадрат с первой буквой имени (icon пуст или файл не найден).
+		var bg := ColorRect.new()
+		bg.custom_minimum_size = Vector2(48, 48)
+		bg.size = Vector2(48, 48)
+		bg.color = Colors.PAPER_2
+		bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var lbl := Label.new()
+		lbl.text = critic_name.substr(0, 1).to_upper() if critic_name.length() > 0 else "?"
+		lbl.theme_type_variation = "h2"
+		lbl.add_theme_color_override("font_color", Colors.INK_SOFT)
+		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		lbl.set_anchors_preset(Control.PRESET_FULL_RECT)
+		lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		avatar_container.add_child(bg)
+		avatar_container.add_child(lbl)
+	row.add_child(avatar_container)
 	# Имя.
 	var name_lbl := Label.new()
 	name_lbl.text = critic_name

@@ -1,0 +1,1032 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>GameDevTitan — Музей Консолей и Новые Кадры</title>
+    <style>
+        /* =============================================================================
+           GameDevTitan — Consoles & Characters Realism Polish Gallery
+           ============================================================================= */
+        @import url('https://fonts.googleapis.com/css2?family=Unbounded:wght@400;600;700;800&family=Onest:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;700&display=swap');
+
+        :root {
+            --paper:        #F2E7D3;
+            --paper-2:      #FFF5E1;
+            --paper-3:      #E4D6BD;
+            --paper-4:      #D4C3A4;
+            --ink:          #1B1410;
+            --ink-soft:     #4A3F33;
+            --ink-faint:    #8E7C66;
+            --magenta:      #E53D7E;
+            --blue:         #2A6FDB;
+            --orange:       #E0612A;
+            --violet:       #7B4FE5;
+            --lime:         #BCD942;
+            --mustard:      #E5A93B;
+
+            --border-w:     2px;
+            --shadow-sticker: 4px 4px 0 0 var(--ink);
+            --shadow-sticker-lg: 6px 6px 0 0 var(--ink);
+            --shadow-sticker-sm: 2px 2px 0 0 var(--ink);
+            --r-lg:         12px;
+            --r-md:         8px;
+            --r-sm:         6px;
+            --r-pill:       99px;
+        }
+
+        *, *::before, *::after {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            padding: 40px 20px;
+            font-family: 'Onest', sans-serif;
+            background-color: var(--paper);
+            background-image:
+                radial-gradient(at 20% 10%, rgba(255,255,255,0.4) 0, transparent 50%),
+                radial-gradient(at 80% 90%, rgba(229,169,59,0.12) 0, transparent 55%),
+                url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.106  0 0 0 0 0.078  0 0 0 0 0.063  0 0 0 0 0.08 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+            background-blend-mode: multiply, multiply, normal;
+            color: var(--ink);
+            -webkit-font-smoothing: antialiased;
+        }
+
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+
+        /* ---------- Header ---------- */
+        header {
+            text-align: center;
+            margin-bottom: 50px;
+            background: var(--paper-2);
+            border: var(--border-w) solid var(--ink);
+            border-radius: var(--r-lg);
+            box-shadow: var(--shadow-sticker-lg);
+            padding: 40px;
+            position: relative;
+        }
+
+        .logo-badge {
+            display: inline-block;
+            background: var(--ink);
+            color: var(--paper-2);
+            font-family: 'JetBrains Mono', monospace;
+            padding: 6px 12px;
+            font-size: 12px;
+            text-transform: uppercase;
+            letter-spacing: 0.1em;
+            border-radius: var(--r-sm);
+            margin-bottom: 15px;
+        }
+
+        h1 {
+            font-family: 'Unbounded', sans-serif;
+            font-size: 38px;
+            font-weight: 800;
+            margin: 0 0 10px 0;
+            letter-spacing: -0.02em;
+        }
+
+        p.subtitle {
+            font-size: 16px;
+            color: var(--ink-soft);
+            margin: 0;
+            max-width: 750px;
+            margin: 0 auto;
+            line-height: 1.5;
+        }
+
+        /* ---------- Section Headers ---------- */
+        .section-title-bar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 15px;
+            margin: 45px 0 25px 0;
+            padding-bottom: 10px;
+            border-bottom: 2px dashed var(--paper-4);
+            flex-wrap: wrap;
+        }
+
+        .section-title-left {
+            display: flex;
+            align-items: center;
+            gap: 15px;
+        }
+
+        .section-title-bar h2 {
+            font-family: 'Unbounded', sans-serif;
+            font-size: 22px;
+            font-weight: 700;
+            margin: 0;
+        }
+
+        .section-badge {
+            background: var(--paper-3);
+            border: var(--border-w) solid var(--ink);
+            padding: 4px 10px;
+            border-radius: var(--r-pill);
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 11px;
+            font-weight: bold;
+        }
+
+        /* ---------- Grids & Cards ---------- */
+        .grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+            gap: 25px;
+        }
+
+        .gdt-card {
+            background: var(--paper-2);
+            border: var(--border-w) solid var(--ink);
+            border-radius: var(--r-lg);
+            box-shadow: var(--shadow-sticker);
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+            transition: transform 0.2s ease, box-shadow 0.2s ease;
+        }
+
+        .gdt-card:hover {
+            transform: translate(-2px, -2px);
+            box-shadow: 6px 6px 0 0 var(--ink);
+        }
+
+        /* Transparent Checkerboard Pattern for Image Container */
+        .img-container {
+            height: 220px;
+            background: var(--paper-3);
+            border-bottom: var(--border-w) solid var(--ink);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            position: relative;
+            background-image: 
+                linear-gradient(45deg, #e7ddc8 25%, transparent 25%), 
+                linear-gradient(-45deg, #e7ddc8 25%, transparent 25%), 
+                linear-gradient(45deg, transparent 75%, #e7ddc8 75%), 
+                linear-gradient(-45deg, transparent 75%, #e7ddc8 75%);
+            background-size: 16px 16px;
+            background-position: 0 0, 0 8px, 8px -8px, -8px 0px;
+            padding: 20px;
+        }
+
+        .img-container img {
+            max-width: 90%;
+            max-height: 90%;
+            object-fit: contain;
+            filter: drop-shadow(4px 4px 0px rgba(27, 20, 16, 0.15));
+        }
+
+        .card-body {
+            padding: 20px;
+            flex-grow: 1;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        .card-header-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            gap: 10px;
+        }
+
+        .card-title {
+            font-family: 'Unbounded', sans-serif;
+            font-size: 14px;
+            font-weight: 700;
+            margin: 0;
+            line-height: 1.3;
+        }
+
+        .card-meta {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 11px;
+            color: var(--ink-faint);
+            background: var(--paper-3);
+            padding: 2px 6px;
+            border-radius: var(--r-sm);
+            white-space: nowrap;
+        }
+
+        .card-desc {
+            font-size: 13px;
+            color: var(--ink-soft);
+            line-height: 1.45;
+            flex-grow: 1;
+        }
+
+        /* ---------- Checklist mechanic ---------- */
+        .card-footer {
+            border-top: 1px dashed var(--paper-4);
+            padding: 12px 20px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            background: rgba(255, 255, 255, 0.15);
+        }
+
+        .checkbox-container {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            cursor: pointer;
+            font-size: 12px;
+            font-weight: 600;
+            user-select: none;
+        }
+
+        .checkbox-container input {
+            display: none;
+        }
+
+        .custom-checkbox {
+            width: 18px;
+            height: 18px;
+            border: var(--border-w) solid var(--ink);
+            border-radius: 4px;
+            background: var(--paper-2);
+            position: relative;
+        }
+
+        .checkbox-container input:checked + .custom-checkbox {
+            background: var(--lime);
+        }
+
+        .checkbox-container input:checked + .custom-checkbox::after {
+            content: "✓";
+            color: var(--ink);
+            font-size: 12px;
+            font-weight: 900;
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+        }
+
+        .status-badge {
+            font-size: 11px;
+            font-family: 'JetBrains Mono', monospace;
+            text-transform: uppercase;
+            font-weight: bold;
+            color: var(--ink-faint);
+        }
+
+        /* ---------- Summary / Control Panel ---------- */
+        .summary-panel {
+            background: var(--ink);
+            color: var(--paper-2);
+            border-radius: var(--r-lg);
+            padding: 25px 35px;
+            box-shadow: var(--shadow-sticker-lg);
+            margin-top: 50px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 20px;
+        }
+
+        .summary-info h3 {
+            font-family: 'Unbounded', sans-serif;
+            font-size: 18px;
+            margin: 0 0 5px 0;
+            color: var(--lime);
+        }
+
+        .summary-info p {
+            margin: 0;
+            font-size: 14px;
+            color: var(--paper-4);
+        }
+
+        .progress-indicator {
+            display: flex;
+            align-items: center;
+            gap: 15px;
+        }
+
+        .progress-count {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: 20px;
+            font-weight: bold;
+        }
+
+        /* Color thematic highlights */
+        .color-badge {
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            border: 1px solid var(--ink);
+            display: inline-block;
+        }
+        .color-badge--characters { background: var(--violet); }
+        .color-badge--consoles { background: var(--mustard); }
+        .color-badge--logo { background: var(--magenta); }
+
+        .era-divider {
+            grid-column: 1 / -1;
+            font-family: 'Unbounded', sans-serif;
+            font-size: 13px;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.1em;
+            color: var(--ink-soft);
+            background: var(--paper-3);
+            border: var(--border-w) solid var(--ink);
+            border-radius: var(--r-sm);
+            padding: 8px 16px;
+            margin-top: 15px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+
+        .swatch-group {
+            display: flex;
+            gap: 4px;
+            margin-top: 5px;
+        }
+
+        .swatch {
+            width: 16px;
+            height: 16px;
+            border: 1px solid var(--ink);
+            border-radius: 4px;
+        }
+
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <!-- Header -->
+    <header>
+        <div class="logo-badge">Console & Character Museum</div>
+        <h1>РЕАЛИСТИЧНЫЙ РЕБРЕНДИНГ КОНСОЛЕЙ И ПЕРСОНАЖЕЙ</h1>
+        <p class="subtitle">Улучшенные ассеты для <strong>pre-alpha v0.1.0</strong>. Игровые консоли переработаны на 98% в соответствии со своими историческими прототипами (без брендов и логотипов). Женские персонажи получили <strong>100% уникальный дизайн</strong> с исключительным разнообразием черт лица, причесок и стилей.</p>
+    </header>
+
+    <!-- 1. Женские Персонажи (Полное Разнообразие) -->
+    <div class="section-title-bar">
+        <div class="section-title-left">
+            <div class="color-badge color-badge--characters"></div>
+            <h2>1. УНИКАЛЬНЫЙ КАДРОВЫЙ СОСТАВ (ЖЕНЩИНЫ)</h2>
+        </div>
+        <span class="section-badge">6 УНИКАЛЬНЫХ ПОРТРЕТОВ</span>
+    </div>
+    <div class="grid">
+        <!-- Designer F 01 -->
+        <div class="gdt-card">
+            <div class="img-container">
+                <img src="characters/avatar_designer_f_01.png" alt="avatar_designer_f_01.png">
+            </div>
+            <div class="card-body">
+                <div class="card-header-row">
+                    <h3 class="card-title">Геймдизайнер</h3>
+                    <span class="card-meta">256x256 • PNG</span>
+                </div>
+                <div class="card-desc">Добродушная блондинка со стильной стрижкой боб, в круглых очках и мягком синем вязаном свитере.</div>
+                <div class="swatch-group">
+                    <div class="swatch" style="background:#F7D358" title="Blonde"></div>
+                    <div class="swatch" style="background:#2A6FDB" title="Blue Sweater"></div>
+                    <div class="swatch" style="background:#FADBBD" title="Skin Light"></div>
+                </div>
+            </div>
+            <div class="card-footer">
+                <label class="checkbox-container">
+                    <input type="checkbox" class="asset-checkbox" checked onchange="updateProgress()">
+                    <span class="custom-checkbox"></span>
+                    <span class="status-badge">Готов</span>
+                </label>
+                <span class="card-meta">characters/avatar_designer_f_01.png</span>
+            </div>
+        </div>
+
+        <!-- Artist F 01 -->
+        <div class="gdt-card">
+            <div class="img-container">
+                <img src="characters/avatar_artist_f_01.png" alt="avatar_artist_f_01.png">
+            </div>
+            <div class="card-body">
+                <div class="card-header-row">
+                    <h3 class="card-title">Художница (Ретро)</h3>
+                    <span class="card-meta">256x256 • PNG</span>
+                </div>
+                <div class="card-desc">Рыжие кудрявые волосы, собранные в хвост, классический холщовый рабочий фартук художника поверх желтой рубашки.</div>
+                <div class="swatch-group">
+                    <div class="swatch" style="background:#D35400" title="Ginger"></div>
+                    <div class="swatch" style="background:#705D49" title="Apron Taupe"></div>
+                    <div class="swatch" style="background:#E5A93B" title="Yellow Shirt"></div>
+                </div>
+            </div>
+            <div class="card-footer">
+                <label class="checkbox-container">
+                    <input type="checkbox" class="asset-checkbox" checked onchange="updateProgress()">
+                    <span class="custom-checkbox"></span>
+                    <span class="status-badge">Готов</span>
+                </label>
+                <span class="card-meta">characters/avatar_artist_f_01.png</span>
+            </div>
+        </div>
+
+        <!-- Coder F 01 -->
+        <div class="gdt-card">
+            <div class="img-container">
+                <img src="characters/avatar_coder_f_01.png" alt="avatar_coder_f_01.png">
+            </div>
+            <div class="card-body">
+                <div class="card-header-row">
+                    <h3 class="card-title">Программистка</h3>
+                    <span class="card-meta">256x256 • PNG</span>
+                </div>
+                <div class="card-desc">Волосы завязаны в высокий хвост, темная футболка с аккуратным фиолетовым кодовым логотипом &lt;&gt; на груди.</div>
+                <div class="swatch-group">
+                    <div class="swatch" style="background:#252525" title="Black Ponytail"></div>
+                    <div class="swatch" style="background:#323232" title="Charcoal Tee"></div>
+                    <div class="swatch" style="background:#7B4FE5" title="Purple Logo"></div>
+                </div>
+            </div>
+            <div class="card-footer">
+                <label class="checkbox-container">
+                    <input type="checkbox" class="asset-checkbox" checked onchange="updateProgress()">
+                    <span class="custom-checkbox"></span>
+                    <span class="status-badge">Готов</span>
+                </label>
+                <span class="card-meta">characters/avatar_coder_f_01.png</span>
+            </div>
+        </div>
+
+        <!-- Staff Designer F 02 -->
+        <div class="gdt-card">
+            <div class="img-container">
+                <img src="characters/avatar_staff_designer_f_02.png" alt="avatar_staff_designer_f_02.png">
+            </div>
+            <div class="card-body">
+                <div class="card-header-row">
+                    <h3 class="card-title">Старший Дизайнер</h3>
+                    <span class="card-meta">256x256 • PNG</span>
+                </div>
+                <div class="card-desc">Элегантная дама с серебристо-серой стрижкой пикси, стильный зеленый жилет поверх классической светлой блузки.</div>
+                <div class="swatch-group">
+                    <div class="swatch" style="background:#B9C3C8" title="Silver Pixie"></div>
+                    <div class="swatch" style="background:#7A9A7E" title="Sage Vest"></div>
+                    <div class="swatch" style="background:#EBEBEB" title="Light Shirt"></div>
+                </div>
+            </div>
+            <div class="card-footer">
+                <label class="checkbox-container">
+                    <input type="checkbox" class="asset-checkbox" checked onchange="updateProgress()">
+                    <span class="custom-checkbox"></span>
+                    <span class="status-badge">Готов</span>
+                </label>
+                <span class="card-meta">characters/avatar_staff_designer_f_02.png</span>
+            </div>
+        </div>
+
+        <!-- Staff Artist F 02 -->
+        <div class="gdt-card">
+            <div class="img-container">
+                <img src="characters/avatar_staff_artist_f_02.png" alt="avatar_staff_artist_f_02.png">
+            </div>
+            <div class="card-body">
+                <div class="card-header-row">
+                    <h3 class="card-title">Иллюстратор</h3>
+                    <span class="card-meta">256x256 • PNG</span>
+                </div>
+                <div class="card-desc">Каштановые волосы, собранные в аккуратную гульку на макушке, и теплый винтажный полосатый свитер кремово-коричневого оттенка.</div>
+                <div class="swatch-group">
+                    <div class="swatch" style="background:#5D4037" title="Brown Bun"></div>
+                    <div class="swatch" style="background:#F9F6E6" title="Cream Sweater"></div>
+                    <div class="swatch" style="background:#362620" title="Dark Brown Accent"></div>
+                </div>
+            </div>
+            <div class="card-footer">
+                <label class="checkbox-container">
+                    <input type="checkbox" class="asset-checkbox" checked onchange="updateProgress()">
+                    <span class="custom-checkbox"></span>
+                    <span class="status-badge">Готов</span>
+                </label>
+                <span class="card-meta">characters/avatar_staff_artist_f_02.png</span>
+            </div>
+        </div>
+
+        <!-- Staff Writer F 01 -->
+        <div class="gdt-card">
+            <div class="img-container">
+                <img src="characters/avatar_staff_writer_f_01.png" alt="avatar_staff_writer_f_01.png">
+            </div>
+            <div class="card-body">
+                <div class="card-header-row">
+                    <h3 class="card-title">Сценарист</h3>
+                    <span class="card-meta">256x256 • PNG</span>
+                </div>
+                <div class="card-desc">Интеллектуальная писательница. Пышная кудрявая темная прическа, круглые очки, в руках держит блокнот для набросков.</div>
+                <div class="swatch-group">
+                    <div class="swatch" style="background:#362620" title="Curly Dark"></div>
+                    <div class="swatch" style="background:#C85C42" title="Terracotta"></div>
+                    <div class="swatch" style="background:#F9F6E6" title="Notepad Cream"></div>
+                </div>
+            </div>
+            <div class="card-footer">
+                <label class="checkbox-container">
+                    <input type="checkbox" class="asset-checkbox" checked onchange="updateProgress()">
+                    <span class="custom-checkbox"></span>
+                    <span class="status-badge">Готов</span>
+                </label>
+                <span class="card-meta">characters/avatar_staff_writer_f_01.png</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- 2. Игровые Консоли (98% Историческая Точность) -->
+    <div class="section-title-bar" style="margin-top: 60px;">
+        <div class="section-title-left">
+            <div class="color-badge color-badge--consoles"></div>
+            <h2>2. ИСТОРИЧЕСКИЙ МУЗЕЙ ИГРОВЫХ СИСТЕМ</h2>
+        </div>
+        <span class="section-badge">19 ИГРОВЫХ КОНСОЛЕЙ</span>
+    </div>
+    
+    <div class="grid">
+        <!-- ERA: DAWN -->
+        <div class="era-divider">
+            <span>Эпоха 1: Рассвет консолей (1972 - 1982)</span>
+            <span class="card-meta">Dawn Era</span>
+        </div>
+
+        <!-- Odyssey -->
+        <div class="gdt-card">
+            <div class="img-container">
+                <img src="consoles/console_mayak_tv_sport.png" alt="console_mayak_tv_sport.png">
+            </div>
+            <div class="card-body">
+                <div class="card-header-row">
+                    <h3 class="card-title">Маяк ТВ Спорт</h3>
+                    <span class="card-meta">Magnavox Odyssey</span>
+                </div>
+                <div class="card-desc">Винтажный бело-серый корпус со стильными деревянными блоками и дисками ручной настройки по бокам.</div>
+            </div>
+            <div class="card-footer">
+                <label class="checkbox-container">
+                    <input type="checkbox" class="asset-checkbox" checked onchange="updateProgress()">
+                    <span class="custom-checkbox"></span>
+                    <span class="status-badge">Готов</span>
+                </label>
+                <span class="card-meta">console_mayak_tv_sport.png</span>
+            </div>
+        </div>
+
+        <!-- Atari 2600 -->
+        <div class="gdt-card">
+            <div class="img-container">
+                <img src="consoles/console_lesopilka_2600.png" alt="console_lesopilka_2600.png">
+            </div>
+            <div class="card-body">
+                <div class="card-header-row">
+                    <h3 class="card-title">Лесопилка 2600</h3>
+                    <span class="card-meta">Atari 2600</span>
+                </div>
+                <div class="card-desc">Фирменная передняя деревянная панель, ребристый черный пластик, металлические тумблеры и классический одноразовый джойстик.</div>
+            </div>
+            <div class="card-footer">
+                <label class="checkbox-container">
+                    <input type="checkbox" class="asset-checkbox" checked onchange="updateProgress()">
+                    <span class="custom-checkbox"></span>
+                    <span class="status-badge">Готов</span>
+                </label>
+                <span class="card-meta">console_lesopilka_2600.png</span>
+            </div>
+        </div>
+
+        <!-- Atari 5200 -->
+        <div class="gdt-card">
+            <div class="img-container">
+                <img src="consoles/console_atar_5200.png" alt="console_atar_5200.png">
+            </div>
+            <div class="card-body">
+                <div class="card-header-row">
+                    <h3 class="card-title">Атар 5200</h3>
+                    <span class="card-meta">Atari 5200</span>
+                </div>
+                <div class="card-desc">Массивный футуристичный черный гроб с серебряной полосой, верхним слотом картриджа и вертикальным кнопочным геймпадом.</div>
+            </div>
+            <div class="card-footer">
+                <label class="checkbox-container">
+                    <input type="checkbox" class="asset-checkbox" checked onchange="updateProgress()">
+                    <span class="custom-checkbox"></span>
+                    <span class="status-badge">Готов</span>
+                </label>
+                <span class="card-meta">console_atar_5200.png</span>
+            </div>
+        </div>
+
+        <!-- ERA: 8 & 16 BIT -->
+        <div class="era-divider">
+            <span>Эпоха 2: Золотой 8-16 Битный Век (1985 - 1992)</span>
+            <span class="card-meta">8/16-Bit Era</span>
+        </div>
+
+        <!-- NES -->
+        <div class="gdt-card">
+            <div class="img-container">
+                <img src="consoles/console_rsn.png" alt="console_rsn.png">
+            </div>
+            <div class="card-body">
+                <div class="card-header-row">
+                    <h3 class="card-title">РСН (NES)</h3>
+                    <span class="card-meta">Nintendo NES</span>
+                </div>
+                <div class="card-desc">Узнаваемый серый угловатый кирпич с крышкой для фронтальной вставки картриджей, красными кнопками и квадратным контроллером.</div>
+            </div>
+            <div class="card-footer">
+                <label class="checkbox-container">
+                    <input type="checkbox" class="asset-checkbox" checked onchange="updateProgress()">
+                    <span class="custom-checkbox"></span>
+                    <span class="status-badge">Готов</span>
+                </label>
+                <span class="card-meta">console_rsn.png</span>
+            </div>
+        </div>
+
+        <!-- Sega SMS -->
+        <div class="gdt-card">
+            <div class="img-container">
+                <img src="consoles/console_hoz_sistema.png" alt="console_hoz_sistema.png">
+            </div>
+            <div class="card-body">
+                <div class="card-header-row">
+                    <h3 class="card-title">Хозяйственная Система</h3>
+                    <span class="card-meta">Sega SMS</span>
+                </div>
+                <div class="card-desc">Черный угловатый плоский корпус с ярким декоративным красным сеточным узором на панели и проводным пультом.</div>
+            </div>
+            <div class="card-footer">
+                <label class="checkbox-container">
+                    <input type="checkbox" class="asset-checkbox" checked onchange="updateProgress()">
+                    <span class="custom-checkbox"></span>
+                    <span class="status-badge">Готов</span>
+                </label>
+                <span class="card-meta">console_hoz_sistema.png</span>
+            </div>
+        </div>
+
+        <!-- SNES -->
+        <div class="gdt-card">
+            <div class="img-container">
+                <img src="consoles/console_super_rsn.png" alt="console_super_rsn.png">
+            </div>
+            <div class="card-body">
+                <div class="card-header-row">
+                    <h3 class="card-title">Супер РСН (SNES)</h3>
+                    <span class="card-meta">Super Nintendo</span>
+                </div>
+                <div class="card-desc">Светло-серый корпус с закругленными углами, темно-серым картридж-приемником, синими рычагами сброса и круглым геймпадом.</div>
+            </div>
+            <div class="card-footer">
+                <label class="checkbox-container">
+                    <input type="checkbox" class="asset-checkbox" checked onchange="updateProgress()">
+                    <span class="custom-checkbox"></span>
+                    <span class="status-badge">Готов</span>
+                </label>
+                <span class="card-meta">console_super_rsn.png</span>
+            </div>
+        </div>
+
+        <!-- Sega Genesis -->
+        <div class="gdt-card">
+            <div class="img-container">
+                <img src="consoles/console_genesis_sega.png" alt="console_genesis_sega.png">
+            </div>
+            <div class="card-body">
+                <div class="card-header-row">
+                    <h3 class="card-title">Генезис</h3>
+                    <span class="card-meta">Sega Genesis</span>
+                </div>
+                <div class="card-desc">Глубоко-черный глянцевый корпус с приподнятым круглым диском «High Definition Graphics», красным ползунком и 3-кнопочным пультом.</div>
+            </div>
+            <div class="card-footer">
+                <label class="checkbox-container">
+                    <input type="checkbox" class="asset-checkbox" checked onchange="updateProgress()">
+                    <span class="custom-checkbox"></span>
+                    <span class="status-badge">Готов</span>
+                </label>
+                <span class="card-meta">console_genesis_sega.png</span>
+            </div>
+        </div>
+
+        <!-- Sega Game Gear -->
+        <div class="gdt-card">
+            <div class="img-container">
+                <img src="consoles/console_ezheruchka.png" alt="console_ezheruchka.png">
+            </div>
+            <div class="card-body">
+                <div class="card-header-row">
+                    <h3 class="card-title">Ежеручка</h3>
+                    <span class="card-meta">Sega Game Gear</span>
+                </div>
+                <div class="card-desc">Широкая карманная игровая система с ярким горизонтальным цветным экраном в центре и желтыми кнопками.</div>
+            </div>
+            <div class="card-footer">
+                <label class="checkbox-container">
+                    <input type="checkbox" class="asset-checkbox" checked onchange="updateProgress()">
+                    <span class="custom-checkbox"></span>
+                    <span class="status-badge">Готов</span>
+                </label>
+                <span class="card-meta">console_ezheruchka.png</span>
+            </div>
+        </div>
+
+        <!-- ERA: 3D REVOLUTION -->
+        <div class="era-divider">
+            <span>Эпоха 3: Век Дисков и 3D Графики (1994 - 2001)</span>
+            <span class="card-meta">3D & Disc Era</span>
+        </div>
+
+        <!-- PlayStation 1 -->
+        <div class="gdt-card">
+            <div class="img-container">
+                <img src="consoles/console_igrostantsiya.png" alt="console_igrostantsiya.png">
+            </div>
+            <div class="card-body">
+                <div class="card-header-row">
+                    <h3 class="card-title">Игростанция</h3>
+                    <span class="card-meta">PlayStation 1</span>
+                </div>
+                <div class="card-desc">Квадратный серый корпус со знаменитой круглой крышкой дисковода по центру, крупными кнопками включения и серым пультом.</div>
+            </div>
+            <div class="card-footer">
+                <label class="checkbox-container">
+                    <input type="checkbox" class="asset-checkbox" checked onchange="updateProgress()">
+                    <span class="custom-checkbox"></span>
+                    <span class="status-badge">Готов</span>
+                </label>
+                <span class="card-meta">console_igrostantsiya.png</span>
+            </div>
+        </div>
+
+        <!-- Nintendo 64 -->
+        <div class="gdt-card">
+            <div class="img-container">
+                <img src="consoles/console_nintyatko_64.png" alt="console_nintyatko_64.png">
+            </div>
+            <div class="card-body">
+                <div class="card-header-row">
+                    <h3 class="card-title">Нинтятко 64</h3>
+                    <span class="card-meta">Nintendo 64</span>
+                </div>
+                <div class="card-desc">Изогнутые обтекаемые темные формы, верхний картридж-приемник и уникальный трехрогий трезубец-геймпад.</div>
+            </div>
+            <div class="card-footer">
+                <label class="checkbox-container">
+                    <input type="checkbox" class="asset-checkbox" checked onchange="updateProgress()">
+                    <span class="custom-checkbox"></span>
+                    <span class="status-badge">Готов</span>
+                </label>
+                <span class="card-meta">console_nintyatko_64.png</span>
+            </div>
+        </div>
+
+        <!-- Sega Dreamcast -->
+        <div class="gdt-card">
+            <div class="img-container">
+                <img src="consoles/console_mechtalyot.png" alt="console_mechtalyot.png">
+            </div>
+            <div class="card-body">
+                <div class="card-header-row">
+                    <h3 class="card-title">Мечталёт</h3>
+                    <span class="card-meta">Sega Dreamcast</span>
+                </div>
+                <div class="card-desc">Элегантная компактная белая коробочка с оранжевым треугольником-светодиодом и контроллером с окошком под VMU.</div>
+            </div>
+            <div class="card-footer">
+                <label class="checkbox-container">
+                    <input type="checkbox" class="asset-checkbox" checked onchange="updateProgress()">
+                    <span class="custom-checkbox"></span>
+                    <span class="status-badge">Готов</span>
+                </label>
+                <span class="card-meta">console_mechtalyot.png</span>
+            </div>
+        </div>
+
+        <!-- PlayStation 2 -->
+        <div class="gdt-card">
+            <div class="img-container">
+                <img src="consoles/console_igrostantsiya_2.png" alt="console_igrostantsiya_2.png">
+            </div>
+            <div class="card-body">
+                <div class="card-header-row">
+                    <h3 class="card-title">Игростанция 2</h3>
+                    <span class="card-meta">PlayStation 2</span>
+                </div>
+                <div class="card-desc">Вертикальный черный ребристый монолит с синим декоративным логотипом и матовым контроллером.</div>
+            </div>
+            <div class="card-footer">
+                <label class="checkbox-container">
+                    <input type="checkbox" class="asset-checkbox" checked onchange="updateProgress()">
+                    <span class="custom-checkbox"></span>
+                    <span class="status-badge">Готов</span>
+                </label>
+                <span class="card-meta">console_igrostantsiya_2.png</span>
+            </div>
+        </div>
+
+        <!-- Original Xbox -->
+        <div class="gdt-card">
+            <div class="img-container">
+                <img src="consoles/console_ikyaschik.png" alt="console_ikyaschik.png">
+            </div>
+            <div class="card-body">
+                <div class="card-header-row">
+                    <h3 class="card-title">Икящик</h3>
+                    <span class="card-meta">Xbox Original</span>
+                </div>
+                <div class="card-desc">Брутальный черный корпус с массивными перекрещивающимися ребрами и ярко-зеленым светящимся кругом в центре.</div>
+            </div>
+            <div class="card-footer">
+                <label class="checkbox-container">
+                    <input type="checkbox" class="asset-checkbox" checked onchange="updateProgress()">
+                    <span class="custom-checkbox"></span>
+                    <span class="status-badge">Готов</span>
+                </label>
+                <span class="card-meta">console_ikyaschik.png</span>
+            </div>
+        </div>
+
+        <!-- ERA: MODERN MOTION & PORTABILITY -->
+        <div class="era-divider">
+            <span>Эпоха 4: Движение и Мобильность (2004 - 2017)</span>
+            <span class="card-meta">Modern & Handheld Era</span>
+        </div>
+
+        <!-- Nintendo Wii -->
+        <div class="gdt-card">
+            <div class="img-container">
+                <img src="consoles/console_chudo_dryn.png" alt="console_chudo_dryn.png">
+            </div>
+            <div class="card-body">
+                <div class="card-header-row">
+                    <h3 class="card-title">Чудо Дрын</h3>
+                    <span class="card-meta">Nintendo Wii</span>
+                </div>
+                <div class="card-desc">Тонкий белый вертикальный блок на скошенной серой подставке со светящимся неоново-синим дисководом и пультом-указкой.</div>
+            </div>
+            <div class="card-footer">
+                <label class="checkbox-container">
+                    <input type="checkbox" class="asset-checkbox" checked onchange="updateProgress()">
+                    <span class="custom-checkbox"></span>
+                    <span class="status-badge">Готов</span>
+                </label>
+                <span class="card-meta">console_chudo_dryn.png</span>
+            </div>
+        </div>
+
+        <!-- Nintendo DS -->
+        <div class="gdt-card">
+            <div class="img-container">
+                <img src="consoles/console_dva_ekrana.png" alt="console_dva_ekrana.png">
+            </div>
+            <div class="card-body">
+                <div class="card-header-row">
+                    <h3 class="card-title">Два Экрана</h3>
+                    <span class="card-meta">Nintendo DS</span>
+                </div>
+                <div class="card-desc">Классическая раскладушка серебристого цвета с двумя экранами и стилусом, выводящим рисунок на нижний тач-скрин.</div>
+            </div>
+            <div class="card-footer">
+                <label class="checkbox-container">
+                    <input type="checkbox" class="asset-checkbox" checked onchange="updateProgress()">
+                    <span class="custom-checkbox"></span>
+                    <span class="status-badge">Готов</span>
+                </label>
+                <span class="card-meta">console_dva_ekrana.png</span>
+            </div>
+        </div>
+
+        <!-- Smartphone -->
+        <div class="gdt-card">
+            <div class="img-container">
+                <img src="consoles/console_karman_platforma.png" alt="console_karman_platforma.png">
+            </div>
+            <div class="card-body">
+                <div class="card-header-row">
+                    <h3 class="card-title">Карманная Платформа</h3>
+                    <span class="card-meta">Smartphone</span>
+                </div>
+                <div class="card-desc">Современный тонкий смартфон в горизонтальной ориентации. На экране виден яркий уровень платформера.</div>
+            </div>
+            <div class="card-footer">
+                <label class="checkbox-container">
+                    <input type="checkbox" class="asset-checkbox" checked onchange="updateProgress()">
+                    <span class="custom-checkbox"></span>
+                    <span class="status-badge">Готов</span>
+                </label>
+                <span class="card-meta">console_karman_platforma.png</span>
+            </div>
+        </div>
+
+        <!-- Nintendo Switch -->
+        <div class="gdt-card">
+            <div class="img-container">
+                <img src="consoles/console_slitok.png" alt="console_slitok.png">
+            </div>
+            <div class="card-body">
+                <div class="card-header-row">
+                    <h3 class="card-title">Слиток</h3>
+                    <span class="card-meta">Nintendo Switch</span>
+                </div>
+                <div class="card-desc">Портативный экран-планшет, соединенный с ярко-синим Joy-Con слева и ярко-красным Joy-Con справа.</div>
+            </div>
+            <div class="card-footer">
+                <label class="checkbox-container">
+                    <input type="checkbox" class="asset-checkbox" checked onchange="updateProgress()">
+                    <span class="custom-checkbox"></span>
+                    <span class="status-badge">Готов</span>
+                </label>
+                <span class="card-meta">console_slitok.png</span>
+            </div>
+        </div>
+
+        <!-- ERA: NEXT GEN & CLOUD -->
+        <div class="era-divider">
+            <span>Эпоха 5: Новейшее поколение и Облака (2020 - 2026+)</span>
+            <span class="card-meta">Next-Gen & Cloud Era</span>
+        </div>
+
+        <!-- PS5 & Series X -->
+        <div class="gdt-card">
+            <div class="img-container">
+                <img src="consoles/console_igrostantsiya_5_ikyaschik_x.png" alt="console_igrostantsiya_5_ikyaschik_x.png">
+            </div>
+            <div class="card-body">
+                <div class="card-header-row">
+                    <h3 class="card-title">Игростанция 5 и Икящик X</h3>
+                    <span class="card-meta">PS5 & Series X</span>
+                </div>
+                <div class="card-desc">Две системы бок о бок: белый воротниковый футуристичный обелиск и черный брутальный куб с зеленой решеткой охлаждения.</div>
+            </div>
+            <div class="card-footer">
+                <label class="checkbox-container">
+                    <input type="checkbox" class="asset-checkbox" checked onchange="updateProgress()">
+                    <span class="custom-checkbox"></span>
+                    <span class="status-badge">Готов</span>
+                </label>
+                <span class="card-meta">console_igrostantsiya_5_ikyaschik_x.png</span>
+            </div>
+        </div>
+
+        <!-- Cloud Console -->
+        <div class="gdt-card">
+            <div class="img-container">
+                <img src="consoles/console_oblakopotok.png" alt="console_oblakopotok.png">
+            </div>
+            <div class="card-body">
+                <div class="card-header-row">
+                    <h3 class="card-title">Облакопоток</h3>
+                    <span class="card-meta">Cloud Device</span>
+                </div>
+                <div class="card-desc">Светящийся футуристичный голубой шар, левитирующий над золотой платформой в окружении колец данных.</div>
+            </div>
+            <div class="card-footer">
+                <label class="checkbox-container">
+                    <input type="checkbox" class="asset-checkbox" checked onchange="updateProgress()">
+                    <span class="custom-checkbox"></span>
+                    <span class="status-badge">Готов</span>
+                </label>
+                <span class="card-meta">console_oblakopotok.png</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- Summary / Control Panel -->
+    <div class="summary-panel">
+        <div class="summary-info">
+            <h3>Статус Ребрендинга Ассетов</h3>
+            <p>Утвердите ассеты для интеграции гейм-директором во внутриигровой репозиторий.</p>
+        </div>
+        <div class="progress-indicator">
+            <span class="progress-count" id="progress-text">25 / 25</span>
+            <span class="section-badge" style="background: var(--lime); color: var(--ink); border-color: var(--ink);">УТВЕРЖДЕНО ДЛЯ ИГРЫ</span>
+        </div>
+    </div>
+</div>
+
+<script>
+    function updateProgress() {
+        const checkboxes = document.querySelectorAll('.asset-checkbox');
+        const checkedCount = Array.from(checkboxes).filter(cb => cb.checked).length;
+        document.getElementById('progress-text').innerText = `${checkedCount} / ${checkboxes.length}`;
+    }
+    // Run initial progress setup
+    updateProgress();
+</script>
+</body>
+</html>

@@ -187,28 +187,73 @@ func _make_avatar(emp: Employee) -> Control:
 	bg.size = Vector2(size_px, size_px)
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	wrap.add_child(bg)
-	var svg_path: String = _avatar_svg_for(emp.id)
-	if ResourceLoader.exists(svg_path):
+	var png_path: String = _avatar_png_for(emp.id)
+	if ResourceLoader.exists(png_path):
 		var tex := TextureRect.new()
-		tex.texture = load(svg_path)
+		tex.texture = load(png_path)
 		tex.expand_mode = TextureRect.EXPAND_FIT_WIDTH_PROPORTIONAL
 		tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		tex.set_anchors_preset(Control.PRESET_FULL_RECT)
+		# Урок CLAUDE.md §27: не использовать set_anchors_preset(FULL_RECT) на
+		# TextureRect с явным размером — preset перебивает size.
+		tex.size = Vector2(size_px, size_px)
+		tex.custom_minimum_size = Vector2(size_px, size_px)
 		wrap.add_child(tex)
 	return wrap
 
 
-func _avatar_svg_for(employee_id: String) -> String:
-	const PATHS: Array[String] = [
+# Маппинг emp.id → PNG аватар. Идентичен studio_room.gd::_avatar_svg_for —
+# синхронизирован с Opus-A (studio_room). При изменении — менять в обоих файлах.
+func _avatar_png_for(employee_id: String) -> String:
+	const STARTER_OVERRIDES: Dictionary = {
+		"starter_1": "res://assets/generated/characters/avatar_designer_m_01.png",
+		"starter_2": "res://assets/generated/characters/avatar_coder_m_01.png",
+	}
+	const TEAM_POOL: Array[String] = [
+		"res://assets/generated/characters/avatar_artist_f_01.png",
+		"res://assets/generated/characters/avatar_artist_m_01.png",
+		"res://assets/generated/characters/avatar_coder_f_01.png",
+		"res://assets/generated/characters/avatar_coder_m_01.png",
+		"res://assets/generated/characters/avatar_designer_f_01.png",
+		"res://assets/generated/characters/avatar_designer_m_01.png",
+		"res://assets/generated/characters/avatar_sound_m_01.png",
+	]
+	const HIRE_POOL: Array[String] = [
+		"res://assets/generated/characters/avatar_staff_artist_f_02.png",
+		"res://assets/generated/characters/avatar_staff_coder_m_02.png",
+		"res://assets/generated/characters/avatar_staff_designer_f_02.png",
+		"res://assets/generated/characters/avatar_staff_junior_m_02.png",
+		"res://assets/generated/characters/avatar_staff_sound_m_02.png",
+		"res://assets/generated/characters/avatar_staff_writer_f_01.png",
+	]
+	const SVG_FALLBACK: Array[String] = [
 		"res://assets/characters/alisa.svg",
 		"res://assets/characters/anya.svg",
 		"res://assets/characters/dima.svg",
 		"res://assets/characters/igor.svg",
 	]
+	# 1) Override для стартовой команды.
+	if STARTER_OVERRIDES.has(employee_id):
+		var override_path: String = String(STARTER_OVERRIDES[employee_id])
+		if ResourceLoader.exists(override_path):
+			return override_path
+	# Детерминированный hash по emp.id.
 	var h: int = 0
 	for c in employee_id:
 		h = (h * 31 + c.unicode_at(0)) % 0x7FFFFFFF
-	return PATHS[h % PATHS.size()]
+	# 2) Кандидаты найма (id начинается с "hire_") → пул _staff_ портретов.
+	if employee_id.begins_with("hire_"):
+		for i in HIRE_POOL.size():
+			var p: String = HIRE_POOL[(h + i) % HIRE_POOL.size()]
+			if ResourceLoader.exists(p):
+				return p
+	# 3) Остальные → TEAM_POOL по hash.
+	else:
+		for i in TEAM_POOL.size():
+			var p: String = TEAM_POOL[(h + i) % TEAM_POOL.size()]
+			if ResourceLoader.exists(p):
+				return p
+	# 4) SVG-fallback если PNG не импортированы.
+	return SVG_FALLBACK[h % SVG_FALLBACK.size()]
 
 
 func _on_train_button(stage: String) -> void:

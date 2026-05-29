@@ -20,8 +20,8 @@ var _cache_dirty: bool = true
 
 
 func _ready() -> void:
-	if GameState.has_signal("game_released"):
-		GameState.game_released.connect(func(_d: Dictionary): _cache_dirty = true)
+	if GameState.has_signal("project_released"):
+		GameState.project_released.connect(func(_rg): _cache_dirty = true)
 
 
 # ---------------------------------------------------------------------------
@@ -96,13 +96,29 @@ func _rebuild_cache() -> void:
 					_cache.append(g)
 
 	# 2. Игроковые релизы из GameState.released_games.
+	# released_games содержит объекты ReleasedGame (не Dictionary).
+	# Строим промежуточный словарь с ключами которые ожидает fill_from_player_release.
 	var player_games: Variant = GameState.get("released_games")
 	if player_games is Array:
 		for d in player_games:
+			var g: RefCounted = CompetitorGameScript.new()
 			if d is Dictionary:
-				var g: RefCounted = CompetitorGameScript.new()
+				# Fallback: если элемент — словарь (например, после from_dict deserialize).
 				g.fill_from_player_release(d)
-				_cache.append(g)
+			else:
+				# Нормальный путь: элемент — ReleasedGame (объект).
+				var proxy: Dictionary = {
+					"title":    d.title,
+					"genre":    d.genre_id,
+					"year":     TimeManager.START_YEAR + int(d.week_released / TimeManager.WEEKS_PER_YEAR),
+					"console":  d.console_id,
+					"rating":   d.rating,
+					"sales":    float(d.sales_units),
+					"era_id":   "",
+					"theme":    d.theme_id,
+				}
+				g.fill_from_player_release(proxy)
+			_cache.append(g)
 
 	_cache_dirty = false
 

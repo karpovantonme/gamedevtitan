@@ -135,7 +135,10 @@ static func evaluate(project: Project) -> Array:
 		var score: int = int(roundf(critic_score(critic, project, baseline)))
 		var q: String = quote_for(String(critic.id), project, score)
 		# P15-A §3: фиксируем обзор в last_reviews критика.
-		_push_review(String(critic.id), project, score, q)
+		var cid_ev: String = String(critic.id)
+		_push_review(cid_ev, project, score, q)
+		# P20-A5: регистрируем в буфере топ-3.
+		_register_for_top3(cid_ev, project, score, q)
 		out.append({
 			"id": critic.id,
 			"name": critic.name,
@@ -401,6 +404,82 @@ static func _push_review(critic_id: String, project: Project, score: int, quote:
 	_critic_state[critic_id]["last_reviews"] = reviews
 
 
+# P20-A5: Буфер рецензий по проекту для выбора топ-3 полноэкранного разворота.
+# project_title → Array[{critic_id, score, quote, project}]
+# Используем title как ключ (у игрока один проект за раз — коллизий нет).
+# Сбрасывается после emit'а топ-3 чтобы не засорять память.
+static var _top3_buffer: Dictionary = {}
+# Сколько рецензий ожидается для проекта (определяется при первом добавлении
+# как min(CRITICS_COUNT, реально написавших рецензии при evaluate).
+# Значение -1 означает «не инициализировано для этого проекта».
+const TOP3_TRIGGER_COUNT: int = 3  # минимум записей перед emit
+# Fallback: если через FALLBACK_WEEKS недель после 1-й рецензии топ-3 не добраны —
+# emit что есть. В секундах через get_tree().create_timer.
+const TOP3_FALLBACK_DELAY: float = 8.0  # 8 секунд реального времени
+
+
+# Записать рецензию в буфер топ-3 и при необходимости эмитить сигнал.
+# Вызывается из evaluate() / evaluate_with_promo() / evaluate_with_breakdown() ПОСЛЕ _push_review.
+static func _register_for_top3(critic_id: String, project: Project, score: int, quote: String) -> void:
+	if project == null:
+		return
+	var pid: String = project.title
+	if not _top3_buffer.has(pid):
+		_top3_buffer[pid] = {"reviews": [], "fallback_set": false, "project": project}
+	var entry: Dictionary = _top3_buffer[pid]
+	var reviews: Array = entry.get("reviews", [])
+	# Не дублируем одного критика.
+	for r in reviews:
+		if String(r.get("critic_id", "")) == critic_id:
+			return
+	reviews.append({"critic_id": critic_id, "score": score, "quote": quote, "project": project})
+	entry["reviews"] = reviews
+	_top3_buffer[pid] = entry
+
+	# При первой записи — ставим fallback-таймер.
+	if reviews.size() == 1 and not bool(entry.get("fallback_set", false)):
+		_top3_buffer[pid]["fallback_set"] = true
+		var tree: SceneTree = Engine.get_main_loop() as SceneTree
+		if tree != null:
+			var t: SceneTreeTimer = tree.create_timer(TOP3_FALLBACK_DELAY)
+			t.timeout.connect(func():
+				_emit_top3_reviews_for_project(pid))
+
+	# Если собрали достаточно — эмитим сразу.
+	if reviews.size() >= TOP3_TRIGGER_COUNT:
+		_emit_top3_reviews_for_project(pid)
+
+
+# Выбрать топ-3 из буфера по score, эмитить fullscreen_review_requested для каждой.
+static func _emit_top3_reviews_for_project(pid: String) -> void:
+	if not _top3_buffer.has(pid):
+		return
+	var entry: Dictionary = _top3_buffer[pid]
+	var reviews: Array = entry.get("reviews", [])
+	if reviews.is_empty():
+		_top3_buffer.erase(pid)
+		return
+	# Сортировка по убыванию score.
+	reviews.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return int(a.get("score", 0)) > int(b.get("score", 0)))
+	var top3: Array = reviews.slice(0, min(3, reviews.size()))
+	_top3_buffer.erase(pid)
+	# Эмитим с задержкой 0.5с между карточками чтобы не спавнить все сразу.
+	for i in top3.size():
+		var rev: Dictionary = top3[i]
+		var tree: SceneTree = Engine.get_main_loop() as SceneTree
+		if tree == null:
+			break
+		var delay: float = float(i) * 0.6
+		var t: SceneTreeTimer = tree.create_timer(delay)
+		t.timeout.connect(func():
+			var project_ref: Project = rev.get("project")
+			var cid: String = String(rev.get("critic_id", ""))
+			var sc: int = int(rev.get("score", 0))
+			var qt: String = String(rev.get("quote", ""))
+			GameState.fullscreen_review_requested.emit(cid, project_ref, sc, qt))
+
+
 # P15-A: Ежегодная проверка переходов критиков между изданиями.
 # Вызывается из annual_mood_drift() (уже вызывается раз в год из GameState._on_week_tick).
 static func maybe_transfer_publications(rng: RandomNumberGenerator) -> void:
@@ -620,7 +699,7 @@ static func evaluate_with_breakdown(project: Project) -> Array:
 			var fatigue: int = FranchiseManager.sequel_fatigue_penalty(project.parent_franchise_id)
 			if fatigue != 0:
 				var franchise_dict: Dictionary = GameState.franchises.get(project.parent_franchise_id, {})
-				var sequel_num: int = int(franchise_dict.get("releases", []).size()) + 1
+				var sequel_num: int = int(franchise_dict.get("release_indices", []).size()) + 1
 				breakdown.append({
 					"label": "Игра — %d-й сиквел (усталость франшизы)" % sequel_num,
 					"value": -fatigue,
@@ -677,6 +756,8 @@ static func evaluate_with_breakdown(project: Project) -> Array:
 			"goodwill": get_goodwill(cid, String(project.parent_franchise_id if project.is_sequel() else "")),
 			"modifier_breakdown": breakdown,
 		})
+		# P20-A5: регистрируем в буфере топ-3.
+		_register_for_top3(cid, project, final_score, q)
 	return out
 
 
@@ -692,12 +773,53 @@ static func publication_state_from_dict(d: Dictionary) -> void:
 	_pub_state_initialized = true
 
 
+# P19-B Разрыв 1: реакция критиков на релиз конкурента.
+# Вызывается из CompetitorReleasesJournal._add_to_journal() после emit.
+# entry — словарь из AntigravityContent.competitor_releases.
+# Критики с genre_bias > 1.0 по жанру конкурента реагируют:
+#   rating >= 70 → mood -0.05 (насыщены жанром, строже к следующим)
+#   rating < 50  → mood +0.05 («показали как не надо»)
+# Поле "rating" в Antigravity записях хранится как число 0-100.
+# Если поля нет — считаем 50 (нейтрально, эха нет).
+static func on_competitor_released(entry: Dictionary) -> void:
+	ensure_generated()
+	if GameState.critics.is_empty():
+		return
+	var genre_id: String = String(entry.get("genre", ""))
+	if genre_id == "":
+		return
+	var comp_rating: int = int(entry.get("rating", 50))
+	for critic in GameState.critics:
+		var bias_for_genre: float = float(critic.get("genre_bias", {}).get(genre_id, 1.0))
+		if bias_for_genre <= 1.0:
+			continue  # критик равнодушен или негативен к этому жанру — эха нет
+		var delta: float = 0.0
+		if comp_rating >= 70:
+			delta = -0.05  # насытились жанром — строже к следующим
+		elif comp_rating < 50:
+			delta = 0.05   # конкурент провалился — критики менее суровы
+		if is_equal_approx(delta, 0.0):
+			continue
+		_set_mood(critic, float(critic["mood"]) + delta,
+			"конкурент-релиз жанр=%s rating=%d" % [genre_id, comp_rating])
+
+
 # После релиза — эхо в mood критика, если жанр совпадает с его уклоном.
 # «Любимый жанр» — тот, где genre_bias > 1.0 (положительный уклон).
+# P19-B Разрыв 2: goodwill обновляется для критиков, писавших рецензии на этот проект.
 static func apply_release_echo(project: Project, rating: int) -> void:
 	if project == null or GameState.critics.is_empty():
 		return
+	_ensure_publication_state()
+	var franchise_id: String = ""
+	if project.is_sequel():
+		franchise_id = String(project.parent_franchise_id)
+	else:
+		var fid_val = project.get("franchise_id")
+		if fid_val != null and typeof(fid_val) == TYPE_STRING:
+			franchise_id = fid_val as String
 	for critic in GameState.critics:
+		var cid: String = String(critic.get("id", ""))
 		var bias_for_genre: float = float(critic.get("genre_bias", {}).get(project.genre_id, 1.0))
 		if bias_for_genre <= 1.0:
 			continue  # критик к этому жанру равнодушен или негативен — эха нет
@@ -707,6 +829,30 @@ static func apply_release_echo(project: Project, rating: int) -> void:
 		elif rating <= 40:
 			delta = MOOD_ECHO_BAD
 		_set_mood(critic, float(critic["mood"]) + delta, "релиз %s rating=%d" % [project.genre_id, rating])
+	# P19-B Разрыв 2: goodwill по рецензиям критиков.
+	# Ищем критиков, писавших обзоры на этот проект, и обновляем goodwill.
+	if franchise_id == "":
+		return  # goodwill привязан к франшизе — без неё пропускаем
+	for cid in CRITIC_IDS:
+		if not _critic_state.has(cid):
+			continue
+		var reviews: Array = _critic_state[cid].get("last_reviews", [])
+		var review_score: int = -1
+		for rev in reviews:
+			if String(rev.get("project_title", "")) == project.title:
+				review_score = int(rev.get("score", -1))
+				break
+		if review_score < 0:
+			continue  # критик не писал обзор на этот проект
+		var gw_delta: int = 0
+		if review_score >= 70 and rating >= 70:
+			gw_delta = 5   # рецензия совпала с успехом
+		elif review_score < 50 and rating >= 70:
+			gw_delta = -5  # критик обгадил успешную игру — читатели недовольны
+		elif review_score < 50 and rating < 50:
+			gw_delta = 3   # критик был честен в провале — уважение
+		if gw_delta != 0:
+			modify_goodwill(cid, franchise_id, gw_delta)
 
 
 # Ежегодный drift mood к 50.

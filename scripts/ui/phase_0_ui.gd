@@ -1,5 +1,8 @@
 extends Control
 
+# P20-A3: preload hiring pile для DnD-стопки карточек.
+const HiringPileScript := preload("res://scripts/ui/hiring/hiring_pile.gd")
+
 # UI-заглушка Фазы 1 рубежа 1. Прямоугольники, подписи, минимум сцен.
 # Весь интерфейс собирается программно.
 #
@@ -126,6 +129,8 @@ var _start_button: Button
 # visibility-toggle через tutorial_hiring_open. Скрывается в Tier 0.
 var _hire_section_wrap: VBoxContainer
 var _hire_list: VBoxContainer
+# P20-A3: стопка-карточек HiringPile поверх flat-списка. Параллельная тактика.
+var _hiring_pile: Control  # HiringPile instance (preloaded script)
 var _stage_grid: GridContainer
 var _stage_bars: Dictionary = {}             # stage -> ProgressBar
 var _stage_quality_overlays: Dictionary = {} # stage -> ColorRect (thin quality overlay)
@@ -274,6 +279,9 @@ var _budget_refresh_timer: Timer
 # P4: money chip state — для restore base stylebox + остановки breathing.
 var _money_chip_state: String = "normal"  # "normal" / "low_runway" / "zero"
 var _money_chip_breathing_tween: Tween    # бесконечный slow breathing при zero
+# P20-B3: crisis pulse tween (modulate.r мигалка при money<0 или runway<4).
+var _money_chip_crisis_tween: Tween
+var _money_chip_in_crisis: bool = false
 # P9 Этап 4 — UX-вылизывание: tween'ы для плавного fade-in/out drawer'ов (0.22с EASE_OUT).
 var _setup_drawer_tween: Tween
 var _team_drawer_tween: Tween
@@ -406,7 +414,17 @@ func _ready() -> void:
 	GameState.greed_changed.connect(_on_greed_changed)
 	# P16-D: эпохальный glitch — подключаем EraGlitchEffect к сигналу релиза.
 	_init_era_glitch_effect()
+	# P20-A2 / Слой 2: slide-in уведомление при релизе конкурента.
+	if CompetitorReleasesJournal != null and CompetitorReleasesJournal.has_signal("competitor_released"):
+		CompetitorReleasesJournal.competitor_released.connect(_p20a2_on_competitor_released)
+	# P20-A5: полноэкранный газетный разворот топ-3 рецензий.
+	GameState.fullscreen_review_requested.connect(_on_fullscreen_review_requested)
+	# P20-A6: экран выбора дистрибуции после релиза.
+	GameState.post_release_choice_required.connect(_on_post_release_choice_required)
 	TimeManager.tick.connect(_on_week_tick)
+	# P20-A3: регистрируем себя в группе «hiring_modals» чтобы HiringDropZone
+	# мог уведомить об успешном DnD-найме через call_group.
+	add_to_group("hiring_modals")
 
 	_start_button.pressed.connect(_on_start_pressed)
 	_release_button.pressed.connect(_on_release_pressed)
@@ -431,6 +449,15 @@ func _ready() -> void:
 		_last_team_ids.append(emp.id)
 	_update_studio_caption()
 	_log("Старт. Команда: %s. Недельный payroll: %.0f$" % [_team_names(), TeamManager.weekly_payroll(GameState.team)])
+	# P20-A2 / Слой 4 — hover/click feedback на всех Button в дереве (HUD + панели).
+	# call_deferred — даём layout закончиться, чтобы pivot_offset считался от
+	# финального size. Idempotent — повторный вызов skip'ит уже привязанные.
+	call_deferred("_p20a2_attach_button_animators")
+
+
+# P20-A2 / Слой 4 helper. Прикрепляет ButtonAnimator ко всем Button в дереве.
+func _p20a2_attach_button_animators() -> void:
+	ButtonAnimator.attach_to_buttons_in(self, true)
 
 
 # Эксклюзивные панели «ПРОЛОГ» / «ФИНАЛ» — пока in_progress, основная игра скрыта.
@@ -3129,11 +3156,24 @@ func _build_setup_panel(panel: VBoxContainer) -> void:
 	var hire_title := Label.new()
 	hire_title.text = "Кандидаты на найм:"
 	_hire_section_wrap.add_child(hire_title)
+	# P20-A3: HiringPile — тактильная стопка карточек поверх flat-списка.
+	# Карточки можно перетаскивать в студию И нажимать «Нанять».
+	_hiring_pile = HiringPileScript.new()
+	_hiring_pile.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_hiring_pile.candidate_hired.connect(_on_pile_candidate_hired)
+	_hire_section_wrap.add_child(_hiring_pile)
+	# Разделитель между pile и flat-списком.
+	var sep_lbl := Label.new()
+	sep_lbl.text = "— или из списка ниже —"
+	sep_lbl.add_theme_font_size_override("font_size", 9)
+	sep_lbl.add_theme_color_override("font_color", Color(0.55, 0.50, 0.40))
+	sep_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_hire_section_wrap.add_child(sep_lbl)
 	# Внутренний скролл — листает только список (P1 §«ScrollContainer policy»).
 	# P12 #3: увеличен min_height 240→360 и добавлен SIZE_EXPAND_FILL vertical
 	# чтобы кандидаты в нижней части списка были кликабельны (скролл докручивался).
 	var hire_scroll := ScrollContainer.new()
-	hire_scroll.custom_minimum_size = Vector2(0, 360)
+	hire_scroll.custom_minimum_size = Vector2(0, 260)
 	hire_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	hire_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	hire_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
@@ -4220,9 +4260,15 @@ func _on_release_pressed() -> void:
 			if child is PressDistributionModal:
 				return
 		var era_id: String = String(EraManager.current_era().get("id", "era_dawn"))
+		# P19-B Разрыв 2: передаём franchise_id для goodwill при confirm.
+		var promo_franchise_id: String = ""
+		if project.is_sequel():
+			promo_franchise_id = String(project.parent_franchise_id)
+		elif project.get("franchise_id") != null and String(project.get("franchise_id")) != "":
+			promo_franchise_id = String(project.get("franchise_id"))
 		var dist_modal := PressDistributionModal.new()
 		add_child(dist_modal)
-		dist_modal.populate(era_id)
+		dist_modal.populate(era_id, promo_franchise_id)
 		dist_modal.appear()
 		dist_modal.confirmed.connect(func(recipients: Array):
 			_promo_distributed_projects.append(proj_key)
@@ -4381,6 +4427,50 @@ func _show_cinematic_sequence(critics_queue: Array, project: Project, released: 
 		_show_release_modal(released, project, effects))
 
 
+# P20-A5: обработчик сигнала fullscreen_review_requested.
+# Показывает полноэкранный газетный разворот для топ-3 рецензий релиза.
+# Запускается из CriticsManager после накопления 3 рецензий (или по fallback-таймеру).
+func _on_fullscreen_review_requested(critic_id: String, project: Project, score: int, full_text: String) -> void:
+	# Ограничение: не открываем более 3 разворотов одновременно.
+	var active_count: int = 0
+	for child in get_children():
+		if child is FullscreenReview:
+			active_count += 1
+	if active_count >= 3:
+		return
+	var scene: PackedScene = load("res://scenes/ui/press/fullscreen_review.tscn")
+	if scene == null:
+		push_error("P20-A5: не удалось загрузить fullscreen_review.tscn")
+		return
+	var instance: FullscreenReview = scene.instantiate() as FullscreenReview
+	if instance == null:
+		return
+	add_child(instance)
+	# Получаем данные критика.
+	var critic_data: Dictionary = {}
+	for c in GameState.critics:
+		if String(c.get("id", "")) == critic_id:
+			critic_data = c.duplicate()
+			break
+	# Добавляем publication_name.
+	var pub_id: String = CriticsManager.get_publication_id(critic_id)
+	critic_data["publication_name"] = _pub_display_name_for_fullscreen(pub_id)
+	instance.populate(critic_data, project, score, full_text)
+	instance.appear()
+
+
+# Читаемое имя публикации (helper для fullscreen handler).
+func _pub_display_name_for_fullscreen(pub_id: String) -> String:
+	if pub_id == "" or pub_id == "unknown":
+		return "Редакция"
+	if ContentLoader.has_method("get_publication"):
+		var pub_data: Dictionary = ContentLoader.call("get_publication", pub_id)
+		var n: String = String(pub_data.get("name", ""))
+		if n != "":
+			return n
+	return pub_id.replace("pub_", "").capitalize()
+
+
 # --- найм ---
 
 func _on_hire_pressed(candidate_id: String) -> void:
@@ -4396,9 +4486,27 @@ func _on_hire_pressed(candidate_id: String) -> void:
 	_rebuild_hire_list()
 
 
+# P20-A3: callback из HiringPile.candidate_hired — кнопка «Нанять» в карточке.
+# HiringPile уже вызвал HiringManager.hire() внутри себя.
+func _on_pile_candidate_hired(candidate_id: String) -> void:
+	_log("Нанят через карточку-стопку: %s" % candidate_id)
+	# Пересобрать плоский список — кандидат исчез из пула.
+	_rebuild_hire_list()
+
+
+# P20-A3: callback из HiringDropZone через group «hiring_modals».
+# Вызывается когда drag-and-drop нанял кандидата — обновить UI.
+func on_candidate_hired_dnd(candidate_id: String) -> void:
+	_log("Нанят через drag-and-drop: %s" % candidate_id)
+	_rebuild_hire_list()
+
+
 func _rebuild_hire_list() -> void:
 	if _hire_list == null:
 		return
+	# P20-A3: синхронизировать стопку-карточек с актуальным состоянием пула.
+	if _hiring_pile != null and is_instance_valid(_hiring_pile):
+		_hiring_pile.refresh()
 	for child in _hire_list.get_children():
 		child.queue_free()
 	for candidate in HiringManager.candidates():
@@ -4866,6 +4974,11 @@ func _on_project_released(rg: ReleasedGame) -> void:
 	# reputation_changed/fanbase_changed signals — отдельный код не нужен.
 	if rg != null:
 		_flash_card(_dev_panel_card, true)
+		# P20-A2 / Слой 2 — confetti на релизе. Палитра: accent от рейтинга.
+		var p20a2_accent: Color = Colors.MUSTARD
+		if rg != null and "rating" in rg:
+			p20a2_accent = Colors.for_rating(int(rg.rating))
+		ContextAnimations.play_release_celebration(self, p20a2_accent)
 	_last_progress_milestone = 0.0
 	_last_hype_risk = ""
 	# Проход 10 / Этап 1: после релиза live-focus бесполезен (проект больше не
@@ -5200,6 +5313,8 @@ func _on_studio_employee_clicked(employee_id: String) -> void:
 	add_child(modal)
 	modal.populate(emp)
 	modal.train_pressed.connect(_on_employee_modal_train)
+	# Проход 20.2 / S5 — Задача 13: fire_pressed → GameState.remove_employee.
+	modal.fire_pressed.connect(_on_employee_modal_fire)
 	# P5 Задача 3: модал паузит время через counter в TimeManager.
 	TimeManager.push_modal_pause()
 	modal.dismissed.connect(_on_employee_modal_dismissed)
@@ -5208,6 +5323,16 @@ func _on_studio_employee_clicked(employee_id: String) -> void:
 
 func _on_employee_modal_dismissed() -> void:
 	TimeManager.pop_modal_pause()
+
+
+# Проход 20.2 / S5 — Задача 13: увольнение через EmployeeModal.
+# dismissed уже вызван внутри _on_fire_pressed модала (→ pop_modal_pause).
+func _on_employee_modal_fire(employee_id: String) -> void:
+	var emp: Employee = GameState.find_employee(employee_id)
+	if emp == null:
+		return
+	GameState.remove_employee(employee_id, "уволен игроком")
+	_show_toast("Уволен: %s" % emp.employee_name, "warning")
 
 
 # Проход 2 / Этап 2 (Артдир правило 8): клик по плакату → project-modal.
@@ -7890,6 +8015,9 @@ func _maybe_runway_toast(new_runway: int, prev_threshold: int) -> void:
 # 3 состояния money chip: normal / low_runway / zero.
 # Постоянное состояние через override stylebox + бесконечный slow breathing
 # при zero. Pulse от _pulse_chip отдельно — он добавляется поверх.
+# P20-B3: при crisis state (money<0 или runway<4) дополнительно запускается
+# crisis_pulse (modulate.r мигалка через TweenHelpers.crisis_pulse_loop).
+# Breathing и crisis_pulse взаимоисключают: при crisis breathing останавливается.
 func _refresh_money_chip_state() -> void:
 	if _hud_money_chip == null:
 		return
@@ -7902,6 +8030,9 @@ func _refresh_money_chip_state() -> void:
 		new_state = "low_runway"
 	else:
 		new_state = "normal"
+	# P20-B3: crisis = money < 0 или runway < 4.
+	var is_crisis: bool = (money < 0.0 or runway_weeks < 4)
+	_check_crisis_transition(is_crisis)
 	if new_state == _money_chip_state:
 		return  # уже в этом состоянии
 	_money_chip_state = new_state
@@ -7934,11 +8065,53 @@ func _refresh_money_chip_state() -> void:
 			sb_z.border_width_top = 2
 			sb_z.border_width_bottom = 2
 			_hud_money_chip.add_theme_stylebox_override("panel", sb_z)
-			# Slow breathing — modulate.a 1.0 ↔ 0.7 за 2с цикл, бесконечный.
-			_money_chip_breathing_tween = create_tween().set_loops()
-			_money_chip_breathing_tween.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-			_money_chip_breathing_tween.tween_property(_hud_money_chip, "modulate:a", 0.7, 1.0)
-			_money_chip_breathing_tween.tween_property(_hud_money_chip, "modulate:a", 1.0, 1.0)
+			# Slow breathing только если НЕ в crisis (crisis_pulse заменяет breathing).
+			if not _money_chip_in_crisis:
+				_money_chip_breathing_tween = create_tween().set_loops()
+				_money_chip_breathing_tween.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+				_money_chip_breathing_tween.tween_property(_hud_money_chip, "modulate:a", 0.7, 1.0)
+				_money_chip_breathing_tween.tween_property(_hud_money_chip, "modulate:a", 1.0, 1.0)
+
+
+# P20-B3: переключение crisis_pulse ↔ breathing. Вызывается из _refresh_money_chip_state.
+func _check_crisis_transition(is_crisis: bool) -> void:
+	if is_crisis == _money_chip_in_crisis:
+		return
+	_money_chip_in_crisis = is_crisis
+	if is_crisis:
+		_enter_crisis_state()
+	else:
+		_exit_crisis_state()
+
+
+# P20-B3: войти в crisis — остановить breathing, запустить crisis_pulse.
+func _enter_crisis_state() -> void:
+	if _hud_money_chip == null:
+		return
+	# Остановить breathing.
+	if _money_chip_breathing_tween != null and is_instance_valid(_money_chip_breathing_tween):
+		_money_chip_breathing_tween.kill()
+		_money_chip_breathing_tween = null
+	_hud_money_chip.modulate.a = 1.0
+	# Запустить crisis_pulse (modulate.r 1.0 → 0.3 → 1.0, loop, 0.5s цикл).
+	if _money_chip_crisis_tween != null and is_instance_valid(_money_chip_crisis_tween):
+		_money_chip_crisis_tween.kill()
+	_money_chip_crisis_tween = TweenHelpers.crisis_pulse_loop(_hud_money_chip)
+
+
+# P20-B3: выйти из crisis — остановить crisis_pulse, восстановить breathing (если zero-state).
+func _exit_crisis_state() -> void:
+	if _money_chip_crisis_tween != null and is_instance_valid(_money_chip_crisis_tween):
+		_money_chip_crisis_tween.kill()
+		_money_chip_crisis_tween = null
+	if _hud_money_chip != null:
+		_hud_money_chip.modulate = Color.WHITE
+	# Если всё ещё в zero-state (money <= 0) — перезапустить breathing.
+	if _money_chip_state == "zero" and _hud_money_chip != null:
+		_money_chip_breathing_tween = create_tween().set_loops()
+		_money_chip_breathing_tween.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+		_money_chip_breathing_tween.tween_property(_hud_money_chip, "modulate:a", 0.7, 1.0)
+		_money_chip_breathing_tween.tween_property(_hud_money_chip, "modulate:a", 1.0, 1.0)
 
 
 # Обновление карточки БЮДЖЕТ. Артдир P4 §«Состав»:
@@ -8128,3 +8301,60 @@ func _init_era_glitch_effect() -> void:
 	parent.add_child(glitch_effect)
 	# Подписываем на сигнал релиза.
 	GameState.release_glitch_triggered.connect(glitch_effect.trigger)
+
+
+# =============================================================================
+# P20-A6: Экран выбора дистрибуции после релиза
+# =============================================================================
+
+# Инстанцирует PostReleaseChoice overlay поверх основного UI.
+# Вызывается при сигнале GameState.post_release_choice_required.
+# Не блокирует поток — overlay появляется асинхронно, время продолжает идти.
+func _on_post_release_choice_required(released_game: ReleasedGame) -> void:
+	# Не дублируем overlay — если уже есть, не открываем второй.
+	for child in get_children():
+		if child is PostReleaseChoice:
+			return
+	var scene = load("res://scenes/ui/post_release_choice.tscn")
+	if scene == null:
+		push_error("phase_0_ui: не удалось загрузить post_release_choice.tscn")
+		return
+	var instance := scene.instantiate() as PostReleaseChoice
+	if instance == null:
+		push_error("phase_0_ui: post_release_choice.tscn не является PostReleaseChoice")
+		return
+	add_child(instance)
+	instance.populate(released_game)
+	instance.appear()
+	instance.choice_made.connect(_on_post_release_choice_made.bind(released_game))
+
+
+# Обработчик выбора дистрибуции. Применяет эффект на released_game и
+# эмитит GameState.post_release_choice_made для других слушателей.
+func _on_post_release_choice_made(choice: String, params: Dictionary, released_game: ReleasedGame) -> void:
+	# Эффект издателя на revenue уже применён внутри PostReleaseChoice._on_publisher_selected.
+	# Здесь только финальный toast + сигнал.
+	GameState.post_release_choice_made.emit(released_game, choice)
+	match choice:
+		"self_publish":
+			_show_toast("Издаём самостоятельно. 100% выручки — наши.", "success")
+		"publisher":
+			var pub_id: String = String(params.get("publisher_id", ""))
+			var pub_name: String = pub_id
+			if ContentLoader.publications.has(pub_id):
+				pub_name = String(ContentLoader.publications[pub_id].get("name", pub_id))
+			_show_toast("Издатель найден: %s. −40%% выручки, +30%% буст." % pub_name, "info")
+		"skipped", _:
+			pass  # Тихий пропуск — нет toast.
+
+
+# P20-A2 / Слой 2 — релиз конкурента: slide-in карточка справа. Карточка
+# placeholder, Артдир заменит концептом. Создаётся через
+# ContextAnimations.play_competitor_slide — авто-удаляется через 5 секунд.
+func _p20a2_on_competitor_released(release_data: Dictionary) -> void:
+	if release_data == null:
+		return
+	# Headless / pre-build guard: при инжекции событий до построения UI
+	# self.get_viewport() есть, но карточка может появиться поверх pause-overlay.
+	# Не блокируем — overlay сам рисуется поверх и закроет.
+	ContextAnimations.play_competitor_slide(self, release_data)

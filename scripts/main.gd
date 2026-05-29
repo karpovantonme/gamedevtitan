@@ -646,6 +646,12 @@ func _run_node(script_path: String) -> void:
 
 func _start_ui() -> void:
 	print("GameDevTitan — Фаза 1 — boot OK")
+	# Проход 20.2 / S5: подписываемся на save_completed/load_completed один раз
+	# при старте UI. Сбой сохранения не должен проходить молча.
+	if not SaveManager.save_completed.is_connected(_on_save_completed):
+		SaveManager.save_completed.connect(_on_save_completed)
+	if not SaveManager.load_completed.is_connected(_on_load_completed):
+		SaveManager.load_completed.connect(_on_load_completed)
 	# Переключаем на игровую музыку (P8/S2). stop_music + play_music для fade-смены.
 	Audio.stop_music()
 	var t: SceneTreeTimer = get_tree().create_timer(0.9)
@@ -655,6 +661,23 @@ func _start_ui() -> void:
 		print("UI-сцена не найдена. Используется консольный режим.")
 		return
 	add_child(ui_scene.instantiate())
+
+
+# Проход 20.2 / S5 — Задача 12: слушаем результаты сохранения/загрузки.
+# Сбой логируется push_warning + тост через FeedbackLayer если доступен.
+# Успех молчит — не спамим игроку при каждом автосейве.
+func _on_save_completed(success: bool) -> void:
+	if not success:
+		push_warning("[SaveManager] save failed — данные не записаны на диск")
+		# Попытка показать тост если FeedbackLayer доступен в дереве.
+		var fl: Node = get_node_or_null("/root/FeedbackLayer")
+		if fl != null and fl.has_method("push_toast"):
+			fl.call("push_toast", "Ошибка сохранения — данные не записаны", "warning")
+
+
+func _on_load_completed(success: bool) -> void:
+	if not success:
+		push_warning("[SaveManager] load failed — прогресс не восстановлен")
 
 
 # Проход 7 / Этап 2 — главное меню при обычном старте (без dev-флагов).

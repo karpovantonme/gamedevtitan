@@ -170,11 +170,24 @@ func populate(emp: Employee) -> void:
 		btn.pressed.connect(_on_train_button.bind(stage))
 		train_row.add_child(btn)
 	btns_box.add_child(train_row)
+	# Проход 20.2 / S5 — Задача 13: кнопка «Уволить» → эмитит fire_pressed.
+	# Размещаем отдельной строкой после train-кнопок, визуально ниже разделителя.
+	var action_sep := HSeparator.new()
+	btns_box.add_child(action_sep)
+	var fire_row := HBoxContainer.new()
+	fire_row.add_theme_constant_override("separation", Spacing.SPACE_3)
+	var fire_btn := Button.new()
+	fire_btn.text = "Уволить"
+	fire_btn.tooltip_text = "Уволить сотрудника. Команда потеряет мораль, текущий проект просядет по прогрессу."
+	fire_btn.add_theme_color_override("font_color", Colors.MAGENTA)
+	fire_btn.pressed.connect(_on_fire_pressed)
+	fire_row.add_child(fire_btn)
 	var close_btn := Button.new()
 	close_btn.text = "Закрыть"
 	close_btn.tooltip_text = "Закрыть карточку. Также: Esc или клик вне карточки."
 	close_btn.pressed.connect(_dismiss)
-	btns_box.add_child(close_btn)
+	fire_row.add_child(close_btn)
+	btns_box.add_child(fire_row)
 	box.add_child(btns_box)
 
 
@@ -254,6 +267,12 @@ func _avatar_png_for(employee_id: String) -> String:
 				return p
 	# 4) SVG-fallback если PNG не импортированы.
 	return SVG_FALLBACK[h % SVG_FALLBACK.size()]
+
+
+# Проход 20.2 / S5 — Задача 13: кнопка «Уволить» → эмитит fire_pressed и закрывает модал.
+func _on_fire_pressed() -> void:
+	fire_pressed.emit(_employee_id)
+	_dismiss()
 
 
 func _on_train_button(stage: String) -> void:

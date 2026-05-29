@@ -465,9 +465,8 @@ static var _layer_0_notifications_loaded: bool = false
 # Вызывать из GameState._on_week_tick когда FinaleManager в состоянии LAYER_0_BLEEDING.
 # GameState.finale_layer == 1 означает LAYER_0_BLEEDING (FinaleStateConst.FinaleState.LAYER_0_BLEEDING).
 static func maybe_spawn_layer_0_notification() -> void:
-	# finale_layer: int — слоёвая модель (A1). LAYER_0_BLEEDING = 1.
-	# finale_state: String — legacy (P7), "not_started"/"in_progress"/"completed".
-	# Используем finale_layer как каноническое поле P21.
+	# finale_layer: int — canonical layered model. LAYER_0_BLEEDING = 1.
+	# The legacy String mirror finale_state has been removed.
 	if GameState.finale_layer != 1:  # 1 = FinaleStateConst.FinaleState.LAYER_0_BLEEDING
 		return
 

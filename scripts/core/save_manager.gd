@@ -266,7 +266,8 @@ func _serialize_game_state() -> Dictionary:
 		"prologue_scene_index": GameState.prologue_scene_index,
 		"prologue_choices": GameState.prologue_choices.duplicate(true),
 		"greed_score": GameState.greed_score,
-		"finale_state": GameState.finale_state,
+		# Legacy `finale_state` String is no longer written to new saves; old
+		# saves still load via the migration block in _apply_game_state below.
 		"finale_level": GameState.finale_level,
 		"finale_branch": GameState.finale_branch,
 		"finale_offered": GameState.finale_offered,
@@ -382,7 +383,6 @@ func _apply_game_state(d: Dictionary) -> void:
 	GameState.prologue_scene_index = int(d.get("prologue_scene_index", 0))
 	GameState.prologue_choices = Dictionary(d.get("prologue_choices", {})).duplicate(true)
 	GameState.greed_score = int(d.get("greed_score", 0))
-	GameState.finale_state = String(d.get("finale_state", "not_started"))
 	GameState.finale_level = int(d.get("finale_level", 0))
 	GameState.finale_branch = String(d.get("finale_branch", ""))
 	GameState.finale_offered = bool(d.get("finale_offered", false))

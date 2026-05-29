@@ -473,7 +473,8 @@ func _refresh_modes() -> void:
 	if GameState.prologue_state == "in_progress":
 		_show_prologue_mode()
 		return
-	if GameState.finale_state == "in_progress":
+	# Legacy String finale_state is gone; use the canonical enum predicate.
+	if FinaleManager.is_finale_active():
 		_show_finale_mode()
 		return
 	_show_setup_panel()

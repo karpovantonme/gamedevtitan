@@ -1,5 +1,8 @@
 extends Node
 
+# Canonical enum access for finale layer (legacy String mirror has been removed).
+const FinaleStateConst = preload("res://scripts/finale/finale_state.gd")
+
 # Smoke-тест save/load roundtrip (Проход 8 / Этап 1).
 # Запуск: Godot --headless --path . -- --p8s1-save-load
 #
@@ -89,7 +92,8 @@ func _run() -> void:
 	GameState.endgame_goals = {"goal_a": true, "goal_b": false}
 	GameState.prestige_points = 4
 	GameState.greed_score = 7
-	GameState.finale_state = "in_progress"
+	# Write canonical enum; legacy String mirror finale_state has been removed.
+	GameState.finale_layer = FinaleStateConst.FinaleState.LAYER_0_BLEEDING
 	GameState.finale_level = 1
 	GameState.finale_branch = "default"
 	GameState.finale_offered = true
@@ -184,7 +188,8 @@ func _run() -> void:
 	_assert(GameState.endgame_active, "endgame_active true")
 	_assert(GameState.endgame_pressure == 2, "endgame_pressure 2")
 	_assert(GameState.greed_score == 7, "greed_score 7")
-	_assert(GameState.finale_state == "in_progress", "finale_state in_progress")
+	_assert(GameState.finale_layer == FinaleStateConst.FinaleState.LAYER_0_BLEEDING,
+		"finale_layer LAYER_0_BLEEDING")
 	_assert(GameState.finale_level == 1, "finale_level 1")
 
 	# Time: current_week восстановлен, weeks_per_second сброшен в 0 (см. SaveManager).
@@ -237,7 +242,8 @@ func _snapshot_state() -> Dictionary:
 		"endgame_offered": GameState.endgame_offered,
 		"prestige_points": GameState.prestige_points,
 		"greed_score": GameState.greed_score,
-		"finale_state": GameState.finale_state,
+		# Snapshot the canonical enum field.
+		"finale_layer": GameState.finale_layer,
 		"finale_level": GameState.finale_level,
 		"finale_branch": GameState.finale_branch,
 		"finale_offered": GameState.finale_offered,

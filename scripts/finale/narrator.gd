@@ -243,43 +243,23 @@ func all_keys() -> Array[String]:
 	return out
 
 
-# --- Defensive coupling с FinaleManager ---
+# --- Coupling with FinaleManager ---
 #
-# A1 в Проходе 21 мигрирует FinaleManager с string-state на 7-enum. До закрытия
-# миграции public API типа is_finale_active() / current_layer() может ещё не
-# существовать. Поэтому Narrator опирается ТОЛЬКО на наблюдаемое состояние —
-# GameState.finale_state (legacy string или новый int). Никаких прямых вызовов
-# методов FinaleManager. Когда A1 закроет миграцию — состояние читается через
-# то же поле, и реакции просто начнут проходить гард Слоя 1/2/3 автоматически.
+# Narrator reads the canonical enum field GameState.finale_layer directly. No
+# direct FinaleManager calls — keeps Narrator self-contained for tests. The
+# legacy String fallback was removed once the mirror field was dropped.
 
 func _is_finale_active() -> bool:
-	if not ("finale_state" in GameState):
+	if not ("finale_layer" in GameState):
 		return false
-	var s: Variant = GameState.finale_state
-	if typeof(s) == TYPE_STRING:
-		# Legacy: "not_started" / "in_progress" / "completed".
-		return String(s) == "in_progress"
-	if typeof(s) == TYPE_INT:
-		# Новая enum-модель A1: финал активен на любом не-NORMAL не-ENDING_DONE.
-		var v: int = int(s)
-		return v > LAYER_NORMAL and v < LAYER_ENDING_DONE
-	return false
+	var v: int = int(GameState.finale_layer)
+	return v > LAYER_NORMAL and v < LAYER_ENDING_DONE
 
 
 func _is_in_layer(required_layer: int) -> bool:
-	if not ("finale_state" in GameState):
+	if not ("finale_layer" in GameState):
 		return false
-	var s: Variant = GameState.finale_state
-	# Legacy string-режим (A1 ещё не мигрировал): точного слоя нет, считаем что
-	# любая «in_progress» = LAYER_1_VOICE (по AДДEНДУМу: тело A3 живёт в Слое 1).
-	# Реакции Слоёв 2/3/концовок будут пропускаться до миграции — нормально, эти
-	# слои сами не активны пока A1 не закроет переход на enum.
-	if typeof(s) == TYPE_STRING:
-		var active: bool = String(s) == "in_progress"
-		return active and required_layer == LAYER_1_VOICE
-	if typeof(s) == TYPE_INT:
-		return int(s) == required_layer
-	return false
+	return int(GameState.finale_layer) == required_layer
 
 
 func _increment_reaction_counter() -> void:

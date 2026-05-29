@@ -46,8 +46,7 @@ func _ready() -> void:
 	_test_reset_finale()
 	# P21 / B1 — E5: complete_ending wrapper
 	_test_complete_ending_wrapper()
-	# P21 / B1 — E1: setter sync legacy string
-	_test_finale_layer_setter_syncs_legacy()
+	# Legacy String mirror has been removed — the setter-sync test no longer applies.
 	# P21 / B1 — E3: reality signal
 	_test_reality_signal_emitted()
 
@@ -77,10 +76,10 @@ func _reset_game_state_for_test() -> void:
 	GameState.endgame_active = false
 	GameState.endgame_offered = false
 	GameState.endgame_goals.clear()
-	GameState.finale_state = "not_started"
 	GameState.finale_level = 0
 	GameState.finale_branch = ""
 	GameState.finale_offered = false
+	# Setter on finale_layer is the single source of truth.
 	GameState.finale_layer = FinaleStateConst.FinaleState.NORMAL
 	GameState.finale_ending = -1
 	GameState.finale_idle_seconds = 0.0
@@ -138,14 +137,13 @@ func _test_trigger_cult_rep() -> void:
 	_assert(GameState.finale_offered, "trigger by rep>=95 + cult_followers>0")
 
 
-# apply_choice выставляет slow-mode legacy «in_progress» + новый LAYER_0_BLEEDING.
+# apply_choice transitions into LAYER_0_BLEEDING (legacy String mirror is gone).
 func _test_apply_choice_enters_layer_0() -> void:
 	_reset_game_state_for_test()
 	GameState.endgame_active = true
 	FinaleManager.apply_choice({}, "enter")
-	_assert(GameState.finale_state == "in_progress", "legacy finale_state == in_progress")
 	_assert(GameState.finale_layer == FinaleStateConst.FinaleState.LAYER_0_BLEEDING,
-		"new finale_layer == LAYER_0_BLEEDING")
+		"finale_layer == LAYER_0_BLEEDING")
 	_assert(FinaleManager.is_finale_active(), "is_finale_active() == true")
 	_assert(not FinaleManager.is_in_layer_3(), "is_in_layer_3() == false in L0")
 
@@ -317,23 +315,6 @@ func _test_complete_ending_wrapper() -> void:
 		"E5: complete_ending → ENDING_DONE")
 	_assert(GameState.finale_ending == FinaleStateConst.Ending.BREAKER,
 		"E5: complete_ending → finale_ending == BREAKER")
-	# Legacy sync: ENDING_DONE → "completed"
-	_assert(GameState.finale_state == "completed",
-		"E5: complete_ending → legacy finale_state == completed")
-
-
-# P21 / B1 — E1: setter finale_layer синхронизирует legacy String.
-func _test_finale_layer_setter_syncs_legacy() -> void:
-	_reset_game_state_for_test()
-	GameState.finale_layer = FinaleStateConst.FinaleState.NORMAL
-	_assert(GameState.finale_state == "not_started",
-		"E1: NORMAL → not_started")
-	GameState.finale_layer = FinaleStateConst.FinaleState.LAYER_0_BLEEDING
-	_assert(GameState.finale_state == "in_progress",
-		"E1: LAYER_0 → in_progress")
-	GameState.finale_layer = FinaleStateConst.FinaleState.ENDING_DONE
-	_assert(GameState.finale_state == "completed",
-		"E1: ENDING_DONE → completed")
 
 
 # P21 / B1 — E3: установка finale_reality_value эмитит сигнал.

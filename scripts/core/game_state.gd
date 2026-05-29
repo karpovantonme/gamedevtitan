@@ -134,9 +134,6 @@ var prologue_state: String = "not_started"  # not_started / in_progress / comple
 var prologue_scene_index: int = 0
 var prologue_choices: Dictionary = {}      # scene_id → choice_key
 var greed_score: int = 0                   # MoralityTracker накапливает
-var finale_state: String = "not_started"   # LEGACY (P7). not_started / in_progress / completed.
-# LEGACY поле НЕ удалено ради совместимости с test_loop / sweep / headless_run /
-# phase_0_ui (level-0,3 рендеры). Каноническая модель P21 — finale_layer (int) ниже.
 # P15-A #5: культовые последователи — особая аудитория, которая ценит «правильные» сочетания.
 var cult_followers: int = 0
 var finale_level: int = 0                  # LEGACY: индекс внутри 4-уровневого лабиринта.
@@ -147,15 +144,12 @@ var finale_offered: bool = false
 #               4=LAYER_3_META, 5=ENDING_PLAYING, 6=ENDING_DONE.
 # Тип int — обязательное требование PO (решение 2 АДДЕНДУМ 2026-05-29).
 # Миграция legacy String saves: см. save_manager.gd::_apply_game_state.
-# P21 / B1 — E1: finale_layer переведён в property с setter'ом.
-# Setter делает единственную точку sync legacy finale_state и emit сигнала.
-# TODO P22: после миграции test_loop/headless_run/balance_sweep/test_p8s1_save_load/
-#   test_p8_ui_smoke → удалить _finale_layer_to_legacy_string + поле finale_state.
+# Setter only emits the layer_changed signal; the legacy String mirror field
+# has been removed. Old saves with `finale_state` are still migrated to the
+# enum on load (see save_manager.gd::_apply_game_state).
 var finale_layer: int = 0 :  # FinaleStateConst.FinaleState.NORMAL
 	set(v):
 		finale_layer = v
-		# Единственная точка sync legacy String.
-		finale_state = _finale_layer_to_legacy_string(v)
 		finale_layer_changed.emit(v)
 # finale_ending: FinaleStateConst.Ending (0..5) или -1 если не определена.
 var finale_ending: int = -1
@@ -317,7 +311,6 @@ func reset() -> void:
 	prologue_scene_index = 0
 	prologue_choices.clear()
 	greed_score = 0
-	finale_state = "not_started"
 	finale_level = 0
 	finale_branch = ""
 	finale_offered = false
@@ -980,19 +973,6 @@ static func _load_hardware_components() -> Dictionary:
 	if typeof(parsed) != TYPE_DICTIONARY:
 		return {}
 	return parsed.get("components", {}) as Dictionary
-
-
-# --- P21 / B1 — E1: legacy sync helper ---
-
-# Единственная точка маппинга int layer → legacy String.
-# Вызывается из setter'а finale_layer.
-# TODO P22: удалить вместе с finale_state String после миграции legacy потребителей.
-func _finale_layer_to_legacy_string(layer: int) -> String:
-	if layer == 0:   # NORMAL
-		return "not_started"
-	if layer == 6:   # ENDING_DONE
-		return "completed"
-	return "in_progress"
 
 
 # --- P19 / Поток A — fast_forward_to_year ---

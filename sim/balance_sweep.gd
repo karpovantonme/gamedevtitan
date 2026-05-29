@@ -8,6 +8,10 @@ extends Node
 
 const END_YEAR: int = 2005
 const TICK_CAP: int = 10000
+
+# Canonical enum access for finale layer checks.
+const FinaleStateConst = preload("res://scripts/finale/finale_state.gd")
+
 const SEEDS: Array[int] = [
 	0xBADCAFE, 0xC0FFEE, 0xDEADBEEF, 0xFEEDFACE, 0x1234567,
 	0xABCDEF0, 0x55AA55A, 0x13579BD, 0x2468ACE, 0x9ABCDEF,
@@ -62,7 +66,8 @@ func _run_one(seed_value: int) -> Dictionary:
 	var releases_before_first_red: int = -1    # сколько релизов было перед первым money < -10k
 	var bankrupt_event_week: int = -1          # неделя первого money < -10k
 	var released_seen: int = 0
-	while TimeManager.get_year() <= END_YEAR and ticks < TICK_CAP and GameState.finale_state != "completed":
+	# Reads canonical enum finale_layer; legacy String mirror has been removed.
+	while TimeManager.get_year() <= END_YEAR and ticks < TICK_CAP and GameState.finale_layer != FinaleStateConst.FinaleState.ENDING_DONE:
 		_player_turn()
 		TimeManager.advance(1)
 		ticks += 1
@@ -79,7 +84,7 @@ func _run_one(seed_value: int) -> Dictionary:
 			bankrupt_event_week = TimeManager.current_week
 			releases_before_first_red = GameState.released_games.size()
 		released_seen = GameState.released_games.size()
-	while GameState.finale_state == "in_progress":
+	while GameState.finale_layer >= FinaleStateConst.FinaleState.LAYER_0_BLEEDING and GameState.finale_layer <= FinaleStateConst.FinaleState.LAYER_3_META:
 		var lvl: Dictionary = FinaleManager.current_level()
 		if lvl.is_empty():
 			break

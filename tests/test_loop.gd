@@ -14,6 +14,9 @@ const CYCLES: int = 3
 const STAGES: Array[String] = ["design", "code", "art", "sound"]
 const TICK_CAP: int = 500
 
+# Canonical enum access for finale layer checks (legacy String mirror has been removed).
+const FinaleStateConst = preload("res://scripts/finale/finale_state.gd")
+
 var _failures: Array[String] = []
 var _started: bool = false
 
@@ -1129,7 +1132,8 @@ func _cover_prologue_and_finale() -> void:
 	var saved_greed: int = GameState.greed_score
 	var saved_endgame_active: bool = GameState.endgame_active
 	var saved_endgame_offered: bool = GameState.endgame_offered
-	var saved_finale_state: String = GameState.finale_state
+	# Store the canonical enum, not the legacy String mirror.
+	var saved_finale_layer: int = GameState.finale_layer
 	var saved_finale_level: int = GameState.finale_level
 	var saved_finale_branch: String = GameState.finale_branch
 	var saved_finale_offered: bool = GameState.finale_offered
@@ -1173,7 +1177,7 @@ func _cover_prologue_and_finale() -> void:
 	# --- 5) FinaleManager триггерится по году ≥ 2010 в эндгейме ---
 	GameState.endgame_active = true
 	GameState.finale_offered = false
-	GameState.finale_state = "not_started"
+	GameState.finale_layer = FinaleStateConst.FinaleState.NORMAL
 	GameState.pending_events.clear()
 	TimeManager.current_week = TimeManager.WEEKS_PER_YEAR * 30  # 2007 — до триггера
 	FinaleManager.maybe_trigger_finale()
@@ -1188,7 +1192,8 @@ func _cover_prologue_and_finale() -> void:
 	# Greed_score 18 < 50 — обычная ветка.
 	GameState.greed_score = 18
 	EventsManager.resolve(int(GameState.pending_events[0].id), "enter")
-	_assert(GameState.finale_state == "in_progress", "после resolve финал в in_progress")
+	_assert(GameState.finale_layer == FinaleStateConst.FinaleState.LAYER_0_BLEEDING,
+		"после resolve финал входит в LAYER_0_BLEEDING")
 	_assert(GameState.finale_branch == "default", "при greed_score 18 — обычная ветка")
 
 	# --- 7) Прохождение 4 уровней лабиринта ---
@@ -1198,17 +1203,18 @@ func _cover_prologue_and_finale() -> void:
 		var opts: Array = lvl.get("options", [])
 		_assert(opts.size() >= 1, "у уровня %d есть варианты" % i)
 		FinaleManager.choose(String(opts[0].get("key", "")))
-	_assert(GameState.finale_state == "completed", "после 4 уровней финал завершён")
+	_assert(GameState.finale_layer == FinaleStateConst.FinaleState.ENDING_DONE,
+		"после 4 уровней финал завершён (ENDING_DONE)")
 
 	# --- 8) ProjectManager блокирует пока финал in_progress ---
-	GameState.finale_state = "in_progress"
+	GameState.finale_layer = FinaleStateConst.FinaleState.LAYER_0_BLEEDING
 	_assert(not ProjectManager.can_start("rpg", "fantasy", "home_pc"),
 		"ProjectManager должен блокировать новый проект пока финал идёт")
-	GameState.finale_state = "completed"
+	GameState.finale_layer = FinaleStateConst.FinaleState.ENDING_DONE
 
 	# --- 9) Негативная ветка при greed_score ≥ 50 ---
 	GameState.greed_score = 60
-	GameState.finale_state = "not_started"
+	GameState.finale_layer = FinaleStateConst.FinaleState.NORMAL
 	GameState.finale_offered = false
 	GameState.pending_events.clear()
 	FinaleManager.maybe_trigger_finale()
@@ -1227,7 +1233,7 @@ func _cover_prologue_and_finale() -> void:
 	GameState.greed_score = saved_greed
 	GameState.endgame_active = saved_endgame_active
 	GameState.endgame_offered = saved_endgame_offered
-	GameState.finale_state = saved_finale_state
+	GameState.finale_layer = saved_finale_layer
 	GameState.finale_level = saved_finale_level
 	GameState.finale_branch = saved_finale_branch
 	GameState.finale_offered = saved_finale_offered
@@ -1495,11 +1501,12 @@ func _cover_p7_narrative() -> void:
 
 	# --- 6) Finale level 3 разные варианты по количеству целей ---
 	var saved_branch: String = GameState.finale_branch
-	var saved_state: String = GameState.finale_state
+	# Store the canonical enum, not the legacy String mirror.
+	var saved_layer: int = GameState.finale_layer
 	var saved_level: int = GameState.finale_level
 	var saved_goals: Dictionary = GameState.endgame_goals.duplicate()
 
-	GameState.finale_state = "in_progress"
+	GameState.finale_layer = FinaleStateConst.FinaleState.LAYER_0_BLEEDING
 	GameState.finale_level = 3
 	GameState.finale_branch = "default"
 	# 0 целей → скромный финал.
@@ -1530,7 +1537,7 @@ func _cover_p7_narrative() -> void:
 
 	# Restore
 	GameState.finale_branch = saved_branch
-	GameState.finale_state = saved_state
+	GameState.finale_layer = saved_layer
 	GameState.finale_level = saved_level
 	GameState.endgame_goals = saved_goals
 

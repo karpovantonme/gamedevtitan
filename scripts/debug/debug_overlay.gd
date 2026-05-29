@@ -703,18 +703,10 @@ func _on_sim_press_year() -> void:
 # ───── HANDLERS — ФИНАЛ (P21 / A1) ─────
 
 func _on_force_layer(layer: int) -> void:
-	# Прямая установка слоя без проверок _can_progress (debug-инструмент).
+	# Direct layer assignment without _can_progress guards (debug tool). The
+	# setter on finale_layer already emits finale_layer_changed; there is no
+	# legacy String mirror to keep in sync.
 	GameState.finale_layer = layer
-	# Legacy state: на вход в любой не-NORMAL слой выставляем in_progress,
-	# чтобы phase_0_ui level-0/3 рендеры не падали.
-	if layer == FinaleStateConst.FinaleState.NORMAL:
-		GameState.finale_state = "not_started"
-	elif layer == FinaleStateConst.FinaleState.ENDING_DONE:
-		GameState.finale_state = "completed"
-	else:
-		GameState.finale_state = "in_progress"
-	if GameState.has_signal("finale_layer_changed"):
-		GameState.finale_layer_changed.emit(layer)
 	_push_signal_log("debug: финал → layer=%d" % layer)
 
 

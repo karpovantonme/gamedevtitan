@@ -1,5 +1,8 @@
 extends Node
 
+# Canonical enum access for finale layer (legacy String mirror has been removed).
+const FinaleStateConst = preload("res://scripts/finale/finale_state.gd")
+
 # P8 smoke-test для UI-режима.
 # Запуск: Godot --headless --path . -- --p8-smoke
 # Цель — убедиться, что:
@@ -63,7 +66,7 @@ func _run() -> void:
 	await _wait(0.5)
 	# 6) Negative branch re-test.
 	print("[P8 smoke] reset to negative branch")
-	GameState.finale_state = "not_started"
+	GameState.finale_layer = FinaleStateConst.FinaleState.NORMAL
 	GameState.finale_level = 0
 	GameState.finale_branch = "negative"
 	GameState.greed_score = 60
@@ -105,7 +108,7 @@ func _inject_goal_complete(goal_id: String, _label: String) -> void:
 
 
 func _inject_finale(branch: String) -> void:
-	GameState.finale_state = "in_progress"
+	GameState.finale_layer = FinaleStateConst.FinaleState.LAYER_0_BLEEDING
 	GameState.finale_level = 0
 	GameState.finale_branch = branch
 	GameState.finale_triggered.emit(branch)

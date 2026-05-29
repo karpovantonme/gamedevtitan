@@ -20,10 +20,11 @@ const FinaleStateConst = preload("res://scripts/finale/finale_state.gd")
 #
 # КАК СВЕДЕНО:
 #   Legacy API (maybe_trigger_finale / apply_choice / choose / current_level /
-#   FINALE_LEVELS / _level_data / _level_3_data) сохранён КАК ЕСТЬ и работает
-#   на старом строковом поле `GameState.finale_state` ("not_started" /
-#   "in_progress" / "completed"). Этот legacy слой кормит test_loop, sweep,
-#   sim/headless, phase_0_ui level-0/3 рендеры. НЕ ТРОГАТЬ.
+#   FINALE_LEVELS / _level_data / _level_3_data) сохранён КАК ЕСТЬ, но теперь
+#   работает на каноническом int-поле `GameState.finale_layer`. «In progress»
+#   у legacy = LAYER_0_BLEEDING..LAYER_3_META; «completed» = ENDING_DONE.
+#   Этот legacy слой по-прежнему кормит test_loop, sweep, sim/headless,
+#   phase_0_ui level-0/3 рендеры — теперь без shadow String.
 #
 #   Новая слоёвая модель работает на новом int-поле `GameState.finale_layer`
 #   (FinaleStateConst.FinaleState). API ниже под комментарием «=== P21 ===».
@@ -91,8 +92,10 @@ static func request_finale() -> bool:
 
 # LEGACY: получить «уровень лабиринта» как Dictionary (level 0..3).
 # Используется phase_0_ui level-0/3 рендерами, test_loop, headless_run, sweep.
+# "In progress" is read from enum finale_layer (NORMAL and ENDING_DONE are
+# treated as "not in the maze").
 static func current_level() -> Dictionary:
-	if GameState.finale_state != "in_progress":
+	if not _legacy_maze_active():
 		return {}
 	if GameState.finale_level < 0 or GameState.finale_level >= FINALE_LEVELS:
 		return {}
@@ -101,7 +104,7 @@ static func current_level() -> Dictionary:
 
 # LEGACY: применить выбор на текущем уровне.
 static func choose(option_key: String) -> bool:
-	if GameState.finale_state != "in_progress":
+	if not _legacy_maze_active():
 		return false
 	var level: Dictionary = current_level()
 	if level.is_empty():
@@ -118,12 +121,9 @@ static func choose(option_key: String) -> bool:
 	return true
 
 
-# Точка входа в финал из EventsManager. P21: в новой модели одновременно
-# переключает finale_layer на LAYER_0_BLEEDING + эмитит layer_changed.
-# Legacy state синхронизируется автоматически через setter finale_layer.
+# Точка входа в финал из EventsManager. Переключает finale_layer на
+# LAYER_0_BLEEDING и эмитит layer_changed (через setter game_state.gd).
 static func apply_choice(_ev: Dictionary, _choice_key: String) -> void:
-	# P21 / B1 — E1: finale_state = "in_progress" убрано — setter finale_layer
-	# сделает sync через _finale_layer_to_legacy_string(). TODO P22.
 	GameState.finale_level = 0
 	GameState.finale_branch = "negative" if MoralityTracker.is_negative_branch() else "default"
 	GameState.event_log.append({
@@ -219,8 +219,6 @@ static func play_ending(ending_id: int) -> void:
 
 # Сбросить финал в NORMAL (debug overlay «Сброс финала»).
 static func reset_finale() -> void:
-	# P21 / B1 — E1: finale_state убрано — setter finale_layer делает sync.
-	# finale_layer_changed.emit тоже убрано — setter эмитит автоматически.
 	GameState.finale_level = 0
 	GameState.finale_branch = ""
 	GameState.finale_offered = false
@@ -433,12 +431,19 @@ static func _spawn_finale_event(reason: String) -> void:
 	GameState.finale_offered = true
 
 
+# "Legacy maze in progress" predicate, used by current_level/choose. True when
+# finale_layer is in the in-progress band (LAYER_0_BLEEDING..LAYER_3_META) and
+# false on NORMAL / ENDING_PLAYING / ENDING_DONE.
+static func _legacy_maze_active() -> bool:
+	var s: int = GameState.finale_layer
+	return s >= FinaleStateConst.FinaleState.LAYER_0_BLEEDING and s <= FinaleStateConst.FinaleState.LAYER_3_META
+
+
 static func _complete_finale() -> void:
-	# Legacy path: choose() прошёл 4 уровня лабиринта. finale_layer НЕ меняется здесь
-	# (это устаревший 4-уровневый путь без новой слоёвой модели). Устанавливаем
-	# finale_state явно для legacy потребителей (test_loop, headless_run, sweep).
-	# TODO P22: удалить _complete_finale вместе с legacy лабиринтом.
-	GameState.finale_state = "completed"
+	# Legacy path: choose() passed all 4 maze levels. The terminal "completed"
+	# state is now represented by ENDING_DONE on the canonical enum; the setter
+	# on finale_layer emits finale_layer_changed automatically.
+	GameState.finale_layer = FinaleStateConst.FinaleState.ENDING_DONE
 	GameState.event_log.append({
 		"week": TimeManager.current_week,
 		"type": "finale_completed",

@@ -14,6 +14,9 @@ extends Node
 const END_YEAR: int = 2005  # 10 лет эндгейма; финал триггерится игроком через request_finale
 const TICK_CAP: int = 10000
 
+# Canonical enum access for finale layer checks.
+const FinaleStateConst = preload("res://scripts/finale/finale_state.gd")
+
 const TITLES_BY_GENRE: Dictionary = {
 	"action": "Удар",
 	"rpg": "Сказание",
@@ -55,7 +58,9 @@ func _run() -> void:
 	_last_logged_year = TimeManager.get_year()
 
 	var ticks: int = 0
-	while TimeManager.get_year() <= END_YEAR and ticks < TICK_CAP and GameState.finale_state != "completed":
+	# Reads canonical enum finale_layer; legacy String mirror has been removed.
+	# "completed" → ENDING_DONE; "in progress" → LAYER_0_BLEEDING..LAYER_3_META.
+	while TimeManager.get_year() <= END_YEAR and ticks < TICK_CAP and GameState.finale_layer != FinaleStateConst.FinaleState.ENDING_DONE:
 		_player_turn()
 		TimeManager.advance(1)
 		ticks += 1
@@ -63,7 +68,7 @@ func _run() -> void:
 			_record_year_snapshot()
 			_last_logged_year = TimeManager.get_year()
 	# Если финал начат, но не завершён — пройти его до конца.
-	while GameState.finale_state == "in_progress":
+	while GameState.finale_layer >= FinaleStateConst.FinaleState.LAYER_0_BLEEDING and GameState.finale_layer <= FinaleStateConst.FinaleState.LAYER_3_META:
 		var lvl: Dictionary = FinaleManager.current_level()
 		if lvl.is_empty():
 			break

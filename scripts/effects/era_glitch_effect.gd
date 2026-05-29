@@ -42,7 +42,7 @@ var _active: bool = false
 var _era_id: String = ""
 var _severity: float = 0.0
 var _overlay_root: Control       # корневой Control-слой поверх UI
-var _dismiss_timer: SceneTreeTimer
+var _dismiss_timer: Timer        # дочерняя Timer-нода — освобождается с родителем
 var _anim_player: AnimationPlayer
 var _glitch_timer: float = 0.0   # накопитель для frame-глитчей в _process
 var _glitch_interval: float = 0.1
@@ -56,6 +56,13 @@ func _ready() -> void:
 	_overlay_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_overlay_root.visible = false
 	add_child(_overlay_root)
+	# Дочерняя Timer-нода: автоматически освобождается вместе с родителем,
+	# в отличие от SceneTreeTimer — безопасно при queue_free во время отсчёта.
+	_dismiss_timer = Timer.new()
+	_dismiss_timer.one_shot = true
+	_dismiss_timer.autostart = false
+	_dismiss_timer.timeout.connect(_on_auto_dismiss)
+	add_child(_dismiss_timer)
 	set_process(false)
 
 
@@ -110,10 +117,9 @@ func trigger(era_id: String, severity: float) -> void:
 	_overlay_root.visible = true
 	_active = true
 	set_process(true)
-	# Таймер auto-dismiss.
+	# Таймер auto-dismiss — запускаем дочернюю Timer-ноду (безопасна при queue_free).
 	var duration: float = lerpf(DURATION_MIN, DURATION_MAX, _severity)
-	_dismiss_timer = get_tree().create_timer(duration)
-	_dismiss_timer.timeout.connect(_on_auto_dismiss)
+	_dismiss_timer.start(duration)
 	glitch_started.emit(era_id, _severity)
 
 
@@ -563,6 +569,9 @@ func _dismiss_with_fade() -> void:
 		return
 	_active = false
 	set_process(false)
+	# Остановить таймер auto-dismiss чтобы не получить повторный callback.
+	if _dismiss_timer != null and not _dismiss_timer.is_stopped():
+		_dismiss_timer.stop()
 	# Сбросить shake offset если остался.
 	_overlay_root.position = Vector2.ZERO
 	# Fade-out tween.
@@ -585,6 +594,8 @@ func _dismiss_cleanup() -> void:
 func _dismiss_immediately() -> void:
 	_active = false
 	set_process(false)
+	if _dismiss_timer != null and not _dismiss_timer.is_stopped():
+		_dismiss_timer.stop()
 	_overlay_root.visible = false
 	_overlay_root.modulate.a = 1.0
 	_overlay_root.position = Vector2.ZERO

@@ -188,6 +188,9 @@ func _on_choice_pressed(choice_key: String) -> void:
 func appear() -> void:
 	_card.modulate.a = 0.0
 	_card.scale = Vector2(0.92, 0.92)
+	# pivot_offset откладываем на первый layout-кадр — до layout size == Vector2.ZERO,
+	# и анимация из угла вместо центра. После process_frame size уже посчитан.
+	await get_tree().process_frame
 	_card.pivot_offset = _card.size / 2.0
 	var tw := create_tween().set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	tw.tween_property(_card, "modulate:a", 1.0, Spacing.MOTION_BASE)

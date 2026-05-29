@@ -138,6 +138,8 @@ func populate(event: Dictionary) -> void:
 func appear() -> void:
 	_card.modulate.a = 0.0
 	_card.scale = Vector2(0.94, 0.94)
+	# pivot_offset откладываем на первый layout-кадр — до layout size == Vector2.ZERO.
+	await get_tree().process_frame
 	_card.pivot_offset = _card.size / 2.0
 	var tw_pop := create_tween().set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_OUT)
 	tw_pop.tween_property(_card, "modulate:a", 1.0, POP_IN_DURATION)

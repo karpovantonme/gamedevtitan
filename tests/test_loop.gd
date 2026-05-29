@@ -77,6 +77,7 @@ func _run_main_body() -> void:
 	_cover_p17a()
 	_cover_p17b()
 	_cover_p18a()
+	_test_editions_revenue()
 
 	# 3 цикла — каждый в своей эпохе, чтобы покрыть весь путь временной линии.
 	# Между циклами двигаем время до старта нужной эпохи: payroll списывается,
@@ -2157,6 +2158,126 @@ func _cover_p18a() -> void:
 
 	print("[test_loop] p18a Hardware Lab OK — tier5_unlocked=%s perf=%d cost=$%.0f market_tiger=%.2f%%" % [
 		str(GameState.tier5_unlocked), perf, cost, tiger_after
+	])
+
+
+# P20-A1 — выручка от 4 изданий + расчёт компонентов работают.
+# Сценарий:
+#  - fake project rating=80;
+#  - без selected_editions: SalesManager.compute_revenue даёт базовый revenue X;
+#  - с selected_editions=[digital, standard, deluxe]: должны учесть 3 потока
+#    выручки в EditionsManager → revenue > 0, per_edition.size() == 3.
+#  - компоненты увеличивают себестоимость.
+#
+# ВНИМАНИЕ — калибровка цен:
+# editions.json content (PO spec): base_price ≈ $19.99-$99.99 — реалистичные
+# ритейл-цены. SalesManager.PRICE_PER_COPY = 700.0 — старая «магия» когда
+# выручка считалась за всю аудиторию консоли. На текущих числах P20-A1
+# revenue меньше базы — это поднимается в эскалацию PO в отчёте; тест проверяет
+# СТРУКТУРУ системы, не баланс. После калибровки base_price → 200-1000 диапазон
+# Y > X станет true и здесь добавится более строгая проверка.
+func _test_editions_revenue() -> void:
+	# Чистим хайп/фанбазу/медиа чтобы изоляция была валидной.
+	var saved_hype: float = GameState.hype
+	var saved_fanbase: float = GameState.fanbase
+	GameState.hype = 0.0
+	GameState.fanbase = 0
+	# Fake project — фиксированные параметры.
+	var fp := Project.new("Editions Revenue Test", "rpg", "fantasy", "home_pc")
+	fp.focus_weights = {"design": 0.25, "code": 0.25, "art": 0.25, "sound": 0.25}
+	# Базовый revenue без новых изданий (selected_editions пуст → старый flow).
+	fp.selected_editions = []
+	var base_rev: float = SalesManager.compute_revenue(fp, 80)
+	_assert(base_rev > 0.0, "p20-a1: базовая выручка без selected_editions должна быть > 0, факт %.2f" % base_rev)
+
+	# С 3 изданиями (digital + standard + deluxe, без компонентов).
+	# P20-B4: издания теперь = множители аудитории (additive), выручка РАСТЁТ.
+	# digital(0.5) + standard(1.0) + deluxe(0.3) = 1.8x → выручка = base × 1.8.
+	fp.selected_editions = ["digital", "standard", "deluxe"]
+	fp.edition_components = {}
+	var with_ed_rev: float = SalesManager.compute_revenue(fp, 80)
+	_assert(with_ed_rev > 0.0, "p20-b4: выручка с editions должна быть > 0, факт %.2f" % with_ed_rev)
+	# P20-B4: строгий assert — с изданиями выручка БОЛЬШЕ base (1.8x vs 1.0x).
+	_assert(with_ed_rev > base_rev,
+		"p20-b4: выручка с editions должна быть > base (editions = множители аудитории), base=%.0f с_изд=%.0f" % [base_rev, with_ed_rev])
+	# Проверяем соотношение ~1.8x (digital+standard+deluxe = 0.5+1.0+0.3 = 1.8).
+	var actual_mult: float = with_ed_rev / max(base_rev, 1.0)
+	_assert(actual_mult > 1.5,
+		"p20-b4: multiplier должен быть > 1.5 (ожидаем ~1.8), факт %.2f" % actual_mult)
+
+	# P20-B4: compute_total_audience_multiplier — прямая проверка формулы.
+	var mult_standard: float = EditionsManager.compute_total_audience_multiplier(["standard"])
+	_assert(is_equal_approx(mult_standard, 1.0),
+		"p20-b4: только standard → mult должен быть 1.0, факт %.2f" % mult_standard)
+	var mult_all: float = EditionsManager.compute_total_audience_multiplier(["digital", "standard", "deluxe", "collectors"])
+	_assert(absf(mult_all - 1.9) < 0.01,
+		"p20-b4: все 4 издания → mult должен быть 1.9, факт %.2f" % mult_all)
+	var mult_empty: float = EditionsManager.compute_total_audience_multiplier([])
+	_assert(is_equal_approx(mult_empty, 1.0),
+		"p20-b4: пустые editions → mult должен быть 1.0 (fallback), факт %.2f" % mult_empty)
+
+	# P20.2 / S1 (audit 1.4): Phase-1-реалии — digital закрыт (требует era_online).
+	# Реальный максимум активных изданий в Phase 1 = standard + deluxe + collectors
+	# = 1.0 + 0.3 + 0.1 = 1.4. Это потолок uplift'а аудитории для живого игрока
+	# Phase 1, и именно это должно совпадать со sweep (после гейтировки digital).
+	# Если PO решит поднять до прежних +80% — придётся менять бонусы Phase 1
+	# (deluxe/collectors) или открыть digital раньше, это вне scope S1.
+	var mult_phase1: float = EditionsManager.compute_total_audience_multiplier(["standard", "deluxe", "collectors"])
+	_assert(absf(mult_phase1 - 1.4) < 0.01,
+		"p20.2: Phase-1 потолок (std+deluxe+collectors) должен быть 1.4, факт %.2f" % mult_phase1)
+	# P20.2 / S1 (audit 1.5): пол max(1.0, sum) — даже если игрок снимет standard,
+	# мульт НЕ падает ниже 1.0 (defense-in-depth, см. compute_total_audience_multiplier).
+	var mult_no_standard: float = EditionsManager.compute_total_audience_multiplier(["deluxe", "collectors"])
+	_assert(is_equal_approx(mult_no_standard, 1.0),
+		"p20.2: набор без standard (deluxe+collectors=0.4) → mult должен быть зажат до 1.0, факт %.2f" % mult_no_standard)
+
+	# EditionsManager.compute_total_revenue даёт детальную раскладку (используется UI).
+	var audience: float = float(ContentLoader.get_console("home_pc").get("audience", 0.0))
+	var br: Dictionary = EditionsManager.compute_total_revenue(fp, audience, 80)
+	_assert(br.has("per_edition"), "p20-a1: compute_total_revenue должна возвращать per_edition")
+	var per: Array = br.get("per_edition", [])
+	_assert(per.size() == 3, "p20-a1: per_edition должен иметь 3 элемента, факт %d" % per.size())
+	# Каждый элемент имеет copies/gross_revenue/cost/profit.
+	for entry in per:
+		_assert(entry.has("copies"), "p20-a1: per_edition элемент должен иметь copies")
+		_assert(entry.has("gross_revenue"), "p20-a1: per_edition элемент должен иметь gross_revenue")
+		_assert(entry.has("profit"), "p20-a1: per_edition элемент должен иметь profit")
+
+	# Each edition gross_revenue > 0 (все 3 издания продают что-то).
+	for entry in per:
+		_assert(float(entry.get("gross_revenue", 0.0)) > 0.0,
+			"p20-a1: gross_revenue для '%s' должен быть > 0, факт %.2f" % [String(entry.get("edition_id", "?")), float(entry.get("gross_revenue", 0.0))])
+
+	# Components add cost — проверяем что себестоимость растёт при добавлении компонентов.
+	var cost_bare: float = EditionsManager.compute_edition_cost("collectors", [])
+	var cost_full: float = EditionsManager.compute_edition_cost(
+		"collectors",
+		["manual_color", "poster", "soundtrack", "collector_figure"]
+	)
+	_assert(cost_full > cost_bare,
+		"p20-a1: себестоимость с компонентами должна быть больше базовой (bare=%.2f, full=%.2f)" % [cost_bare, cost_full])
+
+	# is_edition_available_for_era: digital требует era_online (нет в Phase 1) → false.
+	var digital_in_dawn: bool = EditionsManager.is_edition_available_for_era("digital", "era_dawn")
+	_assert(not digital_in_dawn, "p20-a1: digital НЕ должен быть доступен в era_dawn (нужна era_online)")
+	# standard — всегда доступно.
+	var std_in_dawn: bool = EditionsManager.is_edition_available_for_era("standard", "era_dawn")
+	_assert(std_in_dawn, "p20-a1: standard должен быть доступен в era_dawn")
+
+	# get_components_by_category возвращает правильное распределение.
+	var print_comps: Array = EditionsManager.get_components_by_category("print")
+	var physical_comps: Array = EditionsManager.get_components_by_category("physical")
+	var media_comps: Array = EditionsManager.get_components_by_category("media")
+	_assert(print_comps.size() >= 5, "p20-a1: категория print должна содержать >= 5 компонентов, факт %d" % print_comps.size())
+	_assert(physical_comps.size() >= 4, "p20-a1: категория physical должна содержать >= 4 компонентов, факт %d" % physical_comps.size())
+	_assert(media_comps.size() >= 1, "p20-a1: категория media должна содержать >= 1 компонент, факт %d" % media_comps.size())
+
+	# Восстанавливаем state.
+	GameState.hype = saved_hype
+	GameState.fanbase = saved_fanbase
+	print("[test_loop] p20-a1 editions OK — base=%.0f с_изд=%.0f (×%.2f), mult_all=%.2f, per_edition=%d, cost_collectors_bare=%.2f full=%.2f, categories=print:%d physical:%d media:%d" % [
+		base_rev, with_ed_rev, with_ed_rev / max(base_rev, 1.0), mult_all, per.size(), cost_bare, cost_full,
+		print_comps.size(), physical_comps.size(), media_comps.size()
 	])
 
 

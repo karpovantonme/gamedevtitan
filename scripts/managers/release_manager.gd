@@ -18,19 +18,11 @@ const FAILURE_MORALE_PENALTY: float = 5.0
 const SUCCESS_RELATIONSHIP_BOOST: float = 5.0
 const FAILURE_RELATIONSHIP_PENALTY: float = 5.0
 
-# P17-C: множители изданий. Дублируют EditionsModal.EDITION_* — источник истины для расчёта.
-const EDITION_PRICE_MULTIPLIER: Dictionary = {
-	"standard":   1.0,
-	"deluxe":     1.3,
-	"collectors": 2.0,
-	"digital":    0.7,
-}
-const EDITION_SALES_FRACTION: Dictionary = {
-	"standard":   1.0,
-	"deluxe":     0.20,
-	"collectors": 0.07,
-	"digital":    1.5,
-}
+# P20.2 / S1 (audit 1.2): EDITION_PRICE_MULTIPLIER и EDITION_SALES_FRACTION удалены —
+# использовались только в legacy _compute_editions_revenue (удалён, см. audit 1.3).
+# Единый источник истины для денег — EditionsManager.EDITION_AUDIENCE_BONUS.
+# EDITION_RATING_BONUS остаётся: применяется к рейтингу прессы до релиза
+# (deluxe → +5, collectors → +10), это live-эффект, не дубль.
 const EDITION_RATING_BONUS: Dictionary = {
 	"standard":   0,
 	"deluxe":     5,
@@ -57,12 +49,23 @@ static func release(project: Project) -> ReleasedGame:
 		return null
 	# P17-C: rating bonus от изданий (deluxe/collectors) применяется ДО PressRating.score
 	# через project.editions. Бонус накапливается и передаётся отдельным аргументом.
+	# P20-A1: если используется новая система selected_editions — rating bonus тоже
+	# через неё (deluxe/collectors → старый bonus сохранён для backward compat).
 	var edition_rating_bonus: int = _compute_edition_rating_bonus(project)
 	var rating: int = PressRating.score(project) + edition_rating_bonus
 	var was_bubble: bool = HypeManager.evaluate_bubble(rating)
-	# P17-C: базовый доход от SalesManager (standard tier), затем корректировка по изданиям.
-	var base_revenue: float = SalesManager.compute_revenue(project, rating)
-	var revenue: float = _compute_editions_revenue(project, rating, base_revenue)
+	# P20.2 / S1 (audit 1.3): единый путь выручки через selected_editions.
+	# Legacy _compute_editions_revenue имел двойной счёт (если в project.editions
+	# нет "standard" — добавлялся полный base_revenue поверх per-edition выручки).
+	# Теперь если selected_editions пуст, но legacy project.editions заполнен —
+	# мигрируем содержимое и идём по новому пути (SalesManager → audience_mult).
+	# Это устраняет два параллельных денежных пути и расхождение с compute_revenue.
+	if project.selected_editions.is_empty() and not project.editions.is_empty():
+		project.selected_editions = project.editions.duplicate()
+	var revenue: float = SalesManager.compute_revenue(project, rating)
+	# Collectors side-effect (+10 репутации) — сохраняем для backward compat,
+	# работает для новой системы тоже если collectors в selected_editions.
+	_apply_p20_editions_side_effects(project)
 	var week: int = TimeManager.current_week
 	project.is_released = true
 	project.week_released = week
@@ -78,11 +81,18 @@ static func release(project: Project) -> ReleasedGame:
 	# P10-E1: единый источник истины для «проданных копий». Формула совпадает с
 	# той, что показывает release_modal на экране ПРОДАНО (audience * rating_factor * hype_mult).
 	# Tooltip миниатюры и release modal теперь читают одно и то же число.
+	# P20.2 / S1 (audit 1.1): добавлен audience_mult от изданий — без него
+	# sales_units расходился с выручкой (compute_revenue включал множитель изданий,
+	# а sales_units — нет). Теперь оба пути идут через единую формулу
+	# audience × rating_factor × hype_mult × audience_mult.
 	var sales_dict: Dictionary = SalesManager.breakdown(project, rating)
 	var audience: float = float(sales_dict.get("audience", 0.0))
 	var rating_factor: float = float(sales_dict.get("rating_factor", 0.0))
 	var hype_mult: float = float(sales_dict.get("hype_mult", 1.0))
-	released.sales_units = max(0, int(roundf(audience * rating_factor * hype_mult)))
+	var audience_mult: float = 1.0
+	if not project.selected_editions.is_empty():
+		audience_mult = EditionsManager.compute_total_audience_multiplier(project.selected_editions)
+	released.sales_units = max(0, int(roundf(audience * rating_factor * hype_mult * audience_mult)))
 	GameState.record_release(released)
 	GameState.add_money(revenue)
 	# Привязываем релиз к франшизе (рубеж 4): новый IP → создаём, сиквел → добавляем.
@@ -105,6 +115,9 @@ static func release(project: Project) -> ReleasedGame:
 	GameState.current_project = null
 	# P16-D: эпохальный glitch — если bug_count > 30 (bug_count ≈ 100 - rating).
 	_maybe_emit_glitch(released)
+	# P20-A6: триггер экрана выбора дистрибуции. Не блокирующий — UI-слой
+	# инстанцирует overlay асинхронно через этот сигнал.
+	GameState.post_release_choice_required.emit(released)
 	return released
 
 
@@ -239,57 +252,33 @@ static func _check_cult_resonance(project: Project) -> void:
 		return
 
 
-# --- P17-C: Editions ---
+# --- P17-C / P20-A1: Editions ---
 
 # Суммировать rating_bonus от всех выбранных изданий.
+# P20-A1: предпочитает selected_editions если он непуст; иначе fallback на editions.
 static func _compute_edition_rating_bonus(project: Project) -> int:
 	if project == null:
 		return 0
+	var source: Array = project.selected_editions if not project.selected_editions.is_empty() else project.editions
 	var total: int = 0
-	for ed_id in project.editions:
+	for ed_id in source:
 		total += int(EDITION_RATING_BONUS.get(String(ed_id), 0))
 	return total
 
 
-# Пересчитать revenue с учётом всех изданий.
-# Алгоритм:
-#   • Для каждого издания вычисляем: units = standard_units × SALES_FRACTION, price = standard_price × PRICE_MULTIPLIER.
-#   • Revenue издания = units × price.
-#   • base_revenue (от SalesManager) трактуем как standard edition revenue.
-#     Вычисляем standard_price = base_revenue / max(1, standard_units), где
-#     standard_units = sales_breakdown.audience × rating_factor × hype_mult.
-#   • Если editions = ["standard"] — возвращаем base_revenue без изменений (совместимость).
-#   • Collectors добавляет +10 reputation (side-effect).
-static func _compute_editions_revenue(project: Project, rating: int, base_revenue: float) -> float:
+# P20-A1: side-effects для новой системы изданий.
+# Сейчас единственный side-effect — collectors → +10 репутации (как в P17-C).
+# Если в будущем deluxe тоже получит side-effect — добавляем здесь.
+static func _apply_p20_editions_side_effects(project: Project) -> void:
 	if project == null:
-		return base_revenue
-	var eds: Array = project.editions
-	# Только стандарт — нет изменений.
-	if eds.size() <= 1 and (eds.is_empty() or String(eds[0]) == "standard"):
-		return base_revenue
-	# Получаем breakdown для standard_units.
-	var breakdown: Dictionary = SalesManager.breakdown(project, rating)
-	var audience: float = float(breakdown.get("audience", 0.0))
-	var rating_factor: float = float(breakdown.get("rating_factor", 0.0))
-	var hype_mult: float = float(breakdown.get("hype_mult", 1.0))
-	var standard_units: float = maxf(1.0, audience * rating_factor * hype_mult)
-	# Подразумеваем, что base_revenue = standard_units × standard_price_per_unit.
-	var standard_price_per_unit: float = base_revenue / standard_units
-	var total_revenue: float = 0.0
-	var has_standard: bool = false
-	for ed_id_v in eds:
-		var ed_id: String = String(ed_id_v)
-		var price_mult: float = float(EDITION_PRICE_MULTIPLIER.get(ed_id, 1.0))
-		var sales_frac: float = float(EDITION_SALES_FRACTION.get(ed_id, 1.0))
-		var ed_units: float = standard_units * sales_frac
-		var ed_price: float = standard_price_per_unit * price_mult
-		total_revenue += ed_units * ed_price
-		if ed_id == "standard":
-			has_standard = true
-		# Collectors: +10 репутации (side-effect при первом упоминании).
-		if ed_id == "collectors":
+		return
+	for ed_id in project.selected_editions:
+		if String(ed_id) == "collectors":
 			ReputationManager.apply_change(10.0, "коллекционное издание: %s" % project.title)
-	# Если standard не выбран явно (нестандартная ситуация) — добавляем base.
-	if not has_standard:
-		total_revenue += base_revenue
-	return maxf(0.0, total_revenue)
+
+
+# P20.2 / S1 (audit 1.3): _compute_editions_revenue удалён — был legacy путь
+# с двойным счётом выручки (если в project.editions нет "standard" — добавлялся
+# полный base_revenue поверх per-edition). Единый источник истины для выручки
+# теперь SalesManager.compute_revenue → EditionsManager.compute_total_audience_multiplier.
+# Legacy project.editions мигрируется в selected_editions в release() перед расчётом.

@@ -246,6 +246,33 @@ func _start_new_project() -> void:
 	var focus: Dictionary = _focus_for_genre(genre_id)
 	_project_counter += 1
 	ProjectManager.start_project("Проект #%d" % _project_counter, genre_id, theme_id, console_id, focus, parent_franchise_id)
+	# P20.2 / S1 (audit 1.4): sweep моделирует «обычного» игрока с активными
+	# изданиями. Берём все издания, доступные в ТЕКУЩЕЙ эпохе через
+	# is_edition_available_for_era — это гейтит digital (требует era_online,
+	# в Phase 1 не существует). Sweep больше не приписывает себе ×1.80 на
+	# базе digital, которого живой игрок Phase 1 не имеет.
+	_setup_available_editions_for_current_project()
+
+
+# P20.2 / S1: выставить selected_editions проекту = все издания, доступные в
+# текущей эпохе. Это синхронизирует sweep с реальным live (UI editions_modal
+# тоже фильтрует по эпохе, см. EDITION_MIN_ERA).
+func _setup_available_editions_for_current_project() -> void:
+	if not GameState.has_active_project():
+		return
+	var project: Project = GameState.current_project
+	var current_era: Dictionary = EraManager.current_era()
+	var current_era_id: String = String(current_era.get("id", ""))
+	if current_era_id == "":
+		return
+	var available: Array = EditionsManager.available_editions_for_era(current_era_id)
+	var ids: Array = []
+	for ed in available:
+		ids.append(String(ed.get("id", "")))
+	if ids.is_empty():
+		ids = ["standard"]
+	project.selected_editions = ids
+	project.edition_components = {}
 
 
 func _pick_franchise_for_sequel(_console_id: String, bias: Dictionary) -> String:

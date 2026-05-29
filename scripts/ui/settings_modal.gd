@@ -17,11 +17,22 @@ extends ModalBase
 # Загрузка: Audio.apply_settings() читает settings.json при старте.
 
 signal settings_saved()
+# P21 / A4 — Слой 2 ломка UI: сигналы для Narrator (try_settings reaction).
+signal settings_opened()
+signal settings_closed()
+
+# P21 / A4 — preload вместо class_name (хедлесс не индексирует новые class_name
+# без открытия редактора). Так settings_modal.gd компилируется без побочки.
+const _UiQuirksScript := preload("res://scripts/finale/ui_quirks.gd")
+const _ButtonSwapScript := preload("res://scripts/finale/button_swap_manipulator.gd")
+const _FinaleStateScript := preload("res://scripts/finale/finale_state.gd")
 
 const SETTINGS_PATH: String = "user://settings.json"
 
 const CARD_WIDTH  := 440
-const CARD_HEIGHT := 430   # P18-C +cinematic row; P18-B +show_prologue row
+# P21 / A4: высота карточки растёт когда видим «Опции реальности» (LAYER_2+).
+const CARD_HEIGHT_BASE   := 430   # P18-C +cinematic row; P18-B +show_prologue row
+const CARD_HEIGHT_FINALE := 620   # +reality/freewill sliders + «закрыть навсегда»
 
 var _music_slider:  HSlider
 var _sfx_slider:    HSlider
@@ -32,11 +43,25 @@ var _cinematic_option: OptionButton
 # P18-B: CheckBox «Показывать Prologue».
 var _prologue_check: CheckBox
 
+# P21 / A4 — Слой 2 ломка UI.
+# Эти контролы существуют только если на момент _build_layout() финал >= LAYER_2_BROKEN.
+var _reality_slider: HSlider = null
+var _freewill_slider: HSlider = null
+var _close_forever_btn: Button = null
+# Periodic auto-press: при Свободе воли < 50 тикаем раз в N секунд.
+var _freewill_timer: Timer = null
+# Второе подтверждение «закрыть навсегда» в LAYER_3_META.
+var _close_forever_step: int = 0
+
 
 func _ready() -> void:
 	_attach_full_rect()
 	_build_layout()
 	_load_and_apply()
+	# Сигнал — для Narrator/try_settings hook.
+	settings_opened.emit()
+	# UiQuirks может быть ещё не установлен (A1 не докатил) — ensure idempotent.
+	_UiQuirksScript.ensure_installed()
 
 
 func _build_layout() -> void:
@@ -54,7 +79,10 @@ func _build_layout() -> void:
 
 	# Карточка.
 	var card := PanelContainer.new()
-	card.custom_minimum_size = Vector2(CARD_WIDTH, CARD_HEIGHT)
+	var card_h: int = CARD_HEIGHT_BASE
+	if _show_finale_section():
+		card_h = CARD_HEIGHT_FINALE
+	card.custom_minimum_size = Vector2(CARD_WIDTH, card_h)
 
 	var card_style := StyleBoxFlat.new()
 	card_style.bg_color = Colors.PAPER_2
@@ -113,6 +141,10 @@ func _build_layout() -> void:
 
 	# P18-B: Показывать Prologue.
 	vbox.add_child(_make_prologue_row())
+
+	# P21 / A4 — Раздел «Опции реальности» (видим только в LAYER_2_BROKEN+).
+	if _show_finale_section():
+		vbox.add_child(_make_finale_section())
 
 	# Spacer.
 	var spacer := Control.new()
@@ -330,6 +362,204 @@ func _make_button(label_text: String) -> Button:
 	return btn
 
 
+# === P21 / A4 — Раздел «Опции реальности» (Слой 2+) ===
+
+# Видим ли «Опции реальности» прямо сейчас? Условие — финал в LAYER_2_BROKEN
+# или выше (ENDING_PLAYING — на случай если ползунками крутят во время
+# play-out, хотя это маловероятно).
+func _show_finale_section() -> bool:
+	var layer: int = int(GameState.get("finale_layer"))
+	return layer >= _FinaleStateScript.FinaleState.LAYER_2_BROKEN \
+			and layer <= _FinaleStateScript.FinaleState.ENDING_PLAYING
+
+
+func _make_finale_section() -> VBoxContainer:
+	var section := VBoxContainer.new()
+	section.add_theme_constant_override("separation", Spacing.SPACE_3)
+
+	# Разделитель + заголовок.
+	var sep := HSeparator.new()
+	sep.add_theme_color_override("color", Colors.PAPER_4)
+	section.add_child(sep)
+
+	var title := Label.new()
+	title.text = "Опции реальности"
+	title.add_theme_font_size_override("font_size", Spacing.FS_BODY)
+	title.add_theme_color_override("font_color", Colors.INK)
+	section.add_child(title)
+
+	# Ползунок «Реальность» 0..100 default 100.
+	section.add_child(_make_slider_row("Реальность", 100.0,
+		func(val: float) -> void: _on_reality_changed(val),
+		func(ref_slider: HSlider, _ref_label: Label) -> void:
+			_reality_slider = ref_slider))
+
+	# Ползунок «Свобода воли» 0..100 default 100.
+	section.add_child(_make_slider_row("Свобода воли", 100.0,
+		func(val: float) -> void: _on_freewill_changed(val),
+		func(ref_slider: HSlider, _ref_label: Label) -> void:
+			_freewill_slider = ref_slider))
+
+	# Placeholder кнопка «Закрыть игру навсегда» — в LAYER_2_BROKEN disabled,
+	# в LAYER_3_META — двойное подтверждение (A5 реализует MetaLayer.request_clear_save).
+	_close_forever_btn = _make_close_forever_button()
+	section.add_child(_close_forever_btn)
+
+	return section
+
+
+func _make_close_forever_button() -> Button:
+	var btn := Button.new()
+	btn.text = "Закрыть игру навсегда"
+	btn.focus_mode = Control.FOCUS_ALL
+	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	# Красный стиль (warning).
+	var s := StyleBoxFlat.new()
+	s.bg_color = Color(0.78, 0.18, 0.18, 1.0)
+	s.border_color = Color(0.42, 0.06, 0.06, 1.0)
+	s.set_border_width_all(Spacing.BORDER_W)
+	s.corner_radius_top_left = Spacing.R_MD
+	s.corner_radius_top_right = Spacing.R_MD
+	s.corner_radius_bottom_left = Spacing.R_MD
+	s.corner_radius_bottom_right = Spacing.R_MD
+	s.set_content_margin_all(Spacing.SPACE_3)
+	btn.add_theme_stylebox_override("normal", s)
+	btn.add_theme_color_override("font_color", Color(1, 0.95, 0.92, 1))
+	btn.add_theme_font_size_override("font_size", Spacing.FS_SM)
+	# В LAYER_2_BROKEN — кнопка disabled (только в LAYER_3_META реально работает).
+	var layer: int = int(GameState.get("finale_layer"))
+	if layer < _FinaleStateScript.FinaleState.LAYER_3_META:
+		btn.tooltip_text = "Это будет работать в финале."
+	btn.pressed.connect(_on_close_forever_pressed)
+	return btn
+
+
+# === Обработчики финал-секции ===
+
+func _on_reality_changed(val: float) -> void:
+	_call_narrator("touched_reality")
+	_bump_broke_ui()
+	# Передать shader_param CanvasModulate (если A5 уже навесил шейдер на
+	# /root/MetaLayerShader). Иначе — no-op; ставим параметр в GameState чтобы
+	# A5 подхватил при инициализации.
+	GameState.set("finale_reality_value", val)
+	var node: Node = get_tree().root.get_node_or_null("CanvasModulate")
+	if node != null:
+		var mat: Variant = node.get("material") if node.has_method("get") else null
+		if mat != null and mat is ShaderMaterial:
+			(mat as ShaderMaterial).set_shader_parameter("reality_amount", val / 100.0)
+
+
+func _on_freewill_changed(val: float) -> void:
+	_call_narrator("touched_freewill")
+	_bump_broke_ui()
+	GameState.set("finale_freewill_value", val)
+	# При значении < 50 запускаем периодический auto-press одной случайной
+	# не-критической кнопки HUD'а. При >= 50 — останавливаем.
+	if val < 50.0:
+		_ensure_freewill_timer()
+	else:
+		_stop_freewill_timer()
+
+
+func _ensure_freewill_timer() -> void:
+	if _freewill_timer != null and is_instance_valid(_freewill_timer):
+		return
+	_freewill_timer = Timer.new()
+	_freewill_timer.wait_time = 5.0
+	_freewill_timer.one_shot = false
+	_freewill_timer.autostart = true
+	_freewill_timer.timeout.connect(_on_freewill_tick)
+	# Лучше — привязать к UiQuirks singleton, иначе при закрытии модала Timer умрёт.
+	var quirks: Node = _UiQuirksScript.ensure_installed()
+	if quirks != null:
+		quirks.add_child(_freewill_timer)
+	else:
+		add_child(_freewill_timer)
+
+
+func _stop_freewill_timer() -> void:
+	if _freewill_timer != null and is_instance_valid(_freewill_timer):
+		_freewill_timer.stop()
+		_freewill_timer.queue_free()
+	_freewill_timer = null
+
+
+func _on_freewill_tick() -> void:
+	# Стоп если игрок поднял Свободу воли обратно >= 50.
+	if _freewill_slider != null and _freewill_slider.value >= 50.0:
+		_stop_freewill_timer()
+		return
+	# Берём активный HUD и зовём _ButtonSwapScript.auto_press_random.
+	var hud: Control = _find_hud_control()
+	if hud != null:
+		_ButtonSwapScript.auto_press_random(hud)
+
+
+func _on_close_forever_pressed() -> void:
+	var layer: int = int(GameState.get("finale_layer"))
+	if layer < _FinaleStateScript.FinaleState.LAYER_3_META:
+		# Placeholder: показываем диалог-плашку «это будет работать в финале».
+		_show_inline_message("Это будет работать в финале.")
+		return
+	# LAYER_3_META — двойное подтверждение, потом дёргаем MetaLayer.request_clear_save().
+	_close_forever_step += 1
+	if _close_forever_step == 1:
+		_show_inline_message("Ты уверен? Это удалит save и я больше не появлюсь.")
+		return
+	# Второе нажатие — действие.
+	var meta: Node = get_tree().root.get_node_or_null("MetaLayer")
+	if meta != null and meta.has_method("request_clear_save"):
+		meta.call("request_clear_save")
+	else:
+		_show_inline_message("MetaLayer не готов. (A5 dockhain).")
+
+
+# Маленький inline toast внутри карточки.
+func _show_inline_message(msg: String) -> void:
+	var lbl := Label.new()
+	lbl.text = msg
+	lbl.add_theme_color_override("font_color", Color(0.78, 0.18, 0.18, 1.0))
+	lbl.add_theme_font_size_override("font_size", Spacing.FS_SM)
+	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	add_child(lbl)
+	# Позиционируем поверх карточки.
+	lbl.set_anchors_preset(Control.PRESET_CENTER)
+	lbl.modulate = Color(1, 1, 1, 0)
+	var tw: Tween = lbl.create_tween()
+	tw.tween_property(lbl, "modulate:a", 1.0, 0.2)
+	tw.tween_interval(2.0)
+	tw.tween_property(lbl, "modulate:a", 0.0, 0.4)
+	tw.tween_callback(func() -> void:
+		if is_instance_valid(lbl):
+			lbl.queue_free())
+
+
+func _call_narrator(reaction_key: String) -> void:
+	var narrator: Node = get_tree().root.get_node_or_null("Narrator")
+	if narrator != null and narrator.has_method("react"):
+		narrator.call("react", reaction_key)
+
+
+func _bump_broke_ui() -> void:
+	var v: int = int(GameState.get("broke_ui_count"))
+	GameState.set("broke_ui_count", v + 1)
+
+
+func _find_hud_control() -> Control:
+	var root: Window = get_tree().root
+	if root == null:
+		return null
+	for child in root.get_children():
+		if child is Control and (child as Control).visible and child != self:
+			return child as Control
+		for sub in child.get_children():
+			if sub is Control and (sub as Control).visible and sub != self:
+				return sub as Control
+	return null
+
+
 # --- Загрузка / сохранение settings.json ---
 
 func _load_and_apply() -> void:
@@ -377,6 +607,8 @@ func _on_ok_pressed() -> void:
 	Audio.play_sfx("click")
 	_save_settings()
 	settings_saved.emit()
+	settings_closed.emit()
+	_stop_freewill_timer()
 	_dismiss()
 
 
@@ -402,6 +634,8 @@ func _save_settings() -> void:
 func _handle_escape() -> void:
 	_save_settings()
 	settings_saved.emit()
+	settings_closed.emit()
+	_stop_freewill_timer()
 	_dismiss()
 
 

@@ -6,6 +6,7 @@ extends Node
 # Графический режим: тикает по таймеру/нажатию. Headless: тикает вручную через advance().
 
 signal tick(week: int)
+signal year_changed(year: int)
 
 const WEEKS_PER_YEAR: int = 52
 const START_YEAR: int = 1977  # начало «Зари», home_pc уже на рынке
@@ -70,5 +71,9 @@ func get_year() -> int:
 
 
 func _advance_one() -> void:
+	var prev_year: int = get_year()
 	current_week += 1
 	tick.emit(current_week)
+	var new_year: int = get_year()
+	if new_year != prev_year:
+		year_changed.emit(new_year)

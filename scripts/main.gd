@@ -28,6 +28,7 @@ extends Node
 #   -- --p13-mediatrends-smoke  — Проход 13 / MediaTrends: smoke MediaMultipliers + FeedbackLayer.
 #                                  Headless-only. Статистика + тестовые выборки API.
 #   -- --p16b-test              — Проход 16 / B: smoke 4 тем эпох (8-bit/16-bit/Win98/Diablo).
+#   -- --p20s2-test             — Проход 20.2 / S2: smoke авто-смены темы эпохи (year_changed + set_theme_for_era).
 #   -- --p16d-glitch [era]      — Проход 16 / D: smoke эпохальных glitch-эффектов.
 #   -- --p17b-browser           — Проход 17 / B: UI-снимок Games Browser (1000+ карточек),
 #                                  snapshot → studio/p17b-games-browser.png.
@@ -42,11 +43,19 @@ extends Node
 #                                  Headless без era: проверка логики (bug_count/severity/сигналы).
 #                                  Графический с era (8bit|16bit|cd|online|modern|future):
 #                                  триггерит эффект severity=0.7 + snapshot → studio/p16d-glitch-<era>.png.
+#   -- --p20a5-cinematic          — Проход 20 / A5: снимок полноэкранного газетного разворота.
+#                                  Fake project + score=85 + lorem-ipsum → populate + appear.
+#                                  Snapshot → studio/p20-a5-fullscreen-review.png → quit.
 # Двойное тире — стандартный разделитель Godot: всё после `--` идёт в user args.
 
 
 func _ready() -> void:
 	var user_args: PackedStringArray = OS.get_cmdline_user_args()
+	# P19 / Поток A — Debug-оверлей.
+	# --debug активирует GameState.debug_mode + показывает overlay через F12.
+	if "--debug" in user_args:
+		GameState.debug_mode = true
+		_schedule_debug_overlay()
 	if "--test" in user_args:
 		_run_node("res://tests/test_loop.gd")
 		return
@@ -173,6 +182,11 @@ func _ready() -> void:
 		# Проход 16 / B — smoke-тест 4 тем эпох (8-bit Famicom, 16-bit Bullfrog,
 		# Win98 chrome, Diablo dark). Headless-only. Не требует UI.
 		_run_node("res://tests/test_p16b_era_themes.gd")
+		return
+	if "--p20s2-test" in user_args:
+		# Проход 20.2 / S2 — smoke-тест авто-смены темы эпохи:
+		#   year_changed сигнал, has_signal гард, set_theme_for_era, theme_changed.
+		_run_node("res://tests/test_era_theme_trigger.gd")
 		return
 	if "--p17a-market-smoke" in user_args:
 		# Проход 17 / A — headless smoke-тест рыночных механик:
@@ -403,6 +417,50 @@ func _ready() -> void:
 			var img: Image = get_viewport().get_texture().get_image()
 			img.save_png("/Users/antonkarpov/Vaults/MEDIATiger/GameDev/studio/p18b-prologue-stage1.png")
 			print("[P18B] stage1 snapshot saved"))
+		return
+
+	# P20-A5: --p20a5-cinematic — dev-флаг для снимка FullscreenReview с тестовыми данными.
+	# Создаёт fake Project + fake critic_data + score=85 + lorem-ipsum текст → populate + appear.
+	# Snapshot после 3с → studio/p20-a5-fullscreen-review.png → quit.
+	if "--p20a5-cinematic" in user_args:
+		_start_ui()
+		var t_a5_skip: SceneTreeTimer = get_tree().create_timer(0.3)
+		t_a5_skip.timeout.connect(func():
+			PrologueManager.force_complete()
+			GameState.dev_skip_to_main_ui.emit())
+		var t_a5_inject: SceneTreeTimer = get_tree().create_timer(1.5)
+		t_a5_inject.timeout.connect(func():
+			# Fake Project — передаём все 4 обязательных аргумента в _init.
+			var fake_p: Project = Project.new("Тени Алтаира", "rpg", "fantasy", "home_pc")
+			# Fake critic_data.
+			var fake_critic: Dictionary = {
+				"id": "critic_a",
+				"name": "Хольгер Шмидт",
+				"publication_name": "Игротехника",
+				"publication_id": "pub_igrotechnika",
+				"mood": 65.0,
+				"severity": 1.05,
+				"genre_bias": {"rpg": 1.12},
+			}
+			var fake_score: int = 85
+			var fake_text: String = (
+				"Перед нами — редкий случай, когда небольшая команда создаёт нечто " +
+				"впечатляюще цельное. «Тени Алтаира» — это магия в чистом виде. " +
+				"Механики продуманы до мелочей, атмосфера затягивает с первых минут. " +
+				"Провал здесь невозможен по определению — игра слишком хорошо знает " +
+				"свою аудиторию. Гениально выстроенный баланс сложности и удовольствия. " +
+				"Волшебно и незабываемо — редкий шедевр в море посредственных клонов. " +
+				"Рекомендую без оговорок: 85/100."
+			)
+			# Эмитируем сигнал — phase_0_ui поймает и создаст FullscreenReview.
+			GameState.fullscreen_review_requested.emit("critic_a", fake_p, fake_score, fake_text))
+		var t_a5_snap: SceneTreeTimer = get_tree().create_timer(5.0)
+		t_a5_snap.timeout.connect(func():
+			var img_a5: Image = get_viewport().get_texture().get_image()
+			var snap_a5: String = "/Users/antonkarpov/Vaults/MEDIATiger/GameDev/studio/p20-a5-fullscreen-review.png"
+			img_a5.save_png(snap_a5)
+			print("[P20A5] fullscreen-review snapshot → ", snap_a5)
+			get_tree().quit())
 		return
 
 	# P9-S3: --p9s3-feedback-burst — dev-флаг для проверки FeedbackLayer.
@@ -696,3 +754,28 @@ func _on_prologue_completed(studio_name: String, _console_choice: String) -> voi
 		prologue_node.queue_free()
 	# Стартуем игровой UI.
 	_start_ui()
+
+
+# P19 / Поток A — Debug-оверлей.
+# Инстанцировать DebugOverlay и добавить в дерево как CanvasLayer-дочерний.
+# Вызывается после установки GameState.debug_mode = true из _ready().
+# Overlay всегда добавляется к main — видим поверх любой сцены.
+# Ставит таймер 0.5с чтобы дать время _start_ui/_start_main_menu отработать.
+func _schedule_debug_overlay() -> void:
+	var t: SceneTreeTimer = get_tree().create_timer(0.5)
+	t.timeout.connect(_attach_debug_overlay)
+
+
+func _attach_debug_overlay() -> void:
+	var overlay_scene: PackedScene = load("res://scenes/debug/debug_overlay.tscn")
+	if overlay_scene == null:
+		printerr("[main] debug_overlay.tscn не найдена")
+		return
+	var layer := CanvasLayer.new()
+	layer.layer = 100  # поверх всего
+	add_child(layer)
+	var overlay: Control = overlay_scene.instantiate() as Control
+	layer.add_child(overlay)
+	# Сразу показываем overlay в debug-режиме.
+	overlay.visible = true
+	print("[P19] debug overlay attached — F12 для toggle")

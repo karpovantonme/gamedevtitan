@@ -1,0 +1,336 @@
+extends Control
+
+# Проход 21 / A7 — Концовка «Сгорел» (Burned).
+#
+# Контекст: team_high_burnout_count >= 3 (игрок гнал команду в кранчах, P14 burnout tracking).
+#
+# Placeholder визуал:
+#   - Тёмно-синий ColorRect (больничная палата, Color(0.1, 0.15, 0.3, 1)).
+#   - ECGLine — Node2D с custom _draw() рисующий синусоидальную линию пульса.
+#   - HBoxContainer с кнопками «Да» / «Нет» + LineEdit для свободного ответа.
+#   - Label'ы для реплик Рассказчика (серии end_burned_*).
+#
+# Геймплей:
+#   - Рассказчик задаёт вопрос «Стоило это того?».
+#   - Игрок может напечатать ответ (LineEdit) или нажать кнопки «Да» / «Нет».
+#   - «Да» → end_burned_3a («Я надеялся, что ты так скажешь.» — warm).
+#   - «Нет» или молчание 2 мин → end_burned_3b («…Понятно.» — cold).
+#   - Auto-finish через 45 секунд от старта или 2 минуты молчания после вопроса.
+#
+# Длительность: 45 с + до 2 мин ожидания ответа.
+#
+# Голос: Narrator.react("end_burned_*", true) — force=true минует слой-гард.
+# Завершение: FinaleManager.progress_to_layer(FinaleStateConst.FinaleState.ENDING_DONE).
+
+const ECG_AMPLITUDE: float = 24.0
+const ECG_FREQ: float = 1.2         # волн в секунду
+const ECG_SPEED: float = 80.0       # пикселей в секунду (сдвиг рисунка влево)
+const AUTO_ANSWER_WAIT_SEC: float = 120.0   # 2 мин молчания → ответ «нет»
+const AUTO_FINISH_SEC: float = 45.0         # максимальное время всей концовки
+
+# Индексы реплик Рассказчика.
+const STEP_INTRO: int = 0     # end_burned_1: «Узнаёшь? Это пульс.»
+const STEP_QUESTION: int = 1  # end_burned_2: «Стоило это того?»
+const STEP_REPLY: int = 2     # end_burned_3 (a или b) — по ответу игрока
+
+# Интервалы между репликами (секунды real-time).
+const DELAY_INTRO_SEC: float = 5.0
+const DELAY_QUESTION_SEC: float = 6.0
+const DELAY_FINISH_AFTER_REPLY_SEC: float = 8.0
+
+var _bg: ColorRect
+var _ecg: Node2D
+var _narrator_label: Label
+var _answer_container: VBoxContainer
+var _line_edit: LineEdit
+var _btn_yes: Button
+var _btn_no: Button
+var _fade_overlay: ColorRect
+
+var _step: int = -1
+var _elapsed: float = 0.0
+var _question_elapsed: float = 0.0
+var _question_active: bool = false
+var _answered: bool = false
+var _finished: bool = false
+
+# ECG animation state.
+var _ecg_offset: float = 0.0
+var _ecg_phase: float = 0.0   # [0..1] в «спокойном» режиме; spike_t в режиме «линия»
+var _flatline: bool = false    # true после ответа «нет» или молчания
+
+
+func _ready() -> void:
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_build_ui()
+	_start_ending_sequence()
+
+
+func _process(delta: float) -> void:
+	if _finished:
+		return
+	_elapsed += delta
+	# Auto-finish hard cap.
+	if _elapsed >= AUTO_FINISH_SEC + AUTO_ANSWER_WAIT_SEC:
+		_trigger_finish()
+		return
+	# Ожидание ответа: если вопрос задан, но ответ не получен — счётчик молчания.
+	if _question_active and not _answered:
+		_question_elapsed += delta
+		if _question_elapsed >= AUTO_ANSWER_WAIT_SEC:
+			_on_answer_silent()
+	# ECG animation.
+	_ecg_offset += ECG_SPEED * delta
+	if not _flatline:
+		_ecg_phase += ECG_FREQ * delta
+	_ecg.queue_redraw()
+
+
+# --- UI ---
+
+func _build_ui() -> void:
+	# Фон — тёмно-синий (больничная палата).
+	_bg = ColorRect.new()
+	_bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_bg.color = Color(0.1, 0.15, 0.3, 1.0)
+	add_child(_bg)
+
+	# ECG монитор — занимает верхнюю половину экрана.
+	_ecg = Node2D.new()
+	var vp_h: float = get_viewport_rect().size.y
+	_ecg.position = Vector2(0.0, vp_h * 0.3 if vp_h > 0.0 else 200.0)
+	_ecg.draw.connect(_draw_ecg.bind(_ecg))
+	add_child(_ecg)
+
+	# Label реплики Рассказчика — по центру.
+	_narrator_label = Label.new()
+	_narrator_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_narrator_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_narrator_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_narrator_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_narrator_label.add_theme_font_size_override("font_size", 20)
+	_narrator_label.add_theme_color_override("font_color", Color(0.85, 0.9, 1.0, 0.0))
+	_narrator_label.custom_minimum_size = Vector2(600.0, 0.0)
+	_narrator_label.text = ""
+	add_child(_narrator_label)
+
+	# Контейнер ответа (скрыт до вопроса).
+	_answer_container = VBoxContainer.new()
+	_answer_container.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	_answer_container.offset_top = -160.0
+	_answer_container.offset_bottom = -40.0
+	_answer_container.offset_left = -250.0
+	_answer_container.offset_right = 250.0
+	_answer_container.modulate = Color(1.0, 1.0, 1.0, 0.0)
+	add_child(_answer_container)
+
+	_line_edit = LineEdit.new()
+	_line_edit.placeholder_text = "[TODO Антон: напечатай ответ…]"
+	_line_edit.custom_minimum_size = Vector2(500.0, 40.0)
+	_line_edit.text_submitted.connect(_on_text_submitted)
+	_answer_container.add_child(_line_edit)
+
+	var btn_row := HBoxContainer.new()
+	btn_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	btn_row.add_theme_constant_override("separation", 20)
+	_answer_container.add_child(btn_row)
+
+	_btn_yes = Button.new()
+	_btn_yes.text = "Да, стоило"
+	_btn_yes.custom_minimum_size = Vector2(140.0, 40.0)
+	_btn_yes.pressed.connect(_on_answer_yes)
+	btn_row.add_child(_btn_yes)
+
+	_btn_no = Button.new()
+	_btn_no.text = "Нет"
+	_btn_no.custom_minimum_size = Vector2(140.0, 40.0)
+	_btn_no.pressed.connect(_on_answer_no)
+	btn_row.add_child(_btn_no)
+
+	# Fade overlay (alpha 0 → 1 в конце).
+	_fade_overlay = ColorRect.new()
+	_fade_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_fade_overlay.color = Color(0.0, 0.0, 0.0, 0.0)
+	add_child(_fade_overlay)
+
+
+# Custom ECG draw — синусоидальная линия пульса с периодическими спайками.
+func _draw_ecg(node: Node2D) -> void:
+	if not is_instance_valid(node):
+		return
+	var vp_size: Vector2 = get_viewport_rect().size
+	var w: float = vp_size.x
+	var step: float = 4.0
+	var points: PackedVector2Array = PackedVector2Array()
+
+	var spike_period: float = 60.0 / ECG_FREQ  # секунды между спайками ≈ пульс
+
+	for x in range(0, int(w) + int(step), int(step)):
+		# Относительная позиция с учётом скроллинга.
+		var t: float = (x + _ecg_offset) / (w * 0.5)
+		var y: float
+		if _flatline:
+			# Flatline: чуть подрагивает в начале, потом ровная линия.
+			y = sin(t * 0.3) * 2.0 * (1.0 - clamp(_ecg_phase, 0.0, 1.0))
+		else:
+			# QRS-комплекс (упрощённый): базовая синусоида + редкий высокий спайк.
+			var base: float = sin(t * TAU * 0.8) * 4.0
+			var phase_in_period: float = fmod(t * ECG_FREQ, 1.0)
+			var spike: float = 0.0
+			if phase_in_period < 0.06:
+				# P-волна.
+				spike = sin(phase_in_period / 0.06 * PI) * ECG_AMPLITUDE * 0.25
+			elif phase_in_period < 0.14:
+				# QRS нисходящий.
+				spike = -(phase_in_period - 0.06) / 0.08 * ECG_AMPLITUDE * 0.4
+			elif phase_in_period < 0.22:
+				# R-пик (максимум).
+				spike = ((phase_in_period - 0.14) / 0.08) * ECG_AMPLITUDE
+			elif phase_in_period < 0.3:
+				# S-нисходящий.
+				spike = (1.0 - (phase_in_period - 0.22) / 0.08) * ECG_AMPLITUDE
+			elif phase_in_period < 0.5:
+				# T-волна.
+				var nt: float = (phase_in_period - 0.3) / 0.2
+				spike = sin(nt * PI) * ECG_AMPLITUDE * 0.35
+			y = base + spike
+		points.append(Vector2(x, -y))
+
+	if points.size() > 1:
+		var line_color: Color = Color(0.0, 1.0, 0.4, 0.85) if not _flatline else Color(1.0, 0.2, 0.2, 0.7)
+		node.draw_polyline(points, line_color, 2.0)
+
+
+# --- Sequence ---
+
+func _start_ending_sequence() -> void:
+	_step = -1
+	_elapsed = 0.0
+	_answered = false
+	_finished = false
+	_ecg_offset = 0.0
+	_ecg_phase = 0.0
+	_flatline = false
+	# Небольшой стартовый fade-in.
+	var tw := create_tween()
+	tw.tween_property(_narrator_label, "modulate", Color(0.85, 0.9, 1.0, 0.0), 0.0)
+	tw.tween_interval(1.5)
+	tw.tween_callback(_play_step_intro)
+
+
+func _play_step_intro() -> void:
+	_step = STEP_INTRO
+	_show_narrator_text("[TODO Антон: «Узнаёшь? Это пульс. Не твой — того, кого ты гнал.»]")
+	if Engine.has_singleton("Narrator"):
+		Engine.get_singleton("Narrator").react("end_burned_1", true)
+	var tw := create_tween()
+	tw.tween_interval(DELAY_INTRO_SEC)
+	tw.tween_callback(_play_step_question)
+
+
+func _play_step_question() -> void:
+	_step = STEP_QUESTION
+	_show_narrator_text("[TODO Антон: «Стоило это того? Скажи мне. Можешь напечатать. Можешь молчать.»]")
+	if Engine.has_singleton("Narrator"):
+		Engine.get_singleton("Narrator").react("end_burned_2", true)
+	_question_active = true
+	_question_elapsed = 0.0
+	# Показываем контейнер ответа.
+	var tw := create_tween()
+	tw.tween_interval(1.5)
+	tw.tween_property(_answer_container, "modulate", Color.WHITE, 0.8)
+
+
+func _on_answer_yes() -> void:
+	if _answered or _finished:
+		return
+	_answered = true
+	_question_active = false
+	_hide_answer_ui()
+	_show_narrator_text("[TODO Антон: «Я надеялся, что ты так скажешь.»]")
+	if Engine.has_singleton("Narrator"):
+		Engine.get_singleton("Narrator").react("end_burned_3", true)
+	var tw := create_tween()
+	tw.tween_interval(DELAY_FINISH_AFTER_REPLY_SEC)
+	tw.tween_callback(_trigger_finish)
+
+
+func _on_answer_no() -> void:
+	if _answered or _finished:
+		return
+	_answered = true
+	_question_active = false
+	_hide_answer_ui()
+	_flatline = true
+	_ecg_phase = 0.0
+	_show_narrator_text("[TODO Антон: «…Понятно.»]")
+	if Engine.has_singleton("Narrator"):
+		Engine.get_singleton("Narrator").react("end_burned_3", true)
+	var tw := create_tween()
+	tw.tween_interval(DELAY_FINISH_AFTER_REPLY_SEC)
+	tw.tween_callback(_trigger_finish)
+
+
+func _on_answer_silent() -> void:
+	if _answered or _finished:
+		return
+	_answered = true
+	_question_active = false
+	_hide_answer_ui()
+	_flatline = true
+	_ecg_phase = 0.0
+	_show_narrator_text("[TODO Антон: «…Понятно.»]")
+	if Engine.has_singleton("Narrator"):
+		Engine.get_singleton("Narrator").react("end_burned_3", true)
+	var tw := create_tween()
+	tw.tween_interval(DELAY_FINISH_AFTER_REPLY_SEC)
+	tw.tween_callback(_trigger_finish)
+
+
+func _on_text_submitted(text: String) -> void:
+	if _answered or _finished:
+		return
+	var t_lower: String = text.strip_edges().to_lower()
+	var yes_words: Array = ["да", "стоило", "yes", "worth", "worth it", "да,"]
+	var is_yes: bool = false
+	for w in yes_words:
+		if t_lower.contains(w):
+			is_yes = true
+			break
+	if is_yes:
+		_on_answer_yes()
+	else:
+		_on_answer_no()
+
+
+func _hide_answer_ui() -> void:
+	var tw := create_tween()
+	tw.tween_property(_answer_container, "modulate", Color(1.0, 1.0, 1.0, 0.0), 0.4)
+
+
+func _show_narrator_text(text: String) -> void:
+	_narrator_label.text = text
+	var tw := create_tween()
+	tw.tween_property(_narrator_label, "modulate", Color(0.85, 0.9, 1.0, 1.0), 0.5)
+	tw.tween_interval(4.0)
+	tw.tween_property(_narrator_label, "modulate", Color(0.85, 0.9, 1.0, 0.5), 1.0)
+
+
+func _trigger_finish() -> void:
+	if _finished:
+		return
+	_finished = true
+	# Fade to black.
+	var tw := create_tween()
+	tw.tween_property(_fade_overlay, "color", Color(0.0, 0.0, 0.0, 1.0), 2.5)
+	tw.tween_callback(_on_finish)
+
+
+func _on_finish() -> void:
+	if Engine.has_singleton("FinaleManager"):
+		var fm = Engine.get_singleton("FinaleManager")
+		if fm.has_method("progress_to_layer"):
+			fm.progress_to_layer(6)  # FinaleStateConst.FinaleState.ENDING_DONE = 6
+	else:
+		# Fallback: прямой вызов через class_name если autoload не зарегистрирован.
+		FinaleManager.progress_to_layer(FinaleStateConst.FinaleState.ENDING_DONE)

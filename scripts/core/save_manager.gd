@@ -46,6 +46,15 @@ func _notification(what: int) -> void:
 	# Сохранение при штатном закрытии окна. headless --test не получает этого
 	# уведомления (выход через get_tree().quit()) — но это нам и не нужно.
 	if what == NOTIFICATION_WM_CLOSE_REQUEST:
+		# Проход 21 / A1 — решение PO #3 (АДДЕНДУМ 2026-05-29).
+		# В Слое 3 финала закрытие окна должно перехватывать meta_layer (A5),
+		# а не автосейв. Уступаем — meta_layer сам решит что делать (perehvat
+		# первой/второй/третьей попытки выхода, сценарий «уверен?» из A5 #4).
+		if FinaleManager.is_finale_active() and FinaleManager.is_in_layer_3():
+			return
+		# Запоминаем timestamp выхода — A5 (meta_layer) использует для мета-реплик
+		# «Я ждал тебя N дней» при следующем запуске.
+		GameState.last_quit_timestamp = int(Time.get_unix_time_from_system())
 		# Сохраняем только если есть смысл (есть прогресс — пролог завершён
 		# или хотя бы один тик уже был). Иначе остаётся «свежее меню».
 		if _should_save_on_exit():
@@ -261,6 +270,15 @@ func _serialize_game_state() -> Dictionary:
 		"finale_level": GameState.finale_level,
 		"finale_branch": GameState.finale_branch,
 		"finale_offered": GameState.finale_offered,
+		# Проход 21 / A1 — слоёвая модель (решение PO #2).
+		"finale_layer": GameState.finale_layer,
+		"finale_ending": GameState.finale_ending,
+		"finale_idle_seconds": GameState.finale_idle_seconds,
+		"broke_ui_count": GameState.broke_ui_count,
+		"narrator_reactions_count": GameState.narrator_reactions_count,
+		"ui_manipulations_count": GameState.ui_manipulations_count,
+		"last_quit_timestamp": GameState.last_quit_timestamp,
+		"team_high_burnout_count": GameState.team_high_burnout_count,
 		"consecutive_weeks_in_red": GameState.consecutive_weeks_in_red,
 		"crisis_endure_active": GameState.crisis_endure_active,
 		"last_crisis_week": GameState.last_crisis_week,
@@ -368,6 +386,31 @@ func _apply_game_state(d: Dictionary) -> void:
 	GameState.finale_level = int(d.get("finale_level", 0))
 	GameState.finale_branch = String(d.get("finale_branch", ""))
 	GameState.finale_offered = bool(d.get("finale_offered", false))
+	# Проход 21 / A1 — миграция слоёвой модели (решение PO #2 АДДЕНДУМ 2026-05-29).
+	# Если save содержит новое поле finale_layer (int) — берём как есть.
+	# Если только legacy finale_state (String) — маппим:
+	#   "completed" → ENDING_DONE (6)
+	#   всё прочее ("not_started", "in_progress") → NORMAL (0).
+	# Логика «in_progress → NORMAL»: старая модель «in_progress» соответствовала
+	# 4-уровневому лабиринту в середине прохождения. В новой 7-слоёвой модели
+	# нет способа корректно восстановить промежуточный слой → возвращаем в NORMAL,
+	# чтобы старая партия не зависла в неопределённом состоянии финала.
+	if d.has("finale_layer"):
+		GameState.finale_layer = int(d.get("finale_layer", 0))
+	else:
+		# Миграция из legacy строки.
+		var legacy_str: String = String(d.get("finale_state", "not_started"))
+		if legacy_str == "completed":
+			GameState.finale_layer = 6  # FinaleStateConst.FinaleState.ENDING_DONE
+		else:
+			GameState.finale_layer = 0  # NORMAL
+	GameState.finale_ending = int(d.get("finale_ending", -1))
+	GameState.finale_idle_seconds = float(d.get("finale_idle_seconds", 0.0))
+	GameState.broke_ui_count = int(d.get("broke_ui_count", 0))
+	GameState.narrator_reactions_count = int(d.get("narrator_reactions_count", 0))
+	GameState.ui_manipulations_count = int(d.get("ui_manipulations_count", 0))
+	GameState.last_quit_timestamp = int(d.get("last_quit_timestamp", 0))
+	GameState.team_high_burnout_count = int(d.get("team_high_burnout_count", 0))
 	GameState.consecutive_weeks_in_red = int(d.get("consecutive_weeks_in_red", 0))
 	GameState.crisis_endure_active = bool(d.get("crisis_endure_active", false))
 	GameState.last_crisis_week = int(d.get("last_crisis_week", -999))

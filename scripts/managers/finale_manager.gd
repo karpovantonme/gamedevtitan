@@ -1,28 +1,74 @@
 class_name FinaleManager
 extends RefCounted
 
-# Мета-финал (рубеж 7 Фазы 1). Адверсариальный лабиринт после эндгейма:
-# игрок пытается «выйти», финал затягивает обратно через 4 уровня. На каждом
-# уровне 2 варианта; «выход» ведёт на следующий уровень с предвосхищением.
+# Preload — даёт доступ к enum FinaleState / Ending без зависимости от
+# глобальной регистрации class_name (которая иногда не подхватывается при
+# горячей перезагрузке скриптов).
+const FinaleStateConst = preload("res://scripts/finale/finale_state.gd")
+
+# Мета-финал (рубеж 7 Фазы 1 + Проход 21 Stanley Parable финал).
 #
-# Развилка обычная / негативная — по MoralityTracker.is_negative_branch().
-# Тон — пост-ирония из tribute-manifesto. Лабиринт — это не злая шутка над
-# игроком, а финальное мета-наблюдение: с играми трудно расставаться, и игра
-# это знает.
+# ИСТОРИЯ МОДЕЛИ:
+#   До P21: «лабиринт из 4 уровней + 3 default-ветки + negative». Был встроен
+#   в test_loop / sweep / headless_run / phase_0_ui (level 0 stats screen,
+#   level 3 outro). См. _level_data(0..3) и _level_3_data() ниже.
 #
-# P7-нарратив: на финальном уровне default-ветка делится на 3 варианта по
-# количеству выполненных эндгейм-целей (легенда / крепкий / скромный). Negative
-# ветка — единая, тёплая грусть. См. tribute-manifesto §6: «не удар по слабому».
+#   С P21 (АДДЕНДУМ 2026-05-29, решение PO #0,1,2): канон — слоёвая модель
+#   Stanley Parable (FinaleState enum: NORMAL → LAYER_0..LAYER_3 → ENDING_*).
+#   Концовок 6 (Ending enum: ARCHITECT/GREEDY/SLEEPY/BURNED/BREAKER/TRANQUILITY).
+#   Триггер БЕЗ era_9_distributed (нет такой эпохи в Phase 1).
 #
-# Триггер (решение F):
+# КАК СВЕДЕНО:
+#   Legacy API (maybe_trigger_finale / apply_choice / choose / current_level /
+#   FINALE_LEVELS / _level_data / _level_3_data) сохранён КАК ЕСТЬ и работает
+#   на старом строковом поле `GameState.finale_state` ("not_started" /
+#   "in_progress" / "completed"). Этот legacy слой кормит test_loop, sweep,
+#   sim/headless, phase_0_ui level-0/3 рендеры. НЕ ТРОГАТЬ.
+#
+#   Новая слоёвая модель работает на новом int-поле `GameState.finale_layer`
+#   (FinaleStateConst.FinaleState). API ниже под комментарием «=== P21 ===».
+#   Тексты legacy _level_data(0..2) и _level_3_data() доступны новым слоям
+#   через get_legacy_layer_narrative(layer_int) и get_legacy_level_3_for_branch
+#   (для A2/A3/A4/A6).
+#
+# Развилка legacy obычная / негативная — по MoralityTracker.is_negative_branch().
+# Тон — пост-ирония из tribute-manifesto.
+#
+# Триггер legacy (решение F, P-7):
 #  - все 5 эндгейм-целей выполнены, ИЛИ
 #  - год игры ≥ FINALE_TRIGGER_YEAR (2010), ИЛИ
-#  - явная кнопка «Закончить партию» (вызывает request_finale()).
+#  - явная кнопка «Закончить партию» (request_finale()).
+# Решение PO 1 (АДДЕНДУМ): УСЛОВИЕ ЭПОХИ НЕ ВВОДИМ — `era_9_distributed`
+# в data/eras.json не существует (это Phase 2). Опционально к legacy:
+# rep >= FINALE_REP_TRIGGER + has_cult_release (см. _trigger_condition_met).
 
 const FINALE_TRIGGER_YEAR: int = 2010
-const FINALE_LEVELS: int = 4
-const PROLOGUE_GREED_LIMIT: int = 50  # уже в MoralityTracker.TOTAL_NEGATIVE_THRESHOLD
+const FINALE_LEVELS: int = 4  # legacy 4-уровневый лабиринт (не трогаем)
+const PROLOGUE_GREED_LIMIT: int = 50
 
+# === P21 — пороги новой слоёвой модели ===
+
+# Триггер «культовый путь» (решение 1 PO, без era_9): rep >= порог + has_cult_release.
+const FINALE_REP_TRIGGER: float = 95.0
+
+# Прогрессия слоёв (P21 кикоф, секция A1):
+const LAYER_0_TO_1_WEEKS: int = 5
+const LAYER_1_TO_2_REACTIONS: int = 8
+const LAYER_2_TO_3_MANIPULATIONS: int = 15
+const TRANQUILITY_IDLE_SECONDS: float = 30.0 * 60.0  # 30 минут idle → скрытая
+const BREAKER_BROKE_UI_THRESHOLD: int = 5
+const BURNED_HIGH_BURNOUT_COUNT: int = 3
+const ARCHITECT_FRANCHISE_GAMES: int = 5
+const ARCHITECT_AVG_RATING: int = 80
+
+
+# Сигнал: смена слоя финала. Слушают A2-A5 (layer-systems) + phase_0_ui (UI swap).
+# Передаётся номер нового слоя (FinaleStateConst.FinaleState).
+# RefCounted-классы не могут иметь signals — используем GameState как proxy.
+# См. GameState.finale_layer_changed / finale_ending_chosen (P21).
+
+
+# === LEGACY API — НЕ ТРОГАТЬ ===
 
 # Зовётся раз в неделю в эндгейме (через GameState._on_week_tick).
 static func maybe_trigger_finale() -> void:
@@ -43,7 +89,8 @@ static func request_finale() -> bool:
 	return true
 
 
-# Получить текущий «уровень лабиринта» как Dictionary с текстом и опциями.
+# LEGACY: получить «уровень лабиринта» как Dictionary (level 0..3).
+# Используется phase_0_ui level-0/3 рендерами, test_loop, headless_run, sweep.
 static func current_level() -> Dictionary:
 	if GameState.finale_state != "in_progress":
 		return {}
@@ -52,7 +99,7 @@ static func current_level() -> Dictionary:
 	return _level_data(GameState.finale_level)
 
 
-# Применить выбор на текущем уровне.
+# LEGACY: применить выбор на текущем уровне.
 static func choose(option_key: String) -> bool:
 	if GameState.finale_state != "in_progress":
 		return false
@@ -71,7 +118,10 @@ static func choose(option_key: String) -> bool:
 	return true
 
 
-# Применить выбор из EventsManager (вход в финал).
+# Точка входа в финал из EventsManager. P21: в новой модели одновременно
+# переключает finale_layer на LAYER_0_BLEEDING + эмитит layer_changed.
+# Legacy state остаётся "in_progress" для совместимости с phase_0_ui level-0
+# stats screen и test_loop.
 static func apply_choice(_ev: Dictionary, _choice_key: String) -> void:
 	GameState.finale_state = "in_progress"
 	GameState.finale_level = 0
@@ -83,10 +133,241 @@ static func apply_choice(_ev: Dictionary, _choice_key: String) -> void:
 		"greed_score": GameState.greed_score,
 	})
 	GameState.finale_triggered.emit(GameState.finale_branch)
+	# P21: войти в слоёвую модель — Слой 0 «Просачивание».
+	_set_layer(FinaleStateConst.FinaleState.LAYER_0_BLEEDING)
 
 
-# --- internals ---
+# === P21 — НОВЫЙ API ===
 
+# Проверка: финал активен (хоть один из «боевых» слоёв).
+# Используется SaveManager.WM_CLOSE guard (решение PO #3) и менеджерами Слоёв.
+static func is_finale_active() -> bool:
+	var s: int = GameState.finale_layer
+	return s >= FinaleStateConst.FinaleState.LAYER_0_BLEEDING and s <= FinaleStateConst.FinaleState.ENDING_PLAYING
+
+
+# Проверка конкретного слоя.
+static func is_in_layer(layer: int) -> bool:
+	return GameState.finale_layer == layer
+
+
+# Проверка: игрок в Слое 3 (мета). Используется WM_CLOSE guard в SaveManager:
+# в Слое 3 финал перехватывает закрытие окна, не автосейв (решение PO #3).
+static func is_in_layer_3() -> bool:
+	return GameState.finale_layer == FinaleStateConst.FinaleState.LAYER_3_META
+
+
+# Текущий слой (FinaleStateConst.FinaleState).
+static func current_layer() -> int:
+	return GameState.finale_layer
+
+
+# Текущая концовка (FinaleStateConst.Ending) или -1 если ещё не определена.
+static func current_ending() -> int:
+	return GameState.finale_ending
+
+
+# Переключение слоя с проверкой условий (вызывается из A2-A5 layer-systems).
+# Если условие не выполнено — возвращает false; иначе переключает + эмитит сигнал.
+static func progress_to_layer(next_layer: int) -> bool:
+	if not _can_progress(GameState.finale_layer, next_layer):
+		return false
+	_set_layer(next_layer)
+	return true
+
+
+# Определить концовку по профилю игрока.
+# Приоритеты (первое подошедшее условие, см. P21 кикоф):
+#   1. idle_seconds_in_finale >= 30 мин → TRANQUILITY (скрытая)
+#   2. broke_ui_count >= 5 → BREAKER
+#   3. team_high_burnout_count >= 3 → BURNED
+#   4. has_franchise_5_plus AND avg_rating >= 80 → ARCHITECT
+#   5. money < 0 OR has_bankruptcy_history → GREEDY
+#   6. default → SLEEPY
+# Возвращает FinaleStateConst.Ending значение. Не пишет в state (это делает
+# play_ending). Чистая функция от GameState.
+static func choose_ending() -> int:
+	if GameState.finale_idle_seconds >= TRANQUILITY_IDLE_SECONDS:
+		return FinaleStateConst.Ending.TRANQUILITY
+	if GameState.broke_ui_count >= BREAKER_BROKE_UI_THRESHOLD:
+		return FinaleStateConst.Ending.BREAKER
+	if GameState.team_high_burnout_count >= BURNED_HIGH_BURNOUT_COUNT:
+		return FinaleStateConst.Ending.BURNED
+	if _has_franchise_5_plus_with_avg_rating(ARCHITECT_AVG_RATING):
+		return FinaleStateConst.Ending.ARCHITECT
+	if GameState.money < 0.0 or _has_bankruptcy_history():
+		return FinaleStateConst.Ending.GREEDY
+	return FinaleStateConst.Ending.SLEEPY
+
+
+# Зарегистрировать выбранную концовку: переключить слой на ENDING_PLAYING +
+# эмитить сигнал ending_chosen (phase_0_ui подхватит и swap'нет на сцену).
+static func play_ending(ending_id: int) -> void:
+	if ending_id < 0 or ending_id >= FinaleStateConst.ENDING_NAMES.size():
+		push_warning("[FinaleManager] play_ending invalid id=%d" % ending_id)
+		return
+	GameState.finale_ending = ending_id
+	_set_layer(FinaleStateConst.FinaleState.ENDING_PLAYING)
+	GameState.event_log.append({
+		"week": TimeManager.current_week,
+		"type": "finale_ending_chosen",
+		"ending": FinaleStateConst.ENDING_NAMES[ending_id],
+	})
+	if GameState.has_signal("finale_ending_chosen"):
+		GameState.finale_ending_chosen.emit(ending_id)
+
+
+# Сбросить финал в NORMAL (debug overlay «Сброс финала»).
+static func reset_finale() -> void:
+	GameState.finale_state = "not_started"
+	GameState.finale_level = 0
+	GameState.finale_branch = ""
+	GameState.finale_offered = false
+	GameState.finale_layer = FinaleStateConst.FinaleState.NORMAL
+	GameState.finale_ending = -1
+	GameState.finale_idle_seconds = 0.0
+	GameState.broke_ui_count = 0
+	GameState.narrator_reactions_count = 0
+	GameState.ui_manipulations_count = 0
+	if GameState.has_signal("finale_layer_changed"):
+		GameState.finale_layer_changed.emit(FinaleStateConst.FinaleState.NORMAL)
+
+
+# === Legacy → P21 ассеты (передача текстов A2/A3/A4/A6) ===
+
+# Тексты legacy _level_data(0..2) для слоёвой модели A2/A3/A4 (transitions).
+# Возвращает Dictionary с полями {title, prompt} или {} если уровень вне диапазона.
+static func get_legacy_layer_narrative(layer: int) -> Dictionary:
+	# Маппинг слоёв на legacy уровни:
+	#   LAYER_0_BLEEDING (1) ↔ level 0 "Конец"
+	#   LAYER_1_VOICE (2)    ↔ level 1 "Странное чувство"
+	#   LAYER_2_BROKEN (3)   ↔ level 2 "Игра знает, что это лабиринт"
+	# Слой 3 (мета) не имеет legacy-аналога — там A5 строит свою сцену.
+	var legacy_idx: int = -1
+	match layer:
+		FinaleStateConst.FinaleState.LAYER_0_BLEEDING: legacy_idx = 0
+		FinaleStateConst.FinaleState.LAYER_1_VOICE:    legacy_idx = 1
+		FinaleStateConst.FinaleState.LAYER_2_BROKEN:   legacy_idx = 2
+		_: return {}
+	var lvl: Dictionary = _level_data(legacy_idx)
+	if lvl.is_empty():
+		return {}
+	return {
+		"title": lvl.get("title", ""),
+		"prompt": lvl.get("prompt", ""),
+	}
+
+
+# Тексты legacy _level_3_data для A6 (концовки). Передаёт текст по ветке.
+# branch_name: "default_legend" (5 целей) / "default_decent" (3-4) /
+# "default_modest" (0-2) / "negative".
+# Используется A6 как narrative payload для концовок ARCHITECT/SLEEPY/GREEDY.
+static func get_legacy_level_3_for_branch(branch_name: String) -> String:
+	var saved_branch: String = GameState.finale_branch
+	var saved_goals: Dictionary = GameState.endgame_goals.duplicate(true)
+	# Подменяем GameState чтобы _level_3_data вернул нужный вариант, потом восстанавливаем.
+	match branch_name:
+		"negative":
+			GameState.finale_branch = "negative"
+		"default_legend":
+			GameState.finale_branch = "default"
+			GameState.endgame_goals = {}
+			for gid in EndgameManager.GOAL_IDS:
+				GameState.endgame_goals[gid] = true
+		"default_decent":
+			GameState.finale_branch = "default"
+			GameState.endgame_goals = {}
+			for i in range(3):
+				if i < EndgameManager.GOAL_IDS.size():
+					GameState.endgame_goals[EndgameManager.GOAL_IDS[i]] = true
+		"default_modest", _:
+			GameState.finale_branch = "default"
+			GameState.endgame_goals = {}
+	var lvl: Dictionary = _level_3_data()
+	GameState.finale_branch = saved_branch
+	GameState.endgame_goals = saved_goals
+	return String(lvl.get("prompt", ""))
+
+
+# === internals ===
+
+# P21: проверка валидности перехода между слоями. Прогрессия строго вперёд;
+# назад только через reset_finale().
+static func _can_progress(current: int, next: int) -> bool:
+	# Разрешены только переходы +1 в пределах enum.
+	if next <= current:
+		return false
+	if next > FinaleStateConst.FinaleState.ENDING_DONE:
+		return false
+	# Между LAYER_3_META и ENDING_PLAYING — только через play_ending (не через progress).
+	# Но debug-overlay может прыгать в любой слой — поэтому progress_to_layer
+	# не блокирует. Жёсткие гарды у P21 layer-systems (A2-A5) сами решают.
+	return true
+
+
+# P21: установка слоя + emit сигнала.
+static func _set_layer(new_layer: int) -> void:
+	if GameState.finale_layer == new_layer:
+		return
+	GameState.finale_layer = new_layer
+	GameState.event_log.append({
+		"week": TimeManager.current_week,
+		"type": "finale_layer_changed",
+		"new_layer": new_layer,
+	})
+	if GameState.has_signal("finale_layer_changed"):
+		GameState.finale_layer_changed.emit(new_layer)
+
+
+# === Helpers для choose_ending ===
+
+# has_franchise_5_plus AND avg_rating >= N: ищем франшизу с release_count >= 5
+# и средним рейтингом по её играм >= порога. Источник:
+# FranchiseManager.create_for_release пишет в GameState.franchises записи с
+# release_count + release_indices. Проверка делает то же что Tier 5 unlock
+# (см. game_state.gd:_check_tier5_unlock).
+static func _has_franchise_5_plus_with_avg_rating(rating_threshold: int) -> bool:
+	for fid in GameState.franchises.keys():
+		var rec: Dictionary = GameState.franchises[fid]
+		if int(rec.get("release_count", 0)) < ARCHITECT_FRANCHISE_GAMES:
+			continue
+		var indices: Array = rec.get("release_indices", [])
+		if indices.is_empty():
+			continue
+		var sum_rating: int = 0
+		var cnt: int = 0
+		for idx in indices:
+			var idx_i: int = int(idx)
+			if idx_i >= 0 and idx_i < GameState.released_games.size():
+				sum_rating += int(GameState.released_games[idx_i].rating)
+				cnt += 1
+		if cnt > 0 and (sum_rating / cnt) >= rating_threshold:
+			return true
+	return false
+
+
+# has_bankruptcy_history: ищем в event_log записи типа "crisis_*" или
+# "publisher_contract_overdue_penalty" или "unpaid_wages". Если нет — false.
+# Альтернативно: GameState.last_crisis_week > -999 (был ли когда-то кризис).
+# TODO P22: формальный флаг bankruptcy_history в GameState (сейчас derived).
+static func _has_bankruptcy_history() -> bool:
+	if GameState.last_crisis_week > -999:
+		return true
+	for entry in GameState.event_log:
+		var t: String = String(entry.get("type", ""))
+		if t.begins_with("crisis"):
+			return true
+		if t == "unpaid_wages" or t == "employee_left":
+			if String(entry.get("reason", "")) == "unpaid_wages":
+				return true
+	return false
+
+
+# Триггер старого финала (legacy + P21 решение 1):
+#   - все 5 эндгейм-целей выполнены, ИЛИ
+#   - год игры ≥ FINALE_TRIGGER_YEAR (2010), ИЛИ
+#   - rep >= FINALE_REP_TRIGGER + has_cult_release.
+# БЕЗ era_9_distributed (PO решение 1 — в Phase 1 этой эпохи нет).
 static func _trigger_condition_met() -> bool:
 	# Условие 1: все 5 эндгейм-целей.
 	var all_goals: bool = true
@@ -99,7 +380,18 @@ static func _trigger_condition_met() -> bool:
 	# Условие 2: достигнут год FINALE_TRIGGER_YEAR.
 	if TimeManager.get_year() >= FINALE_TRIGGER_YEAR:
 		return true
+	# Условие 3 (P21): высокая репутация + культовый релиз.
+	# has_cult_release — есть ли среди released_games запись с cult_resonance.
+	if GameState.reputation >= FINALE_REP_TRIGGER and _has_cult_release():
+		return true
 	return false
+
+
+# Есть ли среди релизов «культовый» (cult_resonance triggered хотя бы раз).
+# Источник: GameState.cult_followers > 0 — следователи накапливаются ТОЛЬКО
+# при срабатывании cult_combination (P15-A #5). Это достаточный прокси.
+static func _has_cult_release() -> bool:
+	return GameState.cult_followers > 0
 
 
 static func _spawn_finale_event(reason: String) -> void:
@@ -138,10 +430,11 @@ static func _complete_finale() -> void:
 	GameState.finale_completed.emit(GameState.finale_branch)
 
 
+# LEGACY narrative — НЕ ТРОГАТЬ.
+# P7-нарратив. Лабиринт = «выход» на одном уровне ведёт на следующий уровень
+# с мета-наблюдением. На level 3 — развязка: negative-ветка (greed_score ≥ 50)
+# или одна из трёх default-вариаций по количеству выполненных эндгейм-целей.
 static func _level_data(level: int) -> Dictionary:
-	# P7-нарратив. Лабиринт = «выход» на одном уровне ведёт на следующий уровень
-	# с мета-наблюдением. На level 3 — развязка: negative-ветка (greed_score ≥ 50)
-	# или одна из трёх default-вариаций по количеству выполненных эндгейм-целей.
 	match level:
 		0:
 			return {
@@ -178,9 +471,7 @@ static func _level_data(level: int) -> Dictionary:
 	return {}
 
 
-# Финальный экран level 3 — развязка по ветке.
-# Negative: единая ветка (greed_score ≥ 50). Тёплая грусть.
-# Default: 3 варианта по количеству эндгейм-целей (легенда / крепкий / скромный).
+# LEGACY level 3 — развязка по ветке. НЕ ТРОГАТЬ.
 static func _level_3_data() -> Dictionary:
 	if GameState.finale_branch == "negative":
 		return {
@@ -193,7 +484,6 @@ static func _level_3_data() -> Dictionary:
 		}
 	var completed: int = _count_completed_goals()
 	if completed >= 5:
-		# Все 5 целей — легенда.
 		return {
 			"level": 3,
 			"title": "Студия дошла",
@@ -203,7 +493,6 @@ static func _level_3_data() -> Dictionary:
 			],
 		}
 	if completed >= 3:
-		# 3-4 цели — крепкий финал.
 		return {
 			"level": 3,
 			"title": "Студия дошла",
@@ -212,7 +501,6 @@ static func _level_3_data() -> Dictionary:
 				{"key": "close", "label": "Закрыть игру"},
 			],
 		}
-	# 0-2 цели — скромный, грустно-тёплый.
 	return {
 		"level": 3,
 		"title": "Студия дошла",
@@ -223,8 +511,7 @@ static func _level_3_data() -> Dictionary:
 	}
 
 
-# Подсчёт выполненных эндгейм-целей для развилки level 3.
-# Источник истины — EndgameManager.GOAL_IDS и GameState.endgame_goals.
+# LEGACY. Подсчёт выполненных эндгейм-целей для развилки level 3.
 static func _count_completed_goals() -> int:
 	var n: int = 0
 	for goal_id in EndgameManager.GOAL_IDS:

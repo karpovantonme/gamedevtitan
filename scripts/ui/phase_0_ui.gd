@@ -2,6 +2,9 @@ extends Control
 
 # P20-A3: preload hiring pile для DnD-стопки карточек.
 const HiringPileScript := preload("res://scripts/ui/hiring/hiring_pile.gd")
+# P21 / A1: enum'ы финала (FinaleState / Ending). Preload вместо global
+# class_name — стабильнее при горячей перезагрузке и параллельных pass'ах.
+const FinaleStateConst = preload("res://scripts/finale/finale_state.gd")
 
 # UI-заглушка Фазы 1 рубежа 1. Прямоугольники, подписи, минимум сцен.
 # Весь интерфейс собирается программно.
@@ -410,6 +413,11 @@ func _ready() -> void:
 	GameState.dev_skip_to_main_ui.connect(_on_dev_skip_to_main_ui)
 	GameState.finale_triggered.connect(_on_finale_triggered)
 	GameState.finale_completed.connect(_on_finale_completed)
+	# Проход 21 / A1 — концовка выбрана: загружаем сцену концовки из scenes/finale/endings/.
+	if GameState.has_signal("finale_ending_chosen"):
+		GameState.finale_ending_chosen.connect(_p21_on_finale_ending_chosen)
+	# Включаем _process для idle accumulator финала (Слой TRANQUILITY ending).
+	set_process(true)
 	# P6: greed-chip обновляется реактивно из MoralityTracker.record.
 	GameState.greed_changed.connect(_on_greed_changed)
 	# P16-D: эпохальный glitch — подключаем EraGlitchEffect к сигналу релиза.
@@ -728,7 +736,23 @@ func _skip_prologue_typewriter() -> void:
 		_enable_prologue_buttons()
 
 
+func _process(delta: float) -> void:
+	# Проход 21 / A1 — idle accumulator финала. Только когда финал активен;
+	# обычная игра процессор не тратит. Сброс — в _unhandled_input ниже при
+	# любом действии игрока.
+	if FinaleManager.is_finale_active():
+		GameState.finale_idle_seconds += delta
+
+
 func _unhandled_input(event: InputEvent) -> void:
+	# Проход 21 / A1 — сброс idle accumulator финала при любом действии игрока.
+	# Используется FinaleManager.choose_ending для скрытой концовки TRANQUILITY
+	# (триггер — 30 минут idle в финале). Любой keypress / mouse_button / touch
+	# обнуляет накопленное время.
+	if FinaleManager.is_finale_active():
+		if event is InputEventKey or event is InputEventMouseButton or event is InputEventScreenTouch:
+			GameState.finale_idle_seconds = 0.0
+
 	# Проход 4 / Этап 1: правило ESC для project_modal. ESC закрывает project_modal
 	# если он видим. Project_modal — Control inline в phase_0_ui (не отдельный
 	# класс), поэтому ESC ловим на уровне корневого UI. ModalBase-наследники
@@ -1712,6 +1736,29 @@ func _on_finale_completed(branch: String) -> void:
 	_log("=== ФИНАЛ ЗАВЕРШЁН ===")
 	_log("Ветка: %s. Greed score: %d. Партия завершена." % [branch, GameState.greed_score])
 	_refresh_modes()
+
+
+# Проход 21 / A1 — концовка выбрана: подгружаем сцену из scenes/finale/endings/<name>.tscn
+# (создают A6 и A7). Имена в FinaleStateConst.ENDING_NAMES.
+# Если файл сцены не существует — логируем и оставляем UI как есть. Это
+# нормально пока A6/A7 не закоммитили свои сцены; integration check
+# доложит как known issue.
+func _p21_on_finale_ending_chosen(ending: int) -> void:
+	if ending < 0 or ending >= FinaleStateConst.ENDING_NAMES.size():
+		push_warning("[P21/A1] _p21_on_finale_ending_chosen invalid ending=%d" % ending)
+		return
+	var name: String = FinaleStateConst.ENDING_NAMES[ending]
+	var scene_path: String = "res://scenes/finale/endings/%s.tscn" % name
+	_log("=== КОНЦОВКА: %s ===" % name)
+	if not ResourceLoader.exists(scene_path):
+		push_warning("[P21/A1] scene not found: %s (A6/A7 ещё не закоммитили)" % scene_path)
+		return
+	var scene: PackedScene = load(scene_path)
+	if scene == null:
+		push_warning("[P21/A1] failed to load %s" % scene_path)
+		return
+	var node: Node = scene.instantiate()
+	add_child(node)
 
 
 func _on_finale_request_pressed() -> void:

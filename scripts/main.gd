@@ -188,6 +188,12 @@ func _ready() -> void:
 		#   year_changed сигнал, has_signal гард, set_theme_for_era, theme_changed.
 		_run_node("res://tests/test_era_theme_trigger.gd")
 		return
+	if "--p21-test" in user_args:
+		# Проход 21 / A1 — smoke-тест ядра финала Stanley Parable:
+		#   FinaleState enum, прогрессия слоёв, choose_ending, миграция legacy save,
+		#   WM_CLOSE guard. Headless-only. См. tests/test_finale_smoke.gd.
+		_run_node("res://tests/test_finale_smoke.gd")
+		return
 	if "--p17a-market-smoke" in user_args:
 		# Проход 17 / A — headless smoke-тест рыночных механик:
 		#   sequel fatigue тиерный, publisher contracts, sparkline backend.

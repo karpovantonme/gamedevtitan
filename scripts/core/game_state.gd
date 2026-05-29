@@ -28,6 +28,14 @@ signal prologue_scene_progressed(scene: Dictionary)
 signal prologue_completed(choices: Dictionary)
 signal finale_triggered(branch: String)
 signal finale_completed(branch: String)
+# Проход 21 / A1 — слоёвая модель финала Stanley Parable.
+# finale_layer_changed: new_layer — FinaleStateConst.FinaleState (int 0..6).
+# finale_ending_chosen: ending — FinaleStateConst.Ending (int 0..5).
+# phase_0_ui подписывается на finale_ending_chosen для swap'а на сцену концовки.
+# meta_layer (A5) / button_swap (A4) / narrator (A3) — подписываются на
+# finale_layer_changed для активации своей логики.
+signal finale_layer_changed(new_layer: int)
+signal finale_ending_chosen(ending: int)
 # P6: «прозрачная связь» по правилу 7 CLAUDE.md — greed-chip в HUD подписывается
 # на этот сигнал и обновляется реактивно. Эмиттится из MoralityTracker.record.
 signal greed_changed(new_value: int, delta: int, reason: String)
@@ -51,6 +59,22 @@ signal contract_completed(contract: Dictionary)
 signal franchise_locked_signal(franchise_id: String)
 # Проход 18 / A — Hardware Lab (Tier 5 endgame).
 signal tier5_unlocked_signal()
+# P19-B Разрыв 3: эмитируется при запуске консоли в производство.
+# Слушатели (Press Room, CriticsManager и др.) могут реагировать на запуск.
+signal console_launched(console_id: String, config: Dictionary)
+# P20-A6: экран выбора после релиза — «Издать самому / Найти издателя / DLC».
+# post_release_choice_required эмитится из ReleaseManager.release() сразу после
+# создания ReleasedGame. UI-слой (phase_0_ui) инстанцирует overlay асинхронно.
+# post_release_choice_made эмитится overlay'ом при выборе игрока.
+signal post_release_choice_required(released_game: ReleasedGame)
+signal post_release_choice_made(released_game: ReleasedGame, choice: String)
+# P20-A5: топ-3 рецензии каждого релиза показываются полноэкранным газетным разворотом.
+# Эмитится из CriticsManager._emit_top3_reviews_for_project() после сбора всех рецензий.
+# critic_id   — id критика (из CRITIC_IDS).
+# project     — объект Project (по нему GameCover и прочие данные).
+# score       — итоговый балл этой конкретной рецензии.
+# full_text   — полный текст рецензии (quote).
+signal fullscreen_review_requested(critic_id: String, project: Project, score: int, full_text: String)
 
 # Проход 2 / Этап 1 dev signal — для --skip-prologue. UI ловит и сразу
 # переключает на main UI без показа recap-сцены пролога. Production-флоу
@@ -107,12 +131,44 @@ var prologue_state: String = "not_started"  # not_started / in_progress / comple
 var prologue_scene_index: int = 0
 var prologue_choices: Dictionary = {}      # scene_id → choice_key
 var greed_score: int = 0                   # MoralityTracker накапливает
-var finale_state: String = "not_started"   # not_started / in_progress / completed
+var finale_state: String = "not_started"   # LEGACY (P7). not_started / in_progress / completed.
+# LEGACY поле НЕ удалено ради совместимости с test_loop / sweep / headless_run /
+# phase_0_ui (level-0,3 рендеры). Каноническая модель P21 — finale_layer (int) ниже.
 # P15-A #5: культовые последователи — особая аудитория, которая ценит «правильные» сочетания.
 var cult_followers: int = 0
-var finale_level: int = 0
-var finale_branch: String = ""             # default / negative
+var finale_level: int = 0                  # LEGACY: индекс внутри 4-уровневого лабиринта.
+var finale_branch: String = ""             # LEGACY: default / negative.
 var finale_offered: bool = false
+# Проход 21 / A1 — каноническая слоёвая модель (FinaleStateConst.FinaleState).
+# finale_layer: 0=NORMAL, 1=LAYER_0_BLEEDING, 2=LAYER_1_VOICE, 3=LAYER_2_BROKEN,
+#               4=LAYER_3_META, 5=ENDING_PLAYING, 6=ENDING_DONE.
+# Тип int — обязательное требование PO (решение 2 АДДЕНДУМ 2026-05-29).
+# Миграция legacy String saves: см. save_manager.gd::_apply_game_state.
+var finale_layer: int = 0  # FinaleStateConst.FinaleState.NORMAL
+# finale_ending: FinaleStateConst.Ending (0..5) или -1 если не определена.
+var finale_ending: int = -1
+# Idle accumulator в финале — для скрытой концовки TRANQUILITY (30 мин бездействия).
+# Обновляется в phase_0_ui._process; сбрасывается в _unhandled_input при любом
+# действии игрока. (P21 кикоф, секция «phase_0_ui — что добавить».)
+var finale_idle_seconds: float = 0.0
+# Счётчики для choose_ending / прогрессии слоёв.
+# broke_ui_count → BREAKER ending. A4 (Слой 2 / ломка UI) инкрементит при действиях
+# игрока с «странными» UI-элементами (slider Реальность, mock-кнопки).
+var broke_ui_count: int = 0
+# narrator_reactions_count — суммарное число реакций Narrator на действия игрока
+# (P21: LAYER_1_VOICE → LAYER_2_BROKEN порог 8). A3 инкрементит через Narrator.react().
+var narrator_reactions_count: int = 0
+# ui_manipulations_count — суммарное число «странностей UI» отыгранных движком
+# (swap кнопок, флип цвета, и т.д.). A4 инкрементит. Порог L2→L3 = 15.
+var ui_manipulations_count: int = 0
+# last_quit_timestamp — Time.get_unix_time_from_system() при выходе из игры.
+# A5 (meta_layer) в Слое 3 читает: «Я ждал тебя N дней. Где ты был?».
+# Persisted через save_manager.
+var last_quit_timestamp: int = 0
+# team_high_burnout_count — счётчик случаев burnout_started в команде за партию.
+# Подписка ниже в _ready на burnout_started → инкремент.
+# Используется FinaleManager.choose_ending для BURNED concovки (порог >= 3).
+var team_high_burnout_count: int = 0
 # P4: прозрачная экономика — мягкое банкротство.
 # consecutive_weeks_in_red — счётчик недель подряд с money < 0 (после payroll-tick).
 # При достижении CrisisManager.UNPAID_WAGES_THRESHOLD триггерится уход «самого
@@ -179,6 +235,11 @@ var market_share: Dictionary = {"tiger_pro": 0.0, "snes_pro": 48.0, "genesis_ii"
 # Накопленный доход всех релизов (суммируется при record_release, используется для Tier 5 unlock).
 var cumulative_revenue: float = 0.0
 
+# P19 / Поток A — Debug-оверлей.
+# debug_mode: true → overlay доступен через F12. По умолчанию false.
+# Активируется через --debug CLI флаг (см. main.gd) или вручную в сессии.
+var debug_mode: bool = false
+
 # Проход 17 / A — спавн-трекинг для publisher_offer событий.
 var last_publisher_offer_week: int = -999
 # Интервал спавна: 8-26 недель (random). Хранит следующую неделю спавна.
@@ -191,6 +252,15 @@ func _ready() -> void:
 	# класса, оно существует с момента инстанцирования autoload-а. Порядок
 	# вызовов _ready между autoload-ами для этого неважен.
 	TimeManager.tick.connect(_on_week_tick)
+	# Проход 21 / A1 — инкремент team_high_burnout_count для FinaleManager.choose_ending
+	# (BURNED ending триггерится при count >= 3 за партию). Сигнал burnout_started
+	# эмитится из _weekly_stress_pass когда сотрудник впервые переходит порог стресса.
+	burnout_started.connect(_p21_on_burnout_started)
+
+
+# Проход 21 / A1 — счётчик burnout-эпизодов команды (для choose_ending BURNED).
+func _p21_on_burnout_started(_emp) -> void:
+	team_high_burnout_count += 1
 
 
 func reset() -> void:
@@ -233,6 +303,15 @@ func reset() -> void:
 	finale_level = 0
 	finale_branch = ""
 	finale_offered = false
+	# Проход 21 / A1 — слоёвая модель.
+	finale_layer = 0  # FinaleStateConst.FinaleState.NORMAL
+	finale_ending = -1
+	finale_idle_seconds = 0.0
+	broke_ui_count = 0
+	narrator_reactions_count = 0
+	ui_manipulations_count = 0
+	last_quit_timestamp = 0
+	team_high_burnout_count = 0
 	consecutive_weeks_in_red = 0
 	crisis_endure_active = false
 	last_crisis_week = -999
@@ -411,6 +490,9 @@ func _on_week_tick(week: int) -> void:
 		EndgameManager.check_goals()
 		# Мета-финал (рубеж 7): триггер если выполнены условия.
 		FinaleManager.maybe_trigger_finale()
+	# Проход 21 / A2 — Слой 0 просачивание: безымянные уведомления раз в 2 недели.
+	# Работает параллельно с обычными world/life events, не конфликтует.
+	EventsManager.maybe_spawn_layer_0_notification()
 	# P4: мягкое банкротство — спавн КРИЗИС'а если money < 0 и cooldown прошёл.
 	CrisisManager.maybe_spawn_crisis()
 	# P14-A: выгорание — обновляем stress + crunch-счётчик каждую неделю.
@@ -878,3 +960,28 @@ static func _load_hardware_components() -> Dictionary:
 	if typeof(parsed) != TYPE_DICTIONARY:
 		return {}
 	return parsed.get("components", {}) as Dictionary
+
+
+# --- P19 / Поток A — fast_forward_to_year ---
+
+# Перемотать игровое время к целевому году без полной симуляции N тиков.
+#
+# TODO / ОГРАНИЧЕНИЕ (эскалация PO):
+#   Реализация использует прямое присваивание TimeManager.current_week + один tick.
+#   Payroll за пропущенные недели НЕ списывается, dev-progress НЕ продвигается,
+#   life-events НЕ спавнятся. Это намеренное упрощение для dev-инструмента:
+#   цель — быстро посмотреть UI/механики эпохи, не симулировать честное течение.
+#   Если Антон захочет «честную» перемотку — нужна отдельная реализация (медленная
+#   при прыжках 10+ лет — каждый тик гоняет полный пайплайн ~260 раз).
+#
+# После присваивания эмитируем один tick(week) — подписчики (EraManager,
+# StudioRoom, FeedbackLayer) обновляют UI для новой эпохи.
+func fast_forward_to_year(target_year: int) -> void:
+	var target_week: int = (target_year - TimeManager.START_YEAR) * TimeManager.WEEKS_PER_YEAR
+	# Не идём назад — debug-инструмент только вперёд во времени.
+	if target_week <= TimeManager.current_week:
+		return
+	TimeManager.pause()
+	TimeManager.current_week = target_week
+	# Один tick вместо N — обновит era, market, endgame-check и т.д. одним шагом.
+	TimeManager.tick.emit(target_week)

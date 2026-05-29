@@ -83,7 +83,16 @@ static func candidates() -> Array:
 
 
 static func hire_cost(candidate: Dictionary) -> float:
-	return float(candidate.get("salary", 0.0)) * float(HIRE_COST_WEEKS)
+	var base_cost: float = float(candidate.get("salary", 0.0)) * float(HIRE_COST_WEEKS)
+	# P19-B Разрыв 4: скидка от репутации студии.
+	# rep <= 50 → 0 скидки. rep = 100 → 0.5 × 0.4 = 20% скидки.
+	# Формула: discount_factor = clamp((rep - 50) / 100, 0, 0.5)
+	# Итоговое: base_cost × (1 - discount_factor × 0.4) → скидка до 20% при rep=100.
+	# Линейный градиент: при rep=50 → ×1.0, при rep=75 → ×0.90, при rep=100 → ×0.80.
+	var rep: float = float(GameState.reputation)
+	var discount_factor: float = clampf((rep - 50.0) / 100.0, 0.0, 0.5)
+	var final_cost: float = base_cost * (1.0 - discount_factor * 0.4)
+	return final_cost
 
 
 static func is_already_hired(candidate_id: String) -> bool:

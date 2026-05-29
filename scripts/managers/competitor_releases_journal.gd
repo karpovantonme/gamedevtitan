@@ -157,6 +157,10 @@ func _add_to_journal(release: Dictionary, year: int, week: int) -> void:
 		entry["etalon"] = ""
 	journal.append(entry)
 	competitor_released.emit(entry)
+	# P19-B Разрыв 1: прямой вызов CriticsManager (статический класс без _ready).
+	CriticsManager.on_competitor_released(entry)
+	# P20-B1: дополнительная усталость от конкурента в том же жанре.
+	FranchiseManager.on_competitor_released(entry)
 
 
 # Пул кандидатов с точным совпадением по году. Не учитывает уже добавленные —

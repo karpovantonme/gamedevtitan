@@ -15,6 +15,9 @@ const PATH_UI_STRINGS: String = "res://data/ui_strings.json"
 const PATH_DEV_EVENTS: String = "res://data/dev_events.json"
 # P15-B: издания прессы.
 const PATH_PUBLICATIONS: String = "res://data/publications.json"
+# P20-A1: типы изданий (4) + компоненты упаковки (10). Опциональный — если файла
+# нет, EditionsManager возвращает встроенный fallback из in-code констант.
+const PATH_EDITIONS: String = "res://data/editions.json"
 
 var consoles: Dictionary = {}  # id -> {name, audience, power, era_id, release_year, obsolete_year, genre_bias}
 var genres: Dictionary = {}    # id -> {name, stage_weights}
@@ -30,6 +33,10 @@ var ui_strings: Dictionary = {}   # ключ-категория -> массив 
 var dev_events: Dictionary = {}
 # P15-B: издания прессы. Опционально — CriticsManager/PressRoom работают без него.
 var publications: Dictionary = {}  # id -> {name, circulation, editorial_policy, ...}
+# P20-A1: editions.json — корневой Dictionary с двумя ключами: "editions" (Array)
+# и "components" (Array). Храним «как есть», без id-индексации, чтобы порядок
+# изданий и компонентов был детерминирован (UI рисует в этом порядке).
+var editions_raw: Dictionary = {}  # {editions: [...], components: [...]}
 
 var _loaded: bool = false
 
@@ -53,11 +60,13 @@ func load_all() -> void:
 	dev_events = _load_dict_optional(PATH_DEV_EVENTS)
 	# P15-B: издания прессы — опционально.
 	publications = _load_collection_optional(PATH_PUBLICATIONS, "publications")
+	# P20-A1: editions.json — корневой объект с editions+components массивами.
+	editions_raw = _load_dict_optional(PATH_EDITIONS)
 	_loaded = true
-	print("[ContentLoader] consoles=%d genres=%d themes=%d eras=%d critics=%d event_flavor=%d ui_strings=%d dev_events=%d publications=%d" % [
+	print("[ContentLoader] consoles=%d genres=%d themes=%d eras=%d critics=%d event_flavor=%d ui_strings=%d dev_events=%d publications=%d editions=%d components=%d" % [
 		consoles.size(), genres.size(), themes.size(), eras.size(),
 		critics.size(), event_flavor.size(), ui_strings.size(), dev_events.size(),
-		publications.size(),
+		publications.size(), editions().size(), edition_components().size(),
 	])
 
 
@@ -116,6 +125,24 @@ func get_ui_strings(category: String) -> Variant:
 # P15-B: доступ к изданию по id.
 func get_publication(id: String) -> Dictionary:
 	return publications.get(id, {})
+
+
+# P20-A1: editions list (4 типа). Возвращает Array of Dictionary; пустой если
+# data/editions.json отсутствует — EditionsManager в этом случае использует
+# встроенный fallback.
+func editions() -> Array:
+	var arr: Variant = editions_raw.get("editions", [])
+	if typeof(arr) != TYPE_ARRAY:
+		return []
+	return arr as Array
+
+
+# P20-A1: components list (10 компонентов упаковки).
+func edition_components() -> Array:
+	var arr: Variant = editions_raw.get("components", [])
+	if typeof(arr) != TYPE_ARRAY:
+		return []
+	return arr as Array
 
 
 # P10-S2: доступ к описанию dev-event (in-project event). {} если нет.

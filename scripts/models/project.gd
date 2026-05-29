@@ -35,7 +35,18 @@ var week_released: int = 0
 
 # P17-C: выбранные издания при релизе. Default ["standard"].
 # Заполняется EditionsModal перед вызовом ReleaseManager.release().
+# DEPRECATED in P20-A1: используется как backward-compat fallback в release_manager,
+# когда selected_editions пуст (старый save / EditionsModal flow без UI упаковки).
 var editions: Array = ["standard"]
+
+# P20-A1: новая расширенная Editions System.
+# selected_editions: Array of edition_id (String) — какие издания выпускаются.
+# edition_components: Dictionary edition_id (String) → Array of component_id (String) —
+#   состав упаковки для каждого активного издания.
+# Заполняются edition_packaging.tscn перед ReleaseManager.release(). Если пусты —
+# release/SalesManager падают на старый путь через editions (P17-C логика).
+var selected_editions: Array = []
+var edition_components: Dictionary = {}
 
 
 func _init(p_title: String, p_genre: String, p_theme: String, p_console: String, p_week_started: int = 0, p_focus: Dictionary = {}, p_parent_franchise: String = "") -> void:
@@ -106,6 +117,9 @@ func to_dict() -> Dictionary:
 		"week_started": week_started,
 		"week_released": week_released,
 		"editions": editions.duplicate(),
+		# P20-A1: расширенная Editions System.
+		"selected_editions": selected_editions.duplicate(),
+		"edition_components": edition_components.duplicate(true),
 	}
 
 
@@ -137,6 +151,17 @@ static func from_dict(d: Dictionary) -> Project:
 		p.editions = (saved_editions as Array).duplicate()
 	else:
 		p.editions = ["standard"]
+	# P20-A1: selected_editions + edition_components (default [] / {} — старые save без поля).
+	var saved_selected: Variant = d.get("selected_editions", null)
+	if typeof(saved_selected) == TYPE_ARRAY:
+		p.selected_editions = (saved_selected as Array).duplicate()
+	else:
+		p.selected_editions = []
+	var saved_components: Variant = d.get("edition_components", null)
+	if typeof(saved_components) == TYPE_DICTIONARY:
+		p.edition_components = (saved_components as Dictionary).duplicate(true)
+	else:
+		p.edition_components = {}
 	return p
 
 

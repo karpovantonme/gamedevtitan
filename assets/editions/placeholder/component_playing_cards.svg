@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <rect x="8" y="14" width="32" height="42" fill="#F5EFDC" stroke="#1A1A1A" stroke-width="1.5" transform="rotate(-8 24 35)"/>
+  <rect x="20" y="10" width="32" height="42" fill="#F5EFDC" stroke="#1A1A1A" stroke-width="1.5" transform="rotate(4 36 31)"/>
+  <rect x="14" y="18" width="32" height="42" fill="#F5EFDC" stroke="#1A1A1A" stroke-width="1.5"/>
+  <text x="20" y="32" font-family="serif" font-size="12" font-weight="bold" fill="#A8390F">A</text>
+  <text x="36" y="50" font-family="serif" font-size="10" fill="#A8390F">♥</text>
+</svg>

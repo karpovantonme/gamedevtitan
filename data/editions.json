@@ -1,0 +1,53 @@
+{
+  "_comment": "P20-A1 — Система изданий. 4 типа изданий + 10 компонентов упаковки. base_price/base_cost — placeholder для калибровки. copies_multiplier — множитель тиража относительно стандарта (standard=1.0). min_era — минимальная эпоха активации (null = всегда; era_online = будущая эпоха, недоступно в Phase 1). default_active — выбрано ли по умолчанию в UI упаковки.",
+  "editions": [
+    {
+      "id": "digital",
+      "name": "Цифровое",
+      "base_price": 19.99,
+      "base_cost": 0.50,
+      "copies_multiplier": 3.0,
+      "default_active": true,
+      "min_era": "era_online"
+    },
+    {
+      "id": "standard",
+      "name": "Стандартное",
+      "base_price": 39.99,
+      "base_cost": 5.00,
+      "copies_multiplier": 1.0,
+      "default_active": true,
+      "min_era": null
+    },
+    {
+      "id": "deluxe",
+      "name": "Делюкс",
+      "base_price": 59.99,
+      "base_cost": 12.00,
+      "copies_multiplier": 0.4,
+      "default_active": false,
+      "min_era": null
+    },
+    {
+      "id": "collectors",
+      "name": "Коллекционное",
+      "base_price": 99.99,
+      "base_cost": 25.00,
+      "copies_multiplier": 0.15,
+      "default_active": false,
+      "min_era": null
+    }
+  ],
+  "components": [
+    {"id": "manual_bw",        "name": "Руководство ч/б",        "price": 0.50, "category": "print"},
+    {"id": "manual_color",     "name": "Руководство цветное",    "price": 1.00, "category": "print"},
+    {"id": "poster",           "name": "Плакат",                  "price": 0.25, "category": "print"},
+    {"id": "sticker",          "name": "Наклейка",                "price": 0.30, "category": "print"},
+    {"id": "map",              "name": "Карта мира игры",         "price": 0.50, "category": "print"},
+    {"id": "playing_cards",    "name": "Игральные карты",         "price": 0.80, "category": "physical"},
+    {"id": "button_badge",     "name": "Значок",                  "price": 1.00, "category": "physical"},
+    {"id": "key_ring",         "name": "Брелок",                  "price": 1.20, "category": "physical"},
+    {"id": "soundtrack",       "name": "Саундтрек на CD",         "price": 2.00, "category": "media"},
+    {"id": "collector_figure", "name": "Коллекционная фигурка",   "price": 2.50, "category": "physical"}
+  ]
+}

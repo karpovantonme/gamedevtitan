@@ -367,7 +367,7 @@ func _schedule_modifiers(breakdown: Array) -> void:
 	for i in breakdown.size():
 		var entry: Dictionary = breakdown[i]
 		var delay: float = MODIFIER_FIRST_DELAY + float(i) * MODIFIER_STEP_DELAY
-		var t := create_timer(delay)
+		var t := get_tree().create_timer(delay)
 		t.timeout.connect(_spawn_modifier.bind(entry))
 
 

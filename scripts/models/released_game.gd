@@ -20,6 +20,14 @@ var retro_cooldown_until_week: int = 0  # «Пропустить волну» с
 # Числа разные → игрок видит discrepancy. Теперь sales_units проставляется в ReleaseManager
 # один раз и читается обоими UI (tooltip + release modal).
 var sales_units: int = 0
+# P20-A6: выбор дистрибуции после релиза. Значения:
+#   "self_publish"         — 100% выручки нам (по умолчанию).
+#   "publisher:<pub_id>"   — 60% выручки (40% издателю) + marketing_boost 1.3×.
+#   "skipped"              — игрок нажал «Пропустить», treated как self_publish.
+var distribution_choice: String = "self_publish"
+# P20-A6: маркетинговый буст от издателя. 1.0 = нет буста, 1.3 = +30% хайп/фанбаза.
+# Применяется в будущих тиках хайп-менеджера; пока хранится для будущего использования.
+var marketing_boost: float = 1.0
 
 
 func _init(p_title: String, p_genre: String, p_theme: String, p_console: String, p_rating: int, p_revenue: float, p_week: int) -> void:
@@ -47,6 +55,8 @@ func to_dict() -> Dictionary:
 		"remaster_released": remaster_released,
 		"retro_cooldown_until_week": retro_cooldown_until_week,
 		"sales_units": sales_units,
+		"distribution_choice": distribution_choice,
+		"marketing_boost": marketing_boost,
 	}
 
 
@@ -66,4 +76,6 @@ static func from_dict(d: Dictionary) -> ReleasedGame:
 	rg.remaster_released = bool(d.get("remaster_released", false))
 	rg.retro_cooldown_until_week = int(d.get("retro_cooldown_until_week", 0))
 	rg.sales_units = int(d.get("sales_units", 0))
+	rg.distribution_choice = String(d.get("distribution_choice", "self_publish"))
+	rg.marketing_boost = float(d.get("marketing_boost", 1.0))
 	return rg

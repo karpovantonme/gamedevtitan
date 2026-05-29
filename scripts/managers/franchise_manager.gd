@@ -49,6 +49,7 @@ static func create_for_release(released_index: int) -> String:
 		"first_week": released.week_released,
 		"last_week": released.week_released,
 		"has_remaster": false,
+		"extra_fatigue": 0,
 	}
 	GameState.franchises[id_value] = record
 	released.franchise_id = id_value
@@ -170,17 +171,19 @@ static func sequel_fatigue_penalty(franchise_id: String) -> int:
 	# Следующая часть = release_count + 1.
 	var count: int = int(record.get("release_count", 0))
 	var next_number: int = count + 1
+	var base_fatigue: int
 	match next_number:
 		2:
-			return 0
+			base_fatigue = 0
 		3:
-			return 5
+			base_fatigue = 5
 		4:
-			return 10
+			base_fatigue = 10
 		_:
-			if next_number >= 5:
-				return 15
-	return 0
+			base_fatigue = 15 if next_number >= 5 else 0
+	# P20-B1: прибавляем extra_fatigue от конкурентных релизов в том же жанре.
+	var extra: int = int(record.get("extra_fatigue", 0))
+	return base_fatigue + extra
 
 
 # Проход 17 / A #19 — бонус к продажам для следующего сиквела.
@@ -208,6 +211,19 @@ static func sequel_sales_bonus(franchise_id: String) -> float:
 			if next_number >= 5:
 				return 1.40
 	return 1.0
+
+
+# P20-B1: обработка выхода игры конкурента. Если конкурент выпустил игру в том
+# же жанре что одна из активных франшиз игрока — увеличить extra_fatigue +1.
+# entry — Dictionary из CompetitorReleasesJournal (содержит поле genre_id).
+static func on_competitor_released(entry: Dictionary) -> void:
+	var entry_genre: String = String(entry.get("genre", ""))
+	if entry_genre == "":
+		return
+	for fid in GameState.franchises.keys():
+		var record: Dictionary = GameState.franchises[fid]
+		if String(record.get("genre_id", "")) == entry_genre:
+			record["extra_fatigue"] = int(record.get("extra_fatigue", 0)) + 1
 
 
 # --- internals ---

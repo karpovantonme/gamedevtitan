@@ -833,6 +833,8 @@ func _on_launch_pressed() -> void:
 		"config": GameState.console_config.duplicate(),
 		"price": _current_price,
 	})
+	# P19-B Разрыв 3: эмит сигнала для будущих слушателей (Press Room, CriticsManager).
+	GameState.console_launched.emit("tiger_pro", GameState.console_config.duplicate())
 	if _launch_btn != null:
 		_launch_btn.text = "✓ Производство запущено"
 		_launch_btn.disabled = true

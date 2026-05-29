@@ -1,0 +1,6 @@
+[gd_scene load_steps=2 format=3 uid="uid://fullscreen_review_p20a5"]
+
+[ext_resource type="Script" path="res://scripts/ui/press/fullscreen_review.gd" id="1_fsrev"]
+
+[node name="FullscreenReview" type="Control"]
+script = ExtResource("1_fsrev")

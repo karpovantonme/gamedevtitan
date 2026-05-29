@@ -318,6 +318,7 @@ func _process(delta: float) -> void:
 func _enter_stage(stage: Stage) -> void:
 	_stage = stage
 	_hide_all_layers()
+	_set_next_btn_text(stage)
 
 	# Останавливаем предыдущий tween.
 	if _tween != null and _tween.is_valid():
@@ -363,28 +364,29 @@ func _enter_stage(stage: Stage) -> void:
 
 		Stage.STUDIO_NAME:
 			_stage_alpha = 1.0
-			if _input_layer != null:
-				_input_layer.queue_free()
+			_displayed_chars = 0
+			_full_intro_text = ""
 			_input_layer = _build_studio_name_layer()
 			add_child(_input_layer)
 			move_child(_fade_overlay, get_child_count() - 1)
 			move_child(_skip_btn, get_child_count() - 1)
+			move_child(_next_btn, get_child_count() - 1)
 			if _next_btn != null:
 				_next_btn.visible = true
+			queue_redraw()
 
 		Stage.CONSOLE_CHOICE:
 			_stage_alpha = 1.0
-			if _input_layer != null:
-				_input_layer.queue_free()
-				_input_layer = null
-			if _choice_layer != null:
-				_choice_layer.queue_free()
+			_displayed_chars = 0
+			_full_intro_text = ""
 			_choice_layer = _build_console_choice_layer()
 			add_child(_choice_layer)
 			move_child(_fade_overlay, get_child_count() - 1)
 			move_child(_skip_btn, get_child_count() - 1)
+			move_child(_next_btn, get_child_count() - 1)
 			if _next_btn != null:
 				_next_btn.visible = true
+			queue_redraw()
 
 		Stage.STINGER:
 			_stage_alpha = 0.0
@@ -415,15 +417,24 @@ func _enter_stage(stage: Stage) -> void:
 
 
 func _hide_all_layers() -> void:
+	# Сразу убираем из дерева, чтобы избежать наезда на следующий этап.
 	if _text_layer != null and is_instance_valid(_text_layer):
+		if _text_layer.is_inside_tree():
+			remove_child(_text_layer)
 		_text_layer.queue_free()
 		_text_layer = null
 	if _input_layer != null and is_instance_valid(_input_layer):
+		if _input_layer.is_inside_tree():
+			remove_child(_input_layer)
 		_input_layer.queue_free()
 		_input_layer = null
+		_studio_input = null
 	if _choice_layer != null and is_instance_valid(_choice_layer):
+		if _choice_layer.is_inside_tree():
+			remove_child(_choice_layer)
 		_choice_layer.queue_free()
 		_choice_layer = null
+		_console_btns.clear()
 
 
 func _collect_results() -> void:
@@ -455,77 +466,109 @@ func _set_garage_alpha(v: float) -> void:
 
 func _build_skip_btn() -> void:
 	_skip_btn = Button.new()
-	_skip_btn.text = "Пропустить"
+	_skip_btn.text = "Пропустить пролог"
 	_skip_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	_skip_btn.flat = true
 
-	# Стиль — маленький, amber-on-transparent.
+	# Стиль — амбер с подложкой против beige-on-beige.
 	var sn := StyleBoxFlat.new()
-	sn.bg_color = Color(0, 0, 0, 0)
-	sn.set_border_width_all(0)
+	sn.bg_color = Color(0, 0, 0, 0.55)
+	sn.border_color = AMBER_DIM
+	sn.set_border_width_all(1)
+	sn.corner_radius_top_left     = 3
+	sn.corner_radius_top_right    = 3
+	sn.corner_radius_bottom_left  = 3
+	sn.corner_radius_bottom_right = 3
+	sn.set_content_margin_all(8.0)
 	_skip_btn.add_theme_stylebox_override("normal", sn)
-	_skip_btn.add_theme_stylebox_override("hover", sn)
-	_skip_btn.add_theme_stylebox_override("pressed", sn)
-	_skip_btn.add_theme_color_override("font_color",         AMBER_DIM)
-	_skip_btn.add_theme_color_override("font_hover_color",   AMBER)
-	_skip_btn.add_theme_color_override("font_pressed_color", AMBER)
+
+	var sh := StyleBoxFlat.new()
+	sh.bg_color = Color(AMBER.r, AMBER.g, AMBER.b, 0.18)
+	sh.border_color = AMBER
+	sh.set_border_width_all(1)
+	sh.corner_radius_top_left     = 3
+	sh.corner_radius_top_right    = 3
+	sh.corner_radius_bottom_left  = 3
+	sh.corner_radius_bottom_right = 3
+	sh.set_content_margin_all(8.0)
+	_skip_btn.add_theme_stylebox_override("hover", sh)
+	_skip_btn.add_theme_stylebox_override("pressed", sh)
+
+	_skip_btn.add_theme_color_override("font_color",         AMBER)
+	_skip_btn.add_theme_color_override("font_hover_color",   Color(1, 0.85, 0.3, 1.0))
+	_skip_btn.add_theme_color_override("font_pressed_color", Color(1, 0.85, 0.3, 1.0))
 	_skip_btn.add_theme_font_size_override("font_size", FONT_SIZE_SMALL)
 
 	_skip_btn.anchor_left   = 1.0
 	_skip_btn.anchor_right  = 1.0
 	_skip_btn.anchor_top    = 1.0
 	_skip_btn.anchor_bottom = 1.0
-	_skip_btn.offset_left   = -120.0
-	_skip_btn.offset_right  =  -12.0
-	_skip_btn.offset_top    =  -44.0
-	_skip_btn.offset_bottom =  -12.0
+	_skip_btn.offset_left   = -180.0
+	_skip_btn.offset_right  =  -16.0
+	_skip_btn.offset_top    =  -52.0
+	_skip_btn.offset_bottom =  -16.0
 
 	_skip_btn.pressed.connect(_on_skip_pressed)
 	add_child(_skip_btn)
 
-	# Кнопка → (Next stage) — справа по центру по вертикали.
+	# Кнопка «Дальше» (Next stage) — снизу по центру.
 	_next_btn = Button.new()
-	_next_btn.text = "→"
+	_next_btn.text = "Дальше →"
 	_next_btn.visible = false
 	_next_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 
 	var ns := StyleBoxFlat.new()
-	ns.bg_color = Color(0, 0, 0, 0.0)
+	ns.bg_color = Color(0, 0, 0, 0.6)
 	ns.border_color = AMBER_DIM
 	ns.set_border_width_all(1)
 	ns.corner_radius_top_left     = 4
 	ns.corner_radius_top_right    = 4
 	ns.corner_radius_bottom_left  = 4
 	ns.corner_radius_bottom_right = 4
-	ns.set_content_margin_all(10.0)
+	ns.set_content_margin_all(14.0)
 	_next_btn.add_theme_stylebox_override("normal", ns)
 
 	var hs := StyleBoxFlat.new()
-	hs.bg_color = Color(AMBER.r, AMBER.g, AMBER.b, 0.12)
+	hs.bg_color = Color(AMBER.r, AMBER.g, AMBER.b, 0.18)
 	hs.border_color = AMBER
 	hs.set_border_width_all(1)
 	hs.corner_radius_top_left     = 4
 	hs.corner_radius_top_right    = 4
 	hs.corner_radius_bottom_left  = 4
 	hs.corner_radius_bottom_right = 4
-	hs.set_content_margin_all(10.0)
+	hs.set_content_margin_all(14.0)
 	_next_btn.add_theme_stylebox_override("hover", hs)
 
 	_next_btn.add_theme_color_override("font_color",       AMBER)
 	_next_btn.add_theme_color_override("font_hover_color", Color(1, 0.85, 0.3, 1.0))
-	_next_btn.add_theme_font_size_override("font_size", 24)
+	_next_btn.add_theme_font_size_override("font_size", FONT_SIZE_MAIN)
 
 	_next_btn.anchor_left   = 0.5
 	_next_btn.anchor_right  = 0.5
 	_next_btn.anchor_top    = 1.0
 	_next_btn.anchor_bottom = 1.0
-	_next_btn.offset_left   = -28.0
-	_next_btn.offset_right  =  28.0
-	_next_btn.offset_top    = -76.0
-	_next_btn.offset_bottom = -20.0
+	_next_btn.offset_left   = -110.0
+	_next_btn.offset_right  =  110.0
+	_next_btn.offset_top    = -82.0
+	_next_btn.offset_bottom = -22.0
 
 	_next_btn.pressed.connect(_on_next_pressed)
 	add_child(_next_btn)
+
+
+func _set_next_btn_text(stage: Stage) -> void:
+	if _next_btn == null:
+		return
+	match stage:
+		Stage.BLACK_TEXT:
+			_next_btn.text = "Дальше →"
+		Stage.INTRO_TEXT:
+			_next_btn.text = "Продолжить →"
+		Stage.STUDIO_NAME:
+			_next_btn.text = "Утвердить имя →"
+		Stage.CONSOLE_CHOICE:
+			_next_btn.text = "Начать делать игру →"
+		_:
+			_next_btn.text = "Дальше →"
 
 
 func _build_studio_name_layer() -> Control:
@@ -540,10 +583,10 @@ func _build_studio_name_layer() -> Control:
 	lbl_prompt.add_theme_color_override("font_color", AMBER_DIM)
 	lbl_prompt.add_theme_font_size_override("font_size", FONT_SIZE_SMALL)
 	lbl_prompt.set_anchors_preset(Control.PRESET_CENTER)
-	lbl_prompt.offset_top  = -58.0
-	lbl_prompt.offset_bottom = -30.0
-	lbl_prompt.offset_left = -200.0
-	lbl_prompt.offset_right =  200.0
+	lbl_prompt.offset_top    = -90.0
+	lbl_prompt.offset_bottom = -62.0
+	lbl_prompt.offset_left   = -200.0
+	lbl_prompt.offset_right  =  200.0
 	layer.add_child(lbl_prompt)
 
 	# LineEdit.
@@ -587,8 +630,8 @@ func _build_studio_name_layer() -> Control:
 	_studio_input.offset_top    =  -24.0
 	_studio_input.offset_bottom =   24.0
 
-	_studio_input.grab_focus()
 	layer.add_child(_studio_input)
+	_studio_input.call_deferred("grab_focus")
 
 	return layer
 
@@ -598,6 +641,17 @@ func _build_console_choice_layer() -> Control:
 	layer.set_anchors_preset(Control.PRESET_FULL_RECT)
 	layer.mouse_filter = MOUSE_FILTER_IGNORE
 
+	# Раскладка: подпись сверху, ниже 3 кнопки с отступом, всё центром.
+	const BTN_HEIGHT: float = 76.0
+	const BTN_SPACING: float = 14.0
+	const PROMPT_GAP: float = 30.0  # между подписью и первой кнопкой
+	const PROMPT_HEIGHT: float = 28.0
+
+	var btn_count := CONSOLE_OPTIONS.size()
+	var stack_height: float = BTN_HEIGHT * btn_count + BTN_SPACING * max(btn_count - 1, 0)
+	var total_height: float = PROMPT_HEIGHT + PROMPT_GAP + stack_height
+	var top: float = -total_height * 0.5
+
 	# Подпись.
 	var lbl_prompt := Label.new()
 	lbl_prompt.text = "На какую платформу будешь делать первую игру?"
@@ -605,23 +659,24 @@ func _build_console_choice_layer() -> Control:
 	lbl_prompt.add_theme_color_override("font_color", AMBER_DIM)
 	lbl_prompt.add_theme_font_size_override("font_size", FONT_SIZE_SMALL)
 	lbl_prompt.set_anchors_preset(Control.PRESET_CENTER)
-	lbl_prompt.offset_top    = -80.0
-	lbl_prompt.offset_bottom = -52.0
-	lbl_prompt.offset_left   = -280.0
-	lbl_prompt.offset_right  =  280.0
+	lbl_prompt.offset_top    = top
+	lbl_prompt.offset_bottom = top + PROMPT_HEIGHT
+	lbl_prompt.offset_left   = -320.0
+	lbl_prompt.offset_right  =  320.0
 	layer.add_child(lbl_prompt)
 
 	_console_btns.clear()
 
-	# 3 кнопки-карточки.
+	# 3 кнопки-карточки c явным spacing.
+	var btn_top: float = top + PROMPT_HEIGHT + PROMPT_GAP
 	for i in CONSOLE_OPTIONS.size():
 		var opt: Dictionary = CONSOLE_OPTIONS[i]
 		var btn := _build_choice_btn(opt.label, opt.desc, opt.key == _selected_console)
 		btn.set_anchors_preset(Control.PRESET_CENTER)
-		btn.offset_left   = -280.0
-		btn.offset_right  =  280.0
-		btn.offset_top    = float(i) * 64.0 - 40.0
-		btn.offset_bottom = float(i) * 64.0 + 24.0
+		btn.offset_left   = -300.0
+		btn.offset_right  =  300.0
+		btn.offset_top    = btn_top + float(i) * (BTN_HEIGHT + BTN_SPACING)
+		btn.offset_bottom = btn.offset_top + BTN_HEIGHT
 		btn.pressed.connect(_on_console_btn_pressed.bind(i))
 		layer.add_child(btn)
 		_console_btns.append(btn)
@@ -732,4 +787,9 @@ func _on_console_btn_pressed(idx: int) -> void:
 func dev_jump_to_stage(stage: Stage) -> void:
 	_selected_console = "magnavox"
 	_studio_name_result = "Dev Studio"
+	# Для стадий после FADE_IN — гараж уже должен быть проявлен.
+	if stage == Stage.INTRO_TEXT or stage == Stage.STUDIO_NAME or stage == Stage.CONSOLE_CHOICE:
+		_garage_alpha = 1.0
+		if _fade_overlay != null:
+			_fade_overlay.modulate.a = 0.0
 	_enter_stage(stage)

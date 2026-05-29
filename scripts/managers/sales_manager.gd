@@ -75,13 +75,21 @@ static func compute_revenue(project: Project, rating: int) -> float:
 	var audience: float = _audience(project.console_id)
 	var rating_factor: float = pow(clampf(float(rating) / 100.0, 0.0, 1.0), RATING_EXPONENT)
 	var genre_bias_mult: float = _console_genre_bias(project.console_id, project.genre_id)
-	var base_revenue: float = audience * rating_factor * PRICE_PER_COPY * genre_bias_mult
+	# P20-B4 (ВАРИАНТ Б): издания = множители аудитории (additive).
+	# selected_editions пуст → audience_mult = 1.0 (только base_audience × rating_factor).
+	# Иначе → EditionsManager.compute_total_audience_multiplier суммирует EDITION_AUDIENCE_BONUS.
+	var audience_mult: float
+	if not project.selected_editions.is_empty():
+		audience_mult = EditionsManager.compute_total_audience_multiplier(project.selected_editions)
+	else:
+		audience_mult = 1.0
+	var total_copies: float = audience * rating_factor * genre_bias_mult * audience_mult
+	var base_revenue: float = total_copies * PRICE_PER_COPY
 	# Хайп подталкивает стартовые продажи (рубеж 3, F).
 	var hype_mult: float = 1.0 + (GameState.hype / 100.0) * HypeManager.HYPE_SALES_FACTOR
 	# Фанбаза — лояльные покупатели, доход поверх рейтингов (рубеж 3, H).
 	var fanbase_revenue: float = FanbaseManager.revenue_from_fanbase()
 	# Проход 13 / MediaTrends: культурный мультипликатор жанра (default 1.0).
-	# Активируется AntigravityContent media_events при совпадении жанра проекта.
 	var media_mult: float = MediaMultipliers.get_active_multiplier(
 		project.genre_id, TimeManager.current_week
 	)
@@ -136,6 +144,19 @@ static func breakdown(project: Project, rating: int) -> Dictionary:
 static func _audience(console_id: String) -> float:
 	var console: Dictionary = ContentLoader.get_console(console_id)
 	var base: float = float(console.get("audience", 0.0))
+	# P19-B Разрыв 3: market_share modifier от Hardware Lab.
+	# Применяется ТОЛЬКО к tiger_pro — нашей консоли, продажи которой мы контролируем.
+	# market_share хранится в процентах (0-100). Нормализуем в 0.0-1.0.
+	# modifier = 0.5 + share → диапазон 0.5 (доля=0%) .. 1.5 (доля=100%).
+	# При share=0  → аудитория × 0.5 (консоль только запущена, мало игроков).
+	# При share=50% → аудитория × 1.0 (нейтрально, half market penetration).
+	# При share=100% → аудитория × 1.5 (доминирует рынок, максимум игроков).
+	# Для snes_pro/genesis_ii — стандартная аудитория без modifier (они не наши).
+	if console_id == "tiger_pro" and GameState.console_in_production:
+		var share_pct: float = float(GameState.market_share.get("tiger_pro", 0.0))
+		var share: float = share_pct / 100.0  # 0.0..1.0
+		var ms_modifier: float = 0.5 + share   # 0.5..1.5
+		base = base * ms_modifier
 	# Рыночный спад от дирижёра (рубеж 5): audience × 0.7 пока market_downturn активен.
 	if TimeManager.current_week < GameState.market_downturn_end_week:
 		return base * 0.7

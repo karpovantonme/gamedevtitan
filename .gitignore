@@ -22,3 +22,7 @@ exports/
 # https://github.com/HaD0Yun/Gopeak-godot-mcp/blob/main/install-addon.sh
 # CLAUDE.md §«MCP-сервер — в песочнице»: не часть кода игры.
 addons/
+
+# Источники для rembg (~19MB сырых PNG до удаления фона) — workflow material,
+# не идёт в сборку. Финальные ассеты живут в assets/generated/.
+assets/_originals_before_rembg/

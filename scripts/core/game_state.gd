@@ -36,6 +36,9 @@ signal finale_completed(branch: String)
 # finale_layer_changed для активации своей логики.
 signal finale_layer_changed(new_layer: int)
 signal finale_ending_chosen(ending: int)
+# P21 / B1 — E3: ползунок «Реальность» в settings_modal пишет finale_reality_value.
+# Setter эмитит этот сигнал → MetaLayer._on_reality_changed обновляет шейдер.
+signal finale_reality_changed(value: float)
 # P6: «прозрачная связь» по правилу 7 CLAUDE.md — greed-chip в HUD подписывается
 # на этот сигнал и обновляется реактивно. Эмиттится из MoralityTracker.record.
 signal greed_changed(new_value: int, delta: int, reason: String)
@@ -144,13 +147,28 @@ var finale_offered: bool = false
 #               4=LAYER_3_META, 5=ENDING_PLAYING, 6=ENDING_DONE.
 # Тип int — обязательное требование PO (решение 2 АДДЕНДУМ 2026-05-29).
 # Миграция legacy String saves: см. save_manager.gd::_apply_game_state.
-var finale_layer: int = 0  # FinaleStateConst.FinaleState.NORMAL
+# P21 / B1 — E1: finale_layer переведён в property с setter'ом.
+# Setter делает единственную точку sync legacy finale_state и emit сигнала.
+# TODO P22: после миграции test_loop/headless_run/balance_sweep/test_p8s1_save_load/
+#   test_p8_ui_smoke → удалить _finale_layer_to_legacy_string + поле finale_state.
+var finale_layer: int = 0 :  # FinaleStateConst.FinaleState.NORMAL
+	set(v):
+		finale_layer = v
+		# Единственная точка sync legacy String.
+		finale_state = _finale_layer_to_legacy_string(v)
+		finale_layer_changed.emit(v)
 # finale_ending: FinaleStateConst.Ending (0..5) или -1 если не определена.
 var finale_ending: int = -1
 # Idle accumulator в финале — для скрытой концовки TRANQUILITY (30 мин бездействия).
 # Обновляется в phase_0_ui._process; сбрасывается в _unhandled_input при любом
 # действии игрока. (P21 кикоф, секция «phase_0_ui — что добавить».)
 var finale_idle_seconds: float = 0.0
+# P21 / B1 — E3: ползунок «Реальность» (0..100). Default 100 = «Реальность включена».
+# Setter эмитит finale_reality_changed → MetaLayer обновляет шейдер искажения.
+var finale_reality_value: float = 100.0 :
+	set(v):
+		finale_reality_value = v
+		finale_reality_changed.emit(v)
 # Счётчики для choose_ending / прогрессии слоёв.
 # broke_ui_count → BREAKER ending. A4 (Слой 2 / ломка UI) инкрементит при действиях
 # игрока с «странными» UI-элементами (slider Реальность, mock-кнопки).
@@ -304,9 +322,11 @@ func reset() -> void:
 	finale_branch = ""
 	finale_offered = false
 	# Проход 21 / A1 — слоёвая модель.
-	finale_layer = 0  # FinaleStateConst.FinaleState.NORMAL
+	finale_layer = 0  # FinaleStateConst.FinaleState.NORMAL — setter эмитит layer_changed(0)
 	finale_ending = -1
 	finale_idle_seconds = 0.0
+	# P21 / B1 — E3: сброс ползунка «Реальность».
+	finale_reality_value = 100.0
 	broke_ui_count = 0
 	narrator_reactions_count = 0
 	ui_manipulations_count = 0
@@ -960,6 +980,19 @@ static func _load_hardware_components() -> Dictionary:
 	if typeof(parsed) != TYPE_DICTIONARY:
 		return {}
 	return parsed.get("components", {}) as Dictionary
+
+
+# --- P21 / B1 — E1: legacy sync helper ---
+
+# Единственная точка маппинга int layer → legacy String.
+# Вызывается из setter'а finale_layer.
+# TODO P22: удалить вместе с finale_state String после миграции legacy потребителей.
+func _finale_layer_to_legacy_string(layer: int) -> String:
+	if layer == 0:   # NORMAL
+		return "not_started"
+	if layer == 6:   # ENDING_DONE
+		return "completed"
+	return "in_progress"
 
 
 # --- P19 / Поток A — fast_forward_to_year ---

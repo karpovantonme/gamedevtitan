@@ -1,5 +1,8 @@
 extends Control
 
+# P21 / B1 — E5: preload для FinaleStateConst (доступ к enum).
+const FinaleStateConst = preload("res://scripts/finale/finale_state.gd")
+
 # Проход 21 / A7 — Концовка «Сгорел» (Burned).
 #
 # Контекст: team_high_burnout_count >= 3 (игрок гнал команду в кранчах, P14 burnout tracking).
@@ -327,10 +330,5 @@ func _trigger_finish() -> void:
 
 
 func _on_finish() -> void:
-	if Engine.has_singleton("FinaleManager"):
-		var fm = Engine.get_singleton("FinaleManager")
-		if fm.has_method("progress_to_layer"):
-			fm.progress_to_layer(6)  # FinaleStateConst.FinaleState.ENDING_DONE = 6
-	else:
-		# Fallback: прямой вызов через class_name если autoload не зарегистрирован.
-		FinaleManager.progress_to_layer(FinaleStateConst.FinaleState.ENDING_DONE)
+	# P21 / B1 — E5: complete_ending() вместо progress_to_layer(6).
+	FinaleManager.complete_ending(FinaleStateConst.Ending.BURNED)

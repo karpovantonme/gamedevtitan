@@ -120,10 +120,10 @@ static func choose(option_key: String) -> bool:
 
 # Точка входа в финал из EventsManager. P21: в новой модели одновременно
 # переключает finale_layer на LAYER_0_BLEEDING + эмитит layer_changed.
-# Legacy state остаётся "in_progress" для совместимости с phase_0_ui level-0
-# stats screen и test_loop.
+# Legacy state синхронизируется автоматически через setter finale_layer.
 static func apply_choice(_ev: Dictionary, _choice_key: String) -> void:
-	GameState.finale_state = "in_progress"
+	# P21 / B1 — E1: finale_state = "in_progress" убрано — setter finale_layer
+	# сделает sync через _finale_layer_to_legacy_string(). TODO P22.
 	GameState.finale_level = 0
 	GameState.finale_branch = "negative" if MoralityTracker.is_negative_branch() else "default"
 	GameState.event_log.append({
@@ -219,18 +219,32 @@ static func play_ending(ending_id: int) -> void:
 
 # Сбросить финал в NORMAL (debug overlay «Сброс финала»).
 static func reset_finale() -> void:
-	GameState.finale_state = "not_started"
+	# P21 / B1 — E1: finale_state убрано — setter finale_layer делает sync.
+	# finale_layer_changed.emit тоже убрано — setter эмитит автоматически.
 	GameState.finale_level = 0
 	GameState.finale_branch = ""
 	GameState.finale_offered = false
-	GameState.finale_layer = FinaleStateConst.FinaleState.NORMAL
+	GameState.finale_layer = FinaleStateConst.FinaleState.NORMAL  # setter эмитит
 	GameState.finale_ending = -1
 	GameState.finale_idle_seconds = 0.0
 	GameState.broke_ui_count = 0
 	GameState.narrator_reactions_count = 0
 	GameState.ui_manipulations_count = 0
-	if GameState.has_signal("finale_layer_changed"):
-		GameState.finale_layer_changed.emit(FinaleStateConst.FinaleState.NORMAL)
+
+
+# === P21 / B1 — E5: complete_ending() ===
+
+# Тонкий wrapper: концовка сыграна, фиксируем финальный state.
+# Вызывается из скриптов endings/*.gd вместо прямого GameState.finale_layer = 6.
+# Ставит ending + ENDING_DONE через setter (автосинк legacy + emit).
+static func complete_ending(ending: int) -> void:
+	GameState.finale_ending = ending
+	GameState.finale_layer = FinaleStateConst.FinaleState.ENDING_DONE  # setter делает sync + emit
+	# finale_ending_chosen — phase_0_ui слушает для swap на сцену концовки.
+	# В play_ending() сигнал уже эмитится; здесь эмитим только если ending_chosen
+	# ещё не был (концовка завершается без play_ending → complete_ending напрямую).
+	if GameState.has_signal("finale_ending_chosen"):
+		GameState.finale_ending_chosen.emit(ending)
 
 
 # === Legacy → P21 ассеты (передача текстов A2/A3/A4/A6) ===
@@ -306,17 +320,17 @@ static func _can_progress(current: int, next: int) -> bool:
 
 
 # P21: установка слоя + emit сигнала.
+# P21 / B1 — E1: explicit finale_layer_changed.emit убран — setter game_state.gd
+# эмитит автоматически при присваивании finale_layer = new_layer.
 static func _set_layer(new_layer: int) -> void:
 	if GameState.finale_layer == new_layer:
 		return
-	GameState.finale_layer = new_layer
 	GameState.event_log.append({
 		"week": TimeManager.current_week,
 		"type": "finale_layer_changed",
 		"new_layer": new_layer,
 	})
-	if GameState.has_signal("finale_layer_changed"):
-		GameState.finale_layer_changed.emit(new_layer)
+	GameState.finale_layer = new_layer  # setter эмитит finale_layer_changed
 
 
 # === Helpers для choose_ending ===
@@ -420,6 +434,10 @@ static func _spawn_finale_event(reason: String) -> void:
 
 
 static func _complete_finale() -> void:
+	# Legacy path: choose() прошёл 4 уровня лабиринта. finale_layer НЕ меняется здесь
+	# (это устаревший 4-уровневый путь без новой слоёвой модели). Устанавливаем
+	# finale_state явно для legacy потребителей (test_loop, headless_run, sweep).
+	# TODO P22: удалить _complete_finale вместе с legacy лабиринтом.
 	GameState.finale_state = "completed"
 	GameState.event_log.append({
 		"week": TimeManager.current_week,

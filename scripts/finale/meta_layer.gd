@@ -122,6 +122,11 @@ func _ready() -> void:
 		if not sig.is_connected(_on_finale_layer_changed):
 			sig.connect(_on_finale_layer_changed)
 
+	# P21 / B1 — E3: ползунок «Реальность» → шейдер искажения.
+	# settings_modal пишет GameState.finale_reality_value = X, setter эмитит сигнал.
+	if GameState.has_signal("finale_reality_changed"):
+		GameState.finale_reality_changed.connect(_on_reality_changed)
+
 	# Timer для периодических реплик. Активируется только при входе в Слой 3.
 	_meta_timer = Timer.new()
 	_meta_timer.one_shot = true
@@ -297,6 +302,18 @@ func _set_distortion_intensity(intensity: float) -> void:
 	if mat == null:
 		return
 	mat.set_shader_parameter("intensity", clamp(intensity, 0.0, 1.0))
+
+
+# === P21 / B1 — E3: Reality slider → distortion shader ===
+
+# Handler для GameState.finale_reality_changed(value: float).
+# value 0..100: при 100 нет искажения, при 0 — максимальное.
+func _on_reality_changed(value: float) -> void:
+	var intensity: float = clampf((100.0 - value) / 100.0, 0.0, 1.0)
+	if intensity > 0.01:
+		apply_distortion_shader(intensity)
+	else:
+		remove_distortion_shader()
 
 
 # === WM_CLOSE 3-попытки ===

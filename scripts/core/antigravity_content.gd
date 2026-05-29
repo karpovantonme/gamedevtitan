@@ -29,6 +29,9 @@ func _load_all() -> void:
 	competitor_releases = _load_array(BASE_PATH + "competitor_releases.json")
 	critic_reviews = _load_array(BASE_PATH + "critic_reviews.json")
 	team_replies = _build_team_replies_index(_load_array(BASE_PATH + "team_replies.json"))
+	# P21 / B1 — E2: мёрж finale-реплик (meta_unrest и другие слоёвые триггеры).
+	# A2 создал data/finale/layer_0_team_replies.json — подгружаем и мержим в индекс.
+	_merge_finale_team_replies("res://data/finale/layer_0_team_replies.json")
 	media_events = _load_array(BASE_PATH + "media_events.json")
 	trends = _load_array(BASE_PATH + "trends.json")
 	_loaded = true
@@ -179,6 +182,29 @@ func get_active_trend(year: int) -> Dictionary:
 # ---------------------------------------------------------------------------
 # Internals
 # ---------------------------------------------------------------------------
+
+# P21 / B1 — E2: подгрузить finale team replies и смержить в существующий индекс.
+# Формат файла: JSON array с теми же полями что team_replies.json (trigger, text, ...).
+# Мёрж: trigger → append items в team_replies[trigger]; дублей не проверяем (разные id).
+func _merge_finale_team_replies(path: String) -> void:
+	if not FileAccess.file_exists(path):
+		push_warning("[AntigravityContent] finale team replies not found: %s" % path)
+		return
+	var raw: Array = _load_array(path)
+	if raw.is_empty():
+		return
+	var added: int = 0
+	for item in raw:
+		if not item is Dictionary:
+			continue
+		var trigger: String = item.get("trigger", "")
+		if trigger == "":
+			continue
+		if not team_replies.has(trigger):
+			team_replies[trigger] = []
+		team_replies[trigger].append(item)
+		added += 1
+	print("[AntigravityContent] merged %d finale team replies from %s" % [added, path])
 
 # Загрузить JSON-файл как Array. При ошибке — вернуть [].
 # Файл должен содержать JSON array на корне.

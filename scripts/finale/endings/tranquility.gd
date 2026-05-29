@@ -1,5 +1,8 @@
 extends Control
 
+# P21 / B1 — E5: preload для FinaleStateConst (доступ к enum).
+const FinaleStateConst = preload("res://scripts/finale/finale_state.gd")
+
 # Проход 21 / A7 — Концовка «Спокойствие» (Tranquility) — СКРЫТАЯ.
 #
 # Контекст: finale_idle_seconds >= 30*60 (бездействие 30 минут в финале).
@@ -268,12 +271,8 @@ func _trigger_finish() -> void:
 
 
 func _on_finish() -> void:
-	if Engine.has_singleton("FinaleManager"):
-		var fm = Engine.get_singleton("FinaleManager")
-		if fm.has_method("progress_to_layer"):
-			fm.progress_to_layer(6)
-	else:
-		FinaleManager.progress_to_layer(FinaleStateConst.FinaleState.ENDING_DONE)
+	# P21 / B1 — E5: complete_ending() вместо progress_to_layer(6).
+	FinaleManager.complete_ending(FinaleStateConst.Ending.TRANQUILITY)
 
 
 # Helper: рисуем заполненный эллипс через polygon (Control.draw_ellipse не существует в GDScript).

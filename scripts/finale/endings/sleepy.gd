@@ -1,5 +1,8 @@
 extends Control
 
+# P21 / B1 — E5: preload для FinaleStateConst (доступ к enum).
+const FinaleStateConst = preload("res://scripts/finale/finale_state.gd")
+
 # Проход 21 / A6 — Концовка «Сонная».
 #
 # Условие: дефолт — ни одно другое условие не сработало.
@@ -156,9 +159,8 @@ func _narrator_react(key: String) -> void:
 # ---------- Завершение ----------
 
 func _on_finish() -> void:
-	# complete_ending() появится когда A1 финализирует API.
-	if Engine.has_singleton("GameState"):
-		GameState.finale_layer = 6  # ENDING_DONE
+	# P21 / B1 — E5: complete_ending() вместо прямого GameState.finale_layer = 6.
+	FinaleManager.complete_ending(FinaleStateConst.Ending.SLEEPY)
 	# Сонная концовка — без кнопки; экран остаётся чёрным.
 	# Раскомментировать для кнопки перезапуска:
 	# var btn = Button.new(); btn.text = "Начать заново"

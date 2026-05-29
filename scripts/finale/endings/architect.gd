@@ -1,5 +1,8 @@
 extends Control
 
+# P21 / B1 — E5: preload для FinaleStateConst (доступ к enum без class_name lookup).
+const FinaleStateConst = preload("res://scripts/finale/finale_state.gd")
+
 # Проход 21 / A6 — Концовка «Архитектор».
 #
 # Условие: rep >= 90 + 3+ культовых релиза + 1+ франшиза 5+ играми с рейтингом >= 80
@@ -179,10 +182,8 @@ func _narrator_react(key: String) -> void:
 
 func _on_finish() -> void:
 	_restart_btn.visible = true
-	# complete_ending() появится когда A1 финализирует API.
-	# До этого — ставим finale_layer = ENDING_DONE (6) напрямую.
-	if Engine.has_singleton("GameState"):
-		GameState.finale_layer = 6  # ENDING_DONE
+	# P21 / B1 — E5: complete_ending() вместо прямого GameState.finale_layer = 6.
+	FinaleManager.complete_ending(FinaleStateConst.Ending.ARCHITECT)
 
 
 func _on_restart_pressed() -> void:

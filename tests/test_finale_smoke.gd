@@ -44,6 +44,12 @@ func _ready() -> void:
 	_test_is_finale_active_and_layer_3()
 	_test_play_ending_emits_signal()
 	_test_reset_finale()
+	# P21 / B1 — E5: complete_ending wrapper
+	_test_complete_ending_wrapper()
+	# P21 / B1 — E1: setter sync legacy string
+	_test_finale_layer_setter_syncs_legacy()
+	# P21 / B1 — E3: reality signal
+	_test_reality_signal_emitted()
 
 	print("[P21/A1 smoke] ── PASSED %d / FAILED %d" % [_passed, _failed])
 	if _failed > 0:
@@ -301,3 +307,46 @@ func _test_reset_finale() -> void:
 	_assert(GameState.finale_ending == -1, "reset → ending = -1")
 	_assert(GameState.broke_ui_count == 0, "reset → broke_ui_count = 0")
 	_assert(GameState.narrator_reactions_count == 0, "reset → narrator_reactions_count = 0")
+
+
+# P21 / B1 — E5: complete_ending wrapper.
+func _test_complete_ending_wrapper() -> void:
+	_reset_game_state_for_test()
+	FinaleManager.complete_ending(FinaleStateConst.Ending.BREAKER)
+	_assert(GameState.finale_layer == FinaleStateConst.FinaleState.ENDING_DONE,
+		"E5: complete_ending → ENDING_DONE")
+	_assert(GameState.finale_ending == FinaleStateConst.Ending.BREAKER,
+		"E5: complete_ending → finale_ending == BREAKER")
+	# Legacy sync: ENDING_DONE → "completed"
+	_assert(GameState.finale_state == "completed",
+		"E5: complete_ending → legacy finale_state == completed")
+
+
+# P21 / B1 — E1: setter finale_layer синхронизирует legacy String.
+func _test_finale_layer_setter_syncs_legacy() -> void:
+	_reset_game_state_for_test()
+	GameState.finale_layer = FinaleStateConst.FinaleState.NORMAL
+	_assert(GameState.finale_state == "not_started",
+		"E1: NORMAL → not_started")
+	GameState.finale_layer = FinaleStateConst.FinaleState.LAYER_0_BLEEDING
+	_assert(GameState.finale_state == "in_progress",
+		"E1: LAYER_0 → in_progress")
+	GameState.finale_layer = FinaleStateConst.FinaleState.ENDING_DONE
+	_assert(GameState.finale_state == "completed",
+		"E1: ENDING_DONE → completed")
+
+
+# P21 / B1 — E3: установка finale_reality_value эмитит сигнал.
+func _test_reality_signal_emitted() -> void:
+	_reset_game_state_for_test()
+	var received: Array = []
+	var captor: Callable = func(v: float) -> void:
+		received.append(v)
+	if not GameState.has_signal("finale_reality_changed"):
+		_assert(false, "E3: finale_reality_changed signal must exist")
+		return
+	GameState.finale_reality_changed.connect(captor)
+	GameState.finale_reality_value = 50.0
+	GameState.finale_reality_changed.disconnect(captor)
+	_assert(received.size() == 1, "E3: signal emitted once")
+	_assert(received[0] == 50.0, "E3: signal value == 50.0")

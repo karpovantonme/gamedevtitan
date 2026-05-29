@@ -30,6 +30,9 @@ const DEFAULT_SHOW_PROLOGUE := true
 # "important" = только когда score >= 80 или score <= 30.
 const DEFAULT_CINEMATIC_MODE := "always"
 
+# P20-Hotfix-A: Зум Studio Room. Сохраняется между сессиями.
+const DEFAULT_STUDIO_ZOOM := 1.0
+
 
 func _ready() -> void:
 	# Применяем сохранённые настройки при старте — до того как любой UI
@@ -54,10 +57,11 @@ func load_settings() -> Dictionary:
 	if raw_cinematic not in ["always", "important", "off"]:
 		raw_cinematic = DEFAULT_CINEMATIC_MODE
 	return {
-		"volume_music":   clamp(float(d.get("volume_music", DEFAULT_VOLUME_MUSIC)), 0.0, 100.0),
-		"volume_sfx":     clamp(float(d.get("volume_sfx",   DEFAULT_VOLUME_SFX)),  0.0, 100.0),
-		"show_prologue":  bool(d.get("show_prologue", DEFAULT_SHOW_PROLOGUE)),
-		"cinematic_mode": raw_cinematic,
+		"volume_music":      clamp(float(d.get("volume_music", DEFAULT_VOLUME_MUSIC)), 0.0, 100.0),
+		"volume_sfx":        clamp(float(d.get("volume_sfx",   DEFAULT_VOLUME_SFX)),  0.0, 100.0),
+		"show_prologue":     bool(d.get("show_prologue", DEFAULT_SHOW_PROLOGUE)),
+		"cinematic_mode":    raw_cinematic,
+		"studio_zoom_level": clampf(float(d.get("studio_zoom_level", DEFAULT_STUDIO_ZOOM)), 0.5, 2.5),
 	}
 
 
@@ -66,10 +70,11 @@ func save_settings(data: Dictionary) -> void:
 	if raw_cin not in ["always", "important", "off"]:
 		raw_cin = DEFAULT_CINEMATIC_MODE
 	var to_save: Dictionary = {
-		"volume_music":   clamp(float(data.get("volume_music", DEFAULT_VOLUME_MUSIC)), 0.0, 100.0),
-		"volume_sfx":     clamp(float(data.get("volume_sfx",   DEFAULT_VOLUME_SFX)),  0.0, 100.0),
-		"show_prologue":  bool(data.get("show_prologue", DEFAULT_SHOW_PROLOGUE)),
-		"cinematic_mode": raw_cin,
+		"volume_music":      clamp(float(data.get("volume_music", DEFAULT_VOLUME_MUSIC)), 0.0, 100.0),
+		"volume_sfx":        clamp(float(data.get("volume_sfx",   DEFAULT_VOLUME_SFX)),  0.0, 100.0),
+		"show_prologue":     bool(data.get("show_prologue", DEFAULT_SHOW_PROLOGUE)),
+		"cinematic_mode":    raw_cin,
+		"studio_zoom_level": clampf(float(data.get("studio_zoom_level", DEFAULT_STUDIO_ZOOM)), 0.5, 2.5),
 	}
 	var text := JSON.stringify(to_save, "\t")
 	var f := FileAccess.open(SETTINGS_PATH, FileAccess.WRITE)
@@ -97,10 +102,11 @@ func _pct_to_db(pct: float) -> float:
 
 func _defaults() -> Dictionary:
 	return {
-		"volume_music":   DEFAULT_VOLUME_MUSIC,
-		"volume_sfx":     DEFAULT_VOLUME_SFX,
-		"show_prologue":  DEFAULT_SHOW_PROLOGUE,
-		"cinematic_mode": DEFAULT_CINEMATIC_MODE,
+		"volume_music":      DEFAULT_VOLUME_MUSIC,
+		"volume_sfx":        DEFAULT_VOLUME_SFX,
+		"show_prologue":     DEFAULT_SHOW_PROLOGUE,
+		"cinematic_mode":    DEFAULT_CINEMATIC_MODE,
+		"studio_zoom_level": DEFAULT_STUDIO_ZOOM,
 	}
 
 

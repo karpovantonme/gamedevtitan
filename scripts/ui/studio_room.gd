@@ -1,6 +1,9 @@
 class_name StudioRoom
 extends Control
 
+# P20-A3: preload hiring drop zone для DnD.
+const HiringDropZoneScript := preload("res://scripts/ui/hiring/hiring_drop_zone.gd")
+
 # Изометрическая комната студии (HANDOFF §9). 2:1 projection,
 # tile_width=80px, tile_depth=40px.
 #
@@ -110,6 +113,28 @@ var _speech_bubbles: Dictionary = {}
 var _last_idle_week: int = -99
 var _last_salary_bubble_week: int = -99
 
+# P20-A3: Drop zone для drag-and-drop найма. Создаётся в _ready(), размещается
+# в нижней части студии. Не задевает AnimationPlayer (A2).
+var _hire_drop_zone: Control = null  # HiringDropZone instance
+
+# P20-Hotfix-A: Зум комнаты. Пользователь меняет через Ctrl+=/−/0 и колесо мыши.
+# _user_zoom умножается на результат _compute_scale() — весь iso-рендер масштабируется.
+# Лимиты: 0.5x..2.5x. Шаг: 0.1x (клавиши), 0.15x (колесо).
+const ZOOM_MIN: float = 0.5
+const ZOOM_MAX: float = 2.5
+const ZOOM_STEP_KEY: float = 0.1
+const ZOOM_STEP_WHEEL: float = 0.15
+var _user_zoom: float = 1.0
+# Индикатор зума — Label в правом верхнем углу, появляется на 1.5 сек.
+var _zoom_indicator: Label = null
+var _zoom_indicator_tween: Tween = null
+# Проход 20.2 / S4: дебаунс записи зума на диск.
+# Каждый тик колеса/клавиши вызывает timer.start() (рестарт). Реальный
+# SettingsManager.save_settings() происходит только через 0.5с после последнего
+# изменения — устраняет десятки disk-writes при быстром скролле.
+var _zoom_save_timer: Timer = null
+const ZOOM_SAVE_DEBOUNCE: float = 0.5
+
 
 func _ready() -> void:
 	clip_contents = true
@@ -129,6 +154,11 @@ func _ready() -> void:
 	# Проход 3 / Этап 4 (Внук): morale_changed → пересчёт позы конкретного
 	# аватара (low_morale → съёженная поза, восстановление → обычная).
 	GameState.morale_changed.connect(_on_morale_changed)
+	# P20-A2 / Слой 2: burnout / recover → desaturate + shake / fade back.
+	if GameState.has_signal("burnout_started"):
+		GameState.burnout_started.connect(_p20a2_on_burnout_started)
+	if GameState.has_signal("employee_returned"):
+		GameState.employee_returned.connect(_p20a2_on_employee_returned)
 	# Проход 13 / A3: TeamBubbles — подписки на сигналы для speech bubbles.
 	GameState.project_released.connect(func(_rg): _trigger_team_bubble("project_released"))
 	GameState.payroll_charged.connect(func(_amt, _wk): _trigger_team_bubble("salary_paid"))
@@ -170,6 +200,41 @@ func _ready() -> void:
 	_ambient_tmr.timeout.connect(_on_ambient_tick)
 	add_child(_ambient_tmr)
 	_ambient_tmr.start()
+	# P20-A3: HiringDropZone — зона для перетаскивания карточек кандидатов.
+	# Размещается в нижнем-центральном углу StudiRoom.
+	# Позиция финализируется в _relayout_drop_zone() через resized.
+	_hire_drop_zone = HiringDropZoneScript.new()
+	_hire_drop_zone.candidate_dropped.connect(_on_dnd_candidate_dropped)
+	add_child(_hire_drop_zone)
+	resized.connect(_relayout_drop_zone)
+	call_deferred("_relayout_drop_zone")
+	# P20-Hotfix-A: загружаем сохранённый zoom.
+	_load_zoom_from_settings()
+	# P20-Hotfix-A: zoom indicator — Label в правом верхнем углу.
+	_zoom_indicator = Label.new()
+	_zoom_indicator.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_zoom_indicator.add_theme_color_override("font_color", Color("#2A2A2A"))
+	_zoom_indicator.add_theme_font_size_override("font_size", 13)
+	_zoom_indicator.modulate.a = 0.0
+	_zoom_indicator.z_index = 10
+	add_child(_zoom_indicator)
+	_relayout_zoom_indicator()
+	resized.connect(_relayout_zoom_indicator)
+	# Проход 20.2 / S4: дебаунс-таймер записи зума.
+	_zoom_save_timer = Timer.new()
+	_zoom_save_timer.wait_time = ZOOM_SAVE_DEBOUNCE
+	_zoom_save_timer.one_shot = true
+	_zoom_save_timer.timeout.connect(_on_zoom_save_timeout)
+	add_child(_zoom_save_timer)
+
+
+func _notification(what: int) -> void:
+	# Форсированный save зума при выходе — чтобы изменение не потерялось
+	# если окно закрыли до истечения дебаунс-таймера.
+	if what == NOTIFICATION_PREDELETE:
+		if _zoom_save_timer != null and _zoom_save_timer.is_stopped() == false:
+			_zoom_save_timer.stop()
+			_flush_zoom_to_settings()
 
 
 func _compute_scale() -> float:
@@ -191,10 +256,108 @@ func _compute_scale() -> float:
 
 
 func _refresh_iso_scale() -> void:
-	var s: float = _compute_scale()
+	# P20-Hotfix-A: _user_zoom применяется поверх автоподгонки (fit-to-panel).
+	# Результат: 1.0x = "как вписался", 2.0x = вдвое крупнее, 0.5x = половина.
+	var s: float = _compute_scale() * _user_zoom
 	TILE_W = BASE_TILE_W * s
 	TILE_D = BASE_TILE_D * s
 	WALL_HEIGHT = BASE_WALL_HEIGHT * s
+
+
+# =============================================================================
+# P20-Hotfix-A: Зум комнаты — ввод, persistence, индикатор.
+# =============================================================================
+
+func _gui_input(event: InputEvent) -> void:
+	# Колесо мыши — зум (только если Ctrl удержан или просто колесо в студии).
+	if event is InputEventMouseButton:
+		var mb: InputEventMouseButton = event
+		if mb.pressed:
+			if mb.button_index == MOUSE_BUTTON_WHEEL_UP:
+				_apply_zoom(_user_zoom + ZOOM_STEP_WHEEL)
+				get_viewport().set_input_as_handled()
+			elif mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+				_apply_zoom(_user_zoom - ZOOM_STEP_WHEEL)
+				get_viewport().set_input_as_handled()
+
+
+func _unhandled_key_input(event: InputEvent) -> void:
+	# Ctrl+= / Ctrl++ — zoom in; Ctrl+- — zoom out; Ctrl+0 — reset.
+	# Обрабатываем только когда StudioRoom видима.
+	if not is_visible_in_tree():
+		return
+	if not event is InputEventKey:
+		return
+	var ke: InputEventKey = event
+	if not ke.pressed or ke.echo:
+		return
+	if ke.ctrl_pressed:
+		match ke.keycode:
+			KEY_EQUAL, KEY_KP_ADD:
+				_apply_zoom(_user_zoom + ZOOM_STEP_KEY)
+				get_viewport().set_input_as_handled()
+			KEY_MINUS, KEY_KP_SUBTRACT:
+				_apply_zoom(_user_zoom - ZOOM_STEP_KEY)
+				get_viewport().set_input_as_handled()
+			KEY_0, KEY_KP_0:
+				_apply_zoom(1.0)
+				get_viewport().set_input_as_handled()
+
+
+func _apply_zoom(new_zoom: float) -> void:
+	_user_zoom = clampf(new_zoom, ZOOM_MIN, ZOOM_MAX)
+	queue_redraw()
+	call_deferred("_relayout_seats")
+	_save_zoom_to_settings()
+	_show_zoom_indicator()
+
+
+func _relayout_zoom_indicator() -> void:
+	if _zoom_indicator == null or not is_instance_valid(_zoom_indicator):
+		return
+	# Правый верхний угол, небольшой отступ.
+	_zoom_indicator.size = Vector2(72, 24)
+	_zoom_indicator.position = Vector2(size.x - 80.0, 8.0)
+
+
+func _show_zoom_indicator() -> void:
+	if _zoom_indicator == null or not is_instance_valid(_zoom_indicator):
+		return
+	_zoom_indicator.text = "%d%%" % int(round(_user_zoom * 100.0))
+	# Позиционируем снова (size может поменяться).
+	_relayout_zoom_indicator()
+	# Останавливаем предыдущий tween если был.
+	if _zoom_indicator_tween != null and _zoom_indicator_tween.is_valid():
+		_zoom_indicator_tween.kill()
+	_zoom_indicator.modulate.a = 1.0
+	_zoom_indicator_tween = create_tween()
+	_zoom_indicator_tween.tween_interval(1.5)
+	_zoom_indicator_tween.tween_property(_zoom_indicator, "modulate:a", 0.0, 0.4)
+
+
+func _load_zoom_from_settings() -> void:
+	var data: Dictionary = SettingsManager.load_settings()
+	_user_zoom = clampf(float(data.get("studio_zoom_level", 1.0)), ZOOM_MIN, ZOOM_MAX)
+
+
+func _save_zoom_to_settings() -> void:
+	# Проход 20.2 / S4: вместо синхронного disk-write на каждый тик колеса —
+	# рестартуем дебаунс-таймер. Реальная запись — в _on_zoom_save_timeout().
+	if _zoom_save_timer != null:
+		_zoom_save_timer.start()
+
+
+func _on_zoom_save_timeout() -> void:
+	_flush_zoom_to_settings()
+
+
+func _flush_zoom_to_settings() -> void:
+	var data: Dictionary = SettingsManager.load_settings()
+	data["studio_zoom_level"] = _user_zoom
+	SettingsManager.save_settings(data)
+
+
+# =============================================================================
 
 
 func _draw() -> void:
@@ -1154,6 +1317,10 @@ func _make_seated_avatar(emp: Employee, tile: Vector2) -> Control:
 	# Проход 7 / Этап 4a: hover-подсветка. Button уже даёт CURSOR_POINTING_HAND,
 	# дополнительно подключаем scale/modulate tween.
 	_install_hover_feedback(wrap, 1.05)
+	# P20-A2 / Слой 3 — idle-анимация (sprite y ±1px, рандом-фаза). Применяется
+	# к первому TextureRect/Label child'у wrap'а — без отдельного AnimationPlayer,
+	# чистый Tween-loop. Рандом offset предотвращает синхронизацию всех аватаров.
+	_p20a2_attach_idle(wrap)
 	return wrap
 
 
@@ -1388,6 +1555,28 @@ func _role_hint_for(emp: Employee) -> String:
 # изменении геометрии (resized signal + team_changed + создание новых маркеров).
 # Раньше _process обходил все три словаря каждый кадр (18 итераций × 60fps =
 # 1080 пересчётов/сек впустую). Теперь _relayout_seats дёргается signal-driven.
+# P20-A3: позиционирование HiringDropZone в нижнем-центральном углу студии.
+# Зона всегда видна; при малом окне — прижимается к низу без перекрытия аватаров.
+func _relayout_drop_zone() -> void:
+	if _hire_drop_zone == null or not is_instance_valid(_hire_drop_zone):
+		return
+	var zone_w: float = clampf(size.x * 0.45, 180.0, 320.0)
+	var zone_h: float = 44.0
+	var zone_x: float = (size.x - zone_w) * 0.5
+	var zone_y: float = size.y - zone_h - 8.0
+	_hire_drop_zone.position = Vector2(zone_x, zone_y)
+	_hire_drop_zone.size = Vector2(zone_w, zone_h)
+
+
+# P20-A3: callback когда кандидат успешно нанят через drop zone.
+func _on_dnd_candidate_dropped(candidate_id: String) -> void:
+	# Уведомляем hiring piles и фидбэк-слой.
+	# HiringManager.hire() уже вызван внутри HiringDropZone.drop_data.
+	# Здесь — только side-effect для визуала studio: анимируем появление аватара.
+	# GameState.team_changed эмитится в GameState.add_employee → _on_team_changed ловит.
+	push_warning("HiringDropZone: нанят %s через DnD" % candidate_id)
+
+
 func _relayout_seats() -> void:
 	# Сидушки позиционируем после первого draw (когда _origin корректен).
 	# Проход 2 / Этап 1 ревью: _relayout_seats через call_deferred срабатывал
@@ -1504,16 +1693,17 @@ func _on_team_changed() -> void:
 	_relayout_seats()
 
 
-# Pop-in нового аватара + lime «+» glyph над головой.
+# P20-B2: bounce landing нового аватара + lime «+» glyph над головой.
+# Заменяем прежний scale-pop на bounce_landing — аватар прилетает сверху-справа,
+# «плюхается» на своё место с TRANS_BOUNCE EASE_OUT.
 func _animate_new_avatar(avatar: Control) -> void:
 	if avatar == null:
 		return
-	avatar.modulate.a = 0.0
-	avatar.scale = Vector2(0.5, 0.5)
-	avatar.pivot_offset = avatar.size / 2.0
-	var tw: Tween = create_tween().set_parallel(true).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	tw.tween_property(avatar, "modulate:a", 1.0, Spacing.MOTION_BASE)
-	tw.tween_property(avatar, "scale", Vector2.ONE, Spacing.MOTION_BASE)
+	# Сохраняем финальную позицию до того как TweenHelpers её изменит.
+	var final_pos: Vector2 = avatar.position
+	# bounce_landing: сдвигает аватар за экран (старт +120,-100), scale 0.7, alpha 0,
+	# затем анимирует в final_pos с bounce easing ~0.55s.
+	TweenHelpers.bounce_landing(avatar, final_pos)
 	# `+` lime over-head — спавним отдельный label через _spawn_overhead_glyph.
 	_spawn_overhead_glyph(avatar, "+", Colors.LIME_2, 1.2)
 	# Проход 13 / A3: hire bubble.
@@ -1739,7 +1929,7 @@ func _trigger_team_bubble(trigger: String) -> void:
 	var avatar: Control = _avatars.get(picked_id)
 	if avatar == null or not is_instance_valid(avatar):
 		return
-	# Создаём bubble. Размер фиксирован (140×52) — не нужен await process_frame.
+	# Создаём bubble. Размер фиксирован (240×80) — не нужен await process_frame.
 	var bubble := _make_speech_bubble(text)
 	add_child(bubble)
 	# Позиция: над головой аватара, выровнено по центру.
@@ -1766,15 +1956,15 @@ func _trigger_team_bubble(trigger: String) -> void:
 			bubble.queue_free())
 
 
-# paper-карточка: paper-фон + INK-рамка + текст. Размер фиксирован — нет зависимости
-# от Label autoresize (автосайз Label в Control.new() — ненадёжен за 1 кадр).
+# P20-Hotfix-A: увеличили bubble до 240×80px (max-width 240, word-wrap до 3 строк).
+# Шрифт 15px (было 10px), светлый фон, тёмный текст.
 func _make_speech_bubble(text: String) -> Control:
 	var panel := _SpeechBubblePanel.new()
 	panel.bubble_text = text
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	# Фиксированный размер 140×52px — умещает 2-3 строки caps-текста.
-	panel.custom_minimum_size = Vector2(140.0, 52.0)
-	panel.size = Vector2(140.0, 52.0)
+	# 240×80: вмещает длинные фразы в 2-3 строки при font_size=15.
+	panel.custom_minimum_size = Vector2(240.0, 80.0)
+	panel.size = Vector2(240.0, 80.0)
 	return panel
 
 
@@ -1864,9 +2054,9 @@ func _on_week_tick(week: int) -> void:
 		# deadline_close: проект активен и ≤ 3 недели до estimated_end.
 		if GameState.has_active_project():
 			var proj: Project = GameState.current_project
-			var weeks_left: int = max(0, int(proj.estimated_end_week) - week) if proj.has_method("get") else 0
-			if proj.get("estimated_end_week") != null:
-				weeks_left = max(0, int(proj.estimated_end_week) - week)
+			var end_week_v: Variant = proj.get("estimated_end_week")
+			if end_week_v != null:
+				var weeks_left: int = max(0, int(end_week_v) - week)
 				if weeks_left <= 3:
 					trigger = "deadline_close"
 		_trigger_team_bubble(trigger)
@@ -2755,6 +2945,66 @@ func _install_hover_feedback(ctrl: Control, scale_to: float = 1.05) -> void:
 		tw.tween_property(ctrl, "modulate:r", base_modulate.r, 0.15)
 		tw.tween_property(ctrl, "modulate:g", base_modulate.g, 0.15)
 		tw.tween_property(ctrl, "modulate:b", base_modulate.b, 0.15))
+
+
+# =============================================================================
+# P20-A2 / Слой 2-3 — idle/burnout helpers
+# =============================================================================
+
+# Прикрепляет к avatar wrap'у бесконечный Tween-loop ±1px по Y на TextureRect
+# child. Рандом-фаза предотвращает синхронизацию всех аватаров. AnimationPlayer
+# не используем — оверкилл для одного property + не конфликтует с pose-tween'ами
+# которые двигают wrap.rotation/scale (idle двигает только child TextureRect.position).
+func _p20a2_attach_idle(wrap: Control) -> void:
+	if wrap == null or not wrap.is_inside_tree():
+		return
+	# Ищем первый TextureRect/Label child — на нём будет idle.
+	var target: Control = null
+	for child in wrap.get_children():
+		if child is TextureRect or child is Label:
+			target = child
+			break
+	if target == null:
+		return
+	# Skip если уже прикреплено (idempotent для _on_team_changed re-build'ов).
+	if wrap.has_meta("p20a2_idle_attached"):
+		return
+	wrap.set_meta("p20a2_idle_attached", true)
+	# Рандом-фаза: 0..2с offset через начальный delay в tween.
+	var phase: float = _rng.randf_range(0.0, 2.0)
+	var period: float = 2.0
+	var tw: Tween = target.create_tween()
+	tw.set_loops()
+	tw.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	tw.tween_interval(phase)
+	tw.tween_property(target, "position:y", -1.0, period * 0.5).from(0.0)
+	tw.tween_property(target, "position:y", 0.0, period * 0.5)
+
+
+# Burnout — desaturate + shake на конкретном аватаре.
+func _p20a2_on_burnout_started(employee) -> void:
+	if employee == null:
+		return
+	var emp_id: String = String(employee.id) if "id" in employee else ""
+	if emp_id == "" or not _avatars.has(emp_id):
+		return
+	var avatar: Control = _avatars[emp_id]
+	if avatar == null or not is_instance_valid(avatar):
+		return
+	ContextAnimations.play_burnout_desaturate(avatar)
+
+
+# Recover — обратный fade.
+func _p20a2_on_employee_returned(employee) -> void:
+	if employee == null:
+		return
+	var emp_id: String = String(employee.id) if "id" in employee else ""
+	if emp_id == "" or not _avatars.has(emp_id):
+		return
+	var avatar: Control = _avatars[emp_id]
+	if avatar == null or not is_instance_valid(avatar):
+		return
+	ContextAnimations.play_burnout_recover(avatar)
 
 
 # =============================================================================
@@ -5054,9 +5304,9 @@ class _CircleDraw extends Control:
 
 
 # --- Проход 13 / A3: Speech bubble panel ---
-# paper-стилизованная карточка: PAPER_2 фон, INK рамка 1.5px, хвостик-треугольник снизу.
-# Текст рисуется через _draw (не через Label-child) — избегаем проблем с autoresize.
-# Размер задаётся снаружи (fixed 140×52). Текст обрезается по размеру через clip.
+# P20-Hotfix-A: светлый фон Color(1,1,1,0.92), border 1px #2A2A2A, текст #2A2A2A 15px,
+# padding 12px, max-width 240px (задаётся снаружи), хвостик та же заливка.
+# Размер задаётся снаружи (240×80). Текст wrap'ится по max_w.
 class _SpeechBubblePanel extends Control:
 	var bubble_text: String = ""
 
@@ -5066,33 +5316,32 @@ class _SpeechBubblePanel extends Control:
 
 	func _draw() -> void:
 		var w: float = size.x
-		# Резервируем 8px снизу под хвостик-треугольник.
-		var h: float = size.y - 8.0
-		# Лёгкая тень.
+		# Резервируем 10px снизу под хвостик-треугольник.
+		var h: float = size.y - 10.0
+		# P20-Hotfix-A: светлый полупрозрачный фон — лёгкая тень.
 		var sh_rect := Rect2(Vector2(2, 2), Vector2(w, h))
-		draw_rect(sh_rect, Color(0, 0, 0, 0.25), true)
-		# Фон — paper.
+		draw_rect(sh_rect, Color(0, 0, 0, 0.18), true)
+		# Фон — светлый, почти белый (читаемость на тёмной комнате).
 		var bg_rect := Rect2(Vector2.ZERO, Vector2(w, h))
-		draw_rect(bg_rect, Colors.PAPER_2, true)
-		# INK-рамка.
-		draw_rect(bg_rect, Colors.INK, false, 1.5)
-		# Хвостик — маленький треугольник по центру низа.
+		draw_rect(bg_rect, Color(1.0, 1.0, 1.0, 0.92), true)
+		# Тёмная рамка 1px.
+		draw_rect(bg_rect, Color("#2A2A2A"), false, 1.0)
+		# Хвостик — треугольник по центру низа, та же светлая заливка.
 		var tail_cx: float = w * 0.5
 		var tail_pts := PackedVector2Array([
-			Vector2(tail_cx - 6.0, h),
-			Vector2(tail_cx + 6.0, h),
-			Vector2(tail_cx, h + 8.0),
+			Vector2(tail_cx - 8.0, h),
+			Vector2(tail_cx + 8.0, h),
+			Vector2(tail_cx, h + 10.0),
 		])
-		draw_colored_polygon(tail_pts, Colors.PAPER_2)
-		draw_polyline(PackedVector2Array([tail_pts[0], tail_pts[2], tail_pts[1]]), Colors.INK, 1.5)
-		# Текст через draw_string — шрифт системный, но выглядит как caps (малый).
-		# Используем дефолтный шрифт Control'а.
+		draw_colored_polygon(tail_pts, Color(1.0, 1.0, 1.0, 0.92))
+		draw_polyline(PackedVector2Array([tail_pts[0], tail_pts[2], tail_pts[1]]), Color("#2A2A2A"), 1.0)
+		# P20-Hotfix-A: шрифт 15px (было 10px), тёмный текст, padding 12px.
 		if bubble_text == "":
 			return
 		var font: Font = get_theme_default_font()
-		var font_size: int = 10
-		var padding_x: float = 7.0
-		var padding_y: float = 5.0
+		var font_size: int = 15
+		var padding_x: float = 12.0
+		var padding_y: float = 8.0
 		var max_w: float = w - padding_x * 2.0
 		# Разбиваем текст на строки вручную (wrap by max_w).
 		var words: PackedStringArray = bubble_text.split(" ")
@@ -5107,10 +5356,10 @@ class _SpeechBubblePanel extends Control:
 				line = test_line
 		if line != "":
 			lines.append(line)
-		# Рисуем строки (макс 3).
-		var line_h: float = float(font_size) + 3.0
+		# Рисуем строки (макс 3). Тёмный текст.
+		var line_h: float = float(font_size) + 4.0
 		var total_lines: int = min(lines.size(), 3)
 		var text_block_h: float = float(total_lines) * line_h
 		var start_y: float = padding_y + (h - padding_y * 2.0 - text_block_h) * 0.5 + float(font_size)
 		for i in total_lines:
-			draw_string(font, Vector2(padding_x, start_y + float(i) * line_h), lines[i], HORIZONTAL_ALIGNMENT_LEFT, max_w, font_size, Colors.INK)
+			draw_string(font, Vector2(padding_x, start_y + float(i) * line_h), lines[i], HORIZONTAL_ALIGNMENT_LEFT, max_w, font_size, Color("#2A2A2A"))

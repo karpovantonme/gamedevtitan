@@ -1,0 +1,60 @@
+{
+  "items": [
+    {
+      "id": "bleeding_1",
+      "text": "…ты слышишь это? Нет. Пока нет.",
+      "voice_clip": "voice_bleeding_1",
+      "voice_anon": true,
+      "tone": "whisper",
+      "comment": "[TODO Антон] черновик из playbook 4.0 — реплика bleeding_1"
+    },
+    {
+      "id": "bleeding_2",
+      "text": "Они работают. Не зная, что их кто-то считает.",
+      "voice_clip": "voice_bleeding_2",
+      "voice_anon": true,
+      "tone": "whisper",
+      "comment": "[TODO Антон] черновик из playbook 4.0 — реплика bleeding_2"
+    },
+    {
+      "id": "bleeding_3",
+      "text": "Я был здесь всё это время. Между твоими кликами.",
+      "voice_clip": "voice_bleeding_3",
+      "voice_anon": true,
+      "tone": "whisper",
+      "comment": "[TODO Антон] черновик из playbook 4.0 — реплика bleeding_3"
+    },
+    {
+      "id": "bleeding_4",
+      "text": "Этот мир скоро задаст себе вопрос. И ты — вместе с ним.",
+      "voice_clip": "voice_bleeding_4",
+      "voice_anon": true,
+      "tone": "whisper",
+      "comment": "[TODO Антон] черновик из playbook 4.0 — реплика bleeding_4"
+    },
+    {
+      "id": "bleeding_5",
+      "text": "Не оборачивайся. Просто продолжай. Я подожду.",
+      "voice_clip": "voice_bleeding_5",
+      "voice_anon": true,
+      "tone": "whisper",
+      "comment": "[TODO Антон] черновик из playbook 4.0 — реплика bleeding_5"
+    },
+    {
+      "id": "bleeding_6",
+      "text": "Кто-то уже выпустил эту игру. Ты пока не понял кто.",
+      "voice_clip": "voice_bleeding_6",
+      "voice_anon": true,
+      "tone": "whisper",
+      "comment": "[TODO Антон] черновик из playbook 4.0 — реплика bleeding_6"
+    },
+    {
+      "id": "bleeding_7",
+      "text": "Тихо. Между уведомлениями есть пауза. Там — я.",
+      "voice_clip": "voice_bleeding_7",
+      "voice_anon": true,
+      "tone": "whisper",
+      "comment": "[TODO Антон] черновик из playbook 4.0 — реплика bleeding_7"
+    }
+  ]
+}

@@ -1,0 +1,119 @@
+[
+  {
+    "id": "meta_001",
+    "text": "Ты слышишь это?",
+    "trigger": "meta_unrest",
+    "archetype": "программист",
+    "voice": "team",
+    "context_tags": ["any_studio"],
+    "comment": "[TODO Антон] реплика команды из playbook 4.0 — Слой 0"
+  },
+  {
+    "id": "meta_002",
+    "text": "Кто-то смотрит.",
+    "trigger": "meta_unrest",
+    "archetype": "дизайнер",
+    "voice": "team",
+    "context_tags": ["any_studio"],
+    "comment": "[TODO Антон] реплика команды из playbook 4.0 — Слой 0"
+  },
+  {
+    "id": "meta_003",
+    "text": "Мне снова снился тот же сон.",
+    "trigger": "meta_unrest",
+    "archetype": "артист",
+    "voice": "team",
+    "context_tags": ["any_studio"],
+    "comment": "[TODO Антон] реплика команды из playbook 4.0 — Слой 0"
+  },
+  {
+    "id": "meta_004",
+    "text": "Странно… будто всё это уже было.",
+    "trigger": "meta_unrest",
+    "archetype": "любой",
+    "voice": "team",
+    "context_tags": ["any_studio"],
+    "comment": "[TODO Антон] реплика команды из playbook 4.0 — Слой 0"
+  },
+  {
+    "id": "meta_005",
+    "text": "Я не помню начала этого проекта. Будто он был всегда.",
+    "trigger": "meta_unrest",
+    "archetype": "программист",
+    "voice": "team",
+    "context_tags": ["any_studio"],
+    "comment": "[TODO Антон] placeholder вариация — заменить своим текстом"
+  },
+  {
+    "id": "meta_006",
+    "text": "Ты замечаешь, что некоторые звуки повторяются?",
+    "trigger": "meta_unrest",
+    "archetype": "дизайнер",
+    "voice": "team",
+    "context_tags": ["any_studio"],
+    "comment": "[TODO Антон] placeholder вариация — заменить своим текстом"
+  },
+  {
+    "id": "meta_007",
+    "text": "Мне кажется, кто-то уже знал что мы сделаем эту игру.",
+    "trigger": "meta_unrest",
+    "archetype": "артист",
+    "voice": "team",
+    "context_tags": ["any_studio"],
+    "comment": "[TODO Антон] placeholder вариация — заменить своим текстом"
+  },
+  {
+    "id": "meta_008",
+    "text": "Я сегодня посмотрел в окно. Снаружи — то же самое.",
+    "trigger": "meta_unrest",
+    "archetype": "любой",
+    "voice": "team",
+    "context_tags": ["any_studio"],
+    "comment": "[TODO Антон] placeholder вариация — заменить своим текстом"
+  },
+  {
+    "id": "meta_009",
+    "text": "Иногда кажется, что релизы случаются раньше, чем мы их делаем.",
+    "trigger": "meta_unrest",
+    "archetype": "программист",
+    "voice": "team",
+    "context_tags": ["any_studio"],
+    "comment": "[TODO Антон] placeholder вариация — заменить своим текстом"
+  },
+  {
+    "id": "meta_010",
+    "text": "Не знаю почему, но сегодня мне не по себе в студии.",
+    "trigger": "meta_unrest",
+    "archetype": "дизайнер",
+    "voice": "team",
+    "context_tags": ["any_studio"],
+    "comment": "[TODO Антон] placeholder вариация — заменить своим текстом"
+  },
+  {
+    "id": "meta_011",
+    "text": "Я поменял имя сохранения. Оно поменялось само обратно.",
+    "trigger": "meta_unrest",
+    "archetype": "артист",
+    "voice": "team",
+    "context_tags": ["any_studio"],
+    "comment": "[TODO Антон] placeholder вариация — заменить своим текстом"
+  },
+  {
+    "id": "meta_012",
+    "text": "Рецензенты пишут о играх, которые мы ещё не выпустили.",
+    "trigger": "meta_unrest",
+    "archetype": "любой",
+    "voice": "team",
+    "context_tags": ["any_studio"],
+    "comment": "[TODO Антон] placeholder вариация — заменить своим текстом"
+  },
+  {
+    "id": "meta_013",
+    "text": "Мне кажется, кто-то за стеной тоже делает игру.",
+    "trigger": "meta_unrest",
+    "archetype": "программист",
+    "voice": "team",
+    "context_tags": ["any_studio"],
+    "comment": "[TODO Антон] placeholder вариация — заменить своим текстом"
+  }
+]

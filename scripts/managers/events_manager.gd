@@ -61,6 +61,13 @@ const WORLD_EVENT_BASE_RATE: float = 0.45
 const WORLD_EVENT_PENDING_CAP: int = 3
 const WORLD_EVENT_DECISION_DEADLINE_WEEKS: int = 4
 
+# Проход 21 / A2 — Слой 0 финала «Просачивание».
+# Безымянные уведомления из data/finale/layer_0_notifications.json.
+# Спавнятся раз в LAYER_0_SPAWN_INTERVAL_WEEKS при FinaleState.LAYER_0_BLEEDING.
+# Не конфликтуют с обычными world/life events (параллельный поток).
+const LAYER_0_NOTIFICATIONS_PATH: String = "res://data/finale/layer_0_notifications.json"
+const LAYER_0_SPAWN_INTERVAL_WEEKS: int = 2
+
 
 # Главный вход: проверка триггеров для всех сотрудников в команде.
 # Возвращает список новых событий, добавленных в pending.
@@ -442,6 +449,94 @@ static func _apply_parental_placeholders(template: String, name: String, weeks: 
 	var out: String = template.replace("{name}", name)
 	out = out.replace("{weeks}", str(weeks))
 	return out
+
+
+# =============================================================================
+# Проход 21 / A2 — Слой 0 финала: просачивание (bleeding_1..bleeding_7).
+# Вызывается из GameState._on_week_tick каждые LAYER_0_SPAWN_INTERVAL_WEEKS.
+# Читает data/finale/layer_0_notifications.json через FileAccess напрямую
+# (ContentLoader не подгружает data/finale/* в P21 — TODO интеграция в P22).
+# =============================================================================
+
+# Кэш загруженных уведомлений (lazy-load, инициализируется при первом вызове).
+static var _layer_0_notifications: Array = []
+static var _layer_0_notifications_loaded: bool = false
+
+# Вызывать из GameState._on_week_tick когда FinaleManager в состоянии LAYER_0_BLEEDING.
+# GameState.finale_layer == 1 означает LAYER_0_BLEEDING (FinaleStateConst.FinaleState.LAYER_0_BLEEDING).
+static func maybe_spawn_layer_0_notification() -> void:
+	# finale_layer: int — слоёвая модель (A1). LAYER_0_BLEEDING = 1.
+	# finale_state: String — legacy (P7), "not_started"/"in_progress"/"completed".
+	# Используем finale_layer как каноническое поле P21.
+	if GameState.finale_layer != 1:  # 1 = FinaleStateConst.FinaleState.LAYER_0_BLEEDING
+		return
+
+	# Раз в LAYER_0_SPAWN_INTERVAL_WEEKS.
+	if TimeManager.current_week % LAYER_0_SPAWN_INTERVAL_WEEKS != 0:
+		return
+
+	_spawn_layer_0_notification()
+
+
+# Выбирает случайный bleeding_N из JSON и пушит в pending_events.
+static func _spawn_layer_0_notification() -> void:
+	var items: Array = _load_layer_0_notifications()
+	if items.is_empty():
+		return
+	var idx: int = GameState.events_rng.randi() % items.size()
+	var item: Dictionary = items[idx]
+	# Собираем event-словарь совместимый с pending_events pipeline.
+	# voice_anon: true — UI не показывает иконку источника.
+	GameState._events_counter += 1
+	var ev: Dictionary = {
+		"id": GameState._events_counter,
+		"type": "layer_0_notification",
+		"layer_0_id": String(item.get("id", "")),
+		"text": String(item.get("text", "")),
+		"voice_clip": String(item.get("voice_clip", "")),
+		"voice_anon": true,
+		"tone": String(item.get("tone", "whisper")),
+		"created_week": TimeManager.current_week,
+		"deadline_week": TimeManager.current_week + 1,
+		"summary": String(item.get("text", "")),
+		"options": [
+			{"key": "dismiss", "label": "Закрыть", "summary": ""},
+		],
+		"default": "dismiss",
+	}
+	GameState.pending_events.append(ev)
+	GameState.event_log.append({
+		"week": TimeManager.current_week,
+		"type": "event_pending",
+		"event_id": ev["id"],
+		"event_type": "layer_0_notification",
+		"layer_0_id": ev["layer_0_id"],
+	})
+	GameState.life_event_pending.emit(ev)
+
+
+# Lazy-load + кэш уведомлений из data/finale/layer_0_notifications.json.
+static func _load_layer_0_notifications() -> Array:
+	if _layer_0_notifications_loaded:
+		return _layer_0_notifications
+	_layer_0_notifications_loaded = true
+	if not FileAccess.file_exists(LAYER_0_NOTIFICATIONS_PATH):
+		push_warning("[EventsManager/Layer0] file not found: %s" % LAYER_0_NOTIFICATIONS_PATH)
+		return _layer_0_notifications
+	var file := FileAccess.open(LAYER_0_NOTIFICATIONS_PATH, FileAccess.READ)
+	if file == null:
+		push_warning("[EventsManager/Layer0] cannot open: %s" % LAYER_0_NOTIFICATIONS_PATH)
+		return _layer_0_notifications
+	var text: String = file.get_as_text()
+	file.close()
+	var parsed: Variant = JSON.parse_string(text)
+	if typeof(parsed) != TYPE_DICTIONARY:
+		push_warning("[EventsManager/Layer0] JSON root is not object: %s" % LAYER_0_NOTIFICATIONS_PATH)
+		return _layer_0_notifications
+	var items: Variant = parsed.get("items", [])
+	if typeof(items) == TYPE_ARRAY:
+		_layer_0_notifications = items
+	return _layer_0_notifications
 
 
 static func _apply_quit_placeholders(template: String, name: String, trigger: String) -> String:

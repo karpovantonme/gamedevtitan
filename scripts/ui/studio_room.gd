@@ -135,6 +135,20 @@ var _zoom_indicator_tween: Tween = null
 var _zoom_save_timer: Timer = null
 const ZOOM_SAVE_DEBOUNCE: float = 0.5
 
+# Проход 21 / A2 — Слой 0: анимация «кот поворачивает голову к игроку».
+# Триггер: раз в 30-60 секунд при FinaleManager.LAYER_0_BLEEDING.
+# Реализация: Tween rotation на процедурно нарисованном кот-Control'е.
+# _cat_control — Control-заглушка (обёртка для rotation через pivot_offset).
+# _cat_look_active — защита от повторного запуска пока анимация идёт.
+const CAT_LOOK_MIN_INTERVAL: float = 30.0
+const CAT_LOOK_MAX_INTERVAL: float = 60.0
+const CAT_LOOK_DURATION: float = 2.5       # полный цикл: поворот + пауза + обратно
+const CAT_LOOK_ANGLE: float = -0.4         # радианы (примерно 23°) поворот «к игроку»
+var _cat_look_timer: float = 0.0           # сколько реального времени до следующего тика
+var _cat_look_next_interval: float = 40.0  # интервал до следующей анимации
+var _cat_look_active: bool = false         # идёт ли анимация прямо сейчас
+var _cat_head_rotation: float = 0.0        # текущий угол поворота головы (для _draw)
+
 
 func _ready() -> void:
 	clip_contents = true
@@ -400,6 +414,9 @@ func _draw() -> void:
 	# Проход 3 / Этап 2: кабели/мусорка под столами + мелочи на пустых столах.
 	_draw_floor_cables()
 	_draw_desk_clutter()
+	# Проход 21 / A2 — Слой 0: кот в правом ближнем углу (на стопке релизов).
+	# Всегда рисуется (лежащий кот — ambient декор); голова поворачивается при L0.
+	_draw_cat_layer0()
 
 
 # Изометрические утилиты.
@@ -1193,6 +1210,88 @@ func _draw_desk_clutter() -> void:
 		var pr := Rect2(px, py, _s(10.0), _s(6.0))
 		draw_rect(pr, Colors.PAPER_2, true)
 		draw_rect(pr, Colors.INK_SOFT, false, max(0.5, _s(0.5)))
+
+
+# Проход 21 / A2 — Слой 0: кот спит в правом переднем углу (tile ~10, 5).
+# Постоянный ambient-декор. В Layer 0 голова поворачивается к игроку (_cat_head_rotation != 0).
+# Тело: эллипс «свернулся клубком». Голова: маленький круг, повёрнутый через draw_set_transform.
+func _draw_cat_layer0() -> void:
+	# Позиция: правый передний угол, чуть правее последнего сиденья.
+	var cat_tile: Vector2 = Vector2(10.2, 5.3)
+	var cat_center: Vector2 = iso_point(cat_tile)
+	var cat_color: Color = Colors.INK_SOFT.lerp(Colors.PAPER_3, 0.5)
+	var cat_outline: Color = Colors.INK
+	# Тело — эллипс (свернулся клубком), вытянутый по горизонтали.
+	var body_w: float = _s(16.0)
+	var body_h: float = _s(9.0)
+	draw_set_transform(cat_center)
+	draw_ellipse_outline_or_fill(cat_center, body_w, body_h, cat_color, true)
+	draw_ellipse_outline_or_fill(cat_center, body_w, body_h, cat_outline, false)
+	draw_set_transform(Vector2.ZERO)
+	# Хвост — дуга от тела вправо-вниз.
+	var tail_start: Vector2 = cat_center + Vector2(_s(6.0), _s(2.0))
+	var tail_ctrl: Vector2 = cat_center + Vector2(_s(13.0), _s(8.0))
+	var tail_end: Vector2 = cat_center + Vector2(_s(8.0), _s(11.0))
+	draw_bezier_curve_line(tail_start, tail_ctrl, tail_end, cat_outline, max(1.0, _s(1.2)))
+	# Голова — маленький круг с поворотом _cat_head_rotation (Layer 0 анимация).
+	var head_radius: float = _s(5.5)
+	var head_offset: Vector2 = Vector2(-body_w * 0.55, -body_h * 0.6)  # левее-выше тела
+	var head_base: Vector2 = cat_center + head_offset
+	# Применяем поворот через draw_set_transform — pivot = центр головы.
+	draw_set_transform(head_base, _cat_head_rotation, Vector2.ONE)
+	draw_circle(Vector2.ZERO, head_radius, cat_color)
+	draw_arc(Vector2.ZERO, head_radius, 0.0, TAU, 16, cat_outline, max(1.0, _s(1.0)))
+	# Ушки — два маленьких треугольника.
+	var ear_l := PackedVector2Array([
+		Vector2(-head_radius * 0.5, -head_radius * 0.7),
+		Vector2(-head_radius * 0.05, -head_radius * 1.3),
+		Vector2(head_radius * 0.2, -head_radius * 0.6),
+	])
+	var ear_r := PackedVector2Array([
+		Vector2(head_radius * 0.0, -head_radius * 0.7),
+		Vector2(head_radius * 0.55, -head_radius * 1.3),
+		Vector2(head_radius * 0.65, -head_radius * 0.5),
+	])
+	draw_colored_polygon(ear_l, cat_color)
+	draw_polyline(PackedVector2Array([ear_l[0], ear_l[1], ear_l[2], ear_l[0]]), cat_outline, max(0.7, _s(0.7)))
+	draw_colored_polygon(ear_r, cat_color)
+	draw_polyline(PackedVector2Array([ear_r[0], ear_r[1], ear_r[2], ear_r[0]]), cat_outline, max(0.7, _s(0.7)))
+	# Глаза — маленькие точки (закрыты когда не Layer 0, полуоткрыты в Layer 0).
+	var eye_color: Color = cat_outline
+	var eye_r: float = max(0.8, _s(1.0))
+	if abs(_cat_head_rotation) > 0.05:
+		# Layer 0 — кот смотрит: чуть больше глаза.
+		eye_r = max(1.2, _s(1.6))
+		eye_color = Colors.ORANGE
+	draw_circle(Vector2(-head_radius * 0.35, -head_radius * 0.1), eye_r, eye_color)
+	draw_circle(Vector2(head_radius * 0.35, -head_radius * 0.1), eye_r, eye_color)
+	# Сбрасываем transform.
+	draw_set_transform(Vector2.ZERO)
+
+
+# Helper: рисовать эллипс через polygon (draw_ellipse не встроен в CanvasItem).
+func draw_ellipse_outline_or_fill(center: Vector2, rx: float, ry: float, color: Color, filled: bool) -> void:
+	var pts := PackedVector2Array()
+	var steps: int = 24
+	for i in steps:
+		var a: float = float(i) / float(steps) * TAU
+		pts.append(center + Vector2(cos(a) * rx * 0.5, sin(a) * ry * 0.5))
+	if filled:
+		draw_colored_polygon(pts, color)
+	else:
+		pts.append(pts[0])  # замкнуть
+		draw_polyline(pts, color, max(1.0, _s(1.0)))
+
+
+# Helper: Bezier кривая через 3 точки (start, ctrl, end) — имитация хвоста.
+func draw_bezier_curve_line(start: Vector2, ctrl: Vector2, end: Vector2, color: Color, width: float) -> void:
+	var steps: int = 12
+	var prev: Vector2 = start
+	for i in range(1, steps + 1):
+		var t: float = float(i) / float(steps)
+		var p: Vector2 = (1.0 - t) * (1.0 - t) * start + 2.0 * (1.0 - t) * t * ctrl + t * t * end
+		draw_line(prev, p, color, width)
+		prev = p
 
 
 # --- Сотрудники как Control'ы (аватары) ---
@@ -2085,7 +2184,49 @@ func _on_ambient_tick() -> void:
 		_furniture_overlay.modulate.r = f
 		_furniture_overlay.modulate.g = f
 		_furniture_overlay.modulate.b = f
+	# Проход 21 / A2 — Слой 0: тик таймера анимации кота.
+	_tick_cat_look_timer(0.10)
 	queue_redraw()
+
+
+# Проход 21 / A2 — Слой 0: тик таймера «кот поворачивает голову к игроку».
+# Вызывается из _on_ambient_tick каждые 0.1с.
+# При активном LAYER_0_BLEEDING накапливает время — когда достигает интервала,
+# запускает одну анимацию _play_cat_look_anim (через Tween на _cat_head_rotation).
+func _tick_cat_look_timer(delta: float) -> void:
+	# finale_layer: int — слоёвая модель (A1). LAYER_0_BLEEDING = 1.
+	var is_layer_0: bool = (GameState.finale_layer == 1)
+
+	if not is_layer_0:
+		return
+	if _cat_look_active:
+		return
+
+	_cat_look_timer += delta
+	if _cat_look_timer >= _cat_look_next_interval:
+		_cat_look_timer = 0.0
+		_cat_look_next_interval = _rng.randf_range(CAT_LOOK_MIN_INTERVAL, CAT_LOOK_MAX_INTERVAL)
+		_play_cat_look_anim()
+
+
+# Анимация «кот поворачивает голову к игроку».
+# Tween на _cat_head_rotation: 0 → CAT_LOOK_ANGLE за 0.4с, пауза 1.5с, обратно за 0.6с.
+# _draw() рисует голову кота с этим углом через draw_set_transform.
+func _play_cat_look_anim() -> void:
+	if _cat_look_active:
+		return
+	_cat_look_active = true
+	var tw: Tween = create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	# Поворот к игроку.
+	tw.tween_method(func(angle: float) -> void: _cat_head_rotation = angle; queue_redraw(),
+		0.0, CAT_LOOK_ANGLE, 0.4)
+	# Пауза (кот смотрит).
+	tw.tween_interval(1.5)
+	# Поворот обратно.
+	tw.tween_method(func(angle: float) -> void: _cat_head_rotation = angle; queue_redraw(),
+		CAT_LOOK_ANGLE, 0.0, 0.6)
+	# Сброс флага.
+	tw.tween_callback(func() -> void: _cat_look_active = false)
 
 
 # Body-bounce одного случайного аватара.

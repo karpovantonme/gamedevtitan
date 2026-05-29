@@ -1,0 +1,8 @@
+# Голос Рассказчика (финал Stanley Parable, Проход 21 / A3).
+#
+# Сюда Антон кладёт записанные .ogg файлы по именам из voice-playbook.md:
+#   voice_<reaction_key>.ogg
+# Список ключей и черновики текстов — studio/p21-narrator-placeholders.md
+# (в GameDev vault).
+#
+# Пока папка пуста — Narrator работает по тексту (Feedback.toast), голос молчит.

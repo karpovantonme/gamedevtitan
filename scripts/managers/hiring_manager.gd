@@ -119,6 +119,13 @@ static func hire(candidate_id: String) -> Employee:
 	# Используем events_rng GameState для детерминизма в headless / sweep.
 	employee.psychotype = TeamManager.random_psychotype(GameState.events_rng)
 	GameState.add_employee(employee)
+	# Проход 21 / A3 — голос Рассказчика реагирует на найм в финале.
+	# react() сам отсекает по слою/cooldown; обычная игра не задета.
+	# Narrator — autoload, доступен глобально по имени. Headless-тесты с
+	# pruned tree могут не поднимать autoload — guard через node lookup.
+	var tree: SceneTree = Engine.get_main_loop() as SceneTree
+	if tree != null and tree.root != null and tree.root.has_node("/root/Narrator"):
+		(tree.root.get_node("/root/Narrator") as Node).call("react", "hire_in_finale")
 	return employee
 
 

@@ -7,6 +7,12 @@ extends Node
 
 signal tick(week: int)
 signal year_changed(year: int)
+# Проход 21 / A3 — голос Рассказчика реагирует на смену темпа/паузы в финале.
+# speed_changed эмитится при любом изменении weeks_per_second через set_speed().
+# pause_toggled эмитится при переходе weeks_per_second 0↔>0 (paused = true когда стало 0).
+# В обычной игре сигналы безвредны — слушатель только Narrator (см. scripts/finale/narrator.gd).
+signal speed_changed(new_speed: float)
+signal pause_toggled(paused: bool)
 
 const WEEKS_PER_YEAR: int = 52
 const START_YEAR: int = 1977  # начало «Зари», home_pc уже на рынке
@@ -58,11 +64,23 @@ func advance(weeks: int = 1) -> void:
 
 
 func set_speed(weeks_per_sec: float) -> void:
+	var prev_speed: float = weeks_per_second
 	weeks_per_second = max(0.0, weeks_per_sec)
+	if not is_equal_approx(prev_speed, weeks_per_second):
+		speed_changed.emit(weeks_per_second)
+		# pause_toggled — только при переходе границы 0 ↔ >0.
+		var was_paused: bool = prev_speed <= 0.0
+		var is_paused_now: bool = weeks_per_second <= 0.0
+		if was_paused != is_paused_now:
+			pause_toggled.emit(is_paused_now)
 
 
 func pause() -> void:
+	var was_paused: bool = weeks_per_second <= 0.0
 	weeks_per_second = 0.0
+	if not was_paused:
+		speed_changed.emit(0.0)
+		pause_toggled.emit(true)
 
 
 # Текущий игровой год. Округление вниз: первые 52 недели — START_YEAR.

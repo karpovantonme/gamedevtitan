@@ -75,27 +75,44 @@ static func compute_revenue(project: Project, rating: int) -> float:
 	var audience: float = _audience(project.console_id)
 	var rating_factor: float = pow(clampf(float(rating) / 100.0, 0.0, 1.0), RATING_EXPONENT)
 	var genre_bias_mult: float = _console_genre_bias(project.console_id, project.genre_id)
-	# P20-B4 (ВАРИАНТ Б): издания = множители аудитории (additive).
-	# selected_editions пуст → audience_mult = 1.0 (только base_audience × rating_factor).
-	# Иначе → EditionsManager.compute_total_audience_multiplier суммирует EDITION_AUDIENCE_BONUS.
+	# Editions layer (P20-B4): audience_mult from selected editions (additive pool).
+	# Empty selected_editions → 1.0 (base only). Platforms layer applied on top below.
 	var audience_mult: float
 	if not project.selected_editions.is_empty():
 		audience_mult = EditionsManager.compute_total_audience_multiplier(project.selected_editions)
 	else:
 		audience_mult = 1.0
-	var total_copies: float = audience * rating_factor * genre_bias_mult * audience_mult
+	# Platforms layer: each selected platform contributes its form-factor audience
+	# multiplier weighted by that platform's base_audience_share. Applied on top of
+	# the editions multiplier so both compound independently.
+	var selected_platforms: Array = project.get("selected_platforms") if project.get("selected_platforms") != null else []
+	var audience_mult_platforms: float = _compute_audience_mult_platforms(selected_platforms)
+	var total_copies: float = audience * rating_factor * genre_bias_mult * audience_mult * audience_mult_platforms
 	var base_revenue: float = total_copies * PRICE_PER_COPY
-	# Хайп подталкивает стартовые продажи (рубеж 3, F).
+	# Hype multiplier — exclusive deal can boost it before the standard hype factor.
 	var hype_mult: float = 1.0 + (GameState.hype / 100.0) * HypeManager.HYPE_SALES_FACTOR
-	# Фанбаза — лояльные покупатели, доход поверх рейтингов (рубеж 3, H).
+	# Exclusive hype bonus: when the project is locked to one platform, the platform
+	# holder promotes it via a hype_bonus_pct additive to hype_mult.
+	# marketing_push flag is consumed by other systems (EventsManager etc.) —
+	# TODO(P22.1): emit an event/signal here for EventsManager to react.
+	var is_exclusive: bool = project.get("is_exclusive") if project.get("is_exclusive") != null else false
+	if is_exclusive and selected_platforms.size() == 1:
+		var ex_eff: Dictionary = PlatformsManager.exclusive_effect(String(selected_platforms[0]))
+		hype_mult *= (1.0 + float(ex_eff.get("hype_bonus_pct", 0)) / 100.0)
+	# Fanbase — loyal buyers on top of press ratings (milestone 3, H).
 	var fanbase_revenue: float = FanbaseManager.revenue_from_fanbase()
-	# Проход 13 / MediaTrends: культурный мультипликатор жанра (default 1.0).
+	# MediaTrends: cultural genre multiplier (default 1.0).
 	var media_mult: float = MediaMultipliers.get_active_multiplier(
 		project.genre_id, TimeManager.current_week
 	)
-	# Проход 17 / A #19 — сиквел-бонус к продажам (лояльные фанаты серии).
+	# Sequel bonus to sales (loyal franchise fans, P17-A #19).
 	var sequel_bonus: float = sequel_sales_bonus(project)
-	return base_revenue * hype_mult * media_mult * sequel_bonus + fanbase_revenue
+	# Gross revenue before platform royalties.
+	var gross_revenue: float = base_revenue * hype_mult * media_mult * sequel_bonus + fanbase_revenue
+	# Royalty deduction: distribute gross revenue across platforms proportionally
+	# to each platform's audience share, then deduct each platform's royalty_pct.
+	var royalty_total: float = _compute_royalty_total(gross_revenue, selected_platforms)
+	return gross_revenue - royalty_total
 
 
 # Проход 17 / A #19 — мультипликатор базовых продаж для сиквела.
@@ -109,34 +126,48 @@ static func sequel_sales_bonus(project: Project) -> float:
 	return FranchiseManager.sequel_sales_bonus(String(project.parent_franchise_id))
 
 
-# Раскладка для UI/headless: видно, из чего получился доход.
+# Breakdown for UI / headless inspection: shows every factor that shaped revenue.
 static func breakdown(project: Project, rating: int) -> Dictionary:
 	if project == null:
 		return {}
 	var audience: float = _audience(project.console_id)
 	var rating_factor: float = pow(clampf(float(rating) / 100.0, 0.0, 1.0), RATING_EXPONENT)
 	var genre_bias_mult: float = _console_genre_bias(project.console_id, project.genre_id)
-	var base_revenue: float = audience * rating_factor * PRICE_PER_COPY * genre_bias_mult
+	var selected_platforms: Array = project.get("selected_platforms") if project.get("selected_platforms") != null else []
+	var audience_mult_platforms: float = _compute_audience_mult_platforms(selected_platforms)
+	var base_revenue: float = audience * rating_factor * PRICE_PER_COPY * genre_bias_mult * audience_mult_platforms
 	var hype_mult: float = 1.0 + (GameState.hype / 100.0) * HypeManager.HYPE_SALES_FACTOR
+	var is_exclusive: bool = project.get("is_exclusive") if project.get("is_exclusive") != null else false
+	var exclusive_hype_bonus: float = 0.0
+	if is_exclusive and selected_platforms.size() == 1:
+		var ex_eff: Dictionary = PlatformsManager.exclusive_effect(String(selected_platforms[0]))
+		exclusive_hype_bonus = float(ex_eff.get("hype_bonus_pct", 0)) / 100.0
+		hype_mult *= (1.0 + exclusive_hype_bonus)
 	var fanbase_revenue: float = FanbaseManager.revenue_from_fanbase()
-	# Проход 13 / MediaTrends: культурный мультипликатор — отображается в breakdown.
+	# MediaTrends cultural multiplier — visible in breakdown for debugging.
 	var media_mult: float = MediaMultipliers.get_active_multiplier(
 		project.genre_id, TimeManager.current_week
 	)
-	# Проход 17 / A #19: сиквел-бонус.
+	# Sequel bonus (P17-A #19).
 	var seq_bonus: float = sequel_sales_bonus(project)
+	var gross_revenue: float = base_revenue * hype_mult * media_mult * seq_bonus + fanbase_revenue
+	var royalty_total: float = _compute_royalty_total(gross_revenue, selected_platforms)
 	return {
 		"audience": audience,
 		"rating_factor": rating_factor,
 		"genre_bias_mult": genre_bias_mult,
+		"audience_mult_platforms": audience_mult_platforms,
 		"base_revenue": base_revenue,
 		"hype_mult": hype_mult,
+		"exclusive_hype_bonus_pct": exclusive_hype_bonus * 100.0,
 		"hype": GameState.hype,
 		"fanbase_revenue": fanbase_revenue,
 		"fanbase": GameState.fanbase,
 		"media_mult": media_mult,
 		"sequel_sales_bonus": seq_bonus,
-		"revenue": base_revenue * hype_mult * media_mult * seq_bonus + fanbase_revenue,
+		"royalty_total": royalty_total,
+		"selected_platforms": selected_platforms.duplicate(),
+		"revenue": gross_revenue - royalty_total,
 		"weeks_in_dev": project.weeks_in_dev(TimeManager.current_week),
 	}
 
@@ -169,3 +200,74 @@ static func _console_genre_bias(console_id: String, genre_id: String) -> float:
 		return 1.0
 	var biases: Dictionary = console.get("genre_bias", {})
 	return float(biases.get(genre_id, 1.0))
+
+
+# --- Platform helpers (Pass 22) ---
+
+# Sum of (form_factor.audience_mult × base_audience_share) across selected platforms.
+# Returns at least 0.01 so that a multi-platform release never silently zeroes out sales.
+# Falls back to 1.0 when no platforms are selected (solo console_id path unchanged).
+static func _compute_audience_mult_platforms(selected_platforms: Array) -> float:
+	if selected_platforms.is_empty():
+		return 1.0
+	var total: float = 0.0
+	for plat_id in selected_platforms:
+		var ff_id: String = _form_factor_of(String(plat_id))
+		if ff_id == "":
+			continue
+		var profile: Dictionary = PlatformsManager.form_factor_profile(ff_id)
+		var aud_share: float = _audience_share_of(String(plat_id))
+		total += float(profile.get("audience_mult", 1.0)) * aud_share
+	return maxf(0.01, total)
+
+
+# Total royalty deducted from gross_revenue.
+# Revenue is split proportionally to each platform's contribution to total audience share.
+# The player's own console carries 0% royalty (PlatformsManager.royalty_pct returns 0).
+static func _compute_royalty_total(gross_revenue: float, selected_platforms: Array) -> float:
+	if selected_platforms.is_empty():
+		return 0.0
+	var total_share: float = 0.0
+	var shares: Array = []
+	for plat_id in selected_platforms:
+		var s: float = _audience_share_of(String(plat_id))
+		shares.append(s)
+		total_share += s
+	if total_share <= 0.0:
+		return 0.0
+	var royalty_total: float = 0.0
+	for i in selected_platforms.size():
+		var plat_id: String = String(selected_platforms[i])
+		var plat_share: float = shares[i] / total_share
+		var royalty_pct: int = PlatformsManager.royalty_pct(plat_id)
+		royalty_total += gross_revenue * plat_share * (float(royalty_pct) / 100.0)
+	return royalty_total
+
+
+# Return the form_factor id for a platform id via PlatformsManager data.
+# Returns "" for own_console (no form_factor entry needed) or unknown ids.
+static func _form_factor_of(platform_id: String) -> String:
+	if PlatformsManager.is_own_console(platform_id):
+		# Own console uses the "home" form factor as a reasonable default.
+		return "home"
+	var p: Dictionary = PlatformsManager.get_platform(platform_id)
+	return String(p.get("form_factor", ""))
+
+
+# Return the base_audience_share for a platform id.
+# Own console gets 1.0 (full audience, no share split with other rights holders).
+# Unknown platform id gets 0.0 (safe — no contribution to sales).
+static func _audience_share_of(platform_id: String) -> float:
+	if PlatformsManager.is_own_console(platform_id):
+		return 1.0
+	var p: Dictionary = PlatformsManager.get_platform(platform_id)
+	return float(p.get("base_audience_share", 0.0))
+
+
+# TODO(P22.1): Pending ports — when a port "ships" after port_weeks,
+# trigger a secondary release targeting the added platform's audience.
+# GameState.pending_ports (Array[Dictionary]) will carry the queue;
+# each entry: { platform_id, release_week, source_game_title }.
+# SalesManager.compute_revenue is called again with [platform_id] only,
+# scaled by a decay factor (e.g. 0.6× of original rating_factor).
+# Implementation deferred to Pass 22.1.

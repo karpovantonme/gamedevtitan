@@ -1,0 +1,143 @@
+{
+  "_comment": "Платформы и формфакторы (Проход 22). Источник истины для PlatformsManager. form_factors — 4 типа (home, handheld, arcade, mobile). licensed_platforms — пародийные эпохально-уместные стилизации (не оригинальные имена). royalty_pct ∈ [15..30]. base_audience_share — доля целевой аудитории, грубо: home 0.3-0.4, handheld 0.15-0.25, arcade 0.05-0.10. min_era/max_era — гейтинг по эпохе. exclusive_advance_pct — аванс при эксклюзиве (% от dev_cost). port_formula: port_weeks = clamp(round(dev_weeks * fraction), min_weeks, max_weeks). exclusive: hype_bonus_pct (буст к хайпу), marketing_push (SalesManager флаг), advance_pct_of_dev_cost (default аванс).",
+  "form_factors": [
+    {
+      "id": "home",
+      "name": "Стационарная",
+      "audience_mult": 1.0,
+      "margin_mult": 1.0,
+      "price_mult": 1.0,
+      "prestige": 1,
+      "min_era": null,
+      "max_era": null
+    },
+    {
+      "id": "handheld",
+      "name": "Карманная",
+      "audience_mult": 0.8,
+      "margin_mult": 0.9,
+      "price_mult": 1.0,
+      "prestige": 0,
+      "min_era": "era_8bit",
+      "max_era": null
+    },
+    {
+      "id": "arcade",
+      "name": "Аркадный автомат",
+      "audience_mult": 0.4,
+      "margin_mult": 1.6,
+      "price_mult": 1.0,
+      "prestige": 1,
+      "min_era": null,
+      "max_era": "era_8bit"
+    },
+    {
+      "id": "mobile",
+      "name": "Мобильная",
+      "audience_mult": 3.0,
+      "margin_mult": 0.2,
+      "price_mult": 1.0,
+      "prestige": -1,
+      "min_era": "era_online",
+      "max_era": null
+    }
+  ],
+  "licensed_platforms": [
+    {
+      "id": "atapi_2700",
+      "name": "Ата-2700",
+      "era": "era_dawn",
+      "form_factor": "home",
+      "royalty_pct": 20,
+      "base_audience_share": 0.35,
+      "exclusive_advance_pct": 10
+    },
+    {
+      "id": "kolekko_vision",
+      "name": "Колекко-Вижн",
+      "era": "era_dawn",
+      "form_factor": "home",
+      "royalty_pct": 22,
+      "base_audience_share": 0.30,
+      "exclusive_advance_pct": 10
+    },
+    {
+      "id": "polygon_arcade",
+      "name": "Полигон-Аркада",
+      "era": "era_dawn",
+      "form_factor": "arcade",
+      "royalty_pct": 18,
+      "base_audience_share": 0.08,
+      "exclusive_advance_pct": 12
+    },
+    {
+      "id": "mendento_8",
+      "name": "Менденто-8",
+      "era": "era_8bit",
+      "form_factor": "home",
+      "royalty_pct": 25,
+      "base_audience_share": 0.38,
+      "exclusive_advance_pct": 12
+    },
+    {
+      "id": "zega_master",
+      "name": "Зега-Мастер",
+      "era": "era_8bit",
+      "form_factor": "home",
+      "royalty_pct": 22,
+      "base_audience_share": 0.28,
+      "exclusive_advance_pct": 10
+    },
+    {
+      "id": "gamman_boy",
+      "name": "Гамман-Бой",
+      "era": "era_8bit",
+      "form_factor": "handheld",
+      "royalty_pct": 20,
+      "base_audience_share": 0.20,
+      "exclusive_advance_pct": 10
+    },
+    {
+      "id": "mendento_16",
+      "name": "Менденто-16",
+      "era": "era_16bit",
+      "form_factor": "home",
+      "royalty_pct": 22,
+      "base_audience_share": 0.35,
+      "exclusive_advance_pct": 12
+    },
+    {
+      "id": "zega_16",
+      "name": "Зега-16",
+      "era": "era_16bit",
+      "form_factor": "home",
+      "royalty_pct": 20,
+      "base_audience_share": 0.32,
+      "exclusive_advance_pct": 10
+    },
+    {
+      "id": "gamman_gear",
+      "name": "Гамман-Гир",
+      "era": "era_16bit",
+      "form_factor": "handheld",
+      "royalty_pct": 18,
+      "base_audience_share": 0.18,
+      "exclusive_advance_pct": 10
+    }
+  ],
+  "port_formula": {
+    "dev_weeks_fraction": 0.3,
+    "port_min_weeks": 2,
+    "port_max_weeks": 26,
+    "port_money_per_week_uses_burn": true
+  },
+  "exclusive": {
+    "hype_bonus_pct": 25,
+    "marketing_push": true,
+    "advance_pct_of_dev_cost": 10
+  },
+  "own_console": {
+    "id": "own_console",
+    "royalty_pct": 0
+  }
+}

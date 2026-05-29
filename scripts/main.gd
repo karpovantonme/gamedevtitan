@@ -46,6 +46,8 @@ extends Node
 #   -- --p20a5-cinematic          — Проход 20 / A5: снимок полноэкранного газетного разворота.
 #                                  Fake project + score=85 + lorem-ipsum → populate + appear.
 #                                  Snapshot → studio/p20-a5-fullscreen-review.png → quit.
+#   -- --p22a1-test               — Pass 22 / A1: smoke test for PlatformsManager + data/platforms.json.
+#                                  Headless-only. See tests/test_p22a1_platforms.gd.
 # Двойное тире — стандартный разделитель Godot: всё после `--` идёт в user args.
 
 
@@ -193,6 +195,12 @@ func _ready() -> void:
 		#   FinaleState enum, прогрессия слоёв, choose_ending, миграция legacy save,
 		#   WM_CLOSE guard. Headless-only. См. tests/test_finale_smoke.gd.
 		_run_node("res://tests/test_finale_smoke.gd")
+		return
+	if "--p22a1-test" in user_args:
+		# Pass 22 / A1 — smoke test for PlatformsManager + data/platforms.json.
+		# Covers form-factor profiles, era gating, royalty lookup, port formula,
+		# and exclusive deal effects. Headless-only. See tests/test_p22a1_platforms.gd.
+		_run_node("res://tests/test_p22a1_platforms.gd")
 		return
 	if "--p17a-market-smoke" in user_args:
 		# Проход 17 / A — headless smoke-тест рыночных механик:

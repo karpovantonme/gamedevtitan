@@ -18,6 +18,9 @@ const PATH_PUBLICATIONS: String = "res://data/publications.json"
 # P20-A1: типы изданий (4) + компоненты упаковки (10). Опциональный — если файла
 # нет, EditionsManager возвращает встроенный fallback из in-code констант.
 const PATH_EDITIONS: String = "res://data/editions.json"
+# Pass 22 / A1: platforms and licenses. Optional — when missing, PlatformsManager
+# falls back to in-code constants.
+const PATH_PLATFORMS: String = "res://data/platforms.json"
 
 var consoles: Dictionary = {}  # id -> {name, audience, power, era_id, release_year, obsolete_year, genre_bias}
 var genres: Dictionary = {}    # id -> {name, stage_weights}
@@ -37,6 +40,9 @@ var publications: Dictionary = {}  # id -> {name, circulation, editorial_policy,
 # и "components" (Array). Храним «как есть», без id-индексации, чтобы порядок
 # изданий и компонентов был детерминирован (UI рисует в этом порядке).
 var editions_raw: Dictionary = {}  # {editions: [...], components: [...]}
+# Pass 22 / A1: platforms root — {form_factors, licensed_platforms, port_formula, exclusive, own_console}.
+# Kept as raw Dictionary so PlatformsManager can read each branch on demand.
+var platforms_raw: Dictionary = {}
 
 var _loaded: bool = false
 
@@ -62,11 +68,22 @@ func load_all() -> void:
 	publications = _load_collection_optional(PATH_PUBLICATIONS, "publications")
 	# P20-A1: editions.json — корневой объект с editions+components массивами.
 	editions_raw = _load_dict_optional(PATH_EDITIONS)
+	# Pass 22 / A1: platforms.json — root object with form_factors / licensed_platforms / port_formula / exclusive / own_console.
+	platforms_raw = _load_dict_optional(PATH_PLATFORMS)
 	_loaded = true
-	print("[ContentLoader] consoles=%d genres=%d themes=%d eras=%d critics=%d event_flavor=%d ui_strings=%d dev_events=%d publications=%d editions=%d components=%d" % [
+	var ff_count: int = 0
+	var lp_count: int = 0
+	var ff_v: Variant = platforms_raw.get("form_factors", [])
+	if typeof(ff_v) == TYPE_ARRAY:
+		ff_count = (ff_v as Array).size()
+	var lp_v: Variant = platforms_raw.get("licensed_platforms", [])
+	if typeof(lp_v) == TYPE_ARRAY:
+		lp_count = (lp_v as Array).size()
+	print("[ContentLoader] consoles=%d genres=%d themes=%d eras=%d critics=%d event_flavor=%d ui_strings=%d dev_events=%d publications=%d editions=%d components=%d form_factors=%d licensed_platforms=%d" % [
 		consoles.size(), genres.size(), themes.size(), eras.size(),
 		critics.size(), event_flavor.size(), ui_strings.size(), dev_events.size(),
 		publications.size(), editions().size(), edition_components().size(),
+		ff_count, lp_count,
 	])
 
 

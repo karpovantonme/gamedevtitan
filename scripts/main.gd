@@ -48,6 +48,10 @@ extends Node
 #                                  Snapshot → studio/p20-a5-fullscreen-review.png → quit.
 #   -- --p22a1-test               — Pass 22 / A1: smoke test for PlatformsManager + data/platforms.json.
 #                                  Headless-only. See tests/test_p22a1_platforms.gd.
+#   -- --p22a3-test               — Pass 22 / A3: smoke test for release-flow platform layer.
+#                                  Covers Project platform fields, _resolve_platforms,
+#                                  _ensure_platforms, is_exclusive, pending_ports.
+#                                  Headless-only. See tests/test_p22a3_release_flow.gd.
 # Двойное тире — стандартный разделитель Godot: всё после `--` идёт в user args.
 
 
@@ -201,6 +205,13 @@ func _ready() -> void:
 		# Covers form-factor profiles, era gating, royalty lookup, port formula,
 		# and exclusive deal effects. Headless-only. See tests/test_p22a1_platforms.gd.
 		_run_node("res://tests/test_p22a1_platforms.gd")
+		return
+	if "--p22a3-test" in user_args:
+		# Pass 22 / A3 — smoke test for release-flow platform layer.
+		# Covers Project platform fields, _resolve_platforms, _ensure_platforms,
+		# is_exclusive flag, multi-platform revenue, GameState.pending_ports.
+		# Headless-only. See tests/test_p22a3_release_flow.gd.
+		_run_node("res://tests/test_p22a3_release_flow.gd")
 		return
 	if "--p17a-market-smoke" in user_args:
 		# Проход 17 / A — headless smoke-тест рыночных механик:

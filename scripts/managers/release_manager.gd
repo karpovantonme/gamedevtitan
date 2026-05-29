@@ -47,6 +47,10 @@ static func release(project: Project) -> ReleasedGame:
 	if not can_release(project):
 		push_error("ReleaseManager.release: project не готов к релизу")
 		return null
+	# Ensure platform list is populated (legacy projects created before Pass 22
+	# have no selected_platforms; default them to the project's primary console so
+	# the rest of the pipeline always has at least one entry to work with).
+	_ensure_platforms(project)
 	# P17-C: rating bonus от изданий (deluxe/collectors) применяется ДО PressRating.score
 	# через project.editions. Бонус накапливается и передаётся отдельным аргументом.
 	# P20-A1: если используется новая система selected_editions — rating bonus тоже
@@ -282,3 +286,21 @@ static func _apply_p20_editions_side_effects(project: Project) -> void:
 # полный base_revenue поверх per-edition). Единый источник истины для выручки
 # теперь SalesManager.compute_revenue → EditionsManager.compute_total_audience_multiplier.
 # Legacy project.editions мигрируется в selected_editions в release() перед расчётом.
+
+
+# --- Pass 22 / A3: Platform helpers ---
+
+# Fill selected_platforms for legacy projects (created before Pass 22 had no list).
+# Uses the project's console_id as the single-platform default; this keeps
+# every existing code path functional without schema migration.
+static func _ensure_platforms(project: Project) -> void:
+	if project == null:
+		return
+	if not project.selected_platforms.is_empty():
+		return
+	# Legacy default: the primary console_id is carried forward as the single
+	# platform so that SalesManager._compute_audience_mult_platforms always has
+	# something to work with. Falls back to "mendento_8" when console_id is blank.
+	var fallback_id: String = project.console_id if project.console_id != "" else "mendento_8"
+	project.selected_platforms = [fallback_id]
+	project.is_exclusive = true  # single platform → exclusive by definition

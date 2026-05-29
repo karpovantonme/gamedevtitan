@@ -252,6 +252,17 @@ var cumulative_revenue: float = 0.0
 # Активируется через --debug CLI флаг (см. main.gd) или вручную в сессии.
 var debug_mode: bool = false
 
+# Pass 22 / A3 — queued ports (ship-now-port-later).
+# Each entry: {game_title, target_platform, release_week, cost}
+# Written by release_modal when the player chooses ship-now-port-later.
+# Consumed by a future weekly tick handler (Pass 22.1 / A4 scope).
+var pending_ports: Array = []
+
+# has_own_console — true when Hardware Lab Tier 5 has finished production.
+# Mirrors hardware_lab progression; kept here so PlatformsManager._resolve_platforms
+# can query it without a direct reference to the hardware subsystem.
+var has_own_console: bool = false
+
 # Проход 17 / A — спавн-трекинг для publisher_offer событий.
 var last_publisher_offer_week: int = -999
 # Интервал спавна: 8-26 недель (random). Хранит следующую неделю спавна.

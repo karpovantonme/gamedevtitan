@@ -45,6 +45,45 @@ const PRICE_MIN: float = 99.99
 const PRICE_MAX: float = 499.99
 const PRICE_DEFAULT: float = 199.99
 
+# Pass 22 / A2 — Own console identity (name + form factor + design).
+# Default name keeps the legacy "TIGER PRO" feel for first-time launch.
+const DEFAULT_CONSOLE_NAME: String = "TIGER PRO"
+const DEFAULT_FORM_FACTOR: String = "home"
+const DEFAULT_DESIGN_ID: String = "classic_box"
+
+# Form factors shown to the player in Phase 1. Mobile is intentionally hidden
+# here (Phase 2 gate); the PlatformsManager profile still exists for the data
+# model but the UI never offers it. Order matters — first becomes the leftmost
+# button in the OptionButton.
+const VISIBLE_FORM_FACTORS: Array[String] = ["home", "handheld", "arcade"]
+
+# Design library — placeholder silhouettes drawn procedurally. Each entry:
+#   id        — stable string saved into GameState.own_console_design_id.
+#   name      — short human label shown under the thumbnail / in the legend.
+#   universal — true means the design works for any form factor; false means
+#               it is gated to a specific form factor (handheld/arcade).
+#   form      — if not universal, the form_factor id this design is bound to.
+# Five designs: 3 universal + 1 handheld-specific + 1 arcade-specific. Picking
+# a design that is not compatible with the current form factor is blocked in
+# the UI (thumbnail disabled, tooltip explains).
+const DESIGN_LIBRARY: Array = [
+	{"id": "classic_box",   "name": "Классический бокс", "universal": true,  "form": ""},
+	{"id": "slim",          "name": "Слим",              "universal": true,  "form": ""},
+	{"id": "futuristic",    "name": "Футуристичный",     "universal": true,  "form": ""},
+	{"id": "handheld_clam", "name": "Раскладушка",       "universal": false, "form": "handheld"},
+	{"id": "arcade_cab",    "name": "Аркадный шкаф",     "universal": false, "form": "arcade"},
+]
+
+# Friendly era labels for tooltip "Доступно с эпохи X" — keeps the UI from
+# leaking raw era ids like "era_8bit" to the player.
+const ERA_LABELS: Dictionary = {
+	"era_dawn":   "Зари индустрии",
+	"era_8bit":   "8-битной эпохи",
+	"era_16bit":  "16-битной эпохи",
+	"era_online": "Онлайн-эпохи",
+	"era_hd":    "HD-эпохи",
+}
+
 # Состояние.
 var _components_data: Dictionary = {}   # category → Array[Dict]
 var _analysts_templates: Array = []
@@ -64,13 +103,48 @@ var _scrim: ColorRect
 # Индекс последнего шаблона аналитика (для ротации).
 var _last_analyst_idx: int = -1
 
+# Pass 22 / A2 — Own console identity state.
+# Loaded from GameState via defensive .get() so we never touch fields that
+# might not exist yet. Saved back through .set() on launch.
+var _console_name: String = DEFAULT_CONSOLE_NAME
+var _form_factor_id: String = DEFAULT_FORM_FACTOR
+var _design_id: String = DEFAULT_DESIGN_ID
+# UI references for identity widgets (so live preview can read them back).
+var _name_edit: LineEdit
+var _form_buttons: Dictionary = {}      # form_id → {button: Button, ff: Dict}
+var _design_buttons: Dictionary = {}    # design_id → {button: Button, entry: Dict}
+var _preview_name_label: Label          # the big "TIGER PRO" label above preview
+
 
 func _ready() -> void:
 	_load_data()
+	_load_identity_from_state()
 	_build_ui()
 	_apply_defaults()
 	_refresh_all()
 	_build_preview()
+
+
+# Pass 22 / A2 — Pull saved identity (name + form factor + design) from
+# GameState. Defensive: if the field does not exist (older save / first run),
+# fall back to the constant default. Uses .get() with a default value so we
+# never call a non-existent property.
+func _load_identity_from_state() -> void:
+	var saved_name: Variant = GameState.get("own_console_name")
+	if typeof(saved_name) == TYPE_STRING and String(saved_name) != "":
+		_console_name = String(saved_name)
+	var saved_form: Variant = GameState.get("own_console_form_factor")
+	if typeof(saved_form) == TYPE_STRING and String(saved_form) != "":
+		_form_factor_id = String(saved_form)
+	var saved_design: Variant = GameState.get("own_console_design_id")
+	if typeof(saved_design) == TYPE_STRING and String(saved_design) != "":
+		_design_id = String(saved_design)
+	# If the saved combination is now invalid (era moved, design not compatible
+	# with the current form factor), repair it silently to a valid default.
+	if not _is_form_factor_available(_form_factor_id):
+		_form_factor_id = DEFAULT_FORM_FACTOR
+	if not _is_design_compatible(_design_id, _form_factor_id):
+		_design_id = DEFAULT_DESIGN_ID
 
 
 func _load_data() -> void:
@@ -191,11 +265,16 @@ func _build_left_column(parent: HBoxContainer) -> void:
 	vbox.add_theme_constant_override("separation", Spacing.SPACE_2)
 	parent.add_child(vbox)
 
-	var sec_label := Label.new()
-	sec_label.text = "КОМПОНЕНТЫ"
-	sec_label.theme_type_variation = "caption"
-	sec_label.add_theme_color_override("font_color", Colors.INK_FAINT)
-	vbox.add_child(sec_label)
+	# Pass 22 / A2 — Console identity (name + form factor + design library) on
+	# top of the components stack: the player decides what the console looks
+	# like before tuning the silicon inside.
+	_build_identity_section(vbox)
+
+	var comp_sec_label := Label.new()
+	comp_sec_label.text = "КОМПОНЕНТЫ"
+	comp_sec_label.theme_type_variation = "caption"
+	comp_sec_label.add_theme_color_override("font_color", Colors.INK_FAINT)
+	vbox.add_child(comp_sec_label)
 
 	for cat in CATEGORIES:
 		_build_component_row(vbox, cat)
@@ -216,6 +295,142 @@ func _build_left_column(parent: HBoxContainer) -> void:
 	_cost_label.theme_type_variation = "h3"
 	_cost_label.add_theme_color_override("font_color", Colors.MAGENTA_2)
 	budget_row.add_child(_cost_label)
+
+
+# Pass 22 / A2 — Identity section: name LineEdit + form-factor radio bar +
+# design library carousel. Layout is a single PanelContainer card so it reads
+# as one block visually distinct from components.
+func _build_identity_section(parent: VBoxContainer) -> void:
+	var sec_label := Label.new()
+	sec_label.text = "ОБЛИК КОНСОЛИ"
+	sec_label.theme_type_variation = "caption"
+	sec_label.add_theme_color_override("font_color", Colors.INK_FAINT)
+	parent.add_child(sec_label)
+
+	var card := PanelContainer.new()
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Colors.PAPER_2
+	sb.border_color = Colors.INK
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(Spacing.R_SM)
+	sb.content_margin_left = Spacing.SPACE_3
+	sb.content_margin_right = Spacing.SPACE_3
+	sb.content_margin_top = Spacing.SPACE_2
+	sb.content_margin_bottom = Spacing.SPACE_2
+	card.add_theme_stylebox_override("panel", sb)
+	parent.add_child(card)
+
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", Spacing.SPACE_3)
+	card.add_child(vbox)
+
+	# Name LineEdit row.
+	var name_row := VBoxContainer.new()
+	name_row.add_theme_constant_override("separation", Spacing.SPACE_1)
+	vbox.add_child(name_row)
+	var name_lbl := Label.new()
+	name_lbl.text = "Имя консоли"
+	name_lbl.theme_type_variation = "caption"
+	name_lbl.add_theme_color_override("font_color", Colors.INK_FAINT)
+	name_row.add_child(name_lbl)
+	_name_edit = LineEdit.new()
+	_name_edit.placeholder_text = DEFAULT_CONSOLE_NAME
+	_name_edit.text = _console_name
+	_name_edit.max_length = 24
+	_name_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_name_edit.add_theme_color_override("font_placeholder_color", Colors.INK_FAINT)
+	# Stylize so it matches the paper+ink UI rather than the engine default.
+	var le_normal := StyleBoxFlat.new()
+	le_normal.bg_color = Colors.PAPER
+	le_normal.border_color = Colors.INK_FAINT
+	le_normal.set_border_width_all(1)
+	le_normal.set_corner_radius_all(Spacing.R_SM)
+	le_normal.content_margin_left = Spacing.SPACE_2
+	le_normal.content_margin_right = Spacing.SPACE_2
+	le_normal.content_margin_top = Spacing.SPACE_1
+	le_normal.content_margin_bottom = Spacing.SPACE_1
+	_name_edit.add_theme_stylebox_override("normal", le_normal)
+	var le_focus := le_normal.duplicate() as StyleBoxFlat
+	le_focus.border_color = Colors.MUSTARD
+	le_focus.set_border_width_all(2)
+	_name_edit.add_theme_stylebox_override("focus", le_focus)
+	_name_edit.text_changed.connect(_on_name_changed)
+	_name_edit.focus_exited.connect(_on_name_focus_exited)
+	name_row.add_child(_name_edit)
+
+	# Form factor selector row — horizontal button bar acting as a radio group.
+	var form_row := VBoxContainer.new()
+	form_row.add_theme_constant_override("separation", Spacing.SPACE_1)
+	vbox.add_child(form_row)
+	var form_lbl := Label.new()
+	form_lbl.text = "Форм-фактор"
+	form_lbl.theme_type_variation = "caption"
+	form_lbl.add_theme_color_override("font_color", Colors.INK_FAINT)
+	form_row.add_child(form_lbl)
+	var form_bar := HBoxContainer.new()
+	form_bar.add_theme_constant_override("separation", Spacing.SPACE_1)
+	form_row.add_child(form_bar)
+	for form_id in VISIBLE_FORM_FACTORS:
+		_build_form_factor_button(form_bar, form_id)
+
+	# Design library row — horizontal grid of small swatches.
+	var design_row := VBoxContainer.new()
+	design_row.add_theme_constant_override("separation", Spacing.SPACE_1)
+	vbox.add_child(design_row)
+	var design_lbl := Label.new()
+	design_lbl.text = "Дизайн"
+	design_lbl.theme_type_variation = "caption"
+	design_lbl.add_theme_color_override("font_color", Colors.INK_FAINT)
+	design_row.add_child(design_lbl)
+	var design_bar := HBoxContainer.new()
+	design_bar.add_theme_constant_override("separation", Spacing.SPACE_1)
+	design_row.add_child(design_bar)
+	for entry in DESIGN_LIBRARY:
+		_build_design_button(design_bar, entry as Dictionary)
+
+
+# Single form-factor toggle button. Era-gating is respected: locked variants
+# are visually muted and show a tooltip explaining when they unlock.
+func _build_form_factor_button(parent: HBoxContainer, form_id: String) -> void:
+	var profile: Dictionary = PlatformsManager.form_factor_profile(form_id)
+	if profile.is_empty():
+		return
+	var btn := Button.new()
+	btn.text = String(profile.get("name", form_id))
+	btn.toggle_mode = true
+	btn.focus_mode = Control.FOCUS_NONE
+	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var available: bool = _is_form_factor_available(form_id)
+	btn.disabled = not available
+	if not available:
+		btn.tooltip_text = _form_factor_unlock_tooltip(form_id)
+	btn.button_pressed = (form_id == _form_factor_id) and available
+	btn.toggled.connect(_on_form_factor_toggled.bind(form_id))
+	parent.add_child(btn)
+	_form_buttons[form_id] = {"button": btn, "ff": profile}
+
+
+# Single design swatch — a tiny square button with the design name as label.
+# Compatibility with the current form factor decides whether it is enabled.
+func _build_design_button(parent: HBoxContainer, entry: Dictionary) -> void:
+	var design_id: String = String(entry.get("id", ""))
+	var btn := Button.new()
+	btn.text = String(entry.get("name", design_id))
+	btn.toggle_mode = true
+	btn.focus_mode = Control.FOCUS_NONE
+	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	btn.custom_minimum_size = Vector2(0, 32)
+	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var compatible: bool = _is_design_compatible(design_id, _form_factor_id)
+	btn.disabled = not compatible
+	if not compatible:
+		var form_label: String = String(entry.get("form", ""))
+		btn.tooltip_text = "Только для форм-фактора: %s" % form_label
+	btn.button_pressed = (design_id == _design_id) and compatible
+	btn.toggled.connect(_on_design_toggled.bind(design_id))
+	parent.add_child(btn)
+	_design_buttons[design_id] = {"button": btn, "entry": entry}
 
 
 func _build_component_row(parent: VBoxContainer, category: String) -> void:
@@ -317,6 +532,95 @@ func _on_component_selected(_idx: int, _category: String) -> void:
 	_build_preview()
 
 
+# Pass 22 / A2 — Identity event handlers.
+
+func _on_name_changed(new_text: String) -> void:
+	_console_name = new_text
+	_refresh_preview_name()
+
+
+# Snap an empty name back to the default so the preview never shows a blank
+# label. Triggered when the user tabs/clicks out of the LineEdit.
+func _on_name_focus_exited() -> void:
+	if _console_name.strip_edges() == "":
+		_console_name = DEFAULT_CONSOLE_NAME
+		if _name_edit != null:
+			_name_edit.text = _console_name
+	_refresh_preview_name()
+
+
+# Radio-style behaviour: when a form-factor button is turned on, others go
+# off; when the user clicks the active button (turning it off), we re-enable
+# it so the group always has exactly one selected member.
+func _on_form_factor_toggled(pressed: bool, form_id: String) -> void:
+	if not pressed:
+		# Re-select current on the next frame to keep one form factor active.
+		var same_btn: Button = _form_buttons.get(form_id, {}).get("button") as Button
+		if same_btn != null and form_id == _form_factor_id:
+			same_btn.set_pressed_no_signal(true)
+		return
+	if form_id == _form_factor_id:
+		return
+	_form_factor_id = form_id
+	# Untoggle all other form buttons.
+	for fid in _form_buttons.keys():
+		var entry: Dictionary = _form_buttons[fid] as Dictionary
+		var b: Button = entry.get("button") as Button
+		if b != null and String(fid) != form_id:
+			b.set_pressed_no_signal(false)
+	# If the previously chosen design is incompatible with the new form
+	# factor, fall back to the universal default.
+	if not _is_design_compatible(_design_id, _form_factor_id):
+		_design_id = DEFAULT_DESIGN_ID
+	_refresh_design_buttons_for_form()
+	_build_preview()
+
+
+# Same radio logic as form factor: exactly one design is always active.
+func _on_design_toggled(pressed: bool, design_id: String) -> void:
+	if not pressed:
+		var same_btn: Button = _design_buttons.get(design_id, {}).get("button") as Button
+		if same_btn != null and design_id == _design_id:
+			same_btn.set_pressed_no_signal(true)
+		return
+	if design_id == _design_id:
+		return
+	_design_id = design_id
+	for did in _design_buttons.keys():
+		var entry: Dictionary = _design_buttons[did] as Dictionary
+		var b: Button = entry.get("button") as Button
+		if b != null and String(did) != design_id:
+			b.set_pressed_no_signal(false)
+	_build_preview()
+
+
+# Re-evaluate which design buttons are enabled given the current form factor
+# and update the selected swatch. Called after a form-factor switch.
+func _refresh_design_buttons_for_form() -> void:
+	for did in _design_buttons.keys():
+		var entry: Dictionary = _design_buttons[did] as Dictionary
+		var b: Button = entry.get("button") as Button
+		var design_entry: Dictionary = entry.get("entry") as Dictionary
+		if b == null:
+			continue
+		var compatible: bool = _is_design_compatible(String(did), _form_factor_id)
+		b.disabled = not compatible
+		if not compatible:
+			var form_label: String = String(design_entry.get("form", ""))
+			b.tooltip_text = "Только для форм-фактора: %s" % form_label
+		else:
+			b.tooltip_text = ""
+		b.set_pressed_no_signal(compatible and String(did) == _design_id)
+
+
+func _refresh_preview_name() -> void:
+	if _preview_name_label != null:
+		var display: String = _console_name.strip_edges()
+		if display == "":
+			display = DEFAULT_CONSOLE_NAME
+		_preview_name_label.text = display
+
+
 func _build_center_column(parent: HBoxContainer) -> void:
 	var vbox := VBoxContainer.new()
 	vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -345,13 +649,14 @@ func _build_center_column(parent: HBoxContainer) -> void:
 	preview_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	vbox.add_child(preview_card)
 
-	# Имя консоли.
-	var name_lbl := Label.new()
-	name_lbl.text = "TIGER PRO"
-	name_lbl.theme_type_variation = "h2"
-	name_lbl.add_theme_color_override("font_color", Colors.MUSTARD)
-	name_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	preview_card.add_child(name_lbl)
+	# Имя консоли — Pass 22 / A2 reads from _console_name so the live preview
+	# reflects whatever the player types into the LineEdit on the left.
+	_preview_name_label = Label.new()
+	_preview_name_label.text = _console_name
+	_preview_name_label.theme_type_variation = "h2"
+	_preview_name_label.add_theme_color_override("font_color", Colors.MUSTARD)
+	_preview_name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	preview_card.add_child(_preview_name_label)
 
 	# DrawControl для консоли.
 	_preview_draw = _make_preview_draw_control()
@@ -428,16 +733,51 @@ func _make_preview_draw_control() -> Control:
 
 
 func _draw_console(ctl: Control) -> void:
-	# Параметры корпуса — меняются от CPU.
-	var cpu_id: String = String(GameState.console_config.get("cpu", "cpu_8bit"))
+	# Dispatch by design id first — each design has its own silhouette. The
+	# form factor influences proportions inside the design renderer. CPU/GPU/
+	# storage choices keep tinting individual details so component pick still
+	# matters visually.
+	var design: String = _design_id
+	# Handheld and arcade designs only apply when the matching form factor is
+	# active; otherwise the renderer falls back to "classic_box".
+	if design == "handheld_clam" and _form_factor_id != "handheld":
+		design = "classic_box"
+	elif design == "arcade_cab" and _form_factor_id != "arcade":
+		design = "classic_box"
+	match design:
+		"slim":
+			_draw_design_slim(ctl)
+		"futuristic":
+			_draw_design_futuristic(ctl)
+		"handheld_clam":
+			_draw_design_handheld_clam(ctl)
+		"arcade_cab":
+			_draw_design_arcade_cab(ctl)
+		_:
+			_draw_design_classic_box(ctl)
+
+
+# Read the GPU-driven accent colour. Centralised so every design uses the
+# same mapping and the player sees consistent feedback when swapping GPUs.
+func _led_color_for_gpu() -> Color:
 	var gpu_id: String = String(GameState.console_config.get("gpu", "gpu_tile"))
+	match gpu_id:
+		"gpu_tile":   return Color("#BCD942")
+		"gpu_mode7":  return Color("#42D4BC")
+		"gpu_custom": return Color("#E53D7E")
+		"gpu_3d":     return Color("#E5A93B")
+	return Color("#BCD942")
+
+
+# Classic box — the original Hardware Lab silhouette. Square body with top
+# strip, storage slot, two controller ports. Scales by CPU power so upgrading
+# CPU visibly grows the chassis.
+func _draw_design_classic_box(ctl: Control) -> void:
+	var cpu_id: String = String(GameState.console_config.get("cpu", "cpu_8bit"))
 	var storage_id: String = String(GameState.console_config.get("storage", "storage_cart_4mbit"))
 	var vid_id: String = String(GameState.console_config.get("video_output", "vid_rf"))
-
 	var w: float = ctl.size.x if ctl.size.x > 0 else 180.0
 	var h: float = ctl.size.y if ctl.size.y > 0 else 140.0
-
-	# Корпус — шире при более мощном CPU.
 	var cpu_idx: int = ["cpu_8bit", "cpu_16bit", "cpu_32bit", "cpu_64bit", "cpu_modern"].find(cpu_id)
 	if cpu_idx < 0:
 		cpu_idx = 0
@@ -445,27 +785,12 @@ func _draw_console(ctl: Control) -> void:
 	var body_h: float = 70.0 + float(cpu_idx) * 5.0
 	var bx: float = (w - body_w) * 0.5
 	var by: float = (h - body_h) * 0.5 - 5.0
-
-	# Корпус.
 	ctl.draw_rect(Rect2(bx, by, body_w, body_h), Color("#2A2018"))
 	ctl.draw_rect(Rect2(bx, by, body_w, body_h), Color("#1B1410"), false, 2.0)
-
-	# Верхняя полоса.
 	ctl.draw_rect(Rect2(bx, by, body_w, 16.0), Color("#1B1410"))
-	# Надпись TIGER PRO (через Label вместо draw_string для простоты — просто линия).
 	ctl.draw_line(Vector2(bx + 10, by + 8), Vector2(bx + body_w - 10, by + 8), Color("#E5A93B"), 1.5)
-
-	# LED — цвет от GPU.
-	var led_color: Color
-	match gpu_id:
-		"gpu_tile":   led_color = Color("#BCD942")
-		"gpu_mode7":  led_color = Color("#42D4BC")
-		"gpu_custom": led_color = Color("#E53D7E")
-		"gpu_3d":     led_color = Color("#E5A93B")
-		_:            led_color = Color("#BCD942")
-	ctl.draw_circle(Vector2(bx + 12, by + body_h - 16), 4.0, led_color)
-
-	# Слот хранилища — форма зависит от storage.
+	ctl.draw_circle(Vector2(bx + 12, by + body_h - 16), 4.0, _led_color_for_gpu())
+	# Storage slot — wider for disc media.
 	var slot_w: float
 	var slot_h: float
 	match storage_id:
@@ -481,12 +806,9 @@ func _draw_console(ctl: Control) -> void:
 	var sy: float = by + 22.0
 	ctl.draw_rect(Rect2(sx, sy, slot_w, slot_h), Color("#0E0604"))
 	ctl.draw_rect(Rect2(sx, sy, slot_w, slot_h), Color("#1B1410"), false, 1.0)
-
-	# Кнопки справа.
 	ctl.draw_circle(Vector2(bx + body_w - 12, by + body_h - 16), 4.0, Color("#E53D7E"))
 	ctl.draw_circle(Vector2(bx + body_w - 22, by + body_h - 16), 4.0, Color("#2A6FDB"))
-
-	# Порты видео — толщина кабеля зависит от vid_output.
+	# Controller cable thickness encodes video-output era.
 	var cable_thickness: float
 	match vid_id:
 		"vid_rf":        cable_thickness = 3.0
@@ -494,23 +816,120 @@ func _draw_console(ctl: Control) -> void:
 		"vid_component": cable_thickness = 2.0
 		"vid_hdmi":      cable_thickness = 1.5
 		_:               cable_thickness = 2.5
-	# Controller-кабели.
 	var port1_x: float = bx + body_w * 0.3
 	var port2_x: float = bx + body_w * 0.5
 	var port_y: float = by + body_h
 	ctl.draw_rect(Rect2(port1_x - 6, port_y, 12, 6), Color("#1B1410"))
 	ctl.draw_rect(Rect2(port2_x - 6, port_y, 12, 6), Color("#1B1410"))
-	# Кабели вниз.
-	ctl.draw_line(
-		Vector2(port1_x, port_y + 6),
-		Vector2(port1_x - 8, port_y + 22),
-		Color("#1B1410"), cable_thickness
-	)
-	ctl.draw_line(
-		Vector2(port2_x, port_y + 6),
-		Vector2(port2_x + 6, port_y + 22),
-		Color("#1B1410"), cable_thickness
-	)
+	ctl.draw_line(Vector2(port1_x, port_y + 6), Vector2(port1_x - 8, port_y + 22), Color("#1B1410"), cable_thickness)
+	ctl.draw_line(Vector2(port2_x, port_y + 6), Vector2(port2_x + 6, port_y + 22), Color("#1B1410"), cable_thickness)
+
+
+# Slim — long horizontal slab. Half the height of classic box, accent stripe
+# along the front.
+func _draw_design_slim(ctl: Control) -> void:
+	var w: float = ctl.size.x if ctl.size.x > 0 else 180.0
+	var h: float = ctl.size.y if ctl.size.y > 0 else 140.0
+	var body_w: float = 150.0
+	var body_h: float = 38.0
+	var bx: float = (w - body_w) * 0.5
+	var by: float = (h - body_h) * 0.5
+	ctl.draw_rect(Rect2(bx, by, body_w, body_h), Color("#2A2018"))
+	ctl.draw_rect(Rect2(bx, by, body_w, body_h), Color("#1B1410"), false, 2.0)
+	# Accent stripe across the front.
+	ctl.draw_rect(Rect2(bx + 8, by + body_h - 10, body_w - 16, 3.0), _led_color_for_gpu())
+	# Power LED.
+	ctl.draw_circle(Vector2(bx + 14, by + 12), 3.0, _led_color_for_gpu())
+	# Disc slot — thin horizontal line.
+	ctl.draw_rect(Rect2(bx + body_w * 0.4, by + 8, body_w * 0.5, 2.0), Color("#0E0604"))
+	# Controller ports.
+	ctl.draw_rect(Rect2(bx + body_w - 24, by + body_h - 6, 18, 4), Color("#1B1410"))
+
+
+# Futuristic — angular polygon shell with bright accents.
+func _draw_design_futuristic(ctl: Control) -> void:
+	var w: float = ctl.size.x if ctl.size.x > 0 else 180.0
+	var h: float = ctl.size.y if ctl.size.y > 0 else 140.0
+	var cx: float = w * 0.5
+	var cy: float = h * 0.5
+	# Hex-ish outline: 6 points forming a stretched hexagon.
+	var pts: PackedVector2Array = PackedVector2Array([
+		Vector2(cx - 70, cy - 10),
+		Vector2(cx - 50, cy - 35),
+		Vector2(cx + 50, cy - 35),
+		Vector2(cx + 70, cy - 10),
+		Vector2(cx + 50, cy + 35),
+		Vector2(cx - 50, cy + 35),
+	])
+	var colors: PackedColorArray = PackedColorArray([Color("#2A2018"), Color("#2A2018"), Color("#2A2018"), Color("#2A2018"), Color("#2A2018"), Color("#2A2018")])
+	ctl.draw_polygon(pts, colors)
+	# Outline.
+	for i in range(pts.size()):
+		var a: Vector2 = pts[i]
+		var b: Vector2 = pts[(i + 1) % pts.size()]
+		ctl.draw_line(a, b, Color("#1B1410"), 2.0)
+	# GPU accent — a glowing diagonal band.
+	ctl.draw_line(Vector2(cx - 30, cy - 20), Vector2(cx + 30, cy + 20), _led_color_for_gpu(), 3.0)
+	# Power dot.
+	ctl.draw_circle(Vector2(cx + 55, cy), 3.0, _led_color_for_gpu())
+
+
+# Handheld clamshell — two stacked rounded rectangles with a hinge.
+func _draw_design_handheld_clam(ctl: Control) -> void:
+	var w: float = ctl.size.x if ctl.size.x > 0 else 180.0
+	var h: float = ctl.size.y if ctl.size.y > 0 else 140.0
+	var body_w: float = 90.0
+	var body_h: float = 100.0
+	var bx: float = (w - body_w) * 0.5
+	var by: float = (h - body_h) * 0.5
+	# Upper half (screen side).
+	ctl.draw_rect(Rect2(bx, by, body_w, body_h * 0.5), Color("#2A2018"))
+	ctl.draw_rect(Rect2(bx, by, body_w, body_h * 0.5), Color("#1B1410"), false, 2.0)
+	# Screen.
+	var screen_pad: float = 8.0
+	ctl.draw_rect(Rect2(bx + screen_pad, by + screen_pad, body_w - 2 * screen_pad, body_h * 0.5 - 2 * screen_pad), _led_color_for_gpu().lerp(Color.BLACK, 0.4))
+	# Hinge.
+	ctl.draw_rect(Rect2(bx + 4, by + body_h * 0.5 - 2, body_w - 8, 4.0), Color("#1B1410"))
+	# Lower half (controls).
+	ctl.draw_rect(Rect2(bx, by + body_h * 0.5 + 2, body_w, body_h * 0.5 - 2), Color("#2A2018"))
+	ctl.draw_rect(Rect2(bx, by + body_h * 0.5 + 2, body_w, body_h * 0.5 - 2), Color("#1B1410"), false, 2.0)
+	# D-pad cross.
+	var dpad_cx: float = bx + 18
+	var dpad_cy: float = by + body_h * 0.5 + 26
+	ctl.draw_rect(Rect2(dpad_cx - 8, dpad_cy - 2, 16, 4), Color("#1B1410"))
+	ctl.draw_rect(Rect2(dpad_cx - 2, dpad_cy - 8, 4, 16), Color("#1B1410"))
+	# Two action buttons.
+	ctl.draw_circle(Vector2(bx + body_w - 22, dpad_cy - 4), 4.0, Color("#E53D7E"))
+	ctl.draw_circle(Vector2(bx + body_w - 12, dpad_cy + 4), 4.0, Color("#2A6FDB"))
+
+
+# Arcade cabinet — tall vertical cabinet with marquee, screen, and joystick.
+func _draw_design_arcade_cab(ctl: Control) -> void:
+	var w: float = ctl.size.x if ctl.size.x > 0 else 180.0
+	var h: float = ctl.size.y if ctl.size.y > 0 else 140.0
+	var body_w: float = 80.0
+	var body_h: float = 130.0
+	var bx: float = (w - body_w) * 0.5
+	var by: float = (h - body_h) * 0.5
+	# Cabinet body.
+	ctl.draw_rect(Rect2(bx, by, body_w, body_h), Color("#2A2018"))
+	ctl.draw_rect(Rect2(bx, by, body_w, body_h), Color("#1B1410"), false, 2.0)
+	# Marquee.
+	ctl.draw_rect(Rect2(bx, by, body_w, 18.0), _led_color_for_gpu())
+	ctl.draw_rect(Rect2(bx, by, body_w, 18.0), Color("#1B1410"), false, 2.0)
+	# Screen.
+	ctl.draw_rect(Rect2(bx + 8, by + 26, body_w - 16, 42), Color("#0E0604"))
+	ctl.draw_rect(Rect2(bx + 8, by + 26, body_w - 16, 42), Color("#1B1410"), false, 1.5)
+	# Control panel.
+	ctl.draw_rect(Rect2(bx + 4, by + 76, body_w - 8, 20), Color("#1B1410"))
+	# Joystick.
+	ctl.draw_line(Vector2(bx + 22, by + 86), Vector2(bx + 22, by + 80), Color("#E5A93B"), 2.0)
+	ctl.draw_circle(Vector2(bx + 22, by + 80), 3.0, Color("#E5A93B"))
+	# Two buttons.
+	ctl.draw_circle(Vector2(bx + body_w - 26, by + 86), 3.0, Color("#E53D7E"))
+	ctl.draw_circle(Vector2(bx + body_w - 14, by + 86), 3.0, Color("#2A6FDB"))
+	# Coin slot.
+	ctl.draw_rect(Rect2(bx + body_w * 0.5 - 6, by + body_h - 16, 12, 2.0), Color("#0E0604"))
 
 
 func _build_right_column(parent: HBoxContainer) -> void:
@@ -799,7 +1218,12 @@ func _refresh_verdict() -> void:
 		margin_pct = (margin / _current_price) * 100.0
 	var market_share_est: float = float(total_perf) * (0.3 + GameState.reputation / 100.0 * 0.7)
 	market_share_est = clampf(market_share_est, 1.0, 35.0)
-	text = text.replace("{console_name}", "TIGER PRO")
+	# Pass 22 / A2 — Use the live console name so analyst quotes match the
+	# label the player sees in the preview header.
+	var display_name: String = _console_name.strip_edges()
+	if display_name == "":
+		display_name = DEFAULT_CONSOLE_NAME
+	text = text.replace("{console_name}", display_name)
 	text = text.replace("{performance_label}", perf_label)
 	text = text.replace("{price}", _format_money(_current_price))
 	text = text.replace("{cost}", _format_money(cost))
@@ -826,15 +1250,33 @@ func _on_launch_pressed() -> void:
 		return
 	if GameState.console_config.is_empty():
 		return
+	# Pass 22 / A2 — Persist the identity tuple {name, form_factor, design_id}
+	# plus a has_own_console flag. Defensive .set(): GameState may not declare
+	# these as typed properties yet; dynamic set lets release / sales code
+	# read them via GameState.get(field, default) without breaking older runs.
+	# Pattern documented for A3 (release flow) and A4 (sales): the "player has
+	# own console" check is GameState.get("has_own_console", false).
+	var final_name: String = _console_name.strip_edges()
+	if final_name == "":
+		final_name = DEFAULT_CONSOLE_NAME
+	GameState.set("own_console_name", final_name)
+	GameState.set("own_console_form_factor", _form_factor_id)
+	GameState.set("own_console_design_id", _design_id)
+	GameState.set("has_own_console", true)
 	GameState.console_in_production = true
 	GameState.event_log.append({
 		"week": TimeManager.current_week,
 		"type": "hardware_lab_launched",
 		"config": GameState.console_config.duplicate(),
 		"price": _current_price,
+		"console_name": final_name,
+		"form_factor": _form_factor_id,
+		"design_id": _design_id,
 	})
-	# P19-B Разрыв 3: эмит сигнала для будущих слушателей (Press Room, CriticsManager).
-	GameState.console_launched.emit("tiger_pro", GameState.console_config.duplicate())
+	# Emit the canonical platform id ("own_console") so listeners that key off
+	# PlatformsManager.OWN_CONSOLE_ID can match it directly. Legacy listeners
+	# expecting "tiger_pro" stay covered through the event_log payload.
+	GameState.console_launched.emit(PlatformsManager.OWN_CONSOLE_ID, GameState.console_config.duplicate())
 	if _launch_btn != null:
 		_launch_btn.text = "✓ Производство запущено"
 		_launch_btn.disabled = true
@@ -851,6 +1293,59 @@ func _input(event: InputEvent) -> void:
 		var ke: InputEventKey = event as InputEventKey
 		if ke.pressed and ke.keycode == KEY_ESCAPE:
 			_on_close()
+
+
+# --- Pass 22 / A2 helpers ---
+
+# Current era id used to gate form factors. Reads from EraManager to stay in
+# sync with the rest of the game; defaults to "era_dawn" if EraManager is not
+# initialised yet (early _ready order).
+func _current_era_id() -> String:
+	if EraManager == null:
+		return "era_dawn"
+	return String(EraManager.current_era().get("id", "era_dawn"))
+
+
+# Wrapper around PlatformsManager.form_factor_available_in_era that hides the
+# current era from callers. Keeps the gating logic in one place.
+func _is_form_factor_available(form_id: String) -> bool:
+	return PlatformsManager.form_factor_available_in_era(form_id, _current_era_id())
+
+
+# Look up a design library entry by id; empty dict if unknown.
+func _design_entry(design_id: String) -> Dictionary:
+	for d in DESIGN_LIBRARY:
+		if String(d.get("id", "")) == design_id:
+			return d
+	return {}
+
+
+# A design is compatible with a form factor if it is universal, or if it is
+# explicitly tagged with that form factor.
+func _is_design_compatible(design_id: String, form_id: String) -> bool:
+	var d: Dictionary = _design_entry(design_id)
+	if d.is_empty():
+		return false
+	if bool(d.get("universal", true)):
+		return true
+	return String(d.get("form", "")) == form_id
+
+
+# Tooltip explaining when a form factor will unlock. Falls back to a generic
+# string if the era id is not in our friendly ERA_LABELS map.
+func _form_factor_unlock_tooltip(form_id: String) -> String:
+	var ff: Dictionary = PlatformsManager.form_factor_profile(form_id)
+	if ff.is_empty():
+		return "Недоступно"
+	var min_era_v: Variant = ff.get("min_era", null)
+	if min_era_v != null and String(min_era_v) != "":
+		var friendly: String = String(ERA_LABELS.get(String(min_era_v), String(min_era_v)))
+		return "Доступно с %s" % friendly
+	var max_era_v: Variant = ff.get("max_era", null)
+	if max_era_v != null and String(max_era_v) != "":
+		var friendly_max: String = String(ERA_LABELS.get(String(max_era_v), String(max_era_v)))
+		return "Доступно до конца %s" % friendly_max
+	return "Недоступно в текущей эпохе"
 
 
 # --- helpers ---

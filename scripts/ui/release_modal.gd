@@ -85,6 +85,14 @@ var _final_effect_deltas: Array = []  # parallel _effect_cards: список Dic
 var _skipped: bool = false
 var _ready_done: bool = false
 
+# Pass 22 / A3 — platform section state (populated in populate()).
+var _platform_section: Control = null  # outer container for the platforms block
+var _pending_added_platform: String = ""  # platform id chosen via "add platform" picker
+var _ship_now_checkbox: CheckBox = null   # ship-now-port-later toggle
+var _port_info_label: Label = null        # "delay +N weeks, cost −$X" info row
+var _add_platform_btn: Button = null      # "Add another platform" trigger
+var _project_ref: Project = null          # kept for port math at confirm time
+
 
 func _ready() -> void:
 	super._ready()  # mouse_filter + theme inherit
@@ -138,6 +146,12 @@ func populate(rg: ReleasedGame, project: Project, effects: Dictionary) -> void:
 	_effect_cards.clear()
 	_sparkline_bars.clear()
 	_final_effect_deltas.clear()
+	_platform_section = null
+	_pending_added_platform = ""
+	_ship_now_checkbox = null
+	_port_info_label = null
+	_add_platform_btn = null
+	_project_ref = project
 	_kicker_strip = null
 	# 1. Kicker strip (caps «РЕЛИЗ» + meta + mustard rule). P2-S4.
 	_build_kicker_strip(rg, project)
@@ -151,7 +165,9 @@ func populate(rg: ReleasedGame, project: Project, effects: Dictionary) -> void:
 	_build_sales(rg, project)
 	# 6. Effects 2×2 grid stat-cards. P2-S4.
 	_build_effects_grid(effects)
-	# 7. Close button row.
+	# 7. Pass 22 / A3 — platforms section (current + add port option).
+	_build_platforms_section(rg, project)
+	# 8. Close button row.
 	_build_close_button()
 
 
@@ -918,6 +934,12 @@ func _animate_close_button() -> void:
 	tw.tween_interval(CLOSE_BTN_START)
 	tw.tween_property(_close_button, "modulate:a", 1.0, CLOSE_BTN_FADE)
 	_reveal_tweens.append(tw)
+	# Pass 22 / A3: platform section appears together with the close button.
+	if _platform_section != null and is_instance_valid(_platform_section):
+		var tw_plat := create_tween()
+		tw_plat.tween_interval(CLOSE_BTN_START)
+		tw_plat.tween_property(_platform_section, "modulate:a", 1.0, CLOSE_BTN_FADE)
+		_reveal_tweens.append(tw_plat)
 
 
 # Skip animation — все tween'ы kill(), всё ставим на final state.
@@ -967,6 +989,196 @@ func _skip_reveal() -> void:
 	# Close button — visible (теперь можно закрывать).
 	if _close_button != null and is_instance_valid(_close_button):
 		_close_button.modulate.a = 1.0
+	# Platform section — reveal together with the close button.
+	if _platform_section != null and is_instance_valid(_platform_section):
+		_platform_section.modulate.a = 1.0
+
+
+# --- Pass 22 / A3: Platform section ---------------------------------------
+
+# Build the "ПЛАТФОРМЫ" block:
+#   - list of platforms already selected for this release
+#   - "Add another platform" button → inline picker row
+#   - ship-now-port-later checkbox (visible after adding a platform)
+#   - port info label showing "+N weeks, −$X"
+func _build_platforms_section(rg: ReleasedGame, project: Project) -> void:
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", Spacing.SPACE_2)
+	box.modulate.a = 0.0  # revealed together with close button
+	var header := Label.new()
+	header.text = "ПЛАТФОРМЫ"
+	header.theme_type_variation = "caps"
+	box.add_child(header)
+	box.add_child(_make_section_rule())
+	# List current platforms.
+	var platforms: Array = []
+	if project != null and not project.selected_platforms.is_empty():
+		platforms = project.selected_platforms
+	elif rg != null and rg.console_id != "":
+		platforms = [rg.console_id]
+	var tags_row := HBoxContainer.new()
+	tags_row.add_theme_constant_override("separation", Spacing.SPACE_2)
+	for pid in platforms:
+		var tag := _make_platform_tag(String(pid))
+		tags_row.add_child(tag)
+	# Exclusive badge.
+	var is_excl: bool = (project != null and project.is_exclusive) or (platforms.size() == 1)
+	if is_excl:
+		var badge := Label.new()
+		badge.text = "Эксклюзив"
+		badge.theme_type_variation = "small"
+		badge.add_theme_color_override("font_color", Colors.MUSTARD_2)
+		tags_row.add_child(badge)
+	box.add_child(tags_row)
+	# "Add platform" button — only show if there are platforms available that are
+	# not yet in the list (and we are pre-release, not re-inspecting a shipped game).
+	var current_era_id: String = String(EraManager.current_era().get("id", ""))
+	var available: Array = _extra_platforms_for_era(current_era_id, platforms)
+	if not available.is_empty():
+		_add_platform_btn = Button.new()
+		_add_platform_btn.text = "Добавить платформу..."
+		_add_platform_btn.custom_minimum_size = Vector2(200, 0)
+		_add_platform_btn.pressed.connect(_on_add_platform_pressed.bind(available, project))
+		box.add_child(_add_platform_btn)
+	# Port info row — hidden until user picks an extra platform.
+	_port_info_label = Label.new()
+	_port_info_label.theme_type_variation = "small"
+	_port_info_label.add_theme_color_override("font_color", Colors.INK_SOFT)
+	_port_info_label.visible = false
+	box.add_child(_port_info_label)
+	# ship-now-port-later checkbox — hidden until user picks an extra platform.
+	_ship_now_checkbox = CheckBox.new()
+	_ship_now_checkbox.text = "Выпустить сейчас, порт выйдет позже"
+	_ship_now_checkbox.theme_type_variation = "body"
+	_ship_now_checkbox.visible = false
+	box.add_child(_ship_now_checkbox)
+	_content.add_child(box)
+	_platform_section = box
+
+
+# Build a small label-tag for a platform id showing name + royalty %.
+func _make_platform_tag(platform_id: String) -> Control:
+	var tag := Label.new()
+	var pname: String
+	var royalty: int
+	if PlatformsManager.is_own_console(platform_id):
+		pname = GameState.get("own_console_name") if GameState.get("own_console_name") else "Ваша консоль"
+		royalty = 0
+	else:
+		var p: Dictionary = PlatformsManager.get_platform(platform_id)
+		pname = String(p.get("name", platform_id))
+		royalty = int(p.get("royalty_pct", 0))
+	var royalty_str: String = "0% (своя)" if royalty == 0 else "%d%% роялти" % royalty
+	tag.text = "%s · %s" % [pname, royalty_str]
+	tag.theme_type_variation = "body"
+	tag.add_theme_color_override("font_color", Colors.INK)
+	return tag
+
+
+# Platforms from the current era that are NOT already in the project's list.
+# Also appends own_console if GameState.has_own_console and not already present.
+func _extra_platforms_for_era(era_id: String, already_selected: Array) -> Array:
+	var out: Array = []
+	for p in PlatformsManager.available_platforms_for_era(era_id):
+		var pid: String = String(p.get("id", ""))
+		if pid != "" and not already_selected.has(pid):
+			out.append(p)
+	if GameState.get("has_own_console") and not already_selected.has(PlatformsManager.OWN_CONSOLE_ID):
+		out.append({
+			"id": PlatformsManager.OWN_CONSOLE_ID,
+			"name": GameState.get("own_console_name") if GameState.get("own_console_name") else "Ваша консоль",
+			"royalty_pct": 0,
+			"form_factor": "home",
+			"base_audience_share": 0.35,
+		})
+	return out
+
+
+# Called when the player clicks "Add platform". Shows an inline OptionButton
+# picker replacing the button, then updates the port-info and ship-now rows.
+func _on_add_platform_pressed(available: Array, project: Project) -> void:
+	if _add_platform_btn == null or not is_instance_valid(_add_platform_btn):
+		return
+	# Replace the button with an OptionButton picker.
+	var picker := OptionButton.new()
+	picker.custom_minimum_size = Vector2(240, 0)
+	for p in available:
+		var pid: String = String(p.get("id", ""))
+		var pname: String = String(p.get("name", pid))
+		var royalty: int = int(p.get("royalty_pct", 0))
+		var label: String = pname + (" · 0% (своя)" if royalty == 0 else " · %d%% роялти" % royalty)
+		picker.add_item(label)
+		picker.set_item_metadata(picker.item_count - 1, pid)
+	var parent_node: Node = _add_platform_btn.get_parent()
+	var btn_idx: int = _add_platform_btn.get_index()
+	_add_platform_btn.queue_free()
+	_add_platform_btn = null
+	parent_node.add_child(picker)
+	parent_node.move_child(picker, btn_idx)
+	picker.item_selected.connect(_on_platform_picked.bind(picker, available, project))
+	# Select first item immediately to initialise port info.
+	if available.size() > 0:
+		_on_platform_picked(0, picker, available, project)
+
+
+# Called when the picker selection changes. Updates port info label and shows
+# the ship-now checkbox.
+func _on_platform_picked(index: int, picker: OptionButton, _available: Array, project: Project) -> void:
+	var pid: String = String(picker.get_item_metadata(index))
+	_pending_added_platform = pid
+	# Compute port cost.
+	var dev_weeks: int = 0
+	if project != null:
+		dev_weeks = project.weeks_in_dev(TimeManager.current_week)
+	var port_weeks: int = PlatformsManager.compute_port_weeks(dev_weeks)
+	# Weekly team burn: sum of team salaries / 4.
+	var weekly_burn: float = _compute_weekly_burn()
+	var port_cost: float = PlatformsManager.compute_port_money(port_weeks, weekly_burn)
+	# Update the info label.
+	if _port_info_label != null and is_instance_valid(_port_info_label):
+		_port_info_label.text = "Порт: задержка +%d нед, стоимость −$%s" % [port_weeks, _group_thousands(int(port_cost))]
+		_port_info_label.visible = true
+	# Show ship-now checkbox.
+	if _ship_now_checkbox != null and is_instance_valid(_ship_now_checkbox):
+		_ship_now_checkbox.visible = true
+
+
+# Sum of employee salaries divided by 4 (rough weekly team burn).
+# Returns a floor of 500 so the formula is never zero.
+func _compute_weekly_burn() -> float:
+	var total_monthly: float = 0.0
+	for emp in GameState.team:
+		total_monthly += float(emp.get("salary") if emp.get("salary") != null else 0.0)
+	return maxf(500.0, total_monthly / 4.0)
+
+
+# Confirm release: if ship-now is ticked, queue a pending port entry;
+# otherwise the extra platform is added to selected_platforms (delaying release).
+# Called from _dismiss via _finalise_platforms().
+func _finalise_platforms() -> void:
+	if _pending_added_platform == "" or _project_ref == null:
+		return
+	var pid: String = _pending_added_platform
+	var dev_weeks: int = _project_ref.weeks_in_dev(TimeManager.current_week)
+	var port_weeks: int = PlatformsManager.compute_port_weeks(dev_weeks)
+	var port_cost: float = PlatformsManager.compute_port_money(port_weeks, _compute_weekly_burn())
+	var ship_now: bool = (_ship_now_checkbox != null and is_instance_valid(_ship_now_checkbox) and _ship_now_checkbox.button_pressed)
+	if ship_now:
+		# Spend port money now; port follows as a queued event.
+		GameState.spend_money(port_cost)
+		var port_entry: Dictionary = {
+			"game_title": _project_ref.title,
+			"target_platform": pid,
+			"release_week": TimeManager.current_week + port_weeks,
+			"cost": port_cost,
+		}
+		GameState.pending_ports.append(port_entry)
+	else:
+		# Add the platform to the project's list (release is postponed).
+		if not _project_ref.selected_platforms.has(pid):
+			_project_ref.selected_platforms.append(pid)
+		_project_ref.is_exclusive = (_project_ref.selected_platforms.size() == 1)
+		GameState.spend_money(port_cost)
 
 
 # Проход 4 / Этап 1: ESC двухтактный. Первое нажатие — skip reveal; второе —
@@ -984,6 +1196,8 @@ func _on_close_pressed() -> void:
 
 
 func _dismiss() -> void:
+	# Pass 22 / A3: finalise platform/port choices before fading out.
+	_finalise_platforms()
 	# Fade-out + emit dismissed.
 	var tw := create_tween().set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_IN)
 	tw.tween_property(self, "modulate:a", 0.0, FADE_OUT_DURATION)

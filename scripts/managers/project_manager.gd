@@ -6,6 +6,10 @@ extends RefCounted
 # Выход: готовая игра → Релиз.
 # Не Node — статический помощник.
 
+# Preload required so that static _resolve_platforms can reference PlatformsManager
+# before the class_name registry is fully populated (headless / test mode load order).
+const _PlatformsManagerRef = preload("res://scripts/managers/platforms_manager.gd")
+
 # P4: символическая цена старта проекта — «дизайн-концепт, прототип, пейпер-работы».
 # Не зависит от слайдеров/жанра — единый регулятор стоимости остаётся через
 # payroll × weeks (см. EconomyForecast.predict_total_cost). Артдир P4, Задача 4:
@@ -38,7 +42,11 @@ static func can_start(genre_id: String, theme_id: String, console_id: String) ->
 # нормировку делает Project._init. Пустой словарь → равные доли.
 # parent_franchise_id — если задан, проект стартует как сиквел: жанр и имя
 # берутся из франшизы, тема и консоль остаются на выбор игрока.
-static func start_project(title: String, genre_id: String, theme_id: String, console_id: String, focus_weights: Dictionary = {}, parent_franchise_id: String = "") -> Project:
+# selected_platforms — list of platform ids chosen for this project (Pass 22).
+#   Must include at least one id from PlatformsManager.available_platforms_for_era
+#   or OWN_CONSOLE_ID (when GameState.has_own_console). If empty on call, a
+#   sensible single-platform default is resolved from the current era.
+static func start_project(title: String, genre_id: String, theme_id: String, console_id: String, focus_weights: Dictionary = {}, parent_franchise_id: String = "", selected_platforms: Array = []) -> Project:
 	var effective_genre: String = genre_id
 	var effective_title: String = title
 	if parent_franchise_id != "":
@@ -51,12 +59,16 @@ static func start_project(title: String, genre_id: String, theme_id: String, con
 	if not can_start(effective_genre, theme_id, console_id):
 		push_error("ProjectManager.start_project: invalid selection (genre=%s theme=%s console=%s)" % [effective_genre, theme_id, console_id])
 		return null
+	# Resolve final platform list; guarantee at least one entry.
+	var final_platforms: Array = _resolve_platforms(selected_platforms, console_id)
 	# P4: списываем стартовый взнос ДО создания проекта. spend_money может уйти
 	# в минус, но can_start уже проверил GameState.money >= PROJECT_START_COST,
 	# поэтому реально баланс упадёт максимум до 0.
 	GameState.spend_money(PROJECT_START_COST)
 	var week: int = TimeManager.current_week
 	var project := Project.new(effective_title, effective_genre, theme_id, console_id, week, focus_weights, parent_franchise_id)
+	project.selected_platforms = final_platforms
+	project.is_exclusive = (final_platforms.size() == 1)
 	GameState.set_current_project(project)
 	# Сиквел получает стартовый хайп от веса франшизы (рубеж 4, решение D).
 	if parent_franchise_id != "":
@@ -65,6 +77,38 @@ static func start_project(title: String, genre_id: String, theme_id: String, con
 		if bonus > 0.0:
 			HypeManager.apply_franchise_bonus(bonus, parent_franchise_id, weight)
 	return project
+
+
+# Derive a validated platform list from the caller-provided array.
+# If the caller passes nothing (or an empty array), defaults to the console_id
+# that was already selected for this project — backward-compatible with all
+# existing call sites that predate Pass 22.
+# Own console is allowed only when GameState.has_own_console is true.
+static func _resolve_platforms(requested: Array, fallback_console_id: String) -> Array:
+	var out: Array = []
+	for pid in requested:
+		var p_str: String = String(pid)
+		if p_str == "":
+			continue
+		if PlatformsManager.is_own_console(p_str):
+			# Allow own console only when the Hardware Lab has built it.
+			if GameState.get("has_own_console"):
+				out.append(p_str)
+			# Silently skip if not unlocked yet.
+			continue
+		if not PlatformsManager.get_platform(p_str).is_empty():
+			out.append(p_str)
+	# Deduplicate while preserving order.
+	var seen: Dictionary = {}
+	var deduped: Array = []
+	for pid in out:
+		if not seen.has(pid):
+			seen[pid] = true
+			deduped.append(pid)
+	if deduped.is_empty():
+		# Fall back to the primary console_id so legacy paths always work.
+		deduped.append(fallback_console_id)
+	return deduped
 
 
 # Утилита для UI и headless: дать списки выборов для меню.

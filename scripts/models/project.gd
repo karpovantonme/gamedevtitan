@@ -48,6 +48,17 @@ var editions: Array = ["standard"]
 var selected_editions: Array = []
 var edition_components: Dictionary = {}
 
+# Pass 22 / A3 — Platform selection and port flow.
+# selected_platforms: list of platform ids chosen at project start (min 1).
+# is_exclusive: true when exactly one platform selected. SalesManager and
+#   HypeManager apply exclusive bonuses based on this flag.
+# pending_ports: ports queued via ship-now-port-later. Each entry:
+#   {target_platform, release_week, cost, game_title}
+#   Written here at release time; consumed by a future weekly tick handler.
+var selected_platforms: Array = []
+var is_exclusive: bool = false
+var pending_ports: Array = []
+
 
 func _init(p_title: String, p_genre: String, p_theme: String, p_console: String, p_week_started: int = 0, p_focus: Dictionary = {}, p_parent_franchise: String = "") -> void:
 	title = p_title
@@ -120,6 +131,10 @@ func to_dict() -> Dictionary:
 		# P20-A1: расширенная Editions System.
 		"selected_editions": selected_editions.duplicate(),
 		"edition_components": edition_components.duplicate(true),
+		# Pass 22 / A3 — platform fields.
+		"selected_platforms": selected_platforms.duplicate(),
+		"is_exclusive": is_exclusive,
+		"pending_ports": pending_ports.duplicate(true),
 	}
 
 
@@ -162,6 +177,18 @@ static func from_dict(d: Dictionary) -> Project:
 		p.edition_components = (saved_components as Dictionary).duplicate(true)
 	else:
 		p.edition_components = {}
+	# Pass 22 / A3 — platform fields (default empty → legacy project).
+	var saved_platforms: Variant = d.get("selected_platforms", null)
+	if typeof(saved_platforms) == TYPE_ARRAY:
+		p.selected_platforms = (saved_platforms as Array).duplicate()
+	else:
+		p.selected_platforms = []
+	p.is_exclusive = bool(d.get("is_exclusive", false))
+	var saved_ports: Variant = d.get("pending_ports", null)
+	if typeof(saved_ports) == TYPE_ARRAY:
+		p.pending_ports = (saved_ports as Array).duplicate(true)
+	else:
+		p.pending_ports = []
 	return p
 
 

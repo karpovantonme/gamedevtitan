@@ -70,6 +70,21 @@ static func start_project(title: String, genre_id: String, theme_id: String, con
 	project.selected_platforms = final_platforms
 	project.is_exclusive = (final_platforms.size() == 1)
 	GameState.set_current_project(project)
+	# When the player commits to a single platform at project start, that platform's
+	# rights-holder may pay an upfront advance against expected royalties.
+	# The flag lives in data/platforms.json under exclusive.exclusive_advance_enabled
+	# so it can be toggled without code changes.
+	if project.is_exclusive and final_platforms.size() == 1:
+		var dev_cost: float = float(EconomyForecast.predict_total_cost(GameState.team, project.focus_weights, project.genre_id))
+		var advance: float = _compute_exclusive_advance(final_platforms[0], dev_cost)
+		if advance > 0.0:
+			GameState.money += advance
+			GameState.event_log.append({
+				"week": TimeManager.current_week,
+				"type": "exclusive_advance",
+				"platform": final_platforms[0],
+				"amount": advance,
+			})
 	# Сиквел получает стартовый хайп от веса франшизы (рубеж 4, решение D).
 	if parent_franchise_id != "":
 		var weight: float = FranchiseManager.compute_weight(parent_franchise_id)
@@ -77,6 +92,19 @@ static func start_project(title: String, genre_id: String, theme_id: String, con
 		if bonus > 0.0:
 			HypeManager.apply_franchise_bonus(bonus, parent_franchise_id, weight)
 	return project
+
+
+# Returns the upfront advance amount the platform pays when the project is exclusive.
+# Reads exclusive_advance_enabled from the exclusive config block via exclusive_effect;
+# if the flag is absent or false the function returns 0.0 (no money changes hands).
+# PlatformsManager.exclusive_effect deliberately omits the flag from its return dict
+# (it is an internal gate, not a gameplay effect), so we defensive-get with default false.
+static func _compute_exclusive_advance(platform_id: String, dev_cost: float) -> float:
+	var ex: Dictionary = PlatformsManager.exclusive_effect(platform_id)
+	if not bool(ex.get("exclusive_advance_enabled", false)):
+		return 0.0
+	var pct: float = float(ex.get("advance_pct", 0))
+	return dev_cost * (pct / 100.0)
 
 
 # Derive a validated platform list from the caller-provided array.

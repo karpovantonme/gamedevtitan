@@ -134,7 +134,8 @@
   "exclusive": {
     "hype_bonus_pct": 25,
     "marketing_push": true,
-    "advance_pct_of_dev_cost": 10
+    "advance_pct_of_dev_cost": 10,
+    "exclusive_advance_enabled": false
   },
   "own_console": {
     "id": "own_console",

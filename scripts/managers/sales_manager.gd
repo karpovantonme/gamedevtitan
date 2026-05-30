@@ -281,10 +281,30 @@ static func _audience_bonus_share_of(platform_id: String) -> float:
 	return float(p.get("base_audience_share", 0.0))
 
 
-# TODO(P22.1): Pending ports — when a port "ships" after port_weeks,
-# trigger a secondary release targeting the added platform's audience.
-# GameState.pending_ports (Array[Dictionary]) will carry the queue;
-# each entry: { platform_id, release_week, source_game_title }.
-# SalesManager.compute_revenue is called again with [platform_id] only,
-# scaled by a decay factor (e.g. 0.6× of original rating_factor).
-# Implementation deferred to Pass 22.1.
+# Revenue for a port release on a single target platform.
+# Ports arrive after the day-one hype window, so audience reach is capped by a
+# decay factor. Editions / franchise / hype multipliers are intentionally excluded:
+# the port is a follow-up delivery, not a new launch event.
+const PORT_RATING_DECAY: float = 0.6
+
+static func compute_port_revenue(target_platform: String, rating: float) -> float:
+	if target_platform == "":
+		return 0.0
+	var ff_id: String = _form_factor_of(target_platform)
+	if ff_id == "":
+		return 0.0
+	var profile: Dictionary = PlatformsManager.form_factor_profile(ff_id)
+	# Own console as port target gets full audience contribution; licensed targets
+	# use their data-driven base_audience_share as the incremental reach fraction.
+	var bonus_share: float
+	if PlatformsManager.is_own_console(target_platform):
+		bonus_share = 1.0
+	else:
+		bonus_share = _audience_bonus_share_of(target_platform)
+	var port_audience: float = float(profile.get("audience_mult", 1.0)) * bonus_share
+	var rating_factor: float = clampf(rating / 100.0, 0.0, 1.5)
+	# 1000.0 scales the audience fraction to a unit-copy count comparable to the
+	# main compute_revenue path (which uses a raw console audience in the thousands).
+	var gross: float = port_audience * rating_factor * PORT_RATING_DECAY * PRICE_PER_COPY * 1000.0
+	var royalty_pct: int = PlatformsManager.royalty_pct(target_platform)
+	return gross * (1.0 - float(royalty_pct) / 100.0)

@@ -288,6 +288,53 @@ static func _apply_p20_editions_side_effects(project: Project) -> void:
 # Legacy project.editions мигрируется в selected_editions в release() перед расчётом.
 
 
+# --- Pass 22.1 / B: Pending ports consumer ---
+
+# Advance the port queue by one week. Entries whose release_week has arrived are
+# shipped immediately; the rest are kept for future ticks.
+# Called from GameState._on_week_tick every week.
+static func tick_pending_ports(week: int) -> void:
+	var still_pending: Array = []
+	for entry in GameState.pending_ports:
+		if not (entry is Dictionary):
+			continue
+		var rel_week: int = int(entry.get("release_week", -1))
+		if rel_week > week:
+			still_pending.append(entry)
+			continue
+		_ship_port(entry)
+	GameState.pending_ports = still_pending
+
+
+# Execute a single port delivery: compute revenue, credit the player, log the event.
+static func _ship_port(entry: Dictionary) -> void:
+	var target_platform: String = String(entry.get("target_platform", ""))
+	if target_platform == "":
+		return
+	# game_title is the key written by release_modal; fall back to source_game_title
+	# for entries that may carry an alternate field name.
+	var source_game_title: String = String(entry.get("game_title", entry.get("source_game_title", "")))
+	# Retrieve the original release rating so port revenue scales with game quality.
+	# Fall back to a neutral 60 if the released_games list doesn't have a match yet
+	# (e.g. entry was created in the same week as the release in a headless test).
+	var rating: float = 60.0
+	for rg in GameState.released_games:
+		if rg is ReleasedGame and String(rg.title) == source_game_title:
+			rating = float(rg.rating)
+			break
+	var revenue: float = SalesManager.compute_port_revenue(target_platform, rating)
+	GameState.money += revenue
+	GameState.event_log.append({
+		"week": TimeManager.current_week,
+		"type": "port_shipped",
+		"platform": target_platform,
+		"revenue": revenue,
+		"source_game": source_game_title,
+	})
+	if GameState.has_signal("port_shipped"):
+		GameState.port_shipped.emit(target_platform, revenue, source_game_title)
+
+
 # --- Pass 22 / A3: Platform helpers ---
 
 # Default platform for projects created before Pass 22 (or before the UI gives

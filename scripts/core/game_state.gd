@@ -84,6 +84,10 @@ signal fullscreen_review_requested(critic_id: String, project: Project, score: i
 # не использует этот сигнал.
 signal dev_skip_to_main_ui()
 
+# Emitted when a pending port ships: the port was queued via ship-now-port-later
+# and its release_week has arrived. UI listeners can show a toast notification.
+signal port_shipped(target_platform: String, revenue: float, source_game_title: String)
+
 # Проход 6 / Этап 1 — баланс петли (2026-05-25).
 # До правки: 50000.0 → плейтест Антона + sweep: 7/10 партий ломаются на 1-2 релизе.
 # В P3S5 уже была «гаражная» команда 750$/нед и старт впритык — но без буфера
@@ -514,6 +518,8 @@ func _on_week_tick(week: int) -> void:
 		EndgameManager.check_goals()
 		# Мета-финал (рубеж 7): триггер если выполнены условия.
 		FinaleManager.maybe_trigger_finale()
+	# Ship any queued ports whose release_week has arrived.
+	ReleaseManager.tick_pending_ports(week)
 	# Проход 21 / A2 — Слой 0 просачивание: безымянные уведомления раз в 2 недели.
 	# Работает параллельно с обычными world/life events, не конфликтует.
 	EventsManager.maybe_spawn_layer_0_notification()

@@ -1362,40 +1362,64 @@ func _make_seated_avatar(emp: Employee, tile: Vector2) -> Control:
 	# Проход 2 / Этап 3 (stretch): tooltip — закрывает known issue Этапа 2.
 	# Игрок hover'ом видит «Имя — роль» без открытия employee_modal.
 	wrap.tooltip_text = "%s — %s" % [emp.employee_name, _role_hint_for(emp)]
-	# Аватар-изображение — переиспользуем глобальный helper из родительского UI
-	# (но StudioRoom самостоятелен, поэтому создаём здесь).
-	# Проход 13 / Поток B: для hire_* сотрудников пробуем era-специфичный аватар
-	# (24 PNG из evolution/avatars/). Стартёры (starter_1/starter_2) и все
-	# остальные — legacy _avatar_svg_for с STARTER_OVERRIDES.
-	var svg_path: String
-	if emp.id.begins_with("hire_"):
-		svg_path = _avatar_png_for(emp)
-	else:
-		svg_path = _avatar_svg_for(emp.id)
-	if ResourceLoader.exists(svg_path):
+	# Pass 23-ready: try the atlas-sheet path first. When Artdir delivers the
+	# per-archetype 1024² sheets (3 eras × 3 poses), AtlasTexture carves out the
+	# right cell on the fly and pose/era changes become a region swap. Until the
+	# sheets exist, ResourceLoader.exists() returns false and we fall through to
+	# the legacy single-portrait path below — keeping current behaviour intact.
+	var arch: String = _archetype_for(emp)
+	var era: String = _drawn_era_id if _drawn_era_id != "" else "era_dawn"
+	var initial_pose: String = wrap.get_meta("pose", "idle")
+	if initial_pose == "":
+		initial_pose = "idle"
+	var atlas_path: String = _atlas_path_for_archetype(arch)
+	if ResourceLoader.exists(atlas_path):
+		var sheet: Texture2D = load(atlas_path)
+		var atlas := AtlasTexture.new()
+		atlas.atlas = sheet
+		atlas.region = _atlas_region_for(era, initial_pose)
 		var tex := TextureRect.new()
-		tex.texture = load(svg_path)
-		# Проход «Заря / Антигравитация — Волна 1»: для PNG-портретов Antigravity
-		# (native 1024×1024) ставим EXPAND_IGNORE_SIZE — TextureRect не раздувается
-		# до размера текстуры, а уважает явный size_px×size_px. Для старых SVG
-		# (96×96) поведение то же — STRETCH_KEEP_ASPECT_CENTERED центрирует в 56×56.
+		tex.texture = atlas
 		tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		tex.custom_minimum_size = Vector2(size_px, size_px)
 		tex.size = Vector2(size_px, size_px)
-		# Анкер TOP_LEFT (без PRESET_FULL_RECT) — TextureRect занимает ровно
-		# 56×56 в углу wrap'а; контент скейлится через STRETCH_KEEP_ASPECT_CENTERED.
 		tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		wrap.add_child(tex)
+		wrap.set_meta("atlas_tex", atlas)   # cached for later region updates
+		wrap.set_meta("archetype", arch)
 	else:
-		var lbl := Label.new()
-		lbl.theme_type_variation = "h3"
-		lbl.text = emp.employee_name.substr(0, 1).to_upper()
-		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		lbl.set_anchors_preset(Control.PRESET_FULL_RECT)
-		lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		wrap.add_child(lbl)
+		# Legacy single-portrait path: era-specific PNG for hire_* candidates,
+		# SVG portraits for starters and custom employee ids.
+		var svg_path: String
+		if emp.id.begins_with("hire_"):
+			svg_path = _avatar_png_for(emp)
+		else:
+			svg_path = _avatar_svg_for(emp.id)
+		if ResourceLoader.exists(svg_path):
+			var tex := TextureRect.new()
+			tex.texture = load(svg_path)
+			# For Antigravity PNG portraits (native 1024×1024) EXPAND_IGNORE_SIZE
+			# prevents the TextureRect from inflating to texture size. For old SVG
+			# portraits (96×96) behaviour is identical — STRETCH_KEEP_ASPECT_CENTERED
+			# centres within the explicit 56×56 bounds.
+			tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			tex.custom_minimum_size = Vector2(size_px, size_px)
+			tex.size = Vector2(size_px, size_px)
+			# TOP_LEFT anchor without PRESET_FULL_RECT — TextureRect stays exactly
+			# size_px×size_px; content scales via STRETCH_KEEP_ASPECT_CENTERED.
+			tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			wrap.add_child(tex)
+		else:
+			var lbl := Label.new()
+			lbl.theme_type_variation = "h3"
+			lbl.text = emp.employee_name.substr(0, 1).to_upper()
+			lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+			lbl.set_anchors_preset(Control.PRESET_FULL_RECT)
+			lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			wrap.add_child(lbl)
 	# Проход 3 / Этап 4: оверлей поверх SVG — рисует «шарф» (детерм. цвет по
 	# emp.id) и моргание (короткая чёрная полоска по глазам). SVG портреты
 	# уже разные, но шарф разводит цветовое впечатление 6 столов даже если
@@ -1502,6 +1526,61 @@ func _avatar_svg_for(employee_id: String) -> String:
 # STARTER_OVERRIDES (Алекс/Бора) не трогаем — вызывающий _build_seat_for вызывает
 # _avatar_svg_for напрямую; _avatar_png_for вызывается только для hire_* через
 # hiring UI при смене эпохи (см. P2-16 era candidates).
+
+# ---------------------------------------------------------------------------
+# Avatar atlas helpers — Pass 23 Artdir-ready.
+#
+# Artdir will deliver per-archetype 1024² sheets: 3 eras × 3 poses = 9 cells
+# per sheet, 6 sheets total (one per archetype). Until the sheets exist,
+# ResourceLoader.exists() returns false and the legacy SVG/PNG path below
+# keeps current behaviour intact — no code change required at integration time.
+# ---------------------------------------------------------------------------
+
+const ARCH_INDEX: Dictionary = {
+	"creator":      0,
+	"perfectionist": 1,
+	"explorer":     2,
+	"team":         3,
+	"leader":       4,
+	"craftsman":    5,
+}
+const ERA_INDEX: Dictionary = {
+	"era_dawn":  0,
+	"era_8bit":  1,
+	"era_16bit": 2,
+}
+const POSE_INDEX: Dictionary = {
+	"idle":    0,
+	"working": 1,
+	"happy":   2,
+}
+const ATLAS_GRID: int = 3
+const ATLAS_CELL_PX: float = 1024.0 / float(ATLAS_GRID)  # ~341.33 px per cell
+
+
+func _atlas_region_for(era: String, pose: String) -> Rect2:
+	var col: int = int(ERA_INDEX.get(era, 0))
+	var row: int = int(POSE_INDEX.get(pose, 0))
+	return Rect2(col * ATLAS_CELL_PX, row * ATLAS_CELL_PX, ATLAS_CELL_PX, ATLAS_CELL_PX)
+
+
+func _atlas_path_for_archetype(arch: String) -> String:
+	# Asset slots reserved for Pass 23 Artdir delivery. Until the real sheets
+	# land, ResourceLoader.exists() returns false and the legacy SVG/PNG path
+	# in _make_seated_avatar takes over — keeping current behaviour intact.
+	return "res://art/characters/%s.png" % arch
+
+
+func _archetype_for(emp: Employee) -> String:
+	# Pass 23 archetype hook. Once Employee model exposes a stable archetype
+	# field, this returns it. Until then a deterministic hash from emp.id keeps
+	# avatars stable across reloads but visually varied across archetypes.
+	if emp.has_method("get_archetype"):
+		return String(emp.get_archetype())
+	var archetypes: Array = ARCH_INDEX.keys()
+	var idx: int = abs(hash(emp.id)) % archetypes.size()
+	return String(archetypes[idx])
+
 
 func _dominant_spec(emp: Employee) -> String:
 	# Возвращает "artist"/"coder"/"designer"/"sound" — маппинг skill-key → spec-name.
@@ -1611,6 +1690,18 @@ func _update_avatar_pose_for_emp(emp: Employee) -> void:
 	if prev_pose == new_pose:
 		return
 	ctrl.set_meta("pose", new_pose)
+	# When an atlas sheet is active, update the region to the matching pose cell.
+	# Pose names in _update_avatar_pose_for_emp use "working"/"low_morale"/"resting"
+	# while the atlas grid uses "idle"/"working"/"happy". Map accordingly.
+	var atlas: AtlasTexture = ctrl.get_meta("atlas_tex", null)
+	if atlas != null:
+		var atlas_pose: String
+		match new_pose:
+			"working":    atlas_pose = "working"
+			"low_morale": atlas_pose = "idle"
+			_:            atlas_pose = "idle"
+		var atlas_era: String = _drawn_era_id if _drawn_era_id != "" else "era_dawn"
+		atlas.region = _atlas_region_for(atlas_era, atlas_pose)
 	var tw: Tween = ctrl.create_tween().set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_OUT)
 	match new_pose:
 		"working":

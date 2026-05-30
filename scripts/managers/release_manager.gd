@@ -290,17 +290,17 @@ static func _apply_p20_editions_side_effects(project: Project) -> void:
 
 # --- Pass 22 / A3: Platform helpers ---
 
-# Fill selected_platforms for legacy projects (created before Pass 22 had no list).
-# Uses the project's console_id as the single-platform default; this keeps
-# every existing code path functional without schema migration.
+# Default platform for projects created before Pass 22 (or before the UI gives
+# the player an explicit pick — sim, headless, test_loop). PO 22.1 rule: shipping
+# on own console must hit baseline economy (0/10 sweep collapse came from defaulting
+# to a licensed platform with royalty). Own console = 0% royalty, primary contribution
+# 1.0, restores pre-P22 baseline. The actual Hardware Lab unlock flag is irrelevant
+# here — this is the "self-publish" lane for code paths that never went through
+# project setup UI.
 static func _ensure_platforms(project: Project) -> void:
 	if project == null:
 		return
 	if not project.selected_platforms.is_empty():
 		return
-	# Legacy default: the primary console_id is carried forward as the single
-	# platform so that SalesManager._compute_audience_mult_platforms always has
-	# something to work with. Falls back to "mendento_8" when console_id is blank.
-	var fallback_id: String = project.console_id if project.console_id != "" else "mendento_8"
-	project.selected_platforms = [fallback_id]
-	project.is_exclusive = true  # single platform → exclusive by definition
+	project.selected_platforms = [PlatformsManager.OWN_CONSOLE_ID]
+	project.is_exclusive = true

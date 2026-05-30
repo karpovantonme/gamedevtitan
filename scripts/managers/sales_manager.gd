@@ -202,64 +202,81 @@ static func _console_genre_bias(console_id: String, genre_id: String) -> float:
 	return float(biases.get(genre_id, 1.0))
 
 
-# --- Platform helpers (Pass 22) ---
+# --- Platform helpers (Pass 22.1 — additive expansion model) ---
 
-# Sum of (form_factor.audience_mult × base_audience_share) across selected platforms.
-# Returns at least 0.01 so that a multi-platform release never silently zeroes out sales.
-# Falls back to 1.0 when no platforms are selected (solo console_id path unchanged).
+# Pass 22 originally summed (audience_mult × base_audience_share) across every
+# selected platform, which made a single-license release multiply audience by
+# ~0.3 and drove the sweep to 0/10. The 22.1 rule from PO: shipping anywhere
+# must preserve baseline (1.0), and licenses are an ADDITIVE expansion on top.
+#
+# Contribution model:
+#   * Primary platform (selected_platforms[0]) always contributes 1.0.
+#   * Each secondary platform adds (form_factor.audience_mult × bonus_share),
+#     where bonus_share is its data-driven base_audience_share (0.2..0.4).
+# Result: ship-on-one-thing == baseline, multiplatform == additive reach.
 static func _compute_audience_mult_platforms(selected_platforms: Array) -> float:
 	if selected_platforms.is_empty():
 		return 1.0
-	var total: float = 0.0
-	for plat_id in selected_platforms:
-		var ff_id: String = _form_factor_of(String(plat_id))
+	var total: float = 1.0
+	for i in range(1, selected_platforms.size()):
+		var plat_id: String = String(selected_platforms[i])
+		var ff_id: String = _form_factor_of(plat_id)
 		if ff_id == "":
 			continue
 		var profile: Dictionary = PlatformsManager.form_factor_profile(ff_id)
-		var aud_share: float = _audience_share_of(String(plat_id))
-		total += float(profile.get("audience_mult", 1.0)) * aud_share
-	return maxf(0.01, total)
+		var bonus: float = _audience_bonus_share_of(plat_id)
+		total += float(profile.get("audience_mult", 1.0)) * bonus
+	return total
 
 
-# Total royalty deducted from gross_revenue.
-# Revenue is split proportionally to each platform's contribution to total audience share.
-# The player's own console carries 0% royalty (PlatformsManager.royalty_pct returns 0).
+# Royalty is deducted only from the slice of revenue each platform actually
+# contributes, so own-console-only releases pay zero (matches PO principle:
+# "своя консоль без лицензий = baseline"). Slice = platform contribution /
+# total contribution (primary 1.0 + secondary bonuses).
 static func _compute_royalty_total(gross_revenue: float, selected_platforms: Array) -> float:
 	if selected_platforms.is_empty():
 		return 0.0
-	var total_share: float = 0.0
-	var shares: Array = []
-	for plat_id in selected_platforms:
-		var s: float = _audience_share_of(String(plat_id))
-		shares.append(s)
-		total_share += s
-	if total_share <= 0.0:
+	var contributions: Array[float] = []
+	contributions.append(1.0)
+	for i in range(1, selected_platforms.size()):
+		var plat_id: String = String(selected_platforms[i])
+		var ff_id: String = _form_factor_of(plat_id)
+		if ff_id == "":
+			contributions.append(0.0)
+			continue
+		var profile: Dictionary = PlatformsManager.form_factor_profile(ff_id)
+		var bonus: float = _audience_bonus_share_of(plat_id)
+		contributions.append(float(profile.get("audience_mult", 1.0)) * bonus)
+	var total_contrib: float = 0.0
+	for c in contributions:
+		total_contrib += c
+	if total_contrib <= 0.0:
 		return 0.0
 	var royalty_total: float = 0.0
 	for i in selected_platforms.size():
 		var plat_id: String = String(selected_platforms[i])
-		var plat_share: float = shares[i] / total_share
+		var slice: float = contributions[i] / total_contrib
 		var royalty_pct: int = PlatformsManager.royalty_pct(plat_id)
-		royalty_total += gross_revenue * plat_share * (float(royalty_pct) / 100.0)
+		royalty_total += gross_revenue * slice * (float(royalty_pct) / 100.0)
 	return royalty_total
 
 
-# Return the form_factor id for a platform id via PlatformsManager data.
-# Returns "" for own_console (no form_factor entry needed) or unknown ids.
+# Form factor lookup. Own console uses "home" as a sensible default (Hardware Lab
+# stores the player-chosen form factor in GameState; that integration lands later).
 static func _form_factor_of(platform_id: String) -> String:
 	if PlatformsManager.is_own_console(platform_id):
-		# Own console uses the "home" form factor as a reasonable default.
 		return "home"
 	var p: Dictionary = PlatformsManager.get_platform(platform_id)
 	return String(p.get("form_factor", ""))
 
 
-# Return the base_audience_share for a platform id.
-# Own console gets 1.0 (full audience, no share split with other rights holders).
-# Unknown platform id gets 0.0 (safe — no contribution to sales).
-static func _audience_share_of(platform_id: String) -> float:
+# Incremental audience contribution when this platform is added on top of a
+# primary pick. Own console as a secondary makes no economic sense (player ships
+# on it as primary), so 0. Licensed platforms contribute their base_audience_share
+# (data-driven, typically 0.2..0.4).
+static func _audience_bonus_share_of(platform_id: String) -> float:
 	if PlatformsManager.is_own_console(platform_id):
-		return 1.0
+		return 0.0
 	var p: Dictionary = PlatformsManager.get_platform(platform_id)
 	return float(p.get("base_audience_share", 0.0))
 

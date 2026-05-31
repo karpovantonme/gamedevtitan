@@ -21,7 +21,8 @@ const FinaleStateConst = preload("res://scripts/finale/finale_state.gd")
 
 const ENDING_DURATION_SEC: float = 60.0
 const COVER_PLACEHOLDER_SIZE: Vector2 = Vector2(120, 160)
-const BG_COLOR: Color = Color(0.45, 0.35, 0.2, 1.0)  # тёплый золотисто-коричневый
+const BG_COLOR: Color = Color(0.45, 0.35, 0.2, 1.0)  # warm gold-brown fallback
+const BG_PATH: String = "res://art/finale/architect.png"
 
 @onready var _bg: ColorRect = $BG
 @onready var _gallery_container: HBoxContainer = $VBox/ScrollContainer/Gallery
@@ -57,8 +58,19 @@ func _process(delta: float) -> void:
 # ---------- UI builder ----------
 
 func _build_ui() -> void:
-	# Фон
-	_bg.color = BG_COLOR
+	# Background: real PNG when available, ColorRect fallback otherwise.
+	if ResourceLoader.exists(BG_PATH):
+		var tex := TextureRect.new()
+		tex.texture = load(BG_PATH)
+		tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		tex.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+		tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(tex)
+		move_child(tex, 0)
+		_bg.color = Color(0.0, 0.0, 0.0, 0.0)  # transparent — PNG takes over
+	else:
+		_bg.color = BG_COLOR
 
 	# Кнопка «Начать заново» — скрыта до конца последовательности
 	_restart_btn.text = "Начать заново"

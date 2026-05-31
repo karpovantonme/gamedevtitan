@@ -21,6 +21,7 @@ const FinaleStateConst = preload("res://scripts/finale/finale_state.gd")
 const ENDING_DURATION_SEC: float = 60.0
 const BG_START_COLOR: Color = Color(0.55, 0.55, 0.55, 1.0)
 const BG_END_COLOR: Color = Color(0.0, 0.0, 0.0, 1.0)
+const BG_PATH: String = "res://art/finale/greedy.png"
 # Метки «отката эпох»: каждые 5 сек меняем
 const ERA_LABELS: Array = [
 	"Эра 9: Распределённые миры",
@@ -95,7 +96,20 @@ func _process(delta: float) -> void:
 # ---------- UI builder ----------
 
 func _build_ui() -> void:
-	_bg.color = BG_START_COLOR
+	# Background: real PNG under the darkening overlay, ColorRect fallback otherwise.
+	if ResourceLoader.exists(BG_PATH):
+		var tex := TextureRect.new()
+		tex.texture = load(BG_PATH)
+		tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		tex.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+		tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(tex)
+		move_child(tex, 0)
+		# Start transparent — Tween darkens it to opaque black over ENDING_DURATION_SEC.
+		_bg.color = Color(0.0, 0.0, 0.0, 0.0)
+	else:
+		_bg.color = BG_START_COLOR
 
 	_era_label.text = ERA_LABELS[0]
 	_era_index = 1

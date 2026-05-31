@@ -25,6 +25,7 @@ const FinaleStateConst = preload("res://scripts/finale/finale_state.gd")
 # Голос: Narrator.react("end_burned_*", true) — force=true минует слой-гард.
 # Завершение: FinaleManager.progress_to_layer(FinaleStateConst.FinaleState.ENDING_DONE).
 
+const BG_PATH: String = "res://art/finale/burned.png"
 const ECG_AMPLITUDE: float = 24.0
 const ECG_FREQ: float = 1.2         # волн в секунду
 const ECG_SPEED: float = 80.0       # пикселей в секунду (сдвиг рисунка влево)
@@ -92,11 +93,25 @@ func _process(delta: float) -> void:
 # --- UI ---
 
 func _build_ui() -> void:
-	# Фон — тёмно-синий (больничная палата).
-	_bg = ColorRect.new()
-	_bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_bg.color = Color(0.1, 0.15, 0.3, 1.0)
-	add_child(_bg)
+	# Background: real PNG when available, dark-blue fallback otherwise.
+	if ResourceLoader.exists(BG_PATH):
+		var tex := TextureRect.new()
+		tex.texture = load(BG_PATH)
+		tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		tex.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(tex)
+		# Semi-transparent overlay so ECG and text remain readable over the image.
+		_bg = ColorRect.new()
+		_bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_bg.color = Color(0.0, 0.0, 0.1, 0.55)
+		add_child(_bg)
+	else:
+		_bg = ColorRect.new()
+		_bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_bg.color = Color(0.1, 0.15, 0.3, 1.0)
+		add_child(_bg)
 
 	# ECG монитор — занимает верхнюю половину экрана.
 	_ecg = Node2D.new()

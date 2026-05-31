@@ -32,8 +32,9 @@ const NARRATOR_3_AT: float = 65.0   # end_tranquility_3: «Ожидание — 
 const FADEOUT_AT: float = 78.0      # начало fade-out
 
 # Анимация кошки (покачивание).
+const BG_PATH: String = "res://art/finale/tranquility.png"
 const CAT_SWAY_AMP: float = 3.0
-const CAT_SWAY_FREQ: float = 0.18   # очень медленно — дышит во сне
+const CAT_SWAY_FREQ: float = 0.18   # very slow — sleeping breath
 
 var _bg: ColorRect
 var _cat_node: Control     # placeholder кружочек или Sprite2D
@@ -91,11 +92,24 @@ func _process(delta: float) -> void:
 # --- UI ---
 
 func _build_ui() -> void:
-	# Фон — оранжево-розовый закат.
-	_bg = ColorRect.new()
-	_bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_bg.color = Color(1.0, 0.6, 0.5, 1.0)
-	add_child(_bg)
+	# Background: real PNG when available, warm sunset ColorRect fallback otherwise.
+	if ResourceLoader.exists(BG_PATH):
+		var tex := TextureRect.new()
+		tex.texture = load(BG_PATH)
+		tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		tex.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(tex)
+		_bg = ColorRect.new()
+		_bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_bg.color = Color(0.0, 0.0, 0.0, 0.0)  # transparent placeholder
+		add_child(_bg)
+	else:
+		_bg = ColorRect.new()
+		_bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_bg.color = Color(1.0, 0.6, 0.5, 1.0)
+		add_child(_bg)
 
 	# Попытка загрузить существующий cat asset.
 	_cat_node = _try_load_cat_asset()

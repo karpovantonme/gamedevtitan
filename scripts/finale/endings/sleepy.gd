@@ -24,9 +24,9 @@ const FinaleStateConst = preload("res://scripts/finale/finale_state.gd")
 # Аудио: voice_end_sleepy_N.ogg — пустые строки, Антон запишет позже.
 
 const ENDING_DURATION_SEC: float = 90.0
-const OVERLAY_COLOR: Color = Color(0.15, 0.15, 0.15, 1.0)  # серый overlay
-# Финальный text — здесь placeholder, Антон заменит через playbook
+const OVERLAY_COLOR: Color = Color(0.15, 0.15, 0.15, 1.0)  # grey overlay
 const FINAL_TEXT: String = "[TODO Антон: end_sleepy_3] Многие так и не закончили эту игру. Ты — один из них. И это тоже нормально."
+const BG_PATH: String = "res://art/finale/sleepy.png"
 
 @onready var _studio_bg: ColorRect = $StudioBG
 @onready var _overlay: ColorRect = $Overlay
@@ -75,8 +75,19 @@ func _process(delta: float) -> void:
 # ---------- UI builder ----------
 
 func _build_ui() -> void:
-	# «Студийный» фон — просто тёмный rect, имитирует Studio Room
-	_studio_bg.color = Color(0.18, 0.15, 0.12, 1.0)
+	# Background: real PNG when available, dark rect fallback otherwise.
+	if ResourceLoader.exists(BG_PATH):
+		var tex := TextureRect.new()
+		tex.texture = load(BG_PATH)
+		tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		tex.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+		tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(tex)
+		move_child(tex, 0)
+		_studio_bg.color = Color(0.0, 0.0, 0.0, 0.0)  # transparent — PNG beneath
+	else:
+		_studio_bg.color = Color(0.18, 0.15, 0.12, 1.0)
 
 	# Overlay серый — alpha будет расти через Tween
 	_overlay.color = OVERLAY_COLOR

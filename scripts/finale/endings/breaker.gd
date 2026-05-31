@@ -28,6 +28,7 @@ const FinaleStateConst = preload("res://scripts/finale/finale_state.gd")
 # Длительность: ~45 с.
 
 const AUTO_FINISH_SEC: float = 45.0
+const BG_PATH: String = "res://art/finale/breaker.png"
 
 # Fake GDScript для TypeWriter — строки вставляются последовательно.
 const FAKE_CODE_LINES: Array = [
@@ -113,11 +114,25 @@ func _process(delta: float) -> void:
 # --- UI ---
 
 func _build_ui() -> void:
-	# Тёмный editor-фон.
-	_bg = ColorRect.new()
-	_bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_bg.color = Color(0.12, 0.12, 0.14, 1.0)
-	add_child(_bg)
+	# Background: real PNG when available, dark editor-style fallback otherwise.
+	if ResourceLoader.exists(BG_PATH):
+		var tex := TextureRect.new()
+		tex.texture = load(BG_PATH)
+		tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		tex.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(tex)
+		# Dark semi-transparent overlay keeps the mock-editor UI readable.
+		_bg = ColorRect.new()
+		_bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_bg.color = Color(0.0, 0.0, 0.0, 0.65)
+		add_child(_bg)
+	else:
+		_bg = ColorRect.new()
+		_bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		_bg.color = Color(0.12, 0.12, 0.14, 1.0)
+		add_child(_bg)
 
 	# Основной VBoxContainer: split сверху, контролы снизу.
 	var vbox := VBoxContainer.new()

@@ -1,0 +1,378 @@
+{
+  "_comment": "GameDevTitan — слой 2a: реквизит per-era. Отдельные PNG с alpha. footprint в тайлах [W,D]. Резать в base units, не «в пиксель» (урок 31).",
+  "base_units": {
+    "TILE_W": 80,
+    "TILE_D": 40,
+    "WALL": 180
+  },
+  "naming": "prop_e{N}_{name}.png",
+  "anchor_legend": {
+    "floor": "центр нижней грани (стоит на полу)",
+    "on-desk": "на поверхности стола",
+    "wall": "через iso_pt_in_quad()"
+  },
+  "glow_note": "мониторы/экраны/голограммы — отдельный additive-слой свечения поверх PNG (цвет = screenGlow эры из atmo_spec.json)",
+  "eras": {
+    "e1_dawn": [
+      {
+        "name": "workbench",
+        "file": "prop_e1_workbench.png",
+        "footprint": [
+          2,
+          1
+        ],
+        "anchor": "floor",
+        "note": "верстак-стол, амбер-CRT сверху"
+      },
+      {
+        "name": "crt",
+        "file": "prop_e1_crt.png",
+        "footprint": [
+          1,
+          1
+        ],
+        "anchor": "on-desk",
+        "glow": true,
+        "note": "амбер-CRT + слой свечения"
+      },
+      {
+        "name": "oscilloscope",
+        "file": "prop_e1_oscilloscope.png",
+        "footprint": [
+          1,
+          1
+        ],
+        "anchor": "on-desk",
+        "note": "мелкий реквизит инженерии"
+      },
+      {
+        "name": "poster_space",
+        "file": "prop_e1_poster_space.png",
+        "footprint": [
+          1,
+          1
+        ],
+        "anchor": "wall",
+        "note": "постер «Космос»"
+      },
+      {
+        "name": "turntable",
+        "file": "prop_e1_turntable.png",
+        "footprint": [
+          1,
+          1
+        ],
+        "anchor": "floor",
+        "note": "винил, след жизни"
+      },
+      {
+        "name": "cat",
+        "file": "prop_cat.png",
+        "footprint": [
+          1,
+          1
+        ],
+        "anchor": "floor",
+        "note": "общий для всех эр, опц. idle-анимация"
+      }
+    ],
+    "e2_8bit": [
+      {
+        "name": "desk_crt",
+        "file": "prop_e2_desk_crt.png",
+        "footprint": [
+          2,
+          1
+        ],
+        "anchor": "floor",
+        "glow": true,
+        "note": "экран пиксель-артом + свечение"
+      },
+      {
+        "name": "cartridge_stack",
+        "file": "prop_e2_cartridge_stack.png",
+        "footprint": [
+          1,
+          1
+        ],
+        "anchor": "floor",
+        "note": "растёт с числом релизов (вариативы)"
+      },
+      {
+        "name": "pixel_shelf",
+        "file": "prop_e2_pixel_shelf.png",
+        "footprint": [
+          1,
+          2
+        ],
+        "anchor": "floor",
+        "note": "Famicom-эстетика"
+      },
+      {
+        "name": "poster_cartridge",
+        "file": "prop_e2_poster_cartridge.png",
+        "footprint": [
+          1,
+          1
+        ],
+        "anchor": "wall",
+        "note": "era-маркер"
+      }
+    ],
+    "e3_16bit": [
+      {
+        "name": "desk_riveted",
+        "file": "prop_e3_desk_riveted.png",
+        "footprint": [
+          2,
+          1
+        ],
+        "anchor": "floor",
+        "note": "стол с заклёпками, skeuo-объём"
+      },
+      {
+        "name": "crt_glass",
+        "file": "prop_e3_crt_glass.png",
+        "footprint": [
+          1,
+          1
+        ],
+        "anchor": "on-desk",
+        "glow": true,
+        "note": "ЭЛТ с эффектом стекла + свечение"
+      },
+      {
+        "name": "kanban_board",
+        "file": "prop_e3_kanban_board.png",
+        "footprint": [
+          2,
+          1
+        ],
+        "anchor": "wall",
+        "note": "kanban-доска (маркетинг открыл attitude)"
+      },
+      {
+        "name": "riveted_shelf",
+        "file": "prop_e3_riveted_shelf.png",
+        "footprint": [
+          1,
+          2
+        ],
+        "anchor": "floor",
+        "note": "винтики/заклёпки на мебели"
+      }
+    ],
+    "e4_cd": [
+      {
+        "name": "tower_desk",
+        "file": "prop_e4_tower_desk.png",
+        "footprint": [
+          2,
+          1
+        ],
+        "anchor": "floor",
+        "note": "башня-ПК, серый металл beveled"
+      },
+      {
+        "name": "cd_rack",
+        "file": "prop_e4_cd_rack.png",
+        "footprint": [
+          1,
+          2
+        ],
+        "anchor": "floor",
+        "note": "стеллаж дисков, растёт с релизами"
+      },
+      {
+        "name": "crt_large",
+        "file": "prop_e4_crt_large.png",
+        "footprint": [
+          1,
+          1
+        ],
+        "anchor": "on-desk",
+        "glow": true,
+        "note": "крупный ЭЛТ + свечение"
+      }
+    ],
+    "e5_online": [
+      {
+        "name": "dual_lcd_desk",
+        "file": "prop_e5_dual_lcd_desk.png",
+        "footprint": [
+          2,
+          1
+        ],
+        "anchor": "floor",
+        "glow": true,
+        "note": "стол с двумя LCD + свечение"
+      },
+      {
+        "name": "mech_keyboard",
+        "file": "prop_e5_mech_keyboard.png",
+        "footprint": [
+          1,
+          1
+        ],
+        "anchor": "on-desk",
+        "note": "mech-клавиатура"
+      },
+      {
+        "name": "headset_stand",
+        "file": "prop_e5_headset_stand.png",
+        "footprint": [
+          1,
+          1
+        ],
+        "anchor": "floor",
+        "note": "наушники у всех"
+      },
+      {
+        "name": "rgb_strip",
+        "file": "prop_e5_rgb_strip.png",
+        "footprint": [
+          1,
+          1
+        ],
+        "anchor": "wall",
+        "glow": true,
+        "note": "RGB-зачатки"
+      }
+    ],
+    "e6_hd": [
+      {
+        "name": "openspace_desk",
+        "file": "prop_e6_openspace_desk.png",
+        "footprint": [
+          2,
+          1
+        ],
+        "anchor": "floor",
+        "glow": true,
+        "note": "дабл-мониторы, тёмный open-space"
+      },
+      {
+        "name": "rgb_underglow",
+        "file": "prop_e6_rgb_underglow.png",
+        "footprint": [
+          1,
+          1
+        ],
+        "anchor": "floor",
+        "glow": true,
+        "note": "RGB-подсветка под столом"
+      },
+      {
+        "name": "mech_keyboard_rgb",
+        "file": "prop_e6_mech_keyboard_rgb.png",
+        "footprint": [
+          1,
+          1
+        ],
+        "anchor": "on-desk",
+        "glow": true,
+        "note": "mech-клава с подсветкой"
+      },
+      {
+        "name": "dual_monitor",
+        "file": "prop_e6_dual_monitor.png",
+        "footprint": [
+          1,
+          1
+        ],
+        "anchor": "on-desk",
+        "glow": true,
+        "note": "дабл-мониторы + свечение; опц. Cyberpunk-mode"
+      }
+    ],
+    "e7_modern": [
+      {
+        "name": "stream_setup",
+        "file": "prop_e7_stream_setup.png",
+        "footprint": [
+          2,
+          1
+        ],
+        "anchor": "floor",
+        "glow": true,
+        "note": "стрим-сетап с RGB + свечение"
+      },
+      {
+        "name": "vr_corner",
+        "file": "prop_e7_vr_corner.png",
+        "footprint": [
+          1,
+          2
+        ],
+        "anchor": "floor",
+        "note": "VR-уголок"
+      },
+      {
+        "name": "led_window",
+        "file": "prop_e7_led_window.png",
+        "footprint": [
+          2,
+          1
+        ],
+        "anchor": "wall",
+        "glow": true,
+        "note": "окно с LED-мегаполисом + свечение"
+      },
+      {
+        "name": "capsule_coffee",
+        "file": "prop_e7_capsule_coffee.png",
+        "footprint": [
+          1,
+          1
+        ],
+        "anchor": "floor",
+        "note": "капсульная кофемашина"
+      }
+    ],
+    "e89_future": [
+      {
+        "name": "holo_desk",
+        "file": "prop_e89_holo_desk.png",
+        "footprint": [
+          2,
+          1
+        ],
+        "anchor": "floor",
+        "glow": true,
+        "note": "голо-дисплеи + свечение"
+      },
+      {
+        "name": "neuro_headset_stand",
+        "file": "prop_e89_neuro_headset_stand.png",
+        "footprint": [
+          1,
+          1
+        ],
+        "anchor": "on-desk",
+        "note": "нейро-гарнитуры"
+      },
+      {
+        "name": "ai_hologram",
+        "file": "prop_e89_ai_hologram.png",
+        "footprint": [
+          1,
+          1
+        ],
+        "anchor": "floor",
+        "glow": true,
+        "note": "ИИ-ассистент-голограмма, полупрозрачная"
+      },
+      {
+        "name": "virtual_employee",
+        "file": "prop_e89_virtual_employee.png",
+        "footprint": [
+          1,
+          1
+        ],
+        "anchor": "floor",
+        "glow": true,
+        "note": "виртуальный сотрудник (полупрозрачный аватар); часть команды"
+      }
+    ]
+  }
+}

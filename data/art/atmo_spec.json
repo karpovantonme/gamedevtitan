@@ -1,0 +1,194 @@
+{
+  "_comment": "GameDevTitan — слой 1+3: материалы и атмосфера per-era (решение B+). Числа из asset-export-manifest §04-05.",
+  "base_units": {
+    "TILE_W": 80,
+    "TILE_D": 40,
+    "WALL": 180
+  },
+  "eras": {
+    "e1_dawn": {
+      "label": "Заря",
+      "light": {
+        "pos": [
+          0.18,
+          0.12
+        ],
+        "tint": "#FFCE7A"
+      },
+      "grain": 0.35,
+      "vignette": 0.45,
+      "tone": "#C9874A",
+      "screenGlow": "#E5A93B",
+      "floor": [
+        "#6B4A2C",
+        "#4A3019"
+      ],
+      "wall": [
+        "#E8D6B0",
+        "#D4BE92"
+      ],
+      "note": "два источника тёплого света для Зари"
+    },
+    "e2_8bit": {
+      "label": "8-бит",
+      "light": {
+        "pos": [
+          0.22,
+          0.15
+        ],
+        "tint": "#FFD08A"
+      },
+      "grain": 0.3,
+      "vignette": 0.38,
+      "tone": "#E0612A",
+      "screenGlow": "#7ADFFF",
+      "floor": [
+        "#C98A4A",
+        "#A66A2E"
+      ],
+      "wall": [
+        "#F0DCC0",
+        "#E0C49A"
+      ],
+      "note": "danger уходит в бордо (красный эра-тинт)"
+    },
+    "e3_16bit": {
+      "label": "16-бит",
+      "light": {
+        "pos": [
+          0.25,
+          0.14
+        ],
+        "tint": "#FFC070"
+      },
+      "grain": 0.28,
+      "vignette": 0.42,
+      "tone": "#C645B8",
+      "screenGlow": "#C645B8",
+      "floor": [
+        "#3E2C1B",
+        "#271812"
+      ],
+      "wall": [
+        "#5A4A38",
+        "#3A2C1F"
+      ],
+      "note": "deep-wood паркет, ЭЛТ со стеклом"
+    },
+    "e4_cd": {
+      "label": "CD/3D",
+      "light": {
+        "pos": [
+          0.3,
+          0.1
+        ],
+        "tint": "#DCE6F0"
+      },
+      "grain": 0.22,
+      "vignette": 0.4,
+      "tone": "#2EC0C7",
+      "screenGlow": "#2EC0C7",
+      "floor": [
+        "#8A8F96",
+        "#5E636B"
+      ],
+      "wall": [
+        "#B8BEC6",
+        "#969CA6"
+      ],
+      "note": "серый металл; кранч-режим = тёмная палитра+золото"
+    },
+    "e5_online": {
+      "label": "Онлайн",
+      "light": {
+        "pos": [
+          0.5,
+          0.08
+        ],
+        "tint": "#F0FFF4"
+      },
+      "grain": 0.16,
+      "vignette": 0.3,
+      "tone": "#45C66B",
+      "screenGlow": "#45C66B",
+      "floor": [
+        "#C8D0CA",
+        "#A6B0AA"
+      ],
+      "wall": [
+        "#E6ECE8",
+        "#CBD4CE"
+      ],
+      "note": "глянец, осторожные прозрачности"
+    },
+    "e6_hd": {
+      "label": "HD/Steam",
+      "light": {
+        "pos": [
+          0.5,
+          0.06
+        ],
+        "tint": "#1A2230"
+      },
+      "grain": 0.2,
+      "vignette": 0.52,
+      "tone": "#2A6FDB",
+      "screenGlow": "#2A6FDB",
+      "floor": [
+        "#23262C",
+        "#15171C"
+      ],
+      "wall": [
+        "#2E323A",
+        "#1C1F25"
+      ],
+      "note": "тёмный office, RGB; опц. Cyberpunk-mode"
+    },
+    "e7_modern": {
+      "label": "Современная",
+      "light": {
+        "pos": [
+          0.5,
+          0.1
+        ],
+        "tint": "#FFFFFF"
+      },
+      "grain": 0.12,
+      "vignette": 0.34,
+      "tone": "#E53D7E",
+      "screenGlow": "#E53D7E",
+      "floor": [
+        "#D8DCE2",
+        "#BCC2CC"
+      ],
+      "wall": [
+        "#EEF1F5",
+        "#D6DBE2"
+      ],
+      "note": "glass / backdrop-blur, LED-мегаполис в окне"
+    },
+    "e89_future": {
+      "label": "Будущее",
+      "light": {
+        "pos": [
+          0.5,
+          0.4
+        ],
+        "tint": "#9A7BFF"
+      },
+      "grain": 0.1,
+      "vignette": 0.46,
+      "tone": "#7B4FE5",
+      "screenGlow": "#7B4FE5",
+      "floor": [
+        "#1A1726",
+        "#0E0C16"
+      ],
+      "wall": [
+        "#241F38",
+        "#14112A"
+      ],
+      "note": "холо-неон оверлей, цифровые аватары"
+    }
+  }
+}

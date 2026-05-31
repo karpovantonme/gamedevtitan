@@ -45,7 +45,7 @@ var WALL_HEIGHT: float = BASE_WALL_HEIGHT
 # Теперь раздвинули: X∈{1, 5, 9} (3 ряда по 2 = 6), Y∈{1, 4} — между рядами есть
 # свободные тайлы для будущей мебели/прохода, мебель не «слипается» в центре,
 # wide-формат panel'а лучше заполняется.
-const SEAT_POSITIONS: Array[Vector2] = [
+const SEAT_POSITIONS_DEFAULT: Array[Vector2] = [
 	Vector2(1, 1),
 	Vector2(5, 1),
 	Vector2(9, 1),
@@ -53,6 +53,29 @@ const SEAT_POSITIONS: Array[Vector2] = [
 	Vector2(5, 4),
 	Vector2(9, 4),
 ]
+# Per-era seat layouts. The three live eras share the default for now; per-era
+# layouts (matching L/P footprint presets) ship in a follow-up pass once Artdir
+# nails down each era's room geometry. Legacy callers keep reading SEAT_POSITIONS
+# directly; new logic should read _seat_positions() so per-era seats land cleanly.
+const SEAT_POSITIONS_PER_ERA: Dictionary = {
+	"era_dawn":  SEAT_POSITIONS_DEFAULT,
+	"era_8bit":  SEAT_POSITIONS_DEFAULT,
+	"era_16bit": SEAT_POSITIONS_DEFAULT,
+}
+# Source of truth for legacy direct callers (drawer / panels referencing
+# StudioRoom.SEAT_POSITIONS). Always equals the default layout.
+const SEAT_POSITIONS: Array[Vector2] = SEAT_POSITIONS_DEFAULT
+
+# Per-era footprint masks (FLOOR_TILES_X * FLOOR_TILES_Y bytes, row-major,
+# non-zero = tile is in the floor). Empty PackedByteArray means "use the full
+# 11x6 rectangle" — current behaviour for all live eras. Future L/P shapes per
+# era plug into this dictionary by id; _draw_floor / props placement read via
+# _in_floor() which transparently honours the active mask.
+const FOOTPRINT_MASK_PER_ERA: Dictionary = {
+	"era_dawn":  PackedByteArray(),
+	"era_8bit":  PackedByteArray(),
+	"era_16bit": PackedByteArray(),
+}
 const WORK_TICK_INTERVAL_WEEKS: int = 1  # каждый игровой тик
 const WORK_TICK_LIFETIME: float = 1.4
 const WORK_TICK_RISE: float = 60.0
@@ -191,6 +214,8 @@ func _ready() -> void:
 	_drawn_era_id = String(EraManager.current_era().get("id", ""))
 	_furniture_overlay = _make_furniture_overlay(_drawn_era_id)
 	add_child(_furniture_overlay)
+	_mount_props_layer()
+	_mount_atmosphere_layer()
 	_ensure_project_poster()
 	# Аватары — поверх furniture overlay и project poster.
 	_rebuild_seats()
@@ -440,6 +465,8 @@ func _draw_floor() -> void:
 	var tile_dark: Color = Colors.PAPER_3
 	for ty in FLOOR_TILES_Y:
 		for tx in FLOOR_TILES_X:
+			if not _in_floor(tx, ty):
+				continue
 			var top: Vector2 = iso_point(Vector2(tx, ty))
 			var right: Vector2 = iso_point(Vector2(tx + 1, ty))
 			var bottom: Vector2 = iso_point(Vector2(tx + 1, ty + 1))
@@ -448,6 +475,38 @@ func _draw_floor() -> void:
 			var fill: Color = floor_color if (tx + ty) % 2 == 0 else tile_dark
 			draw_colored_polygon(pts, fill)
 			draw_polyline(PackedVector2Array([top, right, bottom, left, top]), Colors.INK, 1.0)
+
+
+# Per-era footprint mask gate. Empty mask => full 11x6 rectangle (current
+# behaviour). Non-empty mask is row-major; zero bytes carve holes (L/P shapes
+# Artdir prescribes later). Used by floor draw and props placement.
+func _in_floor(tx: int, ty: int) -> bool:
+	if tx < 0 or tx >= FLOOR_TILES_X or ty < 0 or ty >= FLOOR_TILES_Y:
+		return false
+	var era: String = _drawn_era_id if _drawn_era_id != "" else "era_dawn"
+	var mask: PackedByteArray = _footprint_mask_for_era(era)
+	if mask.is_empty():
+		return true
+	var idx: int = ty * FLOOR_TILES_X + tx
+	if idx < 0 or idx >= mask.size():
+		return false
+	return mask[idx] != 0
+
+
+# Lookup helper so external callers (studio_props) can ask "what shape is the
+# room right now". Falls through to default when the era has no entry.
+func _footprint_mask_for_era(era_id: String) -> PackedByteArray:
+	if FOOTPRINT_MASK_PER_ERA.has(era_id):
+		return FOOTPRINT_MASK_PER_ERA[era_id]
+	return PackedByteArray()
+
+
+# Per-era seat layout accessor. Live eras return the shared default array;
+# Phase 2 eras fall through to the default. Callers wanting per-era layouts
+# should read this instead of the legacy SEAT_POSITIONS constant.
+func _seat_positions() -> Array:
+	var era: String = _drawn_era_id if _drawn_era_id != "" else "era_dawn"
+	return SEAT_POSITIONS_PER_ERA.get(era, SEAT_POSITIONS_DEFAULT)
 
 
 func _draw_walls() -> void:
@@ -1369,6 +1428,7 @@ func _make_seated_avatar(emp: Employee, tile: Vector2) -> Control:
 	# the legacy single-portrait path below — keeping current behaviour intact.
 	var arch: String = _archetype_for(emp)
 	var era: String = _drawn_era_id if _drawn_era_id != "" else "era_dawn"
+	var era_silhouette: String = String(ERA_ID_TO_SILHOUETTE.get(era, "early"))
 	var initial_pose: String = wrap.get_meta("pose", "idle")
 	if initial_pose == "":
 		initial_pose = "idle"
@@ -1377,7 +1437,7 @@ func _make_seated_avatar(emp: Employee, tile: Vector2) -> Control:
 		var sheet: Texture2D = load(atlas_path)
 		var atlas := AtlasTexture.new()
 		atlas.atlas = sheet
-		atlas.region = _atlas_region_for(era, initial_pose)
+		atlas.region = _atlas_region_for(arch, era_silhouette, initial_pose)
 		var tex := TextureRect.new()
 		tex.texture = atlas
 		tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
@@ -1528,47 +1588,124 @@ func _avatar_svg_for(employee_id: String) -> String:
 # hiring UI при смене эпохи (см. P2-16 era candidates).
 
 # ---------------------------------------------------------------------------
-# Avatar atlas helpers — Pass 23 Artdir-ready.
+# Avatar atlas helpers — Pass 23 Artdir spec.
 #
-# Artdir will deliver per-archetype 1024² sheets: 3 eras × 3 poses = 9 cells
-# per sheet, 6 sheets total (one per archetype). Until the sheets exist,
-# ResourceLoader.exists() returns false and the legacy SVG/PNG path below
-# keeps current behaviour intact — no code change required at integration time.
+# Artdir ships ONE shared sheet `res://art/char_atlas.png` (1024x1024).
+# Layout described in data/art/char_atlas.json:
+#   - 6 archetypes (rows): creator / perfectionist / researcher / team / leader / crafter.
+#   - 3 era silhouettes x 3 poses per archetype = 9 columns.
+#   - Cell 108x162 px, margin 8, gutter 4. Region lookup by key
+#     "<archetype>_<era_silhouette>_<pose>" -> {x, y, w, h}.
+#
+# Game eras (era_dawn/era_8bit/era_16bit) map 1:1 to silhouettes (early/mid/late);
+# Phase 2 eras share the closest live silhouette via ERA_ID_TO_SILHOUETTE.
 # ---------------------------------------------------------------------------
 
+const CHAR_ATLAS_PATH: String = "res://art/char_atlas.png"
+const CHAR_ATLAS_JSON: String = "res://data/art/char_atlas.json"
+
+# Atlas archetype keys. Pass 22.1 used "explorer" and "craftsman" — those are
+# remapped to the atlas naming ("researcher" / "crafter") at the boundary.
 const ARCH_INDEX: Dictionary = {
-	"creator":      0,
+	"creator":       0,
 	"perfectionist": 1,
-	"explorer":     2,
-	"team":         3,
-	"leader":       4,
-	"craftsman":    5,
+	"researcher":    2,
+	"team":          3,
+	"leader":        4,
+	"crafter":       5,
 }
-const ERA_INDEX: Dictionary = {
-	"era_dawn":  0,
-	"era_8bit":  1,
-	"era_16bit": 2,
+
+# Game-era id -> Artdir export id (atmo_spec.json / props_manifest.json keys).
+# Only the three live eras are mapped 1:1. Phase 2 eras fall back to the closest
+# live entry until data/eras.json carries them; this keeps overlays graceful.
+const ERA_ID_TO_ARTDIR: Dictionary = {
+	"era_dawn":   "e1_dawn",
+	"era_8bit":   "e2_8bit",
+	"era_16bit":  "e3_16bit",
+	"era_cd":     "e4_cd",
+	"era_online": "e5_online",
+	"era_hd":     "e6_hd",
+	"era_modern": "e7_modern",
+	"era_future": "e89_future",
 }
-const POSE_INDEX: Dictionary = {
-	"idle":    0,
-	"working": 1,
-	"happy":   2,
+
+# Game-era id -> silhouette key in char_atlas.json. Three live eras line up
+# with the three atlas silhouettes 1:1. Phase 2 eras pick the closest match
+# until Artdir ships per-era silhouettes for them.
+const ERA_ID_TO_SILHOUETTE: Dictionary = {
+	"era_dawn":   "early",
+	"era_8bit":   "mid",
+	"era_16bit":  "late",
+	"era_cd":     "late",
+	"era_online": "late",
+	"era_hd":     "late",
+	"era_modern": "late",
+	"era_future": "late",
 }
-const ATLAS_GRID: int = 3
-const ATLAS_CELL_PX: float = 1024.0 / float(ATLAS_GRID)  # ~341.33 px per cell
+
+# Pose keys: in-engine pose -> atlas pose. The avatar pose machine uses
+# "working"/"low_morale"/"resting"/"idle"/"happy"; the atlas only carries
+# idle/work/happy so we collapse the in-engine variants when looking up.
+const POSE_TO_ATLAS: Dictionary = {
+	"idle":       "idle",
+	"resting":    "idle",
+	"low_morale": "idle",
+	"working":    "work",
+	"work":       "work",
+	"happy":      "happy",
+}
+
+# Loaded lazily from CHAR_ATLAS_JSON. Empty until first lookup.
+var _char_atlas_regions: Dictionary = {}
 
 
-func _atlas_region_for(era: String, pose: String) -> Rect2:
-	var col: int = int(ERA_INDEX.get(era, 0))
-	var row: int = int(POSE_INDEX.get(pose, 0))
-	return Rect2(col * ATLAS_CELL_PX, row * ATLAS_CELL_PX, ATLAS_CELL_PX, ATLAS_CELL_PX)
+func _load_char_atlas_regions() -> void:
+	if not _char_atlas_regions.is_empty():
+		return
+	if not FileAccess.file_exists(CHAR_ATLAS_JSON):
+		push_warning("char_atlas.json missing at %s" % CHAR_ATLAS_JSON)
+		return
+	var f := FileAccess.open(CHAR_ATLAS_JSON, FileAccess.READ)
+	if f == null:
+		push_warning("char_atlas.json cannot be opened")
+		return
+	var raw_text: String = f.get_as_text()
+	f.close()
+	var parsed = JSON.parse_string(raw_text)
+	if not (parsed is Dictionary):
+		push_warning("char_atlas.json malformed (root is not a Dictionary)")
+		return
+	var regions = parsed.get("regions", {})
+	if regions is Dictionary:
+		_char_atlas_regions = regions
 
 
-func _atlas_path_for_archetype(arch: String) -> String:
-	# Asset slots reserved for Pass 23 Artdir delivery. Until the real sheets
-	# land, ResourceLoader.exists() returns false and the legacy SVG/PNG path
-	# in _make_seated_avatar takes over — keeping current behaviour intact.
-	return "res://art/characters/%s.png" % arch
+func _atlas_region_for(arch: String, era_silhouette: String, pose: String) -> Rect2:
+	# Pass 23 schema. Falls back to a safe Rect2(0,0,108,162) when a region is
+	# missing — guarantees AtlasTexture has a valid region even if the JSON
+	# ships incomplete.
+	if _char_atlas_regions.is_empty():
+		_load_char_atlas_regions()
+	var pose_key: String = String(POSE_TO_ATLAS.get(pose, "idle"))
+	var key: String = "%s_%s_%s" % [arch, era_silhouette, pose_key]
+	var raw = _char_atlas_regions.get(key, null)
+	if not (raw is Dictionary):
+		return Rect2(0, 0, 108, 162)
+	var r: Dictionary = raw
+	return Rect2(
+		float(r.get("x", 0)),
+		float(r.get("y", 0)),
+		float(r.get("w", 108)),
+		float(r.get("h", 162)),
+	)
+
+
+func _atlas_path_for_archetype(_arch: String) -> String:
+	# Single shared sheet for every archetype — see char_atlas.json meta.sheet.
+	# ResourceLoader.exists() falls through to the legacy PNG path in
+	# _make_seated_avatar while the painted sheet is still in the iterator
+	# pipeline (H3 illustrator delivery).
+	return CHAR_ATLAS_PATH
 
 
 func _archetype_for(emp: Employee) -> String:
@@ -1576,7 +1713,12 @@ func _archetype_for(emp: Employee) -> String:
 	# field, this returns it. Until then a deterministic hash from emp.id keeps
 	# avatars stable across reloads but visually varied across archetypes.
 	if emp.has_method("get_archetype"):
-		return String(emp.get_archetype())
+		var raw: String = String(emp.get_archetype())
+		# Normalise legacy Pass 22.1 archetype names to the atlas vocabulary.
+		match raw:
+			"explorer":  return "researcher"
+			"craftsman": return "crafter"
+			_:           return raw
 	var archetypes: Array = ARCH_INDEX.keys()
 	var idx: int = abs(hash(emp.id)) % archetypes.size()
 	return String(archetypes[idx])
@@ -1701,7 +1843,9 @@ func _update_avatar_pose_for_emp(emp: Employee) -> void:
 			"low_morale": atlas_pose = "idle"
 			_:            atlas_pose = "idle"
 		var atlas_era: String = _drawn_era_id if _drawn_era_id != "" else "era_dawn"
-		atlas.region = _atlas_region_for(atlas_era, atlas_pose)
+		var atlas_silhouette: String = String(ERA_ID_TO_SILHOUETTE.get(atlas_era, "early"))
+		var atlas_arch: String = String(ctrl.get_meta("archetype", "creator"))
+		atlas.region = _atlas_region_for(atlas_arch, atlas_silhouette, atlas_pose)
 	var tw: Tween = ctrl.create_tween().set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_OUT)
 	match new_pose:
 		"working":
@@ -2755,6 +2899,52 @@ func _finalize_era_crossfade(new_era_id: String) -> void:
 	# P9 / Этап 1: при смене эры обновляем era_id у всех avatar overlay'ев —
 	# шарф меняет «дух эпохи» без пересоздания аватаров.
 	_update_avatar_overlays_era(new_era_id)
+	_refresh_props_layer(new_era_id)
+	_refresh_atmosphere_layer(new_era_id)
+
+
+# Atmosphere overlay (atmo_spec.json) lives ABOVE everything else inside the
+# studio so light, vignette, grain and tone all blend over furniture and avatars.
+# Mounting failure (script missing during a build) must not break the room — we
+# null-guard and let the rest of the scene render in legacy mode.
+var _atmosphere_layer: Control = null
+
+func _mount_atmosphere_layer() -> void:
+	var script: GDScript = load("res://scripts/ui/studio_atmosphere.gd")
+	if script == null:
+		return
+	_atmosphere_layer = script.new()
+	if _atmosphere_layer == null:
+		return
+	_atmosphere_layer.name = "Atmosphere"
+	add_child(_atmosphere_layer)
+	if _atmosphere_layer.has_method("apply_era"):
+		_atmosphere_layer.call("apply_era", _drawn_era_id)
+
+func _refresh_atmosphere_layer(era_id: String) -> void:
+	if _atmosphere_layer != null and is_instance_valid(_atmosphere_layer) and _atmosphere_layer.has_method("apply_era"):
+		_atmosphere_layer.call("apply_era", era_id)
+
+
+# Props layer (props_manifest.json) sits between furniture overlay and avatars.
+# Same null-guard story as atmosphere.
+var _props_layer: Control = null
+
+func _mount_props_layer() -> void:
+	var script: GDScript = load("res://scripts/ui/studio_props.gd")
+	if script == null:
+		return
+	_props_layer = script.new()
+	if _props_layer == null:
+		return
+	_props_layer.name = "Props"
+	add_child(_props_layer)
+	if _props_layer.has_method("populate_for_era"):
+		_props_layer.call("populate_for_era", _drawn_era_id)
+
+func _refresh_props_layer(era_id: String) -> void:
+	if _props_layer != null and is_instance_valid(_props_layer) and _props_layer.has_method("populate_for_era"):
+		_props_layer.call("populate_for_era", era_id)
 
 
 func _update_avatar_overlays_era(era_id: String) -> void:

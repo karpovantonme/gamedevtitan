@@ -1,0 +1,362 @@
+{
+  "meta": {
+    "sheet": "char_atlas.png",
+    "size": 1024,
+    "cell": [
+      108,
+      162
+    ],
+    "gutter": 4,
+    "margin": 8,
+    "grid": "col = era*3 + pose (0..8), row = archetype (0..5)",
+    "notes": [
+      "силуэт читается с 80px",
+      "якорь = низ по центру, ноги на 6% от низа ячейки",
+      "rim-glow НЕ в кадре — рисует свет сцены отдельным слоем"
+    ]
+  },
+  "archetypes": [
+    "creator",
+    "perfectionist",
+    "researcher",
+    "team",
+    "leader",
+    "crafter"
+  ],
+  "eras": [
+    "early",
+    "mid",
+    "late"
+  ],
+  "poses": [
+    "idle",
+    "work",
+    "happy"
+  ],
+  "regions": {
+    "creator_early_idle": {
+      "x": 8,
+      "y": 8,
+      "w": 108,
+      "h": 162
+    },
+    "creator_early_work": {
+      "x": 120,
+      "y": 8,
+      "w": 108,
+      "h": 162
+    },
+    "creator_early_happy": {
+      "x": 232,
+      "y": 8,
+      "w": 108,
+      "h": 162
+    },
+    "creator_mid_idle": {
+      "x": 344,
+      "y": 8,
+      "w": 108,
+      "h": 162
+    },
+    "creator_mid_work": {
+      "x": 456,
+      "y": 8,
+      "w": 108,
+      "h": 162
+    },
+    "creator_mid_happy": {
+      "x": 568,
+      "y": 8,
+      "w": 108,
+      "h": 162
+    },
+    "creator_late_idle": {
+      "x": 680,
+      "y": 8,
+      "w": 108,
+      "h": 162
+    },
+    "creator_late_work": {
+      "x": 792,
+      "y": 8,
+      "w": 108,
+      "h": 162
+    },
+    "creator_late_happy": {
+      "x": 904,
+      "y": 8,
+      "w": 108,
+      "h": 162
+    },
+    "perfectionist_early_idle": {
+      "x": 8,
+      "y": 174,
+      "w": 108,
+      "h": 162
+    },
+    "perfectionist_early_work": {
+      "x": 120,
+      "y": 174,
+      "w": 108,
+      "h": 162
+    },
+    "perfectionist_early_happy": {
+      "x": 232,
+      "y": 174,
+      "w": 108,
+      "h": 162
+    },
+    "perfectionist_mid_idle": {
+      "x": 344,
+      "y": 174,
+      "w": 108,
+      "h": 162
+    },
+    "perfectionist_mid_work": {
+      "x": 456,
+      "y": 174,
+      "w": 108,
+      "h": 162
+    },
+    "perfectionist_mid_happy": {
+      "x": 568,
+      "y": 174,
+      "w": 108,
+      "h": 162
+    },
+    "perfectionist_late_idle": {
+      "x": 680,
+      "y": 174,
+      "w": 108,
+      "h": 162
+    },
+    "perfectionist_late_work": {
+      "x": 792,
+      "y": 174,
+      "w": 108,
+      "h": 162
+    },
+    "perfectionist_late_happy": {
+      "x": 904,
+      "y": 174,
+      "w": 108,
+      "h": 162
+    },
+    "researcher_early_idle": {
+      "x": 8,
+      "y": 340,
+      "w": 108,
+      "h": 162
+    },
+    "researcher_early_work": {
+      "x": 120,
+      "y": 340,
+      "w": 108,
+      "h": 162
+    },
+    "researcher_early_happy": {
+      "x": 232,
+      "y": 340,
+      "w": 108,
+      "h": 162
+    },
+    "researcher_mid_idle": {
+      "x": 344,
+      "y": 340,
+      "w": 108,
+      "h": 162
+    },
+    "researcher_mid_work": {
+      "x": 456,
+      "y": 340,
+      "w": 108,
+      "h": 162
+    },
+    "researcher_mid_happy": {
+      "x": 568,
+      "y": 340,
+      "w": 108,
+      "h": 162
+    },
+    "researcher_late_idle": {
+      "x": 680,
+      "y": 340,
+      "w": 108,
+      "h": 162
+    },
+    "researcher_late_work": {
+      "x": 792,
+      "y": 340,
+      "w": 108,
+      "h": 162
+    },
+    "researcher_late_happy": {
+      "x": 904,
+      "y": 340,
+      "w": 108,
+      "h": 162
+    },
+    "team_early_idle": {
+      "x": 8,
+      "y": 506,
+      "w": 108,
+      "h": 162
+    },
+    "team_early_work": {
+      "x": 120,
+      "y": 506,
+      "w": 108,
+      "h": 162
+    },
+    "team_early_happy": {
+      "x": 232,
+      "y": 506,
+      "w": 108,
+      "h": 162
+    },
+    "team_mid_idle": {
+      "x": 344,
+      "y": 506,
+      "w": 108,
+      "h": 162
+    },
+    "team_mid_work": {
+      "x": 456,
+      "y": 506,
+      "w": 108,
+      "h": 162
+    },
+    "team_mid_happy": {
+      "x": 568,
+      "y": 506,
+      "w": 108,
+      "h": 162
+    },
+    "team_late_idle": {
+      "x": 680,
+      "y": 506,
+      "w": 108,
+      "h": 162
+    },
+    "team_late_work": {
+      "x": 792,
+      "y": 506,
+      "w": 108,
+      "h": 162
+    },
+    "team_late_happy": {
+      "x": 904,
+      "y": 506,
+      "w": 108,
+      "h": 162
+    },
+    "leader_early_idle": {
+      "x": 8,
+      "y": 672,
+      "w": 108,
+      "h": 162
+    },
+    "leader_early_work": {
+      "x": 120,
+      "y": 672,
+      "w": 108,
+      "h": 162
+    },
+    "leader_early_happy": {
+      "x": 232,
+      "y": 672,
+      "w": 108,
+      "h": 162
+    },
+    "leader_mid_idle": {
+      "x": 344,
+      "y": 672,
+      "w": 108,
+      "h": 162
+    },
+    "leader_mid_work": {
+      "x": 456,
+      "y": 672,
+      "w": 108,
+      "h": 162
+    },
+    "leader_mid_happy": {
+      "x": 568,
+      "y": 672,
+      "w": 108,
+      "h": 162
+    },
+    "leader_late_idle": {
+      "x": 680,
+      "y": 672,
+      "w": 108,
+      "h": 162
+    },
+    "leader_late_work": {
+      "x": 792,
+      "y": 672,
+      "w": 108,
+      "h": 162
+    },
+    "leader_late_happy": {
+      "x": 904,
+      "y": 672,
+      "w": 108,
+      "h": 162
+    },
+    "crafter_early_idle": {
+      "x": 8,
+      "y": 838,
+      "w": 108,
+      "h": 162
+    },
+    "crafter_early_work": {
+      "x": 120,
+      "y": 838,
+      "w": 108,
+      "h": 162
+    },
+    "crafter_early_happy": {
+      "x": 232,
+      "y": 838,
+      "w": 108,
+      "h": 162
+    },
+    "crafter_mid_idle": {
+      "x": 344,
+      "y": 838,
+      "w": 108,
+      "h": 162
+    },
+    "crafter_mid_work": {
+      "x": 456,
+      "y": 838,
+      "w": 108,
+      "h": 162
+    },
+    "crafter_mid_happy": {
+      "x": 568,
+      "y": 838,
+      "w": 108,
+      "h": 162
+    },
+    "crafter_late_idle": {
+      "x": 680,
+      "y": 838,
+      "w": 108,
+      "h": 162
+    },
+    "crafter_late_work": {
+      "x": 792,
+      "y": 838,
+      "w": 108,
+      "h": 162
+    },
+    "crafter_late_happy": {
+      "x": 904,
+      "y": 838,
+      "w": 108,
+      "h": 162
+    }
+  }
+}

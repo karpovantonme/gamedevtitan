@@ -4158,6 +4158,31 @@ class _MoodGlyph extends Control:
 		custom_minimum_size = Vector2(GLYPH_SIZE + 8.0, GLYPH_SIZE + 8.0)
 		size = custom_minimum_size
 
+	# Replace Godot's dark system tooltip with a paper+ink panel that matches the
+	# warm-paper design language. Called automatically by the engine when a tooltip
+	# is about to appear.
+	func _make_custom_tooltip(for_text: String) -> Object:
+		var box := PanelContainer.new()
+		var style := StyleBoxFlat.new()
+		style.bg_color = Colors.PAPER_3
+		style.border_color = Colors.INK_FAINT
+		style.set_border_width_all(1)
+		style.corner_radius_top_left = 4
+		style.corner_radius_top_right = 4
+		style.corner_radius_bottom_left = 4
+		style.corner_radius_bottom_right = 4
+		style.content_margin_left = 8.0
+		style.content_margin_right = 8.0
+		style.content_margin_top = 4.0
+		style.content_margin_bottom = 4.0
+		box.add_theme_stylebox_override("panel", style)
+		var lbl := Label.new()
+		lbl.text = for_text
+		lbl.add_theme_color_override("font_color", Colors.INK)
+		lbl.add_theme_font_size_override("font_size", 13)
+		box.add_child(lbl)
+		return box
+
 	func set_kind(new_kind: int) -> void:
 		if kind == new_kind:
 			return

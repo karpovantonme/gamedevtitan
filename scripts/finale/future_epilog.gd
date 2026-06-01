@@ -83,6 +83,7 @@ func _build_layout() -> void:
 	_close_btn.offset_top = 16.0
 	_close_btn.offset_bottom = 44.0
 	_close_btn.pressed.connect(_fade_out_and_close)
+	_style_close_button(_close_btn)
 	add_child(_close_btn)
 
 
@@ -120,3 +121,32 @@ func _fade_out_and_close() -> void:
 		closed.emit()
 		queue_free()
 	)
+
+
+# Apply paper+ink styling to the close button so it matches the warm-paper
+# design language used in Settings and other modals. The dark background of
+# the epilog is intentional (meditative tone); only the button chrome is warmed.
+func _style_close_button(btn: Button) -> void:
+	var make_sb := func(bg: Color, border: Color, bw: int) -> StyleBoxFlat:
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = bg
+		sb.border_color = border
+		sb.set_border_width_all(bw)
+		sb.corner_radius_top_left = 4
+		sb.corner_radius_top_right = 4
+		sb.corner_radius_bottom_left = 4
+		sb.corner_radius_bottom_right = 4
+		sb.content_margin_left = 12.0
+		sb.content_margin_right = 12.0
+		sb.content_margin_top = 4.0
+		sb.content_margin_bottom = 4.0
+		return sb
+	btn.add_theme_stylebox_override("normal",   make_sb.call(Colors.PAPER_3,  Colors.INK_FAINT, 1))
+	btn.add_theme_stylebox_override("hover",    make_sb.call(Colors.PAPER_2,  Colors.MUSTARD_2, 1))
+	btn.add_theme_stylebox_override("pressed",  make_sb.call(Colors.PAPER_4,  Colors.INK_SOFT,  2))
+	btn.add_theme_stylebox_override("focus",    make_sb.call(Colors.PAPER_2,  Colors.MUSTARD_2, 2))
+	btn.add_theme_stylebox_override("disabled", make_sb.call(Colors.PAPER_4,  Colors.PAPER_4,   1))
+	btn.add_theme_color_override("font_color",         Colors.INK)
+	btn.add_theme_color_override("font_hover_color",   Colors.INK)
+	btn.add_theme_color_override("font_pressed_color", Colors.INK_PRESS)
+	btn.add_theme_font_size_override("font_size", 14)

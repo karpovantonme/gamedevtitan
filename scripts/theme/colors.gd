@@ -84,10 +84,17 @@ const FIN_NEG_ACCENT := Color("#5E7BA8") # стальной синий (вмес
 # era_16bit — «дворовое соперничество»: бирюзово-фиолетовый (два лагеря логотипов,
 #   неоновые сумерки молла; узнаваемая 90-х палитра рекламных постеров).
 const ERA_TINTS := {
-	"era_dawn":  Color("#C9874A"),
-	"era_8bit":  Color("#D6B845"),  # тёплый mustard-зелёный, золото 8-bit печати качества
-	"era_16bit": Color("#9C6DC9"),  # бирюзово-фиолетовый, 90-е неон
-	# Future: era_cd, era_3d, era_online, era_hd, era_mobile, era_streaming, era_vr, era_modern.
+	"era_dawn":   Color("#C9874A"),  # garage amber — Atari wood-panel warmth
+	"era_8bit":   Color("#D6B845"),  # mustard gold — NES/Famicom quality seal
+	"era_16bit":  Color("#9C6DC9"),  # neon violet — SNES/Genesis mall poster dusk
+	# CD/3D era (mid-90s): metallic blue + teal — 3D polygons, CD jewel case shine.
+	"era_cd":     Color("#2A6FDB"),
+	# Online era (2000s): broadband green — always-on buzz, green loading bars.
+	"era_online": Color("#43B86A"),
+	# Modern era (2010s): warm orange on near-white — flat design, iOS/Android clean.
+	"era_modern": Color("#E0612A"),
+	# Future era (2020s+): holographic purple — AI studios, holo-glass surfaces.
+	"era_future": Color("#7B4FE5"),
 }
 
 

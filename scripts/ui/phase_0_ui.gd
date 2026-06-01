@@ -131,6 +131,9 @@ var _start_button: Button
 # Проход 2 / Этап 5 (Артдир): обёртка hire-section (title + scroll) — для
 # visibility-toggle через tutorial_hiring_open. Скрывается в Tier 0.
 var _hire_section_wrap: VBoxContainer
+# Pass 26 / Section 6: тёплый заголовок и динамический счётчик кандидатов.
+var _hire_title_label: Label
+var _hire_count_label: Label
 var _hire_list: VBoxContainer
 # P20-A3: стопка-карточек HiringPile поверх flat-списка. Параллельная тактика.
 var _hiring_pile: Control  # HiringPile instance (preloaded script)
@@ -172,6 +175,9 @@ var _upgrades_panel: VBoxContainer
 var _upgrades_panel_card: PanelContainer
 var _tech_button: Button
 var _tech_label: Label
+# Pass 26 / Section 6: видимая глубина прокачки — лестница точек к потолку эпохи.
+var _tech_steps_row: HBoxContainer
+var _tech_subtitle_label: Label
 var _unlocks_list: VBoxContainer
 var _training_list: VBoxContainer
 var _events_panel: VBoxContainer
@@ -2099,11 +2105,14 @@ func _build_hud_bar() -> void:
 	hud_inner.add_child(_era_bar)
 
 	# Money chip (mustard mono). P2: сохраняем chip-обёртку для pulse.
+	# Pass 26 / HUD hygiene: кошелёк крупнее (FS_H2 вместо темового),
+	# Antoну в плейтесте «деньги мелкие, не считываются с одного взгляда».
 	_hud_money_label = Label.new()
 	_hud_money_label.theme_type_variation = "money"
 	_hud_money_label.text = "$ 0"
+	_hud_money_label.add_theme_font_size_override("font_size", Spacing.FS_H2)
+	_hud_money_label.add_theme_color_override("font_color", Colors.MUSTARD_2)
 	_hud_money_chip = _make_chip(_hud_money_label)
-	# P9 Задача 7: tooltip на money chip.
 	_hud_money_chip.tooltip_text = "Деньги в кассе студии.\nСписываются каждую неделю: payroll команде.\nЗарабатываются на релизах игр.\n\nКогда касса упадёт ниже 5 недель работы —\nпоявится chip «До банкротства» рядом с этим."
 	hud_inner.add_child(_hud_money_chip)
 
@@ -2218,12 +2227,15 @@ func _build_hud_bar() -> void:
 
 	# Проход 5 / Этап 1: три кнопки сущностей вместо двух иконок-загадок.
 	# «Новый проект» / «Команда» / «Студия» — ясные слова, не emoji-загадки.
+	# Pass 26 / HUD hygiene: tone down — пастельная paper-подложка + spacing,
+	# чтобы кнопки не «кричали» поверх живой комнаты.
 	_hud_new_project_btn = Button.new()
 	_hud_new_project_btn.text = "📋 Новый проект"
 	_hud_new_project_btn.tooltip_text = "Начать новую игру: тип, жанр, тема, консоль, фокус, название.\nАктивна только когда нет активного проекта.\n\nEsc — закрыть."
 	_hud_new_project_btn.focus_mode = Control.FOCUS_NONE
 	_hud_new_project_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	_hud_new_project_btn.pressed.connect(_on_setup_drawer_toggle)
+	_apply_calm_hud_button_style(_hud_new_project_btn)
 	hud_inner.add_child(_hud_new_project_btn)
 
 	_hud_team_btn = Button.new()
@@ -2232,6 +2244,7 @@ func _build_hud_bar() -> void:
 	_hud_team_btn.focus_mode = Control.FOCUS_NONE
 	_hud_team_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	_hud_team_btn.pressed.connect(_on_team_drawer_toggle)
+	_apply_calm_hud_button_style(_hud_team_btn)
 	hud_inner.add_child(_hud_team_btn)
 
 	_hud_upgrades_btn = Button.new()
@@ -2240,6 +2253,7 @@ func _build_hud_bar() -> void:
 	_hud_upgrades_btn.focus_mode = Control.FOCUS_NONE
 	_hud_upgrades_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	_hud_upgrades_btn.pressed.connect(_on_upgrades_drawer_toggle)
+	_apply_calm_hud_button_style(_hud_upgrades_btn)
 	hud_inner.add_child(_hud_upgrades_btn)
 
 	# Кнопка «Выпустить игру» удалена из HUD (Проход 5 / Этап 2 — один путь к релизу).
@@ -2252,6 +2266,7 @@ func _build_hud_bar() -> void:
 	_hud_press_btn.focus_mode = Control.FOCUS_NONE
 	_hud_press_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	_hud_press_btn.pressed.connect(_on_press_room_toggle)
+	_apply_calm_hud_button_style(_hud_press_btn)
 	hud_inner.add_child(_hud_press_btn)
 
 	# P17-B: кнопка «Индустрия» — Games Browser (каталог всех игр индустрии).
@@ -2261,6 +2276,7 @@ func _build_hud_bar() -> void:
 	_hud_industry_btn.focus_mode = Control.FOCUS_NONE
 	_hud_industry_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	_hud_industry_btn.pressed.connect(_on_industry_browser_toggle)
+	_apply_calm_hud_button_style(_hud_industry_btn)
 	hud_inner.add_child(_hud_industry_btn)
 
 	# Проход 18 / A — Hardware Lab (Tier 5). Скрыта до tier5_unlocked.
@@ -2271,6 +2287,7 @@ func _build_hud_bar() -> void:
 	_hud_hardware_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	_hud_hardware_btn.pressed.connect(_on_hardware_lab_toggle)
 	_hud_hardware_btn.visible = GameState.tier5_unlocked
+	_apply_calm_hud_button_style(_hud_hardware_btn)
 	hud_inner.add_child(_hud_hardware_btn)
 	# Подписываемся на сигнал разблокировки.
 	GameState.tier5_unlocked_signal.connect(_on_tier5_unlocked)
@@ -2285,6 +2302,7 @@ func _build_hud_bar() -> void:
 	_log_button.focus_mode = Control.FOCUS_NONE
 	_log_button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	_log_button.pressed.connect(_on_log_drawer_toggle)
+	_apply_calm_hud_button_style(_log_button)
 	_log_button_wrap.add_child(_log_button)
 	_log_badge = Label.new()
 	_log_badge.theme_type_variation = "xs"
@@ -2713,17 +2731,12 @@ func _refresh_new_project_btn_state() -> void:
 func _refresh_team_btn_state() -> void:
 	if _hud_team_btn == null:
 		return
-	var hiring_open: bool = GameState.tutorial_hiring_open
-	var has_team: bool = GameState.team.size() > 0
-	# Enabled если: найм уже открыт ИЛИ в команде уже есть кто-то (стартовый сотрудник).
-	var enabled: bool = hiring_open or has_team
-	_hud_team_btn.disabled = not enabled
-	# P9 Этап 4: явный визуальный disabled — snижаем opacity.
-	_hud_team_btn.modulate.a = 0.45 if not enabled else 1.0
-	if not enabled:
-		_hud_team_btn.tooltip_text = "Найм откроется после первого релиза.\nТы сам пока справляешься."
-	else:
-		_hud_team_btn.tooltip_text = "Вся команда: список сотрудников, мораль.\nЗдесь же — найм новых кандидатов.\n\nEsc — закрыть."
+	# Pass 26 / Section 6: кнопка «Команда» enabled с первого дня. Внутри —
+	# и текущий штат, и доступные кандидаты. Игрок видит «моя студия живая»,
+	# может нанять второго сразу после старта.
+	_hud_team_btn.disabled = false
+	_hud_team_btn.modulate.a = 1.0
+	_hud_team_btn.tooltip_text = "Команда студии: кто сейчас работает + доступные кандидаты.\nНанять можно в любой момент — если есть деньги.\n\nEsc — закрыть."
 
 
 # Проход 5 / Этап 1: перемещает _hire_section_wrap из _setup_panel в team-drawer.
@@ -2825,16 +2838,84 @@ func _build_log_drawer() -> void:
 	var inner := VBoxContainer.new()
 	inner.add_theme_constant_override("separation", Spacing.SPACE_2)
 	_log_drawer.add_child(inner)
+	# Pass 26 / Section 6 + HUD hygiene: журнал был «нечитаем — тёмный текст на
+	# тёмном». Header стал row'ом «ЖУРНАЛ … ✕», TextEdit получил явный paper bg +
+	# ink текст + ink selection. Дизайн-система paper+ink.
+	var header_row := HBoxContainer.new()
+	header_row.add_theme_constant_override("separation", Spacing.SPACE_3)
+	inner.add_child(header_row)
 	var header := Label.new()
 	header.text = "ЖУРНАЛ"
 	header.theme_type_variation = "caps"
-	inner.add_child(header)
+	header.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header_row.add_child(header)
+	var log_close_btn := Button.new()
+	log_close_btn.text = "✕"
+	log_close_btn.focus_mode = Control.FOCUS_NONE
+	log_close_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	log_close_btn.tooltip_text = "Закрыть журнал (Esc или повторное нажатие кнопки в HUD)"
+	log_close_btn.pressed.connect(_on_log_drawer_toggle)
+	header_row.add_child(log_close_btn)
 	_log_text = TextEdit.new()
 	_log_text.editable = false
 	_log_text.scroll_fit_content_height = false
 	_log_text.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_log_text.custom_minimum_size = Vector2(0, 220)
+	# Контраст: светлая бумага + тёмные чернила. Без override TextEdit берёт
+	# системный тёмный фон, и текст становится нечитаемым.
+	var log_bg := StyleBoxFlat.new()
+	log_bg.bg_color = Colors.PAPER_2
+	log_bg.set_border_width_all(1)
+	log_bg.border_color = Colors.INK_FAINT
+	log_bg.corner_radius_top_left = Spacing.R_SM
+	log_bg.corner_radius_top_right = Spacing.R_SM
+	log_bg.corner_radius_bottom_left = Spacing.R_SM
+	log_bg.corner_radius_bottom_right = Spacing.R_SM
+	log_bg.content_margin_left = Spacing.SPACE_3
+	log_bg.content_margin_right = Spacing.SPACE_3
+	log_bg.content_margin_top = Spacing.SPACE_2
+	log_bg.content_margin_bottom = Spacing.SPACE_2
+	_log_text.add_theme_stylebox_override("normal", log_bg)
+	_log_text.add_theme_stylebox_override("focus", log_bg)
+	_log_text.add_theme_stylebox_override("read_only", log_bg)
+	_log_text.add_theme_color_override("font_color", Colors.INK)
+	_log_text.add_theme_color_override("font_readonly_color", Colors.INK)
+	_log_text.add_theme_color_override("font_selected_color", Colors.PAPER)
+	_log_text.add_theme_color_override("selection_color", Colors.INK_SOFT)
+	_log_text.add_theme_color_override("caret_color", Colors.INK)
+	_log_text.add_theme_font_size_override("font_size", Spacing.FS_BODY)
 	inner.add_child(_log_text)
+
+
+# Pass 26 / HUD hygiene: «спокойная» подложка для HUD-кнопок. Антон сказал
+# «кнопки яркие, перегружают». Кнопки в HUD должны быть «тенью комнаты» —
+# заметные, но не агрессивные. Paper_3 fill + ink_soft border (тонкий) +
+# hover/pressed чуть теплее (paper_2 fill, mustard border). Без заливки-крика.
+func _apply_calm_hud_button_style(btn: Button) -> void:
+	var make_sb := func(bg: Color, border: Color, border_w: int = 1) -> StyleBoxFlat:
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = bg
+		sb.border_color = border
+		sb.set_border_width_all(border_w)
+		sb.corner_radius_top_left = Spacing.R_MD
+		sb.corner_radius_top_right = Spacing.R_MD
+		sb.corner_radius_bottom_left = Spacing.R_MD
+		sb.corner_radius_bottom_right = Spacing.R_MD
+		sb.content_margin_left = Spacing.SPACE_3
+		sb.content_margin_right = Spacing.SPACE_3
+		sb.content_margin_top = Spacing.SPACE_1
+		sb.content_margin_bottom = Spacing.SPACE_1
+		return sb
+	btn.add_theme_stylebox_override("normal", make_sb.call(Colors.PAPER_3, Colors.INK_FAINT, 1))
+	btn.add_theme_stylebox_override("hover", make_sb.call(Colors.PAPER_2, Colors.MUSTARD_2, 1))
+	btn.add_theme_stylebox_override("pressed", make_sb.call(Colors.PAPER_4, Colors.INK_SOFT, 2))
+	btn.add_theme_stylebox_override("focus", make_sb.call(Colors.PAPER_2, Colors.MUSTARD_2, 2))
+	btn.add_theme_stylebox_override("disabled", make_sb.call(Colors.PAPER_4, Colors.PAPER_4, 1))
+	btn.add_theme_color_override("font_color", Colors.INK)
+	btn.add_theme_color_override("font_hover_color", Colors.INK)
+	btn.add_theme_color_override("font_pressed_color", Colors.INK_PRESS)
+	btn.add_theme_color_override("font_disabled_color", Colors.INK_FAINT)
+	btn.add_theme_font_size_override("font_size", Spacing.FS_BODY)
 
 
 # Создаёт chip — PanelContainer-обёртку с Label внутри.
@@ -3033,10 +3114,12 @@ func _make_era_bar() -> PanelContainer:
 
 func _build_setup_panel(panel: VBoxContainer) -> void:
 	# Выбор «Новый IP / Сиквел» — рубеж 4.
+	# Pass 26 / Section 2: «Что задумываешь?» вместо «Тип проекта:» — это вопрос
+	# к автору, не строка анкеты. Игрок отвечает на вопрос, а не заполняет форму.
 	var ip_row := HBoxContainer.new()
 	panel.add_child(ip_row)
 	var ip_label := Label.new()
-	ip_label.text = "Тип проекта:"
+	ip_label.text = "Что задумываешь?"
 	ip_row.add_child(ip_label)
 	_ip_choice_button = OptionButton.new()
 	ip_row.add_child(_ip_choice_button)
@@ -3084,25 +3167,29 @@ func _build_setup_panel(panel: VBoxContainer) -> void:
 	#  «Сбалансированно» / «Геймплей-фокус» / «Картинка и звук».
 	# Под пресет-карточками — toggle, открывающий старую форму со слайдерами
 	# (тонкий контроль для опытного игрока).
+	# Pass 26 / Section 2: «Куда положим силы команды?» — игрок чувствует
+	# выбор автора, не строку анкеты «фокус».
 	var focus_title := Label.new()
-	focus_title.text = "ФОКУС:"
+	focus_title.text = "Куда положим силы команды?"
 	focus_title.theme_type_variation = "caps"
 	panel.add_child(focus_title)
 	# 3 preset-кнопки.
 	var preset_row := HBoxContainer.new()
 	preset_row.add_theme_constant_override("separation", Spacing.SPACE_2)
 	panel.add_child(preset_row)
+	# Pass 26 / Section 2: тёплые подписи пресетов вместо инженерных.
+	# Игрок выбирает «душу проекта», не таблицу весов.
 	preset_row.add_child(_make_focus_preset_card(
-		"balanced", "Сбалансированно",
-		"Все стадии равномерно.\nУниверсальный выбор для первого проекта.",
+		"balanced", "Аккуратное равновесие",
+		"Команда поровну тратится на всё.\nБезопасный почерк — никого не подведёшь.",
 	))
 	preset_row.add_child(_make_focus_preset_card(
-		"gameplay", "Геймплей-фокус",
-		"Дизайн и код — приоритет.\nКартинка и звук получат минимум.",
+		"gameplay", "Сильная механика",
+		"Дизайн и код — приоритет.\nДля игроков, что любят «играется».",
 	))
 	preset_row.add_child(_make_focus_preset_card(
-		"art_sound", "Картинка и звук",
-		"Богатая презентация важнее механики.\nПодойдёт для трибьюта или ретро.",
+		"art_sound", "Богатая презентация",
+		"Картинка и звук — впереди.\nЧтобы запомнили взглядом и слухом.",
 	))
 	# Toggle «свой выбор».
 	_focus_custom_toggle_btn = Button.new()
@@ -3201,9 +3288,18 @@ func _build_setup_panel(panel: VBoxContainer) -> void:
 	_hire_section_wrap.add_theme_constant_override("separation", Spacing.SPACE_2)
 	_hire_section_wrap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	panel.add_child(_hire_section_wrap)
-	var hire_title := Label.new()
-	hire_title.text = "Кандидаты на найм:"
-	_hire_section_wrap.add_child(hire_title)
+	# Pass 26 / Section 6: hire-title — тёплый заголовок «Кандидаты ждут»,
+	# с динамическим counter'ом «N желающих». Игрок видит «свободных слотов
+	# не один — много», и не думает что найм залочен.
+	_hire_title_label = Label.new()
+	_hire_title_label.text = "Кандидаты ждут"
+	_hire_title_label.theme_type_variation = "caps"
+	_hire_section_wrap.add_child(_hire_title_label)
+	_hire_count_label = Label.new()
+	_hire_count_label.theme_type_variation = "small"
+	_hire_count_label.add_theme_color_override("font_color", Colors.INK_SOFT)
+	_hire_count_label.text = ""
+	_hire_section_wrap.add_child(_hire_count_label)
 	# P20-A3: HiringPile — тактильная стопка карточек поверх flat-списка.
 	# Карточки можно перетаскивать в студию И нажимать «Нанять».
 	_hiring_pile = HiringPileScript.new()
@@ -3386,24 +3482,39 @@ func _on_focus_custom_toggle_pressed() -> void:
 
 
 func _build_upgrades_panel(panel: VBoxContainer) -> void:
-	# Tech level
+	# Tech level — «Технологии студии» с видимой глубиной.
+	# Pass 26 / Section 6: прокачка перестаёт быть «безликие $10k без эффекта».
+	# Игрок видит сколько шагов сделано, сколько до потолка эпохи (паттерн
+	# из лестницы), и каждый шаг вызывает glow + toast в _on_tech_upgrade_pressed.
+	var tech_block := VBoxContainer.new()
+	tech_block.add_theme_constant_override("separation", Spacing.SPACE_2)
+	panel.add_child(tech_block)
 	var tech_row := HBoxContainer.new()
-	panel.add_child(tech_row)
+	tech_block.add_child(tech_row)
 	_tech_label = Label.new()
 	_tech_label.text = ""
-	# Проход 2 / Этап 1 (Артдир): min 360 → 160 + autowrap + EXPAND_FILL.
-	# Жёсткий 360 тянул _right_column min к 500+.
 	_tech_label.custom_minimum_size = Vector2(160, 0)
 	_tech_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_tech_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	tech_row.add_child(_tech_label)
 	_tech_button = Button.new()
-	# Проход 2 / Этап 3 (Артдир): кнопка показывает стоимость прямо ($ N), без
-	# (+0.10) — игрок не знает что такое 0.10. Tooltip объясняет эффект.
 	_tech_button.text = "Прокачать — $ %s" % _format_money(int(UpgradesManager.TECH_LEVEL_COST))
 	_tech_button.tooltip_text = "Один шаг вверх по технологиям.\nУскоряет разработку всех стадий.\nПотолок зависит от эпохи."
 	_tech_button.pressed.connect(_on_tech_upgrade_pressed)
 	tech_row.add_child(_tech_button)
+	# Лестница шагов до потолка эпохи — точки/звёзды вместо чисел.
+	_tech_steps_row = HBoxContainer.new()
+	_tech_steps_row.add_theme_constant_override("separation", Spacing.SPACE_1)
+	_tech_steps_row.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	tech_block.add_child(_tech_steps_row)
+	# Подсказка прозой под лестницей.
+	_tech_subtitle_label = Label.new()
+	_tech_subtitle_label.theme_type_variation = "small"
+	_tech_subtitle_label.add_theme_color_override("font_color", Colors.INK_SOFT)
+	_tech_subtitle_label.text = ""
+	_tech_subtitle_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	tech_block.add_child(_tech_subtitle_label)
+	_refresh_tech_steps()
 
 	# Маркетинговая кампания — обёртка-wrap; в Tier 0 заглушка, после релиза — content.
 	_studio_marketing_wrap = VBoxContainer.new()
@@ -3694,39 +3805,21 @@ func _fill_choices() -> void:
 	_refresh_picker_colors()
 
 
-# Проход 2 / Этап 5 (Артдир): отфильтрованный список жанров с учётом Tier 0.
+# Pass 26 / Section 2 (Замысел игры): Tier 0 фильтр снят с UI слоя — игрок
+# с первого проекта чувствует творческий выбор. Жанры/темы/консоли доступны
+# сразу (соответствующие эре через EraManager). Флаги tutorial_*_open
+# остаются как save-state контракт, но больше не глушат выбор.
 func _visible_genre_ids() -> Array:
-	if GameState.tutorial_genres_open:
-		return ContentLoader.genre_ids()
-	var out: Array = []
-	for gid in ContentLoader.genre_ids():
-		if String(gid) in TIER0_GENRES:
-			out.append(gid)
-	return out
+	return ContentLoader.genre_ids()
 
 
-# Проход 2 / Этап 5 (Артдир): отфильтрованный список тем с учётом Tier 0.
 func _visible_theme_ids() -> Array:
-	if GameState.tutorial_themes_open:
-		return ContentLoader.theme_ids()
-	var out: Array = []
-	for tid in ContentLoader.theme_ids():
-		if String(tid) in TIER0_THEMES:
-			out.append(tid)
-	return out
+	return ContentLoader.theme_ids()
 
 
-# Проход 2 / Этап 5 (Артдир): отфильтрованный список консолей. До Tier 1 — только
-# home_pc (Tier 0 == «гараж 1977»).
+# Все консоли, доступные в текущей эре. EraManager уже фильтрует по году.
 func _visible_console_ids() -> Array[String]:
-	var available: Array[String] = EraManager.available_console_ids(TimeManager.get_year())
-	if GameState.tutorial_genres_open:
-		return available  # genres_open == первое разблокирование (Tier 1)
-	var out: Array[String] = []
-	for cid in available:
-		if String(cid) in TIER0_CONSOLES:
-			out.append(cid)
-	return out
+	return EraManager.available_console_ids(TimeManager.get_year())
 
 
 func _refill_ip_choices() -> void:
@@ -3737,11 +3830,11 @@ func _refill_ip_choices() -> void:
 	summaries.sort_custom(func(a, b): return String(a.get("id", "")) < String(b.get("id", "")))
 	for i in summaries.size():
 		var s: Dictionary = summaries[i]
-		var label: String = "Сиквел: %s (часть %d → %s, вес %.0f)" % [
+		# Pass 26 / Section 2: dropdown — тёплая формулировка «Продолжение» вместо
+		# «Сиквел: ... вес N». Игрок выбирает «дать имя серии», а не строку матрицы.
+		var label: String = "Продолжение: %s (часть %s)" % [
 			s.get("name", "?"),
-			int(s.get("release_count", 0)),
 			_roman_numeral(int(s.get("release_count", 0)) + 1),
-			float(s.get("weight", 0.0)),
 		]
 		_ip_choice_button.add_item(label, i)
 	# P12 #10: явно выставляем «Новый IP» (index 0) как дефолт при каждом rebuild.
@@ -3758,10 +3851,14 @@ func _on_ip_choice_changed(_id: int) -> void:
 	var idx: int = _ip_choice_button.get_selected_id()
 	if idx < 0:
 		_genre_pick.disabled = false
-		_ip_status_label.text = "Новый IP — жанр на выбор."
-		# Проход 6 / Этап 3c: скрыть объяснение блокировки при «Новый IP».
+		# Pass 26 / Section 2: тёплый статус для «Новый IP» — это творческий
+		# замысел, а не строка таблицы. Подчёркиваем «моё детище».
+		_ip_status_label.text = "Новый IP — твой замысел с чистого листа."
 		if _genre_lock_label != null:
 			_genre_lock_label.visible = false
+		# Title placeholder: для нового IP подсказываем «дай имя своему проекту».
+		if _title_input != null and _title_input.text.strip_edges() == "":
+			_title_input.placeholder_text = "Название проекта (твоё или оставь как есть)"
 		return
 	if idx >= summaries.size():
 		_genre_pick.disabled = false
@@ -3781,13 +3878,21 @@ func _on_ip_choice_changed(_id: int) -> void:
 			break
 	var weight: float = float(s.get("weight", 0.0))
 	var bonus: float = clampf((weight - 50.0) * 0.5, 0.0, 100.0)
-	_ip_status_label.text = "Сиквел: %s. Жанр зафиксирован. Бонус хайпа: +%.0f" % [s.get("name", "?"), bonus]
+	# Pass 26 / Section 2: тёплая фраза вместо «жанр зафиксирован. Бонус хайпа +N».
+	_ip_status_label.text = "Продолжение «%s» — жанр серии. Фанаты уже ждут (+%.0f к хайпу)." % [s.get("name", "?"), bonus]
+	# Title placeholder: для сиквела показываем будущее название серии.
+	if _title_input != null and _title_input.text.strip_edges() == "":
+		var franchise_id: String = String(s.get("id", ""))
+		if franchise_id != "":
+			_title_input.placeholder_text = FranchiseManager.next_sequel_title(franchise_id)
+		else:
+			_title_input.placeholder_text = "%s %s" % [s.get("name", "?"), _roman_numeral(int(s.get("release_count", 0)) + 1)]
 	# Проход 6 / Этап 3c: показать объяснение блокировки под picker'ом жанра.
 	# Игрок должен понять: (а) жанр залочен, (б) почему, (в) как разлочить.
 	if _genre_lock_label != null:
 		var franchise_name: String = s.get("name", "?")
 		var display_genre: String = genre_name if genre_name != "" else String(s.get("genre_id", "?"))
-		_genre_lock_label.text = "Жанр унаследован от франшизы «%s» (%s). Выберите «Новый IP» чтобы сменить жанр." % [franchise_name, display_genre]
+		_genre_lock_label.text = "Жанр унаследован от серии «%s» (%s). Чтобы выбрать другой — переключись на «Новый IP»." % [franchise_name, display_genre]
 		_genre_lock_label.visible = true
 
 
@@ -3928,7 +4033,7 @@ func _update_picker_hint() -> void:
 	var theme_id: String = _current_theme_id()
 	var console_id: String = _current_console_id()
 	if genre_id == "" or theme_id == "" or console_id == "":
-		_picker_hint_label.text = "Выберите жанр, тему и платформу — UI подсветит сочетание."
+		_picker_hint_label.text = "Выбери жанр, тему и платформу — точки рядом подскажут, как сочетание ляжет."
 		return
 	var theme_bias: float = _theme_genre_bias(theme_id, genre_id)
 	var console_bias: float = _console_genre_bias(console_id, genre_id)
@@ -3956,9 +4061,11 @@ func _seed_team_if_empty() -> void:
 # Найм в «Команде» открывается через tutorial_hiring_open — секция visible/hidden.
 # Вызывается из _show_setup_panel и после release-unlock каскада.
 func _refresh_tutorial_unlocks() -> void:
-	# 1. НАЙМ-секция в drawer «Команда» — скрыта в Tier 0, открывается через tutorial_hiring_open.
+	# Pass 26 / Section 6: найм видим с первого дня — Антон в плейтесте увидел
+	# регресс «нанять не дают, команда=1». Идея «моя студия растёт» требует
+	# видимого канала найма с самого начала, не после первого релиза.
 	if _hire_section_wrap != null:
-		_hire_section_wrap.visible = GameState.tutorial_hiring_open
+		_hire_section_wrap.visible = true
 	# 2. HUD-кнопка «Студия» — видна всегда (Проход 5 Этап 1: не прячем, недоступные
 	#    разделы показываем с пометкой внутри drawer'а).
 	if _hud_upgrades_btn != null:
@@ -3967,34 +4074,19 @@ func _refresh_tutorial_unlocks() -> void:
 	_refresh_new_project_btn_state()
 	# 3b. Кнопка «Команда» — disabled в Tier 0, enabled после первого релиза.
 	_refresh_team_btn_state()
-	# 4. Focus preset cards: balanced всегда виден; gameplay/art_sound — только
-	#    если genres_open (Tier 1+). В Tier 0 — только «Сбалансированно».
+	# Pass 26 / Section 2: все 3 пресета фокуса видны с первого проекта —
+	# игрок чувствует выбор, не форму. Custom toggle тоже открыт сразу,
+	# даёт тонкий контроль для тех, кто хочет.
 	if _focus_preset_buttons.has("gameplay"):
 		var gp_card: PanelContainer = _focus_preset_buttons["gameplay"]
 		if gp_card != null:
-			gp_card.visible = GameState.tutorial_genres_open
+			gp_card.visible = true
 	if _focus_preset_buttons.has("art_sound"):
 		var as_card: PanelContainer = _focus_preset_buttons["art_sound"]
 		if as_card != null:
-			as_card.visible = GameState.tutorial_genres_open
-	# 4. Toggle «свой выбор» — visible только в Tier 2 (после 3-го релиза).
+			as_card.visible = true
 	if _focus_custom_toggle_btn != null:
-		_focus_custom_toggle_btn.visible = GameState.tutorial_custom_focus_open
-	# Если toggle скрыт и custom-wrap был открыт — схлопываем (защита от
-	# ситуации «toggle спрятан, а ползунки видны»).
-	if not GameState.tutorial_custom_focus_open and _focus_custom_visible:
-		_focus_custom_visible = false
-		if _focus_custom_wrap != null:
-			_focus_custom_wrap.visible = false
-		if _focus_custom_toggle_btn != null:
-			_focus_custom_toggle_btn.text = "⌃ свой выбор ▾"
-	# 5. Если активный пресет (gameplay/art_sound) только что был скрыт —
-	#    откатываемся на balanced. Иначе игрок останется на скрытом пресете и
-	#    UI выглядит будто пресета нет, а веса странные.
-	if not GameState.tutorial_genres_open and (_focus_preset_active == "gameplay" or _focus_preset_active == "art_sound"):
-		_focus_preset_active = "balanced"
-		_apply_focus_preset("balanced")
-		_refresh_focus_preset_styles()
+		_focus_custom_toggle_btn.visible = true
 	# 6. Студия: заглушки Tier 0 для маркетинга и разблокировок.
 	_refresh_studio_tier0_notices()
 
@@ -4557,6 +4649,19 @@ func _rebuild_hire_list() -> void:
 		_hiring_pile.refresh()
 	for child in _hire_list.get_children():
 		child.queue_free()
+	# Pass 26 / Section 6: счётчик «кандидаты ждут» — видимо, что вакансий
+	# не «одна закрытая», а живой поток людей.
+	var available_count: int = 0
+	for cand in HiringManager.candidates():
+		if not HiringManager.is_already_hired(String(cand.get("id", ""))):
+			available_count += 1
+	if _hire_count_label != null:
+		if available_count == 0:
+			_hire_count_label.text = "Пока никого нет — заглядывай позже."
+		elif available_count == 1:
+			_hire_count_label.text = "Один кандидат хочет к тебе в студию."
+		else:
+			_hire_count_label.text = "%d человек готовы прийти к тебе. Открой 2 вакансии — наймёшь сразу двух." % available_count
 	for candidate in HiringManager.candidates():
 		var id_value: String = String(candidate.get("id", ""))
 		if HiringManager.is_already_hired(id_value):
@@ -5546,19 +5651,18 @@ func _on_release_modal_dismissed(rg: ReleasedGame) -> void:
 		_title_input.placeholder_text = "Проект #%d" % (releases + 1)
 	if not _onboarding_tier1_unlocks_shown and releases == 1 and not GameState.tutorial_genres_open:
 		_onboarding_tier1_unlocks_shown = true
+		# Pass 26 / Section 2: флаги обновляются как save/load контракт. Но
+		# тосты теперь говорят о маркетинге/разблокировках — то, что РЕАЛЬНО
+		# открывается после релиза, не «жанры открыты» (они с самого начала).
 		GameState.tutorial_genres_open = true
 		GameState.tutorial_themes_open = true
 		GameState.tutorial_hiring_open = true
 		GameState.tutorial_upgrades_open = true
 		_refresh_tutorial_unlocks()
 		get_tree().create_timer(1.5).timeout.connect(func():
-			_show_toast("Открылись все жанры и темы. Экспериментируй.", "info"))
+			_show_toast("Твой первый релиз — теперь у студии есть имя.", "info"))
 		get_tree().create_timer(4.0).timeout.connect(func():
-			_show_toast("👥 Команда — теперь можешь нанимать сотрудников.", "info"))
-		get_tree().create_timer(7.0).timeout.connect(func():
-			_show_toast("🏢 Студия — апгрейды и разблокировки.", "info"))
-		get_tree().create_timer(10.0).timeout.connect(func():
-			_show_toast("Готов взять контроль фокуса? «Свой выбор» появится позже.", "info"))
+			_show_toast("🏢 Студия — открылись маркетинг и разблокировки.", "info"))
 	# Проход 2 / Этап 5 (Артдир): после 3-го релиза — Tier 2, открывается toggle
 	# «свой выбор». Без toast'а — тихое раскрытие, опытный игрок сам заметит.
 	if releases == 3 and not GameState.tutorial_custom_focus_open:
@@ -6500,6 +6604,9 @@ func _on_event_card_gui_input(event: InputEvent, ev: Dictionary) -> void:
 func _on_tech_level_changed(new_level: float) -> void:
 	_log("Tech level: %.2f" % new_level)
 	_rebuild_upgrades()
+	# Pass 26: лестница шагов перестраивается на каждый сигнал — потолок может
+	# поменяться от era_bump (EraManager поднимает tech_baseline).
+	_refresh_tech_steps()
 	# P2-ревью Редактора: НЕТ toast/flash на этот сигнал — tech_level меняется и
 	# auto-bump'ом эры, не только покупкой апгрейда. Toast «как с потолка» при смене
 	# эры конкурирует с era-wash. Отклик на ручную покупку tech идёт через
@@ -6516,8 +6623,25 @@ func _on_unlock_acquired(unlock_id: String) -> void:
 
 
 func _on_tech_upgrade_pressed() -> void:
+	# Pass 26 / Section 6: видимый эффект на прокачку — тост + glow карточки.
+	# Раньше нажатие $10k проходило без видимого ответа.
 	if not UpgradesManager.upgrade_tech():
+		if UpgradesManager.tech_level_cap() - GameState.tech_level <= 0.0001:
+			_show_toast("Уровень мастерства эпохи достигнут — нужна новая эра", "info")
+		else:
+			_show_toast("Не хватает денег на следующий шаг технологий", "warning")
 		_log("Не удалось прокачать tech_level (нет денег или упёрлись в потолок эпохи)")
+		return
+	# Успех: видимый отклик.
+	var level_now: float = GameState.tech_level
+	var cap_now: float = UpgradesManager.tech_level_cap()
+	if cap_now - level_now <= 0.0001:
+		_show_toast("Технологии студии — на потолке эпохи. Жди новую эру.", "success")
+	else:
+		_show_toast("Технологии студии шагнули вверх", "success")
+	if _upgrades_panel_card != null:
+		_flash_card(_upgrades_panel_card, false)
+	_refresh_tech_steps()
 
 
 func _on_marketing_pressed() -> void:
@@ -6574,8 +6698,13 @@ func _rebuild_upgrades() -> void:
 	_tech_label.text = _tech_phrase()
 	if _tech_button != null:
 		_tech_button.text = "Прокачать — $ %s" % _format_money(int(UpgradesManager.TECH_LEVEL_COST))
-		_tech_button.tooltip_text = "Один шаг вверх по технологиям.\nУскоряет разработку всех стадий.\nПотолок зависит от эпохи."
+		if UpgradesManager.tech_level_cap() - GameState.tech_level <= 0.0001:
+			_tech_button.tooltip_text = "Уровень мастерства эпохи достигнут — новая ступень откроется со сменой эры."
+		else:
+			_tech_button.tooltip_text = "Один шаг вверх по технологиям.\nУскоряет разработку всех стадий.\nПотолок зависит от эпохи."
 	_tech_button.disabled = not UpgradesManager.can_upgrade_tech()
+	# Pass 26: лестница шагов прокачки — видимый прогресс к потолку эпохи.
+	_refresh_tech_steps()
 
 	# Маркетинг — показываем риск пузыря для прозрачности (уточнение PO к рубежу 3).
 	if _marketing_button != null:
@@ -6682,11 +6811,15 @@ func _compute_upgrades_data_hash() -> int:
 # Не пересоздаём строки — только обновляем disabled-state по новым money/hype.
 func _refresh_upgrades_button_states() -> void:
 	if _tech_button != null:
-		# Проход 2 / Этап 3 (Артдир): словесная фраза вместо сырых чисел.
 		_tech_label.text = _tech_phrase()
 		_tech_button.text = "Прокачать — $ %s" % _format_money(int(UpgradesManager.TECH_LEVEL_COST))
-		_tech_button.tooltip_text = "Один шаг вверх по технологиям.\nУскоряет разработку всех стадий.\nПотолок зависит от эпохи."
+		if UpgradesManager.tech_level_cap() - GameState.tech_level <= 0.0001:
+			_tech_button.tooltip_text = "Уровень мастерства эпохи достигнут — новая ступень откроется со сменой эры."
+		else:
+			_tech_button.tooltip_text = "Один шаг вверх по технологиям.\nУскоряет разработку всех стадий.\nПотолок зависит от эпохи."
 		_tech_button.disabled = not UpgradesManager.can_upgrade_tech()
+		# Pass 26: лестница шагов всегда в актуальном состоянии.
+		_refresh_tech_steps()
 	if _marketing_button != null:
 		_marketing_button.disabled = not HypeManager.can_buy_marketing()
 	# unlock-кнопки: row → последняя Button child. Порядок строк совпадает с
@@ -7453,6 +7586,50 @@ func _tech_phrase() -> String:
 	return "Технологии: молодые, расти и расти"
 
 
+# Pass 26 / Section 6: видимая лестница шагов прокачки от базового уровня
+# к потолку эпохи. Заливает точки за уже пройденные шаги, оставляет faint
+# точки на будущее. Под лестницей — подсказка прозой («ещё 3 шага до потолка»).
+# Это даёт игроку «вижу прогресс» вместо безликого «$10k → ничего не изменилось».
+func _refresh_tech_steps() -> void:
+	if _tech_steps_row == null:
+		return
+	for child in _tech_steps_row.get_children():
+		child.queue_free()
+	var step_size: float = UpgradesManager.TECH_LEVEL_STEP
+	var current: float = GameState.tech_level
+	var cap: float = UpgradesManager.tech_level_cap()
+	var total_steps: int = int(round((cap - UpgradesManager.TECH_LEVEL_MIN) / step_size))
+	var done_steps: int = int(round((current - UpgradesManager.TECH_LEVEL_MIN) / step_size))
+	done_steps = clampi(done_steps, 0, total_steps)
+	if total_steps <= 0:
+		return
+	for i in total_steps:
+		var dot := PanelContainer.new()
+		dot.custom_minimum_size = Vector2(14, 14)
+		var sb := StyleBoxFlat.new()
+		sb.corner_radius_top_left = Spacing.R_PILL
+		sb.corner_radius_top_right = Spacing.R_PILL
+		sb.corner_radius_bottom_left = Spacing.R_PILL
+		sb.corner_radius_bottom_right = Spacing.R_PILL
+		if i < done_steps:
+			sb.bg_color = Colors.MUSTARD
+			sb.border_color = Colors.MUSTARD_2
+		else:
+			sb.bg_color = Colors.PAPER_3
+			sb.border_color = Colors.INK_FAINT
+		sb.set_border_width_all(1)
+		dot.add_theme_stylebox_override("panel", sb)
+		_tech_steps_row.add_child(dot)
+	if _tech_subtitle_label != null:
+		var remaining: int = total_steps - done_steps
+		if remaining <= 0:
+			_tech_subtitle_label.text = "Студия упёрлась в потолок эпохи — следующая ступень откроется со сменой времени."
+		elif remaining == 1:
+			_tech_subtitle_label.text = "Один последний шаг до потолка эпохи."
+		else:
+			_tech_subtitle_label.text = "Ещё %d шагов до потолка эпохи." % remaining
+
+
 # Проход 2 / Этап 3 (Артдир): обратное соответствие weights → preset_id. Если
 # веса (приближённо) совпадают с balanced/gameplay/art_sound — возвращаем имя
 # пресета по-русски. Иначе — «свой расклад».
@@ -7461,9 +7638,9 @@ func _format_focus_preset_label(weights: Dictionary) -> String:
 	# weights совпадающими с пресетом. Иначе — кастом.
 	const EPS: float = 0.05
 	const NAMES: Dictionary = {
-		"balanced": "Сбалансированно",
-		"gameplay": "Геймплей-фокус",
-		"art_sound": "Картинка и звук",
+		"balanced": "Аккуратное равновесие",
+		"gameplay": "Сильная механика",
+		"art_sound": "Богатая презентация",
 	}
 	for preset_id in _FOCUS_PRESETS.keys():
 		var preset: Dictionary = _FOCUS_PRESETS[preset_id]

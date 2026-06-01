@@ -2009,6 +2009,12 @@ func _cover_p17a() -> void:
 
 # Проход 17 / B — покрытие: CompetitorGames API + sparkline.
 func _cover_p17b() -> void:
+	# Advance time to a late year so competitor_games year-guard admits
+	# the full catalogue (300 titles span 1977-2025+).
+	var saved_p17b_week: int = TimeManager.current_week
+	TimeManager.current_week = (2025 - TimeManager.START_YEAR) * TimeManager.WEEKS_PER_YEAR
+	CompetitorGames._cache_dirty = true
+
 	# --- CompetitorGames.get_all() ---
 	var all: Array = CompetitorGames.get_all()
 	_assert(all.size() >= 100, "p17b: CompetitorGames.get_all() >= 100 записей, факт %d" % all.size())
@@ -2063,6 +2069,10 @@ func _cover_p17b() -> void:
 	CompetitorGames._cache_dirty = true
 	var size_after: int = CompetitorGames.get_all().size()
 	_assert(size_before == size_after, "p17b: после принудительной инвалидации кэша размер совпадает (нет потерь)")
+
+	# Restore time and cache state.
+	TimeManager.current_week = saved_p17b_week
+	CompetitorGames._cache_dirty = true
 
 
 func _cover_p18a() -> void:

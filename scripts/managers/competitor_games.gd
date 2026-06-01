@@ -22,6 +22,10 @@ var _cache_dirty: bool = true
 func _ready() -> void:
 	if GameState.has_signal("project_released"):
 		GameState.project_released.connect(func(_rg): _cache_dirty = true)
+	# Invalidate when the game year advances so newly "released" competitor
+	# games (year <= current_game_year) become visible without restarting.
+	if TimeManager.has_signal("year_changed"):
+		TimeManager.year_changed.connect(func(_yr): _cache_dirty = true)
 
 
 # ---------------------------------------------------------------------------
@@ -84,13 +88,19 @@ static func generate_sparkline(game_id: String, peak: float = 100.0, length: int
 func _rebuild_cache() -> void:
 	_cache.clear()
 
-	# 1. Конкурентские релизы из AntigravityContent.
+	# 1. Competitor releases from AntigravityContent.
+	# Only include games released on or before the current in-game year —
+	# this prevents future games (e.g. 2016) from appearing in a 1993 session.
+	var current_game_year: int = TimeManager.get_year()
 	var ac: Node = _get_node_in_tree("AntigravityContent")
 	if ac != null:
 		var releases: Array = ac.get("competitor_releases")
 		if releases is Array:
 			for d in releases:
 				if d is Dictionary:
+					var release_year: int = int(d.get("year", 0))
+					if release_year > current_game_year:
+						continue  # defer until timeline catches up
 					var g: RefCounted = CompetitorGameScript.new()
 					g.fill_from_antigravity(d)
 					_cache.append(g)

@@ -42,7 +42,7 @@ var _selected = null    # CompetitorGames.CompetitorGame or null
 var _filter_genre: String  = ""
 var _filter_era: String    = ""
 var _filter_year_from: int = 0
-var _filter_year_to: int   = 0
+var _filter_year_to: int   = 0   # initialized to current game year in _ready
 var _sort_mode: SortMode   = SortMode.RATING
 
 # VirtualizedGrid.
@@ -73,6 +73,7 @@ var _detail_platform_val: Label
 var _detail_spark_ctrl: Control
 var _detail_reviews_box: VBoxContainer
 var _detail_spark_data: Array = []
+var _year_range_label: Label   # shows "Годы 1977—XXXX" next to spinboxes
 
 # --- Filter dropdown data ---------------------------------------------------
 
@@ -107,6 +108,10 @@ func _ready() -> void:
 	var parent_size: Vector2 = get_parent_area_size()
 	if parent_size.x > 0 and parent_size.y > 0:
 		set_deferred("size", parent_size)
+
+	# Initialize year filter to current game year so we only show games that
+	# have already been released in the current timeline — no games from the future.
+	_filter_year_to = TimeManager.get_year()
 
 	_load_games()
 	_apply_filter_sort()
@@ -240,6 +245,18 @@ func _build_topbar(parent: VBoxContainer) -> void:
 	hbox.add_theme_constant_override("separation", Spacing.SPACE_3)
 	bar.add_child(hbox)
 
+	# Back button — visible exit per compass rule "every screen needs a visible way out".
+	var back_btn := Button.new()
+	back_btn.text = "← Назад"
+	back_btn.focus_mode = Control.FOCUS_NONE
+	back_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	back_btn.add_theme_color_override("font_color", Colors.INK_SOFT)
+	back_btn.pressed.connect(_close)
+	hbox.add_child(back_btn)
+
+	var sep0 := VSeparator.new()
+	hbox.add_child(sep0)
+
 	# Title.
 	var title_lbl := Label.new()
 	title_lbl.text = "Индустрия"
@@ -280,19 +297,22 @@ func _build_topbar(parent: VBoxContainer) -> void:
 	)
 	hbox.add_child(_era_pick)
 
-	# Year range.
-	var yr_lbl := Label.new()
-	yr_lbl.text = "Годы"
-	yr_lbl.add_theme_color_override("font_color", Colors.INK_SOFT)
-	hbox.add_child(yr_lbl)
+	# Year range — label shows "Годы XXXX—YYYY" reflecting current filter state.
+	_year_range_label = Label.new()
+	_year_range_label.add_theme_color_override("font_color", Colors.INK_SOFT)
+	_year_range_label.add_theme_font_size_override("font_size", 12)
+	hbox.add_child(_year_range_label)
+	_update_year_range_label()
+
 	_year_from_spin = SpinBox.new()
 	_year_from_spin.min_value = 0
 	_year_from_spin.max_value = 2099
 	_year_from_spin.step = 1
-	_year_from_spin.value = 0
+	_year_from_spin.value = _filter_year_from
 	_year_from_spin.custom_minimum_size = Vector2(80, 0)
 	_year_from_spin.value_changed.connect(func(v: float):
 		_filter_year_from = int(v)
+		_update_year_range_label()
 		_on_filter_changed()
 	)
 	hbox.add_child(_year_from_spin)
@@ -303,10 +323,11 @@ func _build_topbar(parent: VBoxContainer) -> void:
 	_year_to_spin.min_value = 0
 	_year_to_spin.max_value = 2099
 	_year_to_spin.step = 1
-	_year_to_spin.value = 0
+	_year_to_spin.value = _filter_year_to
 	_year_to_spin.custom_minimum_size = Vector2(80, 0)
 	_year_to_spin.value_changed.connect(func(v: float):
 		_filter_year_to = int(v)
+		_update_year_range_label()
 		_on_filter_changed()
 	)
 	hbox.add_child(_year_to_spin)
@@ -964,6 +985,18 @@ func _fmt_sales(sales: float) -> String:
 	elif sales >= 1_000.0:
 		return "%.0fK" % (sales / 1_000.0)
 	return "%.0f" % sales
+
+
+# --- Year range label -------------------------------------------------------
+
+# Updates the "Годы XXXX—YYYY" label next to the year spinboxes.
+# Shows the active filter range; if from==0, shows START_YEAR as the left bound.
+func _update_year_range_label() -> void:
+	if _year_range_label == null:
+		return
+	var from_display: int = _filter_year_from if _filter_year_from > 0 else TimeManager.START_YEAR
+	var to_display: int   = _filter_year_to   if _filter_year_to   > 0 else TimeManager.get_year()
+	_year_range_label.text = "Годы %d—%d" % [from_display, to_display]
 
 
 # --- Tree helper ------------------------------------------------------------

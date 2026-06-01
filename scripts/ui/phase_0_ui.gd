@@ -4482,7 +4482,12 @@ func _do_release(project: Project) -> void:
 	var rep_before: float = GameState.reputation
 	var fan_before: float = GameState.fanbase
 	var prestige_before: int = GameState.prestige_points
-	var released: ReleasedGame = ReleaseManager.release(project)
+	# Defer revenue payout until Beat 2 ("First sales") of the release modal
+	# scene. ReleaseManager parks the revenue; release_modal calls
+	# commit_revenue() when Beat 2 starts so the wallet only moves after the
+	# moment of first sales lands. Without this flag the money lands at release
+	# return — the modal still plays correctly but the HUD spoils Beat 1.
+	var released: ReleasedGame = ReleaseManager.release(project, true)
 	if released == null:
 		_log("Релиз провалился")
 		return

@@ -1,24 +1,49 @@
 class_name EditionPackaging
 extends ModalBase
 
-# P20-A1: UI экрана упаковки изданий.
-# Между Project.is_finished() и ReleaseManager.release(): игрок выбирает
-# какие издания выпускать и из чего собирать упаковку каждого.
+# Edition packaging UI: player chooses which editions to release and their
+# component contents. Shown between Project.is_finished() and ReleaseManager.release().
 #
 # Layout 30/40/30:
-#   Левая колонка (30%) — таблица 4 изданий: чекбокс активности, цена ↕,
-#     себестоимость, прибыль с копии, прогноз тиража.
-#   Центр (40%) — 2D визуализация коробки выбранного издания + добавленные
-#     компоненты (Tween анимация при добавлении).
-#   Правая колонка (30%) — список компонентов по 3 категориям (Print/Physical/Media),
-#     чекбокс + цена + drag-and-drop поддержка в центр.
+#   Left (30%)  — edition table: checkbox, price stepper, cost/profit/copies forecast.
+#   Center (40%) — 3D box visualization with component layers + drag-drop zone.
+#   Right (30%) — component list by category (print/physical/media).
 #
-# Контракт:
+# Contract:
 #   signal confirmed(selected_editions: Array, edition_components: Dictionary)
-#   Опционально skip → confirmed(["digital", "standard"], {}).
-#
-# Открывается из релиз-flow (phase_0_ui или release_manager_ui wrapper) после
-# того, как игрок нажал «Выпустить». Если игрок Пропустить — defaults.
+#   Skip → confirmed(["digital", "standard"], {}).
+
+# --- Edition box atlas constants (boxes_all12.png, 924×540) -----------------
+# Source HTML layout (1920×1080): 4 types × 3 eras, colX=[330,770,1210,1640], y0=150, dy=300.
+# Scale factor to actual PNG: 924/1920 ≈ 0.48125, 540/1080 = 0.5.
+# Edition box region width≈150px, height≈212px in source — scaled proportionally.
+# Columns: standard=0, deluxe=1, collectors=2, digital=3.
+# Rows: era_dawn/8bit/16bit=0 (1985 era), era_3d/cd/online/modern=1 (2000 era), era_hd/future=2 (2020 era).
+const BOX_SHEET_PATH: String = "res://art/editions/boxes_all12.png"
+const BOX_SHEET_W: int = 924
+const BOX_SHEET_H: int = 540
+# Source HTML col centers and row y0 in 1920×1080 space.
+const _BOX_COL_X_SRC: Array[int] = [330, 770, 1210, 1640]  # center x of each edition column
+const _BOX_ROW_Y_SRC: Array[int] = [150, 450, 750]          # top y of each era row
+# Rendered box in source HTML: fw=150, fh=212, dep max 40px. Box starts at cx-fw/2.
+const _BOX_SRC_W: int = 200   # generous crop including 3D depth/shadow
+const _BOX_SRC_H: int = 280   # generous crop including shadow
+const _SRC_SCALE_X: float = 924.0 / 1920.0
+const _SRC_SCALE_Y: float = 540.0 / 1080.0
+
+const _BOX_EDITION_COL: Dictionary = {
+	"standard": 0, "deluxe": 1, "collectors": 2, "digital": 3
+}
+const _BOX_ERA_ROW: Dictionary = {
+	# Early eras map to 1985-style row
+	"era_dawn": 0, "era_8bit": 0, "era_16bit": 0,
+	# Mid eras map to 2000-style row
+	"era_3d": 1, "era_cd": 1, "era_online": 1, "era_modern": 1,
+	# Late eras map to 2020-style row
+	"era_hd": 2, "era_future": 2
+}
+
+static var _box_sheet: Texture2D = null
 
 signal confirmed(selected_editions: Array, edition_components_map: Dictionary)
 
@@ -358,6 +383,34 @@ func _recalculate_edition_stats(ed_id: String) -> void:
 		copies_lbl.text = "Прогноз тиража: %d копий" % copies_forecast
 
 
+# --- Box atlas helper ---
+
+# Returns an AtlasTexture cropping the correct box from boxes_all12.png.
+# edition_id must be one of: standard, deluxe, collectors, digital.
+# era_id is the current era; unknown eras fall back to era_modern (2000-style row).
+func _edition_box_atlas(edition_id: String, era_id: String) -> AtlasTexture:
+	if _box_sheet == null:
+		_box_sheet = load(BOX_SHEET_PATH) as Texture2D
+	if _box_sheet == null:
+		return null
+	var col: int = _BOX_EDITION_COL.get(edition_id, 0)
+	var row: int = _BOX_ERA_ROW.get(era_id, 1)
+	# Convert source 1920×1080 coords to actual PNG coords.
+	var src_cx: int = _BOX_COL_X_SRC[col]
+	var src_y: int  = _BOX_ROW_Y_SRC[row]
+	var src_x: int  = src_cx - _BOX_SRC_W / 2
+	# Clamp to sheet bounds.
+	src_x = clampi(src_x, 0, BOX_SHEET_W - _BOX_SRC_W)
+	var rx: float = float(src_x) * _SRC_SCALE_X
+	var ry: float = float(src_y) * _SRC_SCALE_Y
+	var rw: float = float(_BOX_SRC_W) * _SRC_SCALE_X
+	var rh: float = float(_BOX_SRC_H) * _SRC_SCALE_Y
+	var atlas := AtlasTexture.new()
+	atlas.atlas = _box_sheet
+	atlas.region = Rect2(rx, ry, rw, rh)
+	return atlas
+
+
 # --- Центр: визуализация коробки ---
 
 func _setup_box_visualization() -> void:
@@ -368,17 +421,17 @@ func _setup_box_visualization() -> void:
 	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_box_visualization.add_child(bg)
 
-	# Box base SVG (centered).
+	# Box sprite from atlas — replaced placeholder SVG with AtlasTexture from boxes_all12.png.
 	_box_base_texture = TextureRect.new()
 	_box_base_texture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	_box_base_texture.expand_mode = TextureRect.EXPAND_FIT_WIDTH_PROPORTIONAL
-	_box_base_texture.set_anchors_preset(Control.PRESET_CENTER)
 	_box_base_texture.custom_minimum_size = Vector2(240, 320)
+	_box_base_texture.size = Vector2(240, 320)
+	# Center manually; avoid PRESET_FULL_RECT which overrides explicit size.
+	_box_base_texture.set_anchors_preset(Control.PRESET_CENTER)
 	_box_base_texture.position = Vector2(-120, -160)
 	_box_base_texture.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var box_tex: Texture2D = load("res://assets/editions/placeholder/box_base.svg") as Texture2D
-	if box_tex != null:
-		_box_base_texture.texture = box_tex
+	# Initial texture set by _refresh_box_visualization after edition state is known.
 	_box_visualization.add_child(_box_base_texture)
 
 	# Components layer — поверх коробки.
@@ -414,7 +467,12 @@ func _refresh_box_visualization() -> void:
 	if name_lbl != null:
 		var ed: Dictionary = EditionsManager.get_edition(_focused_edition)
 		name_lbl.text = String(ed.get("name", "—"))
-	# Перерисовать layer компонентов.
+	# Update box sprite: swap atlas region to reflect focused edition + current era.
+	if _box_base_texture != null:
+		var atlas_tex := _edition_box_atlas(_focused_edition, _current_era_id)
+		if atlas_tex != null:
+			_box_base_texture.texture = atlas_tex
+	# Rebuild component layer.
 	for child in _box_components_layer.get_children():
 		child.queue_free()
 	var comps: Array = _edition_components_state.get(_focused_edition, [])

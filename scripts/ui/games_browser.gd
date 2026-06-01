@@ -70,6 +70,8 @@ var _detail_rating_val: Label
 var _detail_sales_val: Label
 var _detail_year_val: Label
 var _detail_platform_val: Label
+var _detail_genre_icon: TextureRect      # genre atlas icon in detail pane
+var _detail_platform_icon: TextureRect   # platform atlas icon in detail pane
 var _detail_spark_ctrl: Control
 var _detail_reviews_box: VBoxContainer
 var _detail_spark_data: Array = []
@@ -413,6 +415,26 @@ func _build_detail_pane(parent: HBoxContainer) -> void:
 	_detail_studio_lbl.add_theme_color_override("font_color", Colors.INK_SOFT)
 	vbox.add_child(_detail_studio_lbl)
 
+	# Genre + platform icons row (era-matched style, shown between studio label and stats).
+	var icon_row := HBoxContainer.new()
+	icon_row.add_theme_constant_override("separation", Spacing.SPACE_2)
+	icon_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	vbox.add_child(icon_row)
+
+	_detail_genre_icon = TextureRect.new()
+	_detail_genre_icon.custom_minimum_size = Vector2(20, 20)
+	_detail_genre_icon.size = Vector2(20, 20)
+	_detail_genre_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_detail_genre_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	icon_row.add_child(_detail_genre_icon)
+
+	_detail_platform_icon = TextureRect.new()
+	_detail_platform_icon.custom_minimum_size = Vector2(20, 20)
+	_detail_platform_icon.size = Vector2(20, 20)
+	_detail_platform_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_detail_platform_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	icon_row.add_child(_detail_platform_icon)
+
 	var div := HSeparator.new()
 	div.add_theme_color_override("separator_color", Colors.PAPER_4)
 	vbox.add_child(div)
@@ -580,14 +602,16 @@ class _GameCardNode extends Control:
 	var _sub_lbl: Label
 	var _rating_chip: Label
 	var _player_badge: Label
+	var _genre_icon: TextureRect   # small genre icon below cover
 	var _spark_data: Array = []
 	var _hovered: bool = false
 
-	const _CARD_W: int      = 200
-	const _CARD_H: int      = 280
-	const _COVER_H: int     = 150
-	const _SPARK_H: int     = 28
+	const _CARD_W: int         = 200
+	const _CARD_H: int         = 280
+	const _COVER_H: int        = 150
+	const _SPARK_H: int        = 28
 	const _SPARK_Y_OFFSET: int = 4
+	const _GENRE_ICON_SIZE: int = 16   # px — fits in the sub-label row
 
 	func _ready() -> void:
 		mouse_filter = Control.MOUSE_FILTER_STOP
@@ -607,9 +631,19 @@ class _GameCardNode extends Control:
 		_title_lbl.clip_contents = true
 		add_child(_title_lbl)
 
+		# Genre icon — 16×16 at start of sub-label row.
+		_genre_icon = TextureRect.new()
+		_genre_icon.position = Vector2(6, _COVER_H + 28)
+		_genre_icon.size = Vector2(_GENRE_ICON_SIZE, _GENRE_ICON_SIZE)
+		_genre_icon.custom_minimum_size = Vector2(_GENRE_ICON_SIZE, _GENRE_ICON_SIZE)
+		_genre_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		_genre_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(_genre_icon)
+
 		_sub_lbl = Label.new()
-		_sub_lbl.position = Vector2(6, _COVER_H + 26)
-		_sub_lbl.size = Vector2(_CARD_W - 12, 16)
+		# Offset right of genre icon with 2px gap.
+		_sub_lbl.position = Vector2(6 + _GENRE_ICON_SIZE + 2, _COVER_H + 26)
+		_sub_lbl.size = Vector2(_CARD_W - 12 - _GENRE_ICON_SIZE - 2, 16)
 		_sub_lbl.add_theme_font_size_override("font_size", 10)
 		_sub_lbl.add_theme_color_override("font_color", Colors.INK_SOFT)
 		_sub_lbl.clip_contents = true
@@ -648,6 +682,12 @@ class _GameCardNode extends Control:
 		_rating_chip.add_theme_color_override("font_color", chip_color)
 
 		_player_badge.visible = game.is_player
+
+		# Genre icon: era-matched style so Zaря games show pixel-mono, future shows holo.
+		if _genre_icon != null:
+			var style: int = IconAtlas.style_for_era(game.era_id)
+			var genre_tex := IconAtlas.icon_for_genre(game.genre, style)
+			_genre_icon.texture = genre_tex   # null = no icon, TextureRect shows empty
 
 		# Cover.
 		_cover.populate(game.title, game.genre, game.theme_id, _console_for_era(game.era_id))
@@ -753,6 +793,10 @@ func _show_detail(game) -> void:
 		_detail_sales_val.text   = "—"
 		_detail_year_val.text    = "—"
 		_detail_platform_val.text = "—"
+		if _detail_genre_icon != null:
+			_detail_genre_icon.texture = null
+		if _detail_platform_icon != null:
+			_detail_platform_icon.texture = null
 		_detail_spark_ctrl.visible = false
 		_detail_reviews_box.visible = false
 		return
@@ -775,6 +819,13 @@ func _show_detail(game) -> void:
 	_detail_sales_val.text   = _fmt_sales(game.sales)
 	_detail_year_val.text    = str(game.year)
 	_detail_platform_val.text = game.platform
+
+	# Genre and platform icons — era-matched style.
+	var detail_style: int = IconAtlas.style_for_era(game.era_id)
+	if _detail_genre_icon != null:
+		_detail_genre_icon.texture = IconAtlas.icon_for_genre(game.genre, detail_style)
+	if _detail_platform_icon != null:
+		_detail_platform_icon.texture = IconAtlas.icon_for_console(console_id, detail_style)
 
 	# Sparkline for detail.
 	var peak: float = minf(game.sales / 10.0, 300.0) + 10.0

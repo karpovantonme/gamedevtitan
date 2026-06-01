@@ -221,9 +221,19 @@ func _ready() -> void:
 	if GameState.has_signal("employee_returned"):
 		GameState.employee_returned.connect(_p20a2_on_employee_returned)
 	# Проход 13 / A3: TeamBubbles — подписки на сигналы для speech bubbles.
-	GameState.project_released.connect(func(_rg): _trigger_team_bubble("project_released"))
-	GameState.payroll_charged.connect(func(_amt, _wk): _trigger_team_bubble("salary_paid"))
+	# Pass 26 / Agent-1 — release reaction now reads the verdict and routes to
+	# `release_success` (rating >= 70) or `release_flop` (rating <= 40). The
+	# salary_paid auto-bubble was removed: money is its own chatter category
+	# (5% weight) and lives in the idle loop, so the studio no longer screams
+	# about pay every payday.
+	GameState.project_released.connect(_on_project_released_chatter)
 	TimeManager.tick.connect(_on_week_tick)
+	# Pass 26 / Agent-1 — idle chatter loop. Real-time timer (not tied to weeks)
+	# fires every 25-40 seconds, rolls a category by P26 weights and pulls one
+	# era-fitting line. Single bubble at a time is enforced by `_speech_bubbles`
+	# inside `_trigger_team_bubble` already — we just skip when the studio is
+	# already showing one.
+	_setup_idle_chatter_timer()
 	# P3-долг (Редактор P2.2): plaque-layout пересчитывается на resize, не каждый
 	# кадр. _layout_project_poster теперь подписан на resized signal самого StudioRoom.
 	resized.connect(_layout_project_poster)
@@ -488,8 +498,27 @@ func _s(value: float) -> float:
 
 func _draw_floor() -> void:
 	# Diamond tile pattern, slightly noisy (тёплый paper тон).
+	# Pass 26 / Agent-1 — floor tiles now carry a faint era-specific tint on
+	# top of the paper base so 8-bit and 16-bit no longer share the same
+	# eggshell colour. The wash is small (lerp 0.08-0.14) — the room still
+	# reads as warm paper, not as "purple floor", but the player picks up
+	# the epoch even before noticing the wall posters.
+	var era_id: String = _drawn_era_id if _drawn_era_id != "" else "era_dawn"
 	var floor_color: Color = Colors.PAPER_2
 	var tile_dark: Color = Colors.PAPER_3
+	match era_id:
+		"era_dawn":
+			# Warm amber — lamp light on linoleum.
+			floor_color = Colors.PAPER_2.lerp(Colors.ORANGE_2, 0.08)
+			tile_dark = Colors.PAPER_3.lerp(Colors.ORANGE_2, 0.10)
+		"era_8bit":
+			# Yellow-green carpeted office of the late 80s — Famitsu palette.
+			floor_color = Colors.PAPER_2.lerp(Colors.MUSTARD, 0.10)
+			tile_dark = Colors.PAPER_3.lerp(Colors.LIME_TINT, 0.14)
+		"era_16bit":
+			# Cooler, neon-tinted — early-90s mall vibe under fluorescent light.
+			floor_color = Colors.PAPER_2.lerp(Colors.BLUE_TINT, 0.10)
+			tile_dark = Colors.PAPER_3.lerp(Colors.VIOLET, 0.10)
 	for ty in FLOOR_TILES_Y:
 		for tx in FLOOR_TILES_X:
 			if not _in_floor(tx, ty):
@@ -1526,6 +1555,15 @@ func _make_seated_avatar(emp: Employee, tile: Vector2) -> Control:
 	overlay.era_id = _drawn_era_id if _drawn_era_id != "" else "era_dawn"
 	wrap.add_child(overlay)
 	wrap.set_meta("overlay", overlay)
+	# Pass 26 / Agent-1 — visual mood pattern above the head. The glyph
+	# (bulb / halo / droplet / cloud) replaces the "настроение 50" number that
+	# used to live in the employee modal. Tooltip carries the prose so the
+	# player can read it on hover without us putting numbers on screen.
+	var mood := _MoodGlyph.new()
+	mood.set_kind(_MoodGlyph.kind_from_morale(emp.morale))
+	mood.position_above(Vector2(size_px, size_px))
+	wrap.add_child(mood)
+	wrap.set_meta("mood_glyph", mood)
 	# Запустить blink-loop (раз в 3-5с короткое моргание).
 	_start_blink_loop(overlay)
 	# Установить начальную позу. Без активного проекта — resting (дышит).
@@ -2175,10 +2213,18 @@ func _on_employee_left(employee: Employee, _reason: String) -> void:
 
 # Проход 3 / Этап 4: morale пересекла порог 30 → переключить позу аватара
 # (low_morale ↔ resting/working). Сигнал из GameState — (employee, delta, reason).
+# Pass 26 / Agent-1 — also refreshes the mood glyph above the avatar's head
+# so the player reads the change without ever seeing a morale number.
 func _on_morale_changed(employee: Employee, _delta: float, _reason: String) -> void:
 	if employee == null:
 		return
 	_update_avatar_pose_for_emp(employee)
+	if _avatars.has(employee.id):
+		var wrap = _avatars[employee.id]
+		if wrap != null and is_instance_valid(wrap):
+			var glyph_v: Variant = (wrap as Control).get_meta("mood_glyph", null)
+			if glyph_v != null and glyph_v is _MoodGlyph and is_instance_valid(glyph_v as Node):
+				(glyph_v as _MoodGlyph).set_kind(_MoodGlyph.kind_from_morale(employee.morale))
 
 
 func _on_life_event_pending(event: Dictionary) -> void:
@@ -2279,17 +2325,85 @@ func _spawn_overhead_glyph(avatar: Control, text: String, color: Color, lifetime
 # Показывается над случайным аватаром у которого нет активного bubble.
 # Макс 1 bubble на сотрудника. Lifetime 3-5с real-time. fade-in 0.2с, fade-out 0.4с.
 # Стиль: paper-фон + INK-рамка + text INK. Era-подпись маленьким шрифтом.
+#
+# Pass 26 / Agent-1 — split into two paths:
+#   * Event path (`_trigger_team_bubble`) keeps the trigger-driven flow for
+#     release / crunch / hire / era_change — moments worth reacting to.
+#   * Idle path (`_setup_idle_chatter_timer` → `_fire_idle_chatter`) is a
+#     real-time 25-40s loop that pulls a CATEGORY-weighted line from the
+#     antigravity pool. Categories: work 45% / life 20% / world 15% /
+#     relationship 15% / money 5%. Money used to spam on every payday and
+#     drowned out the studio voice; now it's just one twentieth of the chatter.
 # =============================================================================
+
+# Pass 26 / Agent-1.
+const IDLE_CHATTER_MIN_SEC: float = 25.0
+const IDLE_CHATTER_MAX_SEC: float = 40.0
+var _idle_chatter_timer: Timer = null
+
+
+func _setup_idle_chatter_timer() -> void:
+	if _idle_chatter_timer != null and is_instance_valid(_idle_chatter_timer):
+		return
+	_idle_chatter_timer = Timer.new()
+	_idle_chatter_timer.one_shot = true
+	_idle_chatter_timer.autostart = false
+	add_child(_idle_chatter_timer)
+	_idle_chatter_timer.timeout.connect(_fire_idle_chatter)
+	# Stagger the very first bubble — we don't want it to appear the moment
+	# the studio opens; let the room settle first.
+	_idle_chatter_timer.start(_rng.randf_range(IDLE_CHATTER_MIN_SEC, IDLE_CHATTER_MAX_SEC))
+
+
+func _fire_idle_chatter() -> void:
+	# Skip cleanly when there's nobody home, when a bubble is already up
+	# (max 1 on the studio at a time per PO directive), or when we're paused
+	# in a modal. The timer keeps rescheduling itself so we recover naturally.
+	if not _avatars.is_empty() and _speech_bubbles.is_empty():
+		var era_id: String = _drawn_era_id if _drawn_era_id != "" else "era_dawn"
+		var text: String = AntigravityContent.pick_team_chatter(era_id)
+		if text != "":
+			_spawn_bubble_for_text(text)
+	# Re-arm with a fresh random interval inside the 25-40s window.
+	if _idle_chatter_timer != null and is_instance_valid(_idle_chatter_timer):
+		_idle_chatter_timer.start(_rng.randf_range(IDLE_CHATTER_MIN_SEC, IDLE_CHATTER_MAX_SEC))
+
+
+# Pass 26 / Agent-1 — verdict-aware release reaction. Reads the released game
+# rating and dispatches the right trigger. Falls back to the generic
+# `project_released` pool when rating is in the "neutral" middle (40-70) so
+# the studio still says something even without a strong hit/flop.
+func _on_project_released_chatter(released_game) -> void:
+	if released_game == null:
+		return
+	var rating: int = int(released_game.get("rating"))
+	if rating >= 70:
+		_trigger_team_bubble("release_success")
+	elif rating <= 40:
+		_trigger_team_bubble("release_flop")
+	else:
+		_trigger_team_bubble("project_released")
+
 
 func _trigger_team_bubble(trigger: String) -> void:
 	if _avatars.is_empty():
 		return
-	# Получаем текст.
 	var era_id: String = _drawn_era_id if _drawn_era_id != "" else "era_dawn"
 	var text: String = AntigravityContent.get_team_reply(trigger, era_id)
 	if text == "":
 		return
-	# Выбираем случайного сотрудника без активного bubble.
+	_spawn_bubble_for_text(text)
+
+
+# Pass 26 / Agent-1 — extracted the bubble-spawn body so both the legacy
+# trigger path and the new idle chatter path share one place that knows about
+# positioning, "one bubble at a time" enforcement, and lifetime tweens.
+func _spawn_bubble_for_text(text: String) -> void:
+	if _avatars.is_empty() or text == "":
+		return
+	# PO directive: max one bubble on the studio at a time, full stop.
+	if not _speech_bubbles.is_empty():
+		return
 	var candidates: Array = []
 	for emp_id in _avatars.keys():
 		if not _speech_bubbles.has(emp_id):
@@ -2300,24 +2414,18 @@ func _trigger_team_bubble(trigger: String) -> void:
 	var avatar: Control = _avatars.get(picked_id)
 	if avatar == null or not is_instance_valid(avatar):
 		return
-	# Создаём bubble. Размер фиксирован (240×80) — не нужен await process_frame.
 	var bubble := _make_speech_bubble(text)
 	add_child(bubble)
-	# Позиция: над головой аватара, выровнено по центру.
 	var bx: float = avatar.position.x + (avatar.size.x - bubble.size.x) * 0.5
 	var by: float = avatar.position.y - bubble.size.y - 8.0
 	bubble.position = Vector2(bx, by)
-	# Clamp внутри комнаты.
 	bubble.position.x = clampf(bubble.position.x, 4.0, size.x - bubble.size.x - 4.0)
 	bubble.position.y = clampf(bubble.position.y, 4.0, size.y - bubble.size.y - 4.0)
-	# Анимация fade-in.
 	bubble.modulate.a = 0.0
 	var tw_in := create_tween()
 	tw_in.tween_property(bubble, "modulate:a", 1.0, 0.20)
 	_speech_bubbles[picked_id] = bubble
-	# Lifetime 3.5-4.5с.
 	var lifetime: float = _rng.randf_range(3.5, 4.5)
-	# fade-out и cleanup.
 	var tw_out := create_tween()
 	tw_out.tween_interval(lifetime)
 	tw_out.tween_property(bubble, "modulate:a", 0.0, 0.40)
@@ -2410,27 +2518,19 @@ func _on_week_tick(week: int) -> void:
 	# даже когда проекта нет (без проекта work-ticks не спавнятся).
 	if week % 3 == 0 and not _avatars.is_empty():
 		_play_idle_microanim()
-	# Проход 13 / A3: idle bubble раз в 4 недели; low_morale bubble при morale < 40.
-	if week - _last_idle_week >= 4 and not _avatars.is_empty():
-		_last_idle_week = week
-		# Если проекта нет — idle; если низкий morale — low_morale.
-		var trigger: String = "idle"
-		if not GameState.team.is_empty():
-			var avg_morale: float = 0.0
-			for emp in GameState.team:
-				avg_morale += emp.morale
-			avg_morale /= float(GameState.team.size())
-			if avg_morale < 40.0:
-				trigger = "low_morale"
-		# deadline_close: проект активен и ≤ 3 недели до estimated_end.
-		if GameState.has_active_project():
-			var proj: Project = GameState.current_project
-			var end_week_v: Variant = proj.get("estimated_end_week")
-			if end_week_v != null:
-				var weeks_left: int = max(0, int(end_week_v) - week)
-				if weeks_left <= 3:
-					trigger = "deadline_close"
-		_trigger_team_bubble(trigger)
+	# Pass 26 / Agent-1 — week-driven idle/low_morale bubble was retired. The
+	# studio now chats on a real-time 25-40s timer (`_setup_idle_chatter_timer`)
+	# that pulls a category-weighted line independent of the simulation week
+	# rhythm. Only `deadline_close` keeps its week-tick gating because it's
+	# meaningfully tied to the active project's ETA — a real cue, not chatter.
+	if week - _last_idle_week >= 4 and GameState.has_active_project():
+		var proj: Project = GameState.current_project
+		var end_week_v: Variant = proj.get("estimated_end_week")
+		if end_week_v != null:
+			var weeks_left: int = max(0, int(end_week_v) - week)
+			if weeks_left <= 3:
+				_last_idle_week = week
+				_trigger_team_bubble("deadline_close")
 
 
 # P9 / Этап 2: ambient tick — обновляет все мерцающие переменные сцены.
@@ -3619,6 +3719,139 @@ class _AvatarOverlay extends Control:
 			var hw: float = size.x * 0.22
 			draw_line(Vector2(size.x * 0.22, hands_y), Vector2(size.x * 0.22 + hw, hands_y), hands_col, max(1.5, size.y * 0.04))
 			draw_line(Vector2(size.x * 0.55, hands_y), Vector2(size.x * 0.55 + hw, hands_y), hands_col, max(1.5, size.y * 0.04))
+
+
+# Pass 26 / Agent-1 — mood as a visual pattern, not a number.
+# Hovers a small icon just above the avatar's head. The icon kind is picked
+# from the employee's `morale` (0..100):
+#   inspired (>= 80)   — a glowing light-bulb (filled yellow circle + rays)
+#   steady   (>= 60)   — soft halo (warm ring, no glyph) — "ровный свет"
+#   tired    (>= 30)   — a hanging droplet (cool blue, oriented down) — "капля"
+#   lost     (< 30)    — a small grey cloud — "облачко"
+# The kind also drives the tooltip — short prose like "Сейчас он вдохновлён".
+# `_draw()` is pure procedural Vector — no PNG. Sits in the avatar wrap so it
+# follows the wrap on layout / zoom changes automatically.
+class _MoodGlyph extends Control:
+	enum Kind { INSPIRED, STEADY, TIRED, LOST }
+
+	var kind: int = Kind.STEADY
+
+	# Glyph footprint inside the avatar wrap (px). The wrap itself is 56×56
+	# typically; we draw at the very top, centred horizontally.
+	const GLYPH_SIZE: float = 16.0
+	const GLYPH_MARGIN_TOP: float = -22.0  # negative = above the avatar wrap
+
+	func _ready() -> void:
+		mouse_filter = Control.MOUSE_FILTER_PASS  # let tooltip work
+		set_anchors_preset(Control.PRESET_TOP_LEFT)
+		custom_minimum_size = Vector2(GLYPH_SIZE + 8.0, GLYPH_SIZE + 8.0)
+		size = custom_minimum_size
+
+	func set_kind(new_kind: int) -> void:
+		if kind == new_kind:
+			return
+		kind = new_kind
+		tooltip_text = _tooltip_for_kind(kind)
+		queue_redraw()
+
+	# Position helper — call after the wrap is laid out so we sit cleanly
+	# centred above the avatar.
+	func position_above(wrap_size: Vector2) -> void:
+		position = Vector2((wrap_size.x - size.x) * 0.5, GLYPH_MARGIN_TOP)
+
+	func _tooltip_for_kind(k: int) -> String:
+		match k:
+			Kind.INSPIRED: return "Сейчас он вдохновлён — идеи сами идут."
+			Kind.STEADY:   return "Спокойно работает — день идёт ровно."
+			Kind.TIRED:    return "Выгорает понемногу. Не помешает передышка."
+			Kind.LOST:     return "Совсем потерял огонь. Кажется, ему сейчас тяжело."
+		return ""
+
+	func _draw() -> void:
+		var center: Vector2 = size * 0.5
+		match kind:
+			Kind.INSPIRED:
+				_draw_bulb(center)
+			Kind.STEADY:
+				_draw_halo(center)
+			Kind.TIRED:
+				_draw_droplet(center)
+			Kind.LOST:
+				_draw_cloud(center)
+
+	# Inspired — a tiny light-bulb with three rays. Filled MUSTARD on a dark
+	# outline; rays push outwards in three directions for "иду с идеей".
+	func _draw_bulb(center: Vector2) -> void:
+		var r: float = GLYPH_SIZE * 0.32
+		# Rays first so they sit behind the bulb.
+		var ray_col: Color = Colors.MUSTARD
+		ray_col.a = 0.75
+		var ray_len: float = GLYPH_SIZE * 0.42
+		for ang_deg in [-60, 0, 60]:
+			var ang: float = deg_to_rad(float(ang_deg) - 90.0)
+			var dir := Vector2(cos(ang), sin(ang))
+			draw_line(center + dir * (r + 2.0), center + dir * (r + ray_len), ray_col, 1.5)
+		# Bulb body — filled circle with INK outline.
+		draw_circle(center, r, Colors.MUSTARD)
+		draw_arc(center, r, 0.0, TAU, 16, Colors.INK, 1.0, true)
+		# Filament — small "T" hint below the bulb.
+		var stem_y: float = center.y + r * 0.6
+		draw_line(Vector2(center.x - r * 0.45, stem_y), Vector2(center.x + r * 0.45, stem_y), Colors.INK, 1.0)
+
+	# Steady — a warm ring; the room is calm and the work happens.
+	func _draw_halo(center: Vector2) -> void:
+		var r: float = GLYPH_SIZE * 0.36
+		var halo: Color = Colors.LIME
+		halo.a = 0.85
+		draw_arc(center, r, 0.0, TAU, 24, halo, 2.0, true)
+
+	# Tired — a droplet pointing down. Cool BLUE colour, INK outline.
+	func _draw_droplet(center: Vector2) -> void:
+		var w: float = GLYPH_SIZE * 0.44
+		var h: float = GLYPH_SIZE * 0.62
+		var top := Vector2(center.x, center.y - h * 0.5)
+		var pts := PackedVector2Array()
+		var segments: int = 16
+		# Build a droplet outline: a circle for the lower half, a triangle
+		# tapering to `top`.
+		for i in segments:
+			var t: float = float(i) / float(segments) * PI
+			# Lower half — semicircle.
+			pts.append(Vector2(center.x + cos(PI - t) * w * 0.5, center.y + sin(PI - t) * w * 0.5 + h * 0.10))
+		pts.append(top)
+		var droplet_col: Color = Colors.BLUE
+		droplet_col.a = 0.85
+		draw_colored_polygon(pts, droplet_col)
+		# Outline.
+		var outline := PackedVector2Array(pts)
+		outline.append(pts[0])
+		draw_polyline(outline, Colors.INK, 1.0, true)
+
+	# Lost — a small grey cloud (three bumps + flat bottom).
+	func _draw_cloud(center: Vector2) -> void:
+		var cloud_col: Color = Color(0.62, 0.62, 0.66, 0.95)
+		var bump_r: float = GLYPH_SIZE * 0.22
+		var y: float = center.y
+		# Three slightly-overlapping bumps from left to right.
+		draw_circle(Vector2(center.x - bump_r * 1.2, y), bump_r * 0.85, cloud_col)
+		draw_circle(Vector2(center.x,              y - bump_r * 0.25), bump_r, cloud_col)
+		draw_circle(Vector2(center.x + bump_r * 1.2, y), bump_r * 0.85, cloud_col)
+		# Flat bottom — a rect to even out the silhouette.
+		var bottom := Rect2(
+			center.x - bump_r * 1.6, y,
+			bump_r * 3.2, bump_r * 0.55
+		)
+		draw_rect(bottom, cloud_col)
+		# Outline (lazy — just an arc over the bumps + the flat bottom).
+		draw_line(Vector2(bottom.position.x, bottom.position.y + bottom.size.y),
+				Vector2(bottom.position.x + bottom.size.x, bottom.position.y + bottom.size.y),
+				Colors.INK, 1.0)
+
+	static func kind_from_morale(morale: float) -> int:
+		if morale >= 80.0: return Kind.INSPIRED
+		if morale >= 60.0: return Kind.STEADY
+		if morale >= 30.0: return Kind.TIRED
+		return Kind.LOST
 
 
 class _FurnitureOverlay extends Control:

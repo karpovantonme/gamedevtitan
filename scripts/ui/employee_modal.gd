@@ -98,36 +98,28 @@ func populate(emp: Employee) -> void:
 		bar.add_theme_stylebox_override("fill", UIThemeBuilder.stage_fill(stage))
 		row.add_child(bar)
 		box.add_child(row)
-	# Мораль — сердечко + цветная полоса, без числа. Проход 3 / Этап 1: убрали
-	# «♥ N / 100» — посредник делает всю работу, цвет (lime/mustard/magenta)
-	# показывает зону, длина полоски — глубину.
+	# Pass 26 / Agent-1 — mood is no longer a 0..100 bar. The previous version
+	# still leaked the raw number (`morale_bar.value = emp.morale`), so the
+	# screen carried "настроение 50" visually even after removing the text.
+	# The replacement is a label + one short prose sentence — the same prose
+	# the studio-room mood glyph tooltip uses, kept in sync via the helper
+	# below. No numbers, no bar, no implicit progress reading.
 	var morale_row := HBoxContainer.new()
 	morale_row.add_theme_constant_override("separation", Spacing.SPACE_3)
-	# Цвет — lime/mustard/magenta в зависимости от значения.
-	var morale_color: Color = Colors.LIME
-	if emp.morale < 30.0:
-		morale_color = Colors.MAGENTA
-	elif emp.morale < 60.0:
-		morale_color = Colors.MUSTARD
-	var morale_lbl := Label.new()
-	morale_lbl.text = "♥ Мораль"
-	morale_lbl.add_theme_color_override("font_color", morale_color)
-	morale_lbl.custom_minimum_size = Vector2(80, 0)
-	morale_row.add_child(morale_lbl)
-	var morale_bar := ProgressBar.new()
-	morale_bar.min_value = 0.0
-	morale_bar.max_value = 100.0
-	morale_bar.value = emp.morale
-	morale_bar.show_percentage = false
-	morale_bar.custom_minimum_size = Vector2(280, 14)
-	var fill_sb := StyleBoxFlat.new()
-	fill_sb.bg_color = morale_color
-	fill_sb.corner_radius_top_left = Spacing.R_SM - 1
-	fill_sb.corner_radius_top_right = Spacing.R_SM - 1
-	fill_sb.corner_radius_bottom_left = Spacing.R_SM - 1
-	fill_sb.corner_radius_bottom_right = Spacing.R_SM - 1
-	morale_bar.add_theme_stylebox_override("fill", fill_sb)
-	morale_row.add_child(morale_bar)
+	morale_row.alignment = BoxContainer.ALIGNMENT_BEGIN
+	var morale_caption := Label.new()
+	morale_caption.theme_type_variation = "caps"
+	morale_caption.text = "Настроение"
+	morale_caption.custom_minimum_size = Vector2(120, 0)
+	morale_row.add_child(morale_caption)
+	var morale_prose := Label.new()
+	morale_prose.theme_type_variation = "small"
+	morale_prose.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	morale_prose.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	morale_prose.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	morale_prose.text = _mood_prose_for(emp.morale)
+	morale_prose.add_theme_color_override("font_color", _mood_color_for(emp.morale))
+	morale_row.add_child(morale_prose)
 	box.add_child(morale_row)
 	# Отношения.
 	var rel_label := Label.new()
@@ -267,6 +259,26 @@ func _avatar_png_for(employee_id: String) -> String:
 				return p
 	# 4) SVG-fallback если PNG не импортированы.
 	return SVG_FALLBACK[h % SVG_FALLBACK.size()]
+
+
+# Pass 26 / Agent-1 — mood prose mirrors the studio-room glyph tooltip.
+# If the bands here change, mirror them in `_MoodGlyph.kind_from_morale` so the
+# room glyph and the modal prose never disagree about what the player sees.
+func _mood_prose_for(morale: float) -> String:
+	if morale >= 80.0:
+		return "Сейчас он вдохновлён — идеи сами идут."
+	if morale >= 60.0:
+		return "Спокойно работает — день идёт ровно."
+	if morale >= 30.0:
+		return "Выгорает понемногу. Не помешает передышка."
+	return "Совсем потерял огонь. Кажется, ему сейчас тяжело."
+
+
+func _mood_color_for(morale: float) -> Color:
+	if morale >= 80.0: return Colors.MUSTARD
+	if morale >= 60.0: return Colors.LIME
+	if morale >= 30.0: return Colors.BLUE
+	return Colors.MAGENTA
 
 
 # Проход 20.2 / S5 — Задача 13: кнопка «Уволить» → эмитит fire_pressed и закрывает модал.

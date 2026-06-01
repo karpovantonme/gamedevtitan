@@ -14,6 +14,23 @@ var events: Array = []                # 600 записей
 var competitor_releases: Array = []   # 300 записей
 var critic_reviews: Array = []        # 400 записей (score_bucket нормализован: P13/A1)
 var team_replies: Dictionary = {}     # trigger (String) → Array[Dictionary]
+# Pass 26 / Agent-1 — Section 1 (living studio).
+# Secondary index over the same `team_replies.json` entries grouped by the
+# new `category` field (work / life / world / relationship / money). The
+# trigger index above is kept verbatim for the event-driven path (release,
+# salary, hire, ...). This category index powers the idle chatter loop,
+# where lines are picked by category WEIGHTS, not by trigger.
+var team_replies_by_category: Dictionary = {}  # category (String) → Array[Dictionary]
+# Idle chatter weights — work-heavy, money-rare. PO directive from the P26
+# kickoff: ratio 45 / 20 / 15 / 15 / 5. Order intentional — work first because
+# it's the most common visible state of the studio.
+const TEAM_CHATTER_WEIGHTS: Dictionary = {
+	"work":         45,
+	"life":         20,
+	"world":        15,
+	"relationship": 15,
+	"money":         5,
+}
 var media_events: Array = []          # 250 записей
 var trends: Array = []                # 150 записей
 
@@ -28,7 +45,9 @@ func _load_all() -> void:
 	events = _load_array(BASE_PATH + "events.json")
 	competitor_releases = _load_array(BASE_PATH + "competitor_releases.json")
 	critic_reviews = _load_array(BASE_PATH + "critic_reviews.json")
-	team_replies = _build_team_replies_index(_load_array(BASE_PATH + "team_replies.json"))
+	var team_replies_raw: Array = _load_array(BASE_PATH + "team_replies.json")
+	team_replies = _build_team_replies_index(team_replies_raw)
+	team_replies_by_category = _build_team_replies_by_category(team_replies_raw)
 	# P21 / B1 — E2: мёрж finale-реплик (meta_unrest и другие слоёвые триггеры).
 	# A2 создал data/finale/layer_0_team_replies.json — подгружаем и мержим в индекс.
 	_merge_finale_team_replies("res://data/finale/layer_0_team_replies.json")
@@ -135,6 +154,49 @@ func get_team_reply(trigger: String, era: String = "") -> String:
 	return pool[randi() % pool.size()].get("text", "")
 
 
+# Pass 26 / Agent-1: idle chatter for the studio room. The studio room calls
+# this every 25-40 seconds (real time) to spawn one bubble over a random
+# avatar. The result is a single string of prose; era_id biases the pool
+# towards lines that "fit" the current epoch (era field on the entry), with
+# graceful fallback to era-agnostic entries when nothing era-specific matches
+# the rolled category. Returns "" when the content pack is missing data —
+# caller should silently skip the bubble.
+func pick_team_chatter(era_id: String = "") -> String:
+	if team_replies_by_category.is_empty():
+		return ""
+	# 1. Pick category by weight.
+	var total_weight: int = 0
+	for w in TEAM_CHATTER_WEIGHTS.values():
+		total_weight += int(w)
+	if total_weight <= 0:
+		return ""
+	var roll: int = randi() % total_weight
+	var cumulative: int = 0
+	var picked_category: String = "work"
+	for cat in TEAM_CHATTER_WEIGHTS.keys():
+		cumulative += int(TEAM_CHATTER_WEIGHTS[cat])
+		if roll < cumulative:
+			picked_category = String(cat)
+			break
+	# 2. Pull pool for that category, fall back to "work" if empty.
+	var pool: Array = team_replies_by_category.get(picked_category, [])
+	if pool.is_empty():
+		pool = team_replies_by_category.get("work", [])
+	if pool.is_empty():
+		return ""
+	# 3. Era-bias: prefer entries whose "era" matches or is "" (era-agnostic).
+	# Falls through to the full pool when nothing matches — e.g. money lines
+	# carry no era tag, so they always reach this branch.
+	if era_id != "":
+		var era_pool: Array = pool.filter(func(r: Dictionary) -> bool:
+			var r_era: String = r.get("era", "")
+			return r_era == "" or r_era == era_id
+		)
+		if not era_pool.is_empty():
+			return String(era_pool[randi() % era_pool.size()].get("text", ""))
+	return String(pool[randi() % pool.size()].get("text", ""))
+
+
 # get_competitor_releases_for_era(era_id, year) — релизы конкурентов эпохи.
 # year=0 → все записи эпохи; year>0 → только за конкретный год.
 func get_competitor_releases_for_era(era_id: String, year: int = 0) -> Array:
@@ -238,4 +300,22 @@ func _build_team_replies_index(raw: Array) -> Dictionary:
 		if not index.has(trigger):
 			index[trigger] = []
 		index[trigger].append(item)
+	return index
+
+
+# Pass 26 / Agent-1: build the by-category index used by `pick_team_chatter`.
+# Each entry in `team_replies.json` was tagged with a `category` field during
+# P26 content prep — work / life / world / relationship / money. Entries that
+# somehow lack the tag fall into "work" so the idle loop never returns "".
+func _build_team_replies_by_category(raw: Array) -> Dictionary:
+	var index: Dictionary = {}
+	for item in raw:
+		if not item is Dictionary:
+			continue
+		var category: String = item.get("category", "work")
+		if category == "":
+			category = "work"
+		if not index.has(category):
+			index[category] = []
+		index[category].append(item)
 	return index

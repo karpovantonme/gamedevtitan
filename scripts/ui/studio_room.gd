@@ -156,6 +156,30 @@ var _last_salary_bubble_week: int = -99
 # в нижней части студии. Не задевает AnimationPlayer (A2).
 var _hire_drop_zone: Control = null  # HiringDropZone instance
 
+# Pass 27 / Agent-2 — focus-shaped development visuals (Section 3 "Development
+# as experience" in EXPERIENCE-COMPASS):
+#   * `_focus_glow_halos` is a per-employee Control that sits underneath the
+#     stage badge and pulses ±10% alpha in the colour of the player's
+#     dominant_focus stage. The colour follows ProjectManager.dominant_focus
+#     (FOCUS-driven, not quality-driven) so moving the slider relights the
+#     room within one tick — "my decision is visibly shaping the game".
+#   * `_focus_prose_label` is a bottom-left ticker that reads the focus
+#     profile in plain Russian ("движок в потоке, графика буксует"). It
+#     refreshes every PROSE_REFRESH_TICKS ticks while a project is active.
+#   * `_task_bubble_chance` is the per-fire roll used by `_fire_idle_chatter`
+#     to swap a generic chatter line for a project-specific task line built
+#     at runtime ("Бор пишет ИИ-боссов") — no JSON edits, no overlap with
+#     Agent-1's team_replies work.
+var _focus_glow_halos: Dictionary = {}     # emp_id → Control halo, lives next to _stage_badges
+var _focus_prose_label: Label = null
+var _focus_prose_tick_counter: int = 0
+const PROSE_REFRESH_TICKS: int = 3
+const FOCUS_GLOW_PULSE_PERIOD: float = 2.0  # seconds for one breath cycle
+const FOCUS_GLOW_ALPHA_MIN: float = 0.32
+const FOCUS_GLOW_ALPHA_MAX: float = 0.55
+const FOCUS_GLOW_DIAMETER: int = 28         # circle drawn behind the 16px badge
+const TASK_BUBBLE_CHANCE: float = 0.55      # roll inside _fire_idle_chatter when project is active
+
 # P20-Hotfix-A: Зум комнаты. Пользователь меняет через Ctrl+=/−/0 и колесо мыши.
 # _user_zoom умножается на результат _compute_scale() — весь iso-рендер масштабируется.
 # Лимиты: 0.5x..2.5x. Шаг: 0.1x (клавиши), 0.15x (колесо).
@@ -302,6 +326,10 @@ func _ready() -> void:
 	# Pass 24 / A — coffee steam particles. Position is finalised in
 	# _relayout_coffee_steam (called from _relayout_seats).
 	_setup_coffee_steam()
+	# Pass 27 / Agent-2 — bottom-left prose ticker. Lives outside the project
+	# poster (the poster is on the wall and reflects accumulated quality;
+	# this label reflects the focus slider the player just moved).
+	_setup_focus_prose_label()
 
 
 func _notification(what: int) -> void:
@@ -2042,6 +2070,20 @@ func _relayout_seats() -> void:
 			continue
 		# Левый-верх над аватаром: offset (-12, -20) от позиции, как в спеке Артдира.
 		badge.position = av.position + Vector2(-12.0, -20.0)
+	# Pass 27 / Agent-2 — focus-glow halos. Same anchor as badges but offset
+	# inward by half the size diff so the halo sits centred behind the 16px
+	# badge (FOCUS_GLOW_DIAMETER == 28 → 6px inset).
+	for emp_id in _focus_glow_halos.keys():
+		var halo: Control = _focus_glow_halos[emp_id]
+		if halo == null or not is_instance_valid(halo):
+			continue
+		if not _avatars.has(emp_id):
+			continue
+		var av_h: Control = _avatars[emp_id]
+		if av_h == null or not is_instance_valid(av_h):
+			continue
+		var center_offset_h: float = float(FOCUS_GLOW_DIAMETER - 16) * 0.5
+		halo.position = av_h.position + Vector2(-12.0 - center_offset_h, -20.0 - center_offset_h)
 	# P3-долг (Редактор P2.2): plaque-layout убран из _process. Теперь дёргается
 	# только на resized signal (см. _ready) + один раз в _ensure_project_poster.
 	# Pass 24 / A: re-anchor coffee steam over the corner cup. Constants mirror
@@ -2096,6 +2138,8 @@ func _on_team_changed() -> void:
 		# P3: если идёт активный проект — спавним stage-бэйдж для нового сотрудника.
 		if GameState.has_active_project():
 			_create_stage_badge_for(emp.id)
+			# Pass 27 / Agent-2 — new hire mid-project also gets the focus halo.
+			_ensure_focus_glow_for(emp.id)
 	_seen_emp_ids = current_ids
 	queue_redraw()
 	# P10-B1: relayout новых аватаров (раньше делалось в _process автоматически).
@@ -2131,6 +2175,12 @@ func _on_project_started(_project) -> void:
 	_pulse_line_tick_counter = PULSE_LINE_EVERY_TICKS - 1  # на следующем tick'е сразу обновится
 	_refresh_poster_hot_stage()
 	_refresh_poster_pulse_line()
+	# Pass 27 / Agent-2 — Section 3 visuals come online at project start.
+	# Halos sit underneath each badge in the dominant_focus colour; the prose
+	# ticker reads the focus profile immediately so the corner isn't blank.
+	_ensure_focus_glows_for_all()
+	_focus_prose_tick_counter = PROSE_REFRESH_TICKS - 1
+	_refresh_focus_prose_line()
 
 
 func _on_project_progressed(_project) -> void:
@@ -2149,6 +2199,10 @@ func _on_project_progressed(_project) -> void:
 	# смена словесной строки на плакате.
 	_refresh_poster_hot_stage()
 	_refresh_poster_pulse_line()
+	# Pass 27 / Agent-2 — recolour halos in case the player moved the focus
+	# slider between this progress tick and the previous one. Cheap loop:
+	# touches only the halo nodes, not the whole tree.
+	_refresh_all_focus_glows()
 
 
 func _on_project_released(_rg) -> void:
@@ -2158,6 +2212,10 @@ func _on_project_released(_rg) -> void:
 	_hide_all_stage_badges()
 	# Плакат — fade-out через 1.5с после celebration (даём конфетти долететь).
 	_hide_project_poster_delayed()
+	# Pass 27 / Agent-2 — halos go with the badges; the prose ticker reverts
+	# to its idle "Студия копит идеи" line.
+	_hide_all_focus_glows()
+	_refresh_focus_prose_line()
 	# Проход 3 / Этап 4: после celebration возвращаем всех в позу «отдыхает».
 	# Небольшая задержка — даём jump-tween в _play_release_celebration отыграть
 	# (он длится ~0.3с), потом переключаем pose. Без задержки rotation-tween
@@ -2197,6 +2255,21 @@ func _on_employee_left(employee: Employee, _reason: String) -> void:
 				if is_instance_valid(badge):
 					badge.queue_free())
 		_stage_badges.erase(employee.id)
+	# Pass 27 / Agent-2 — halo follows the badge. Fade together so the disc
+	# doesn't outlive the stage indicator visually.
+	if _focus_glow_halos.has(employee.id):
+		var halo_left: Control = _focus_glow_halos[employee.id]
+		if is_instance_valid(halo_left):
+			if halo_left.has_meta("pulse_tween"):
+				var prev_left: Variant = halo_left.get_meta("pulse_tween")
+				if prev_left != null and prev_left is Tween and (prev_left as Tween).is_valid():
+					(prev_left as Tween).kill()
+			var htw: Tween = create_tween()
+			htw.tween_property(halo_left, "modulate:a", 0.0, Spacing.MOTION_BASE)
+			htw.tween_callback(func():
+				if is_instance_valid(halo_left):
+					halo_left.queue_free())
+		_focus_glow_halos.erase(employee.id)
 	var tw: Tween = create_tween().set_parallel(true).set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_IN_OUT)
 	tw.tween_property(avatar, "modulate:a", 0.0, 1.5)
 	tw.tween_property(avatar, "scale", Vector2(0.7, 0.7), 1.5)
@@ -2361,7 +2434,19 @@ func _fire_idle_chatter() -> void:
 	# in a modal. The timer keeps rescheduling itself so we recover naturally.
 	if not _avatars.is_empty() and _speech_bubbles.is_empty():
 		var era_id: String = _drawn_era_id if _drawn_era_id != "" else "era_dawn"
-		var text: String = AntigravityContent.pick_team_chatter(era_id)
+		var text: String = ""
+		# Pass 27 / Agent-2 — runtime task-bubble factory.
+		# When a project is active and the roll wins, we substitute the next
+		# chatter line with a project-specific task line built from the
+		# dominant focus stage + era. This is intentionally a runtime override
+		# (no team_replies.json edit) so Agent-1's category split stays clean
+		# and the bubble feels load-bearing for the development experience —
+		# the player sees "Бор пишет ИИ-боссов" because their slider says
+		# code, not because the JSON happened to roll a code-flavoured line.
+		if GameState.has_active_project() and _rng.randf() < TASK_BUBBLE_CHANCE:
+			text = _build_focus_task_bubble_text(era_id)
+		if text == "":
+			text = AntigravityContent.pick_team_chatter(era_id)
 		if text != "":
 			_spawn_bubble_for_text(text)
 	# Re-arm with a fresh random interval inside the 25-40s window.
@@ -2531,6 +2616,13 @@ func _on_week_tick(week: int) -> void:
 			if weeks_left <= 3:
 				_last_idle_week = week
 				_trigger_team_bubble("deadline_close")
+	# Pass 27 / Agent-2 — refresh the prose ticker every PROSE_REFRESH_TICKS
+	# ticks. The counter is on the studio so other systems can't desync it,
+	# and `_refresh_focus_prose_line` is cheap (one Label.text assign).
+	_focus_prose_tick_counter += 1
+	if _focus_prose_tick_counter >= PROSE_REFRESH_TICKS:
+		_focus_prose_tick_counter = 0
+		_refresh_focus_prose_line()
 
 
 # P9 / Этап 2: ambient tick — обновляет все мерцающие переменные сцены.
@@ -3532,6 +3624,319 @@ func _stage_label_ru(stage: String) -> String:
 		"art":    return "Арт"
 		"sound":  return "Звук"
 		_:        return stage
+
+
+# =============================================================================
+# Pass 27 / Agent-2 — Section 3 "Development as experience"
+# -----------------------------------------------------------------------------
+# Three visuals that tie the focus slider to what the player sees in the room
+# (without opening any modal):
+#   1. Hot-focus glow — pulsing halo behind each stage badge in the colour of
+#      the dominant focus stage. The badge already shows the dominant *quality*
+#      stage (P3); this halo shows the dominant *focus* stage (player's intent),
+#      so when the player drags focus toward art, the room relights in orange
+#      within a tick.
+#   2. Reactive prose ticker — bottom-left Label that reads the focus profile
+#      in plain Russian (e.g. "Графика в потоке, звук буксует").
+#   3. Task-bubble factory — runtime swap inside the chatter loop. When a
+#      project is active and the roll wins, the next idle bubble is a
+#      project-specific task line built from a (focus stage, era) template
+#      instead of a generic team_replies pull.
+# =============================================================================
+
+# Russian noun phrase for a stage id, used by the prose ticker and task
+# bubbles. Different from `_stage_label_ru` because the ticker reads as
+# sentence-flow prose ("движок в потоке"), not header-style chips ("Код").
+func _stage_label_prose(stage: String) -> String:
+	match stage:
+		"design": return "механики"
+		"code":   return "движок"
+		"art":    return "графика"
+		"sound":  return "звук"
+		_:        return stage
+
+
+# --- Part 1: Hot-focus glow ----------------------------------------------
+
+# Create (or refresh) a halo Control for `emp_id`, painted in the colour of
+# the project's current dominant_focus stage. The halo sits just behind the
+# stage badge (same anchor offset as the badge, but slightly bigger so the
+# colour rim peeks out). We piggy-back on `_relayout_seats` for positioning.
+func _ensure_focus_glow_for(emp_id: String) -> void:
+	if not GameState.has_active_project():
+		return
+	if not _avatars.has(emp_id):
+		return
+	if _focus_glow_halos.has(emp_id):
+		return
+	var halo := _make_focus_glow_circle()
+	# Insert BEFORE the badge in the tree so it draws underneath.
+	# `_stage_badges[emp_id]` may not exist yet on the very first frame —
+	# we still create the halo and let `_refresh_focus_glow_color` paint it.
+	add_child(halo)
+	if _stage_badges.has(emp_id):
+		var badge_ctrl: Control = _stage_badges[emp_id]
+		if badge_ctrl != null and is_instance_valid(badge_ctrl):
+			move_child(halo, badge_ctrl.get_index())
+	_focus_glow_halos[emp_id] = halo
+	_refresh_focus_glow_color(halo)
+	# Position right now; `_relayout_seats` will keep it in sync on resize.
+	var avatar: Control = _avatars[emp_id]
+	if avatar != null and is_instance_valid(avatar):
+		var center_offset: float = float(FOCUS_GLOW_DIAMETER - 16) * 0.5
+		halo.position = avatar.position + Vector2(-12.0 - center_offset, -20.0 - center_offset)
+	# Start the pulse — looped tween ±10% alpha around the midpoint.
+	_start_focus_glow_pulse(halo)
+
+
+func _make_focus_glow_circle() -> Control:
+	var wrap := Control.new()
+	wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	wrap.size = Vector2(FOCUS_GLOW_DIAMETER, FOCUS_GLOW_DIAMETER)
+	wrap.custom_minimum_size = wrap.size
+	var circle := _CircleDraw.new()
+	circle.diameter = FOCUS_GLOW_DIAMETER
+	circle.color = Colors.MUSTARD  # placeholder, overwritten by _refresh_focus_glow_color
+	circle.outline_color = Color(0, 0, 0, 0)  # halo: no outline ring
+	circle.outline_width = 0.0
+	circle.position = Vector2.ZERO
+	circle.size = wrap.size
+	circle.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	wrap.add_child(circle)
+	return wrap
+
+
+# Repaint the halo with the current dominant_focus colour. Called on focus
+# changes (project_started, _on_project_progressed) and on construction.
+func _refresh_focus_glow_color(halo: Control) -> void:
+	if halo == null or not is_instance_valid(halo):
+		return
+	if not GameState.has_active_project():
+		return
+	var stage: String = ProjectManager.dominant_focus(GameState.current_project)
+	if stage == "":
+		return
+	var col: Color = Colors.for_stage(stage)
+	col.a = 1.0  # alpha is animated separately via modulate
+	for child in halo.get_children():
+		if child is _CircleDraw:
+			(child as _CircleDraw).color = col
+			(child as _CircleDraw).queue_redraw()
+
+
+# Looped breathing tween — alpha oscillates between MIN and MAX. Starts at
+# midpoint so the appearance is gentle, not a sudden pop.
+func _start_focus_glow_pulse(halo: Control) -> void:
+	if halo == null or not is_instance_valid(halo):
+		return
+	if halo.has_meta("pulse_tween"):
+		var prev: Variant = halo.get_meta("pulse_tween")
+		if prev != null and prev is Tween and (prev as Tween).is_valid():
+			(prev as Tween).kill()
+	halo.modulate.a = (FOCUS_GLOW_ALPHA_MIN + FOCUS_GLOW_ALPHA_MAX) * 0.5
+	var tw: Tween = create_tween().set_loops()
+	tw.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	tw.tween_property(halo, "modulate:a", FOCUS_GLOW_ALPHA_MAX, FOCUS_GLOW_PULSE_PERIOD * 0.5)
+	tw.tween_property(halo, "modulate:a", FOCUS_GLOW_ALPHA_MIN, FOCUS_GLOW_PULSE_PERIOD * 0.5)
+	halo.set_meta("pulse_tween", tw)
+
+
+# Refresh every halo's colour at once. Called on tick when dominant_focus
+# might have changed (player moved the slider).
+func _refresh_all_focus_glows() -> void:
+	if not GameState.has_active_project():
+		return
+	for emp_id in _focus_glow_halos.keys():
+		var halo: Control = _focus_glow_halos[emp_id]
+		_refresh_focus_glow_color(halo)
+
+
+# Hide every halo (project released or none active). queue_free immediately
+# so they don't linger as transparent ghosts.
+func _hide_all_focus_glows() -> void:
+	for emp_id in _focus_glow_halos.keys():
+		var halo: Control = _focus_glow_halos[emp_id]
+		if halo != null and is_instance_valid(halo):
+			if halo.has_meta("pulse_tween"):
+				var prev: Variant = halo.get_meta("pulse_tween")
+				if prev != null and prev is Tween and (prev as Tween).is_valid():
+					(prev as Tween).kill()
+			halo.queue_free()
+	_focus_glow_halos.clear()
+
+
+# Spawn halos for everyone who has a badge but no halo yet — called from
+# `_on_project_started` and `_on_team_changed` (new hire mid-project).
+func _ensure_focus_glows_for_all() -> void:
+	if not GameState.has_active_project():
+		return
+	for emp_id in _avatars.keys():
+		_ensure_focus_glow_for(emp_id)
+
+
+# --- Part 2: Reactive prose ticker --------------------------------------
+
+func _setup_focus_prose_label() -> void:
+	if _focus_prose_label != null and is_instance_valid(_focus_prose_label):
+		return
+	_focus_prose_label = Label.new()
+	_focus_prose_label.theme_type_variation = "small"
+	_focus_prose_label.add_theme_color_override("font_color", Colors.INK_SOFT)
+	_focus_prose_label.text = ""
+	_focus_prose_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_focus_prose_label.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+	_focus_prose_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# clip + size: panel-relative box pinned to bottom-left so resize keeps it
+	# legible without overlapping the hire drop zone (bottom-centre).
+	_focus_prose_label.custom_minimum_size = Vector2(360.0, 22.0)
+	_focus_prose_label.size = Vector2(360.0, 22.0)
+	_focus_prose_label.clip_text = true
+	_focus_prose_label.z_index = 5  # above floor draw, below modal overlays
+	add_child(_focus_prose_label)
+	_relayout_focus_prose_label()
+	resized.connect(_relayout_focus_prose_label)
+
+
+func _relayout_focus_prose_label() -> void:
+	if _focus_prose_label == null or not is_instance_valid(_focus_prose_label):
+		return
+	# Bottom-left corner with breathing room from the hire drop zone (centred).
+	# Drop zone is ~ size.x * 0.5 wide at bottom; we sit to its left.
+	_focus_prose_label.position = Vector2(12.0, size.y - 32.0)
+
+
+# Refresh the prose ticker. Called from `_on_week_tick` every
+# PROSE_REFRESH_TICKS ticks while a project is active. Idle state shows
+# "Студия копит идеи" so the corner is never blank but never lies either.
+func _refresh_focus_prose_line() -> void:
+	if _focus_prose_label == null or not is_instance_valid(_focus_prose_label):
+		return
+	if not GameState.has_active_project():
+		_focus_prose_label.text = "Студия копит идеи"
+		_focus_prose_label.add_theme_color_override("font_color", Colors.INK_FAINT)
+		return
+	var project: Project = GameState.current_project
+	var profile: Dictionary = ProjectManager.focus_profile_summary(project)
+	var dominant: String = String(profile.get("dominant", ""))
+	var weak: String = String(profile.get("weak", ""))
+	var dom_pct: float = float(profile.get("dominant_pct", 0.0))
+	var weak_pct: float = float(profile.get("weak_pct", 0.0))
+	var dom_human: String = _stage_label_prose(dominant) if dominant != "" else ""
+	var weak_human: String = _stage_label_prose(weak) if weak != "" else ""
+	var line: String = ""
+	# Strong dominant + starved weak → both halves of the sentence ("X в потоке, Y буксует").
+	# Strong dominant only → single half ("Y выходит ровно").
+	# Even profile → "команда копается ровно" (no one stage stands out).
+	if dom_pct >= 0.40 and weak_pct > 0.0 and weak_pct <= 0.10 and dominant != weak:
+		line = "%s в потоке, %s буксует" % [dom_human.capitalize(), weak_human]
+	elif dom_pct >= 0.45:
+		line = "%s выходит ровно" % dom_human.capitalize()
+	elif weak_pct > 0.0 and weak_pct <= 0.10 and weak != "":
+		line = "Команда копается в том, что %s отстаёт" % weak_human
+	else:
+		# Balanced focus — show neutral state without naming a stage.
+		var balanced_lines: Array[String] = [
+			"Темп ровный",
+			"Команда выровнена",
+			"Идёт без перекосов",
+		]
+		line = balanced_lines[_rng.randi() % balanced_lines.size()]
+	# Tint matches the dominant focus colour so the ticker visually reinforces
+	# the glow over the avatars (player reads room + ticker as one signal).
+	var tint: Color = Colors.INK_SOFT
+	if dominant != "":
+		tint = Colors.for_stage(dominant)
+	_focus_prose_label.add_theme_color_override("font_color", tint)
+	_focus_prose_label.text = line
+
+
+# --- Part 3: Task-bubble factory ----------------------------------------
+
+# Build a project-specific work line ("Бор пишет ИИ-боссов") from the
+# dominant focus stage + the current era. Returns "" when there is no
+# active project or no avatar to attribute the line to — callers fall back
+# to AntigravityContent.pick_team_chatter.
+func _build_focus_task_bubble_text(era_id: String) -> String:
+	if not GameState.has_active_project():
+		return ""
+	if _avatars.is_empty():
+		return ""
+	var project: Project = GameState.current_project
+	var stage: String = ProjectManager.dominant_focus(project)
+	if stage == "":
+		return ""
+	var name: String = _pick_employee_first_name()
+	if name == "":
+		return ""
+	var templates: Array[String] = _focus_task_templates_for(stage, era_id)
+	if templates.is_empty():
+		return ""
+	var template: String = templates[_rng.randi() % templates.size()]
+	return template.replace("{name}", name)
+
+
+# Era-aware templates per stage. Era lexicon is staggered:
+#   * era_dawn  — text-only / paper-mock vocabulary (no sprites, no pixels)
+#   * era_8bit  — early-pixel vocabulary (sprites, palettes, beeper sound)
+#   * era_16bit — sample / parallax vocabulary
+# Unknown era falls back to era_8bit (the safest middle ground).
+func _focus_task_templates_for(stage: String, era_id: String) -> Array[String]:
+	# Defensive: missing era_id → middle ground.
+	var era: String = era_id if era_id != "" else "era_8bit"
+	if era != "era_dawn" and era != "era_8bit" and era != "era_16bit":
+		era = "era_16bit"
+	match stage:
+		"design":
+			match era:
+				"era_dawn":
+					return ["{name} расписывает правила на бумаге", "{name} рисует схему боя карандашом", "{name} собирает идеи в тетради"]
+				"era_8bit":
+					return ["{name} раскладывает уровни на сетке", "{name} расписывает баланс боссов", "{name} вычитывает прогрессию"]
+				_:
+					return ["{name} расписывает баланс боссов", "{name} вычитывает прогрессию", "{name} собирает дерево способностей"]
+		"code":
+			match era:
+				"era_dawn":
+					return ["{name} крутит таблицу состояний", "{name} ловит сбой в логике хода", "{name} переписывает обсчёт очков"]
+				"era_8bit":
+					return ["{name} ловит баг в коллизиях", "{name} оптимизирует под кассету", "{name} переписывает скроллинг"]
+				_:
+					return ["{name} ловит баг в инвентаре", "{name} оптимизирует загрузку", "{name} переписывает физику прыжка"]
+		"art":
+			match era:
+				"era_dawn":
+					return ["{name} перебирает обложку", "{name} красит иллюстрацию для коробки", "{name} тянет шрифт для титульного"]
+				"era_8bit":
+					return ["{name} рисует спрайты врагов", "{name} перебирает палитру", "{name} тянет тайлсет для уровня"]
+				_:
+					return ["{name} рисует обложку", "{name} перебирает палитру", "{name} крутит анимацию атаки"]
+		"sound":
+			match era:
+				"era_dawn":
+					return ["{name} насвистывает мотив для титульного", "{name} расписывает партитуру вручную", "{name} ищет ритм для финала"]
+				"era_8bit":
+					return ["{name} крутит чип-тюн на канале 1", "{name} ищет звук удара в трёх тонах", "{name} собирает джингл для меню"]
+				_:
+					return ["{name} подкручивает динамики", "{name} ищет звук удара", "{name} сводит саундтрек уровня"]
+		_:
+			return []
+
+
+# Pick a random employee first name (just the first word of `employee_name`).
+# Short, fits inside a 240×80 bubble, doesn't shout the last name twice.
+func _pick_employee_first_name() -> String:
+	if GameState.team.is_empty():
+		return ""
+	var emp: Employee = GameState.team[_rng.randi() % GameState.team.size()]
+	if emp == null:
+		return ""
+	var full: String = String(emp.employee_name)
+	if full == "":
+		return ""
+	var parts: PackedStringArray = full.split(" ", false)
+	if parts.is_empty():
+		return ""
+	return parts[0]
 
 
 # P5 Задача 2: возвращает текущий плакат для клонирования в shelf-flight.

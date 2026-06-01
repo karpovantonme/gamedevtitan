@@ -288,13 +288,65 @@ static func _get_antigravity_content() -> Node:
 # critic card visibly broken. Never returns "" — even if both Antigravity and
 # the data pack are silent, we ship a human one-liner stitched from the genre
 # and the score bucket so the moment keeps its texture.
-static func review_or_fallback(genre_id: String, era_id: String, score_bucket: String) -> String:
+#
+# Pass 27 / Agent-2 — optional focus_profile angle.
+# When the caller passes the project's focus_profile_summary (from
+# ProjectManager.focus_profile_summary), the fallback review is wrapped with
+# a focus angle so the release scene answers "за что хвалят / за что ругают"
+# the way the player set the focus slider:
+#   - dominant_pct >= 0.40 → preface "За {dominant_human}: хвалят."
+#   - weak_pct    <= 0.10 → suffix  "Жалуются на {weak_human}."
+# Both can trigger together — the player who threw all weight onto art and
+# starved sound earns both halves of the sentence.
+#
+# AntigravityContent reviews are left untouched (writer's voice wins) — the
+# focus angle only shapes the fallback text. focus_profile defaults to an
+# empty dict so legacy call sites keep their current behaviour.
+static func review_or_fallback(genre_id: String, era_id: String, score_bucket: String, focus_profile: Dictionary = {}) -> String:
 	var content: Node = _get_antigravity_content()
 	if content != null:
 		var text: String = String(content.call("get_critic_review", genre_id, era_id, score_bucket))
 		if text != "":
 			return text
-	return _warm_fallback_review(genre_id, score_bucket)
+	var base: String = _warm_fallback_review(genre_id, score_bucket)
+	return _apply_focus_angle(base, focus_profile)
+
+
+# Pass 27 / Agent-2 — wrap a fallback review with the player's focus angle.
+# Reads dominant / weak stage ids out of focus_profile (see
+# ProjectManager.focus_profile_summary) and stitches a Russian preface +
+# suffix using human stage names from `_focus_human_name`. Returns `base`
+# unchanged when the profile is empty or both thresholds are inactive — so
+# neutral focus profiles (~0.25 across all four stages) don't add noise.
+static func _apply_focus_angle(base: String, focus_profile: Dictionary) -> String:
+	if focus_profile.is_empty():
+		return base
+	var dominant: String = String(focus_profile.get("dominant", ""))
+	var weak: String = String(focus_profile.get("weak", ""))
+	var dom_pct: float = float(focus_profile.get("dominant_pct", 0.0))
+	var weak_pct: float = float(focus_profile.get("weak_pct", 0.0))
+	var prefix: String = ""
+	var suffix: String = ""
+	if dominant != "" and dom_pct >= 0.40:
+		prefix = "За %s: хвалят. — " % _focus_human_name(dominant)
+	if weak != "" and weak_pct > 0.0 and weak_pct <= 0.10 and weak != dominant:
+		suffix = " Жалуются на %s." % _focus_human_name(weak)
+	if prefix == "" and suffix == "":
+		return base
+	return "%s%s%s" % [prefix, base, suffix]
+
+
+# Russian human-readable noun phrase for a stage id, in the accusative form
+# the prefix / suffix templates expect ("За {phrase}", "Жалуются на {phrase}").
+# Falls back to the stage id verbatim if it's an unknown string so we never
+# silently swallow a typo'd stage id.
+static func _focus_human_name(stage_id: String) -> String:
+	match stage_id:
+		"design": return "продуманную механику"
+		"code":   return "техническое исполнение"
+		"art":    return "графику"
+		"sound":  return "звуковое оформление"
+		_:        return stage_id
 
 
 # Warm fallback text — a one-line review keyed by score bucket and shaped by genre.

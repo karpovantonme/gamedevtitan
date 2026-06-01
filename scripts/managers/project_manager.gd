@@ -147,3 +147,66 @@ static func available_choices() -> Dictionary:
 		"themes": ContentLoader.theme_ids(),
 		"consoles": EraManager.available_console_ids(TimeManager.get_year()),
 	}
+
+
+# Pass 27 / Agent-2 — focus profile helpers.
+# Section 3 ("Development as experience"): the player's focus slider must
+# visibly shape the released game. These helpers expose the focus_weights
+# profile for the room visuals (hot-focus glow, reactive prose line, task
+# bubbles) and for CriticsManager.review_or_fallback (focus-bias preface).
+#
+# focus_weights is a Dictionary[String stage_id → float 0..1] kept normalized
+# (sum == 1.0) by Project._init / set_focus. The helpers below assume that
+# normalization and do not re-normalize; pass a fresh project, not a draft.
+# All three are no-cost lookups — safe to call from per-tick UI code.
+
+# Stage id with the largest focus weight. Ties are broken by Project.STAGES
+# order so the result is deterministic across reloads. Returns "" only when
+# the project is null (defensive — callers should already gate by has_active_project).
+static func dominant_focus(project: Project) -> String:
+	if project == null:
+		return ""
+	var best_stage: String = Project.STAGES[0]
+	var best_weight: float = -1.0
+	for stage in Project.STAGES:
+		var w: float = float(project.focus_weights.get(stage, 0.0))
+		if w > best_weight:
+			best_weight = w
+			best_stage = stage
+	return best_stage
+
+
+# Stage id with the smallest *positive* focus weight. A stage with weight 0.0
+# is treated as "not in the mix" rather than "weakest" — the player explicitly
+# zeroed it. Only when every stage is zero do we fall back to STAGES[0].
+static func weak_focus(project: Project) -> String:
+	if project == null:
+		return ""
+	var weak_stage: String = ""
+	var weak_weight: float = 1.0e9
+	for stage in Project.STAGES:
+		var w: float = float(project.focus_weights.get(stage, 0.0))
+		if w <= 0.0:
+			continue
+		if w < weak_weight:
+			weak_weight = w
+			weak_stage = stage
+	if weak_stage == "":
+		return Project.STAGES[0]
+	return weak_stage
+
+
+# Compact summary for UI labels and critic prefaces. Percentages are 0..1
+# floats (multiply by 100 in the view layer). Both ids fall back to ""
+# rather than guessed strings so the caller can detect "no project" cleanly.
+static func focus_profile_summary(project: Project) -> Dictionary:
+	if project == null:
+		return {"dominant": "", "weak": "", "dominant_pct": 0.0, "weak_pct": 0.0}
+	var dom: String = dominant_focus(project)
+	var weak: String = weak_focus(project)
+	return {
+		"dominant": dom,
+		"weak": weak,
+		"dominant_pct": float(project.focus_weights.get(dom, 0.0)),
+		"weak_pct": float(project.focus_weights.get(weak, 0.0)),
+	}

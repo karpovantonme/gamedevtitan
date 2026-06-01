@@ -2939,6 +2939,10 @@ func _mount_props_layer() -> void:
 		return
 	_props_layer.name = "Props"
 	add_child(_props_layer)
+	# studio_props needs a back-reference to ask for iso_point and per-era
+	# seats; without this _seat_positions() returns an empty array and every
+	# on-desk prop falls through to an "out of seats" warning.
+	_props_layer.set("parent_room", self)
 	if _props_layer.has_method("populate_for_era"):
 		_props_layer.call("populate_for_era", _drawn_era_id)
 

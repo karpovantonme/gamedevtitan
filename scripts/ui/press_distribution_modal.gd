@@ -310,13 +310,20 @@ func _rebuild_copy_stack() -> void:
 
 
 func _get_current_game_title() -> String:
-	# Пробуем получить название игры из текущего проекта.
-	if GameState.has_method("get") and GameState.get("current_project") != null:
-		var proj = GameState.current_project
-		if proj is Dictionary:
-			return String(proj.get("title", "GAME")).left(10)
-		elif proj != null and proj.has_method("get"):
-			return String(proj.get("title", "GAME")).left(10)
+	# Dictionary.get takes (key, default); Object.get takes (key) only.
+	# Project is a RefCounted with a typed `title: String` field, so we read it
+	# directly and only fall back to the dict-shaped path when current_project
+	# happens to be a raw Dictionary (legacy callers).
+	var proj_raw: Variant = GameState.current_project
+	if proj_raw == null:
+		return "GAME"
+	if proj_raw is Dictionary:
+		return String((proj_raw as Dictionary).get("title", "GAME")).left(10)
+	if proj_raw is Project:
+		var title: String = (proj_raw as Project).title
+		if title == "":
+			return "GAME"
+		return title.left(10)
 	return "GAME"
 
 

@@ -2,6 +2,10 @@ extends Control
 
 # P21 / B1 — E5: preload для FinaleStateConst (доступ к enum).
 const FinaleStateConst = preload("res://scripts/finale/finale_state.gd")
+# Pass 24 / Agent-B — sand mini-game scene (drawing on sand) appended after
+# the 60-second auto-cinematic regression. Brief: §5.2 of the finale shaping
+# document, 2026-05-30 update.
+const SandMinigameScript = preload("res://scripts/finale/sand_minigame.gd")
 
 # Проход 21 / A6 — Концовка «Жадный».
 #
@@ -15,6 +19,12 @@ const FinaleStateConst = preload("res://scripts/finale/finale_state.gd")
 #   - 4 реплики end_greedy_1..4 через Narrator.react()
 #   - Legacy негативный текст из _level_3_data (Антонов!)
 #   - Длительность 60 секунд
+#
+# Pass 24 — after the auto-cinematic the scene hands off to SandMinigame
+# (~30 s of player-driven drawing + a stick-figure pathwalk + fade) before
+# completing the GREEDY ending. The original labels / abacus / regression
+# tween are preserved as the lead-in; the mini-game appears on top with the
+# darkened background still visible at 50% alpha behind it.
 #
 # Аудио: voice_end_greedy_N.ogg — пустые строки, Антон запишет позже.
 
@@ -46,6 +56,10 @@ var _elapsed: float = 0.0
 var _era_tick: float = 0.0
 var _era_index: int = 0
 var _sequence_done: bool = false
+# Pass 24 — guard so the mini-game is spawned exactly once and finishing the
+# ending is gated on its completion signal.
+var _minigame_spawned: bool = false
+var _minigame: Control = null
 
 var _narrator_lines: Array[String] = [
 	"[TODO Антон: end_greedy_1] Ты выжимал всё. Людей, время, рынок. Рынок запомнил.",
@@ -87,10 +101,12 @@ func _process(delta: float) -> void:
 			_show_narrator_line(i)
 			_narrator_react(_narrator_keys[i])
 
-	# Финал
+	# Pass 24 — after the auto-cinematic ends, spawn the sand mini-game
+	# instead of completing the ending immediately. The ending is finalised
+	# once the mini-game emits `minigame_finished` (~30 s later).
 	if not _sequence_done and _elapsed >= ENDING_DURATION_SEC:
 		_sequence_done = true
-		_on_finish()
+		_spawn_sand_minigame()
 
 
 # ---------- UI builder ----------
@@ -181,3 +197,30 @@ func _on_finish() -> void:
 	# P21 / B1 — E5: complete_ending() вместо прямого GameState.finale_layer = 6.
 	FinaleManager.complete_ending(FinaleStateConst.Ending.GREEDY)
 	# Нет кнопки «Начать заново» — концовка просто затухает в чёрном
+
+
+# ---------- Pass 24 / Agent-B — Sand mini-game hand-off ----------
+
+func _spawn_sand_minigame() -> void:
+	if _minigame_spawned:
+		return
+	_minigame_spawned = true
+
+	# Dim the auto-cinematic backdrop so the sand panel reads as the focal
+	# element. We keep the era / narrator labels in place — they have already
+	# played their last line ("Четвёртая мировая будет на палках и копьях").
+	if is_instance_valid(_bg):
+		# At this point the regression tween has driven _bg to BG_END_COLOR
+		# (opaque black or the PNG-darkening end colour). Knock it down to
+		# half so the sand panel sits above a recognisable cave silhouette.
+		var dim_tw: Tween = create_tween()
+		dim_tw.tween_property(_bg, "modulate:a", 0.5, 0.8)
+
+	_minigame = SandMinigameScript.new()
+	_minigame.name = "SandMinigame"
+	add_child(_minigame)
+	_minigame.minigame_finished.connect(_on_sand_minigame_finished)
+
+
+func _on_sand_minigame_finished() -> void:
+	_on_finish()

@@ -300,6 +300,9 @@ func _serialize_game_state() -> Dictionary:
 		"next_publisher_offer_week": GameState.next_publisher_offer_week,
 		# Проход 17 / A — sparkline история продаж.
 		"weekly_sales_history": SalesManager.weekly_sales_history_to_dict(),
+		# Pass 28 / Stream A0 — milestone ledger persistence. Studio legacy
+		# survives save/load so "1M copies" stays celebrated across sessions.
+		"studio_legacy": LegacyManager.to_dict(),
 	}
 
 
@@ -439,6 +442,12 @@ func _apply_game_state(d: Dictionary) -> void:
 	var raw_sales_history: Variant = d.get("weekly_sales_history", {})
 	if typeof(raw_sales_history) == TYPE_DICTIONARY:
 		SalesManager.weekly_sales_history_from_dict(raw_sales_history)
+	# Pass 28 / Stream A0 — milestone ledger restore.
+	var raw_legacy: Variant = d.get("studio_legacy", {})
+	if typeof(raw_legacy) == TYPE_DICTIONARY:
+		LegacyManager.from_dict(raw_legacy)
+	else:
+		LegacyManager.reset()
 	# Финальные emit'ы — чтобы UI подхватил восстановленные значения.
 	GameState.money_changed.emit(GameState.money)
 	GameState.team_changed.emit()

@@ -370,6 +370,9 @@ func reset() -> void:
 	cumulative_revenue = 0.0
 	# Проход 17 / A — сброс истории продаж.
 	SalesManager.reset_history()
+	# Pass 28 / Stream A0 — wipe the milestone ledger so a fresh game does not
+	# inherit the previous studio's legacy hits.
+	LegacyManager.reset()
 	# Пролог стартует автоматически при новой партии (рубеж 7, C).
 	PrologueManager.start()
 	money_changed.emit(money)

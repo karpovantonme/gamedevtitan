@@ -162,6 +162,35 @@ static func reset() -> void:
 	_passed_milestones.clear()
 
 
+# Serialise the ledger into a JSON-friendly dictionary so SaveManager can
+# round-trip it. Values are int arrays per game title; duplicates avoid the
+# caller mutating the manager's internal dictionary.
+static func to_dict() -> Dictionary:
+	var out: Dictionary = {}
+	for key in _passed_milestones.keys():
+		var arr: Array = _passed_milestones[key]
+		out[String(key)] = arr.duplicate()
+	return out
+
+
+# Restore the ledger from a saved dictionary. Tolerates an empty input (legacy
+# saves with no studio_legacy field) and skips malformed entries silently —
+# we'd rather lose stale ledger data than refuse to load an otherwise valid
+# save file.
+static func from_dict(d: Dictionary) -> void:
+	_passed_milestones.clear()
+	if d == null or d.is_empty():
+		return
+	for key in d.keys():
+		var arr: Variant = d[key]
+		if typeof(arr) != TYPE_ARRAY:
+			continue
+		var clean: Array = []
+		for v in (arr as Array):
+			clean.append(int(v))
+		_passed_milestones[String(key)] = clean
+
+
 # Lookup the prose label for a milestone index. Falls back to a generic line
 # if the index is out of range — defensive against schema drift.
 static func label_for(milestone_idx: int) -> String:

@@ -1174,18 +1174,20 @@ func _cover_prologue_and_finale() -> void:
 	# push (+3) + cut_corners (+5) + with_prototype (+10) = 18
 	_assert(GameState.greed_score == 18, "жадный путь должен дать 18 greed_score, факт %d" % GameState.greed_score)
 
-	# --- 5) FinaleManager триггерится по году ≥ 2010 в эндгейме ---
+	# Pass 29 — finale anchors to summer 2026 (was 2010). The earlier triggers
+	# (Tier-5 goals, rep+cult) were removed so the test now only verifies the
+	# single year-based path.
 	GameState.endgame_active = true
 	GameState.finale_offered = false
 	GameState.finale_layer = FinaleStateConst.FinaleState.NORMAL
 	GameState.pending_events.clear()
-	TimeManager.current_week = TimeManager.WEEKS_PER_YEAR * 30  # 2007 — до триггера
+	TimeManager.current_week = TimeManager.WEEKS_PER_YEAR * 30  # 2002 — до триггера
 	FinaleManager.maybe_trigger_finale()
-	_assert(not GameState.finale_offered, "до 2010 финал не триггерится без целей")
+	_assert(not GameState.finale_offered, "до 2026 финал не триггерится")
 
-	TimeManager.current_week = TimeManager.WEEKS_PER_YEAR * 33  # 2010
+	TimeManager.current_week = TimeManager.WEEKS_PER_YEAR * 54  # 2026 — finale year
 	FinaleManager.maybe_trigger_finale()
-	_assert(GameState.finale_offered, "в 2010 финал должен предложиться")
+	_assert(GameState.finale_offered, "в 2026 финал должен предложиться")
 	_assert(GameState.pending_events.size() == 1, "одно событие meta_finale_started в pending")
 
 	# --- 6) Принятие финала через EventsManager.resolve ---
@@ -1610,6 +1612,12 @@ func _cover_p2s5_onboarding() -> void:
 func _cover_p3s5_first_game_affordable() -> void:
 	# Сохраняем money/team для восстановления — тест внутри 3-cycle loop ниже.
 	var saved_money: float = GameState.money
+	# Pass 30 / Stream B — era-dev-time multiplier is sampled live, so the
+	# "first game in 1972" scenario must pin TimeManager to era_dawn. Earlier
+	# cover_* helpers may have advanced the clock; without resetting it the
+	# forecast bills the player at later-era rates (1.5x in era_8bit etc.).
+	var saved_week: int = TimeManager.current_week
+	TimeManager.current_week = 0
 	# Сценарий: чистый старт партии. money == STARTING_MONEY, стартовая команда.
 	GameState.money = GameState.STARTING_MONEY
 	# Дефолтный равный фокус — то, что новичок видит, не двигая слайдеры.
@@ -1631,6 +1639,7 @@ func _cover_p3s5_first_game_affordable() -> void:
 		"после правки экономики стартовая игра должна стоить ≤ 60k, факт %d" % int(forecast.cost))
 	# Восстанавливаем money — дальше идут 3-cycle тесты, им нужен прежний state.
 	GameState.money = saved_money
+	TimeManager.current_week = saved_week
 
 
 # Проход 10 / Этап 4 — решения с ценой.

@@ -115,7 +115,7 @@ var _ip_status_label: Label
 # Проход 6 / Этап 3c: объяснение «почему жанр залочен» под picker'ом жанра.
 # Виден только при выборе «Сиквел», скрыт при «Новый IP».
 var _genre_lock_label: Label
-var _focus_sliders: Dictionary = {}      # stage -> HSlider
+var _focus_sliders: Dictionary = {}      # stage -> HSlider (4 STAGES — backend-state)
 var _focus_value_labels: Dictionary = {} # stage -> Label
 # P9 Задача 2: preset-кнопки фокуса (3 пресета) + collapsible «свой выбор».
 # Содержит сами слайдеры — раскрывается по toggle.
@@ -125,6 +125,28 @@ var _focus_custom_wrap: VBoxContainer    # обёртка-vbox со слайде
 var _focus_custom_toggle_btn: Button     # «⌃ свой выбор ▾» / «▴ скрыть»
 var _focus_custom_visible: bool = false
 var _focus_preset_internal_change: bool = false  # guard от deselect при programmatic-изменении слайдеров
+# Pass 27 / Section 3 — era-aware focus UI.
+# Заря показывает 3 слайдера (Геймплей/Графика/Звук), 16-bit+ — 5 (+Сюжет/Мир).
+# Сам STAGES const в project.gd НЕ трогаем (это балансовое ядро). Здесь живёт
+# только маппинг UI slot → один или несколько настоящих stages + shadow-weights.
+#   - Заря: "Геймплей" → design+code (50/50), "Графика" → art, "Звук" → sound.
+#   - 16-bit+: добавляются "Сюжет" → shadow boost ×(1 + 0.3*emphasis) к design,
+#     "Мир" → shadow boost ×(1 + 0.3*emphasis) к art. Сами по себе они не дают
+#     новых STAGES — это лёгкий байас, нормируется как часть пресета.
+# Хранится отдельно от _focus_sliders (там HSlider'ы для 4 STAGES), чтобы старый
+# код _collect_focus_weights мог продолжать читать backend-state.
+var _focus_era_root: VBoxContainer        # обёртка era-aware focus-секции (rebuild при смене эпохи)
+var _focus_era_current: String = ""       # последняя отрисованная эпоха
+var _focus_ui_sliders: Dictionary = {}    # slot_id -> HSlider (видимые игроку)
+var _focus_ui_value_labels: Dictionary = {} # slot_id -> Label
+var _focus_ui_internal_change: bool = false  # guard при programmatic-set
+var _focus_meta_story_emphasis: float = 0.0  # 0..1 — UI-shadow вес «Сюжет», влияет на design
+var _focus_meta_world_emphasis: float = 0.0  # 0..1 — UI-shadow вес «Мир», влияет на art
+# Pass 27 / Section «Вехи и наследие» — HUD Legacy Shelf.
+# Кнопка в HUD, открывает modal-letter с летописью студии. Данные читаются
+# из LegacyManager (Agent-3 владеет автолоадом). До его готовности — defensive
+# fallback на «Здесь будут твои хиты».
+var _hud_legacy_btn: Button
 # Проход 4 / Этап 2: LineEdit для названия игры. Заполнен автогеном как placeholder.
 var _title_input: LineEdit
 var _start_button: Button
@@ -436,6 +458,11 @@ func _ready() -> void:
 	# P20-A6: экран выбора дистрибуции после релиза.
 	GameState.post_release_choice_required.connect(_on_post_release_choice_required)
 	TimeManager.tick.connect(_on_week_tick)
+	# Pass 27 / Section 3: пересобирать era-aware focus UI при смене года —
+	# era_bump может произойти в фоне, пока setup-drawer закрыт. Если он открыт
+	# в момент перехода — игрок увидит 3↔5 ползунков без перезахода.
+	if TimeManager.has_signal("year_changed"):
+		TimeManager.year_changed.connect(_on_year_changed_for_focus)
 	# P20-A3: регистрируем себя в группе «hiring_modals» чтобы HiringDropZone
 	# мог уведомить об успешном DnD-найме через call_group.
 	add_to_group("hiring_modals")
@@ -2292,6 +2319,19 @@ func _build_hud_bar() -> void:
 	# Подписываемся на сигнал разблокировки.
 	GameState.tier5_unlocked_signal.connect(_on_tier5_unlocked)
 
+	# Pass 27 / «Вехи и наследие» — кнопка «Наследие» открывает летопись студии.
+	# Defensive: даже если LegacyManager autoload пока не подключён, кнопка видна,
+	# а modal-letter показывает заглушку «Здесь будут твои хиты». При первом
+	# релизе игроку доступно ощущение «студия копит наследие».
+	_hud_legacy_btn = Button.new()
+	_hud_legacy_btn.text = "🏆 Наследие"
+	_hud_legacy_btn.tooltip_text = "Летопись студии: пройденные вехи, топ-хиты, легенды.\n\nEsc — закрыть."
+	_hud_legacy_btn.focus_mode = Control.FOCUS_NONE
+	_hud_legacy_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_hud_legacy_btn.pressed.connect(_on_legacy_shelf_toggle)
+	_apply_calm_hud_button_style(_hud_legacy_btn)
+	hud_inner.add_child(_hud_legacy_btn)
+
 	# Журнал-кнопка — переехала из speed-bar. Со старой логикой badge + wobble.
 	_log_button_wrap = HBoxContainer.new()
 	_log_button_wrap.add_theme_constant_override("separation", Spacing.SPACE_1)
@@ -2635,6 +2675,205 @@ func _on_upgrades_drawer_toggle() -> void:
 		_upgrades_drawer_tween = _drawer_fade(_upgrades_drawer, _upgrades_drawer_visible, _upgrades_drawer_tween)
 	if _upgrades_drawer_visible:
 		_close_other_drawers("upgrades")
+
+
+# Pass 27 / «Вехи и наследие» — открывает modal-letter «Наследие студии».
+# Читает LegacyManager.studio_legacy_summary() (Agent-3 владеет). Если
+# autoload не готов — показывает «Здесь будут твои хиты» (defensive).
+func _on_legacy_shelf_toggle() -> void:
+	# Не открываем второй раз если уже видим.
+	for child in get_children():
+		if child is Control and child.has_meta("legacy_shelf_modal"):
+			return
+	var modal: Control = _build_legacy_shelf_modal()
+	add_child(modal)
+
+
+func _build_legacy_shelf_modal() -> Control:
+	# Фон-блокер.
+	var blocker := Control.new()
+	blocker.set_meta("legacy_shelf_modal", true)
+	blocker.set_anchors_preset(Control.PRESET_FULL_RECT)
+	blocker.mouse_filter = Control.MOUSE_FILTER_STOP
+	# Полупрозрачная подложка.
+	var dim := ColorRect.new()
+	dim.color = Color(0.0, 0.0, 0.0, 0.45)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dim.mouse_filter = Control.MOUSE_FILTER_STOP
+	blocker.add_child(dim)
+	# Centered letter-card (paper+ink).
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	blocker.add_child(center)
+	var card := PanelContainer.new()
+	card.custom_minimum_size = Vector2(560, 480)
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Colors.PAPER
+	sb.border_color = Colors.INK
+	sb.border_width_left = 2
+	sb.border_width_right = 2
+	sb.border_width_top = 2
+	sb.border_width_bottom = 2
+	sb.set_corner_radius_all(Spacing.R_MD)
+	sb.content_margin_left = Spacing.SPACE_5
+	sb.content_margin_right = Spacing.SPACE_5
+	sb.content_margin_top = Spacing.SPACE_4
+	sb.content_margin_bottom = Spacing.SPACE_4
+	card.add_theme_stylebox_override("panel", sb)
+	center.add_child(card)
+	var content := VBoxContainer.new()
+	content.add_theme_constant_override("separation", Spacing.SPACE_3)
+	card.add_child(content)
+	# Заголовок и close.
+	var header := HBoxContainer.new()
+	header.add_theme_constant_override("separation", Spacing.SPACE_3)
+	content.add_child(header)
+	var title := Label.new()
+	title.text = "ЛЕТОПИСЬ СТУДИИ"
+	title.theme_type_variation = "caps"
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.add_child(title)
+	var close_btn := Button.new()
+	close_btn.text = "✕"
+	close_btn.focus_mode = Control.FOCUS_NONE
+	close_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	close_btn.tooltip_text = "Закрыть (Esc)"
+	close_btn.pressed.connect(func():
+		if is_instance_valid(blocker):
+			blocker.queue_free())
+	header.add_child(close_btn)
+	# Контент летописи.
+	_legacy_shelf_fill_content(content)
+	# Esc / клик по dim — закрытие.
+	blocker.gui_input.connect(func(ev: InputEvent):
+		if ev is InputEventKey and ev.pressed and (ev as InputEventKey).keycode == KEY_ESCAPE:
+			if is_instance_valid(blocker):
+				blocker.queue_free())
+	dim.gui_input.connect(func(ev: InputEvent):
+		if ev is InputEventMouseButton and ev.pressed:
+			if is_instance_valid(blocker):
+				blocker.queue_free())
+	return blocker
+
+
+# Pass 27 / «Вехи и наследие» — заполняет letter content. Использует
+# LegacyManager defensively. Если данных нет — «Здесь будут твои хиты».
+func _legacy_shelf_fill_content(parent: VBoxContainer) -> void:
+	var summary: Dictionary = _legacy_fetch_summary()
+	var total: int = int(summary.get("total_milestones", 0))
+	var legendary: int = int(summary.get("legendary_count", 0))
+	var top_hits: Array = summary.get("top_hits", [])
+	# Заголовок прозой.
+	var summary_lbl := Label.new()
+	if total == 0 and top_hits.is_empty():
+		summary_lbl.text = "Здесь будут твои хиты — пока студия только начинает путь.\nПервый релиз положит первый камень в летопись."
+	elif legendary > 0:
+		summary_lbl.text = "Студия легендарна — %d из твоих игр стали феноменами эпохи. Всего вех пройдено: %d." % [legendary, total]
+	elif total > 0:
+		summary_lbl.text = "Наследие копится: %d вех пройдено, %d хитов в кармане." % [total, top_hits.size()]
+	else:
+		summary_lbl.text = "Студия в работе — первые вехи скоро."
+	summary_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	summary_lbl.add_theme_color_override("font_color", Colors.INK)
+	parent.add_child(summary_lbl)
+	# Разделитель.
+	var sep := HSeparator.new()
+	parent.add_child(sep)
+	# Топ-3 хитов.
+	if top_hits.is_empty():
+		var empty_note := Label.new()
+		empty_note.text = "После релиза твои самые сильные игры появятся здесь."
+		empty_note.add_theme_color_override("font_color", Colors.INK_SOFT)
+		empty_note.theme_type_variation = "small"
+		empty_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		parent.add_child(empty_note)
+	else:
+		var hits_title := Label.new()
+		hits_title.text = "ХИТЫ СТУДИИ"
+		hits_title.theme_type_variation = "caps"
+		hits_title.add_theme_color_override("font_color", Colors.INK_SOFT)
+		parent.add_child(hits_title)
+		var n: int = min(3, top_hits.size())
+		for i in n:
+			parent.add_child(_make_legacy_hit_row(top_hits[i]))
+
+
+# Строка топ-хита: кружок-mustard + название + строка «N тысяч копий · веха».
+# LegacyManager.studio_legacy_summary возвращает hits как
+#   {"title": String, "sales_units": int, "milestone": int}
+# milestone idx ≥ 3 — это «легендарный» (5M+ продаж).
+func _make_legacy_hit_row(hit: Variant) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", Spacing.SPACE_3)
+	var data: Dictionary = {}
+	if hit is Dictionary:
+		data = hit
+	# Кружок — mustard (по умолчанию, genre tint мы сейчас не подсасываем).
+	var dot := ColorRect.new()
+	dot.custom_minimum_size = Vector2(16, 16)
+	dot.color = Colors.MUSTARD
+	row.add_child(dot)
+	# Название + метa-строка.
+	var info := VBoxContainer.new()
+	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(info)
+	var title_lbl := Label.new()
+	title_lbl.text = String(data.get("title", "—"))
+	title_lbl.theme_type_variation = "body"
+	info.add_child(title_lbl)
+	var meta_lbl := Label.new()
+	var sales_units: int = int(data.get("sales_units", 0))
+	var milestone_idx: int = int(data.get("milestone", -1))
+	var milestone_label: String = ""
+	if milestone_idx >= 0 and ClassDB.class_has_method("LegacyManager", "label_for"):
+		milestone_label = String(LegacyManager.label_for(milestone_idx))
+	# Формируем словесную строку: «3 млн копий · феномен эпохи».
+	var sales_phrase: String = _format_sales_phrase(sales_units)
+	if sales_phrase != "" and milestone_label != "":
+		meta_lbl.text = "%s · %s" % [sales_phrase, milestone_label]
+	elif sales_phrase != "":
+		meta_lbl.text = sales_phrase
+	elif milestone_label != "":
+		meta_lbl.text = milestone_label
+	else:
+		meta_lbl.text = ""
+	meta_lbl.theme_type_variation = "small"
+	meta_lbl.add_theme_color_override("font_color", Colors.INK_SOFT)
+	info.add_child(meta_lbl)
+	# Ярлык «легенда» — milestone idx >= 3 (5M+).
+	if milestone_idx >= 3:
+		var legend_lbl := Label.new()
+		legend_lbl.text = "★ ЛЕГЕНДА"
+		legend_lbl.theme_type_variation = "small"
+		legend_lbl.add_theme_color_override("font_color", Colors.MUSTARD_2)
+		row.add_child(legend_lbl)
+	return row
+
+
+# Pass 27 / «Вехи и наследие» — словесная фраза о тираже без сырых чисел.
+# 1.2M → «1,2 млн копий»; 350k → «350 тыс. копий».
+func _format_sales_phrase(sales_units: int) -> String:
+	if sales_units <= 0:
+		return ""
+	if sales_units >= 1_000_000:
+		var millions: float = float(sales_units) / 1_000_000.0
+		return "%.1f млн копий" % millions
+	if sales_units >= 1_000:
+		var thousands: int = int(round(float(sales_units) / 1_000.0))
+		return "%d тыс. копий" % thousands
+	return "%d копий" % sales_units
+
+
+# Defensive fetch — LegacyManager — это static class из scripts/managers,
+# не autoload (Engine.has_singleton не сработает). Доступ напрямую через
+# class_name, ClassDB позволяет проверить наличие.
+# Fallback: пустой summary, виджет показывает «Здесь будут твои хиты».
+func _legacy_fetch_summary() -> Dictionary:
+	if ClassDB.class_has_method("LegacyManager", "studio_legacy_summary"):
+		var result: Variant = LegacyManager.studio_legacy_summary()
+		if result is Dictionary:
+			return result
+	return {"total_milestones": 0, "legendary_count": 0, "top_hits": []}
 
 
 # P15-B: Press Room — открывается как fullscreen overlay поверх игры.
@@ -3162,45 +3401,24 @@ func _build_setup_panel(panel: VBoxContainer) -> void:
 	_genre_lock_label.visible = false
 	panel.add_child(_genre_lock_label)
 
-	# P9 Задача 2: focus → 3 preset-карточки + collapsible «свой выбор».
-	# Замена 4 одинаковых слайдеров на язык игрока:
-	#  «Сбалансированно» / «Геймплей-фокус» / «Картинка и звук».
-	# Под пресет-карточками — toggle, открывающий старую форму со слайдерами
-	# (тонкий контроль для опытного игрока).
-	# Pass 26 / Section 2: «Куда положим силы команды?» — игрок чувствует
-	# выбор автора, не строку анкеты «фокус».
+	# Pass 27 / Section 3: era-aware focus UI. Заря показывает 3 ползунка
+	# (Геймплей/Графика/Звук), 16-бит+ — 5 (+ Сюжет/Мир). Пресеты тоже эпохо-
+	# зависимые: 3 в Заре («Аркадный экшн / Мирный паззл / Минимализм»), 5+
+	# в 16-бит+ («Аккуратное равновесие / Сильная механика / Богатая презентация
+	# / Сюжетная RPG / Большой мир»). Backend-state — старые 4 HSlider'а в
+	# _focus_sliders[stage] — создаются в hidden_storage и пишутся
+	# программно из era-aware UI через _push_focus_to_backend.
 	var focus_title := Label.new()
 	focus_title.text = "Куда положим силы команды?"
 	focus_title.theme_type_variation = "caps"
 	panel.add_child(focus_title)
-	# 3 preset-кнопки.
-	var preset_row := HBoxContainer.new()
-	preset_row.add_theme_constant_override("separation", Spacing.SPACE_2)
-	panel.add_child(preset_row)
-	# Pass 26 / Section 2: тёплые подписи пресетов вместо инженерных.
-	# Игрок выбирает «душу проекта», не таблицу весов.
-	preset_row.add_child(_make_focus_preset_card(
-		"balanced", "Аккуратное равновесие",
-		"Команда поровну тратится на всё.\nБезопасный почерк — никого не подведёшь.",
-	))
-	preset_row.add_child(_make_focus_preset_card(
-		"gameplay", "Сильная механика",
-		"Дизайн и код — приоритет.\nДля игроков, что любят «играется».",
-	))
-	preset_row.add_child(_make_focus_preset_card(
-		"art_sound", "Богатая презентация",
-		"Картинка и звук — впереди.\nЧтобы запомнили взглядом и слухом.",
-	))
-	# Toggle «свой выбор».
-	_focus_custom_toggle_btn = Button.new()
-	_focus_custom_toggle_btn.text = "⌃ свой выбор ▾"
-	_focus_custom_toggle_btn.flat = true
-	_focus_custom_toggle_btn.focus_mode = Control.FOCUS_NONE
-	_focus_custom_toggle_btn.pressed.connect(_on_focus_custom_toggle_pressed)
-	panel.add_child(_focus_custom_toggle_btn)
-	# Wrap со слайдерами — visible=false по умолчанию. Сами слайдеры — старая форма.
+	_focus_era_root = VBoxContainer.new()
+	_focus_era_root.add_theme_constant_override("separation", Spacing.SPACE_2)
+	panel.add_child(_focus_era_root)
+	# Backend-state: 4 HSlider'а, не видимые игроку. Хранятся в hidden_storage
+	# и используются как single source of truth для _collect_focus_weights и
+	# _apply_focus_preset (programmatic-запись из era-aware UI).
 	_focus_custom_wrap = VBoxContainer.new()
-	_focus_custom_wrap.add_theme_constant_override("separation", Spacing.SPACE_2)
 	_focus_custom_wrap.visible = false
 	panel.add_child(_focus_custom_wrap)
 	var focus_grid := GridContainer.new()
@@ -3225,8 +3443,8 @@ func _build_setup_panel(panel: VBoxContainer) -> void:
 		focus_grid.add_child(value_label)
 		_focus_value_labels[stage] = value_label
 		slider.value_changed.connect(_on_focus_changed.bind(stage))
-	# Стартовая подсветка пресета «balanced» — он по умолчанию активный.
-	_refresh_focus_preset_styles()
+	# Первая отрисовка era-aware блока — пресеты + слайдеры под текущую эпоху.
+	_rebuild_focus_section_for_era()
 
 	# Проход 4 / Этап 2: поле названия игры. Дефолт — автоген «Проект #N» как
 	# placeholder_text. Если игрок не вводил ничего — text == "" → берём автоген.
@@ -3446,8 +3664,11 @@ func _refresh_focus_preset_styles() -> void:
 
 
 # Клик preset-карточки: применяет веса к слайдерам, помечает активным.
+# Pass 27 / Section 3: руководствуемся era-aware `_FOCUS_PRESETS_RUNTIME`,
+# чтобы новые эпохи-зависимые пресеты («Сюжетная RPG», «Большой мир»)
+# применяли и meta-поля (story/world emphasis).
 func _on_focus_preset_pressed(preset_id: String) -> void:
-	if not _FOCUS_PRESETS.has(preset_id):
+	if not _FOCUS_PRESETS_RUNTIME.has(preset_id) and not _FOCUS_PRESETS.has(preset_id):
 		return
 	_focus_preset_active = preset_id
 	_apply_focus_preset(preset_id)
@@ -3456,8 +3677,18 @@ func _on_focus_preset_pressed(preset_id: String) -> void:
 
 # Programmatic-применение весов к слайдерам. Использует guard
 # `_focus_preset_internal_change`, чтобы `_on_focus_changed` не сбросил подсветку.
+# Pass 27 / Section 3: для era-aware пресетов читаем из _FOCUS_PRESETS_RUNTIME
+# (включает meta — story/world emphasis для нарратив-эпох).
 func _apply_focus_preset(preset_id: String) -> void:
-	var weights: Dictionary = _FOCUS_PRESETS.get(preset_id, {})
+	var weights: Dictionary = {}
+	var meta: Dictionary = {}
+	if _FOCUS_PRESETS_RUNTIME.has(preset_id):
+		var rt: Dictionary = _FOCUS_PRESETS_RUNTIME[preset_id]
+		weights = Dictionary(rt.get("weights", {}))
+		meta = Dictionary(rt.get("meta", {}))
+	elif _FOCUS_PRESETS.has(preset_id):
+		# Fallback на legacy const (если когда-то вызовут pre-rebuild).
+		weights = Dictionary(_FOCUS_PRESETS.get(preset_id, {}))
 	_focus_preset_internal_change = true
 	for stage in STAGES:
 		var slider: HSlider = _focus_sliders.get(stage)
@@ -3466,19 +3697,375 @@ func _apply_focus_preset(preset_id: String) -> void:
 		var lbl: Label = _focus_value_labels.get(stage)
 		if lbl != null:
 			lbl.text = "%.2f" % float(weights.get(stage, 0.25))
+	# Применяем meta — story/world emphasis (для нарратив-эпох).
+	_focus_meta_story_emphasis = float(meta.get("story", 0.0))
+	_focus_meta_world_emphasis = float(meta.get("world", 0.0))
 	_focus_preset_internal_change = false
+	# Подгоняем era-aware UI-слайдеры под новые backend-значения.
+	_sync_focus_ui_from_backend()
 	# Бюджет-карточка должна пересчитать прогноз.
 	_mark_budget_dirty()
 
 
-# Toggle: показать/скрыть «свой выбор» (4 ползунка).
+# Toggle: показать/скрыть «свой выбор» (era-aware sliders block).
+# Pass 27 / Section 3: блок слайдеров теперь рисуется внутри era-aware root —
+# toggle переключает visibility внутреннего VBox `_focus_era_sliders_wrap`.
 func _on_focus_custom_toggle_pressed() -> void:
 	_focus_custom_visible = not _focus_custom_visible
-	_focus_custom_wrap.visible = _focus_custom_visible
-	if _focus_custom_visible:
-		_focus_custom_toggle_btn.text = "▴ скрыть"
+	var wrap_node: Node = _focus_era_root.find_child("EraSlidersWrap", false, false) if _focus_era_root != null else null
+	if wrap_node is Control:
+		(wrap_node as Control).visible = _focus_custom_visible
+	if _focus_custom_toggle_btn != null:
+		_focus_custom_toggle_btn.text = "▴ скрыть" if _focus_custom_visible else "⌃ свой выбор ▾"
+
+
+# Pass 27 / Section 3 — era-aware focus slots.
+# Возвращает список UI-слотов для текущей эпохи. Каждый slot:
+#   id: уникальный идентификатор слота (для _focus_ui_sliders dict)
+#   label: подпись игроку
+#   stage: настоящий STAGE из project.gd (для слотов-маршрутов)
+#   meta: имя UI-shadow поля ("story" / "world") для слотов «Сюжет» / «Мир»
+#   share: доля от объединённого слота (для «Геймплей»: design = 0.5, code = 0.5)
+# Заря: 3 видимых ползунка. «Геймплей» — объединение design+code 50/50.
+# 16-bit+: 5 видимых. Добавляются «Сюжет» (shadow ×design) и «Мир» (shadow ×art).
+func _focus_slots_for_era(era_id: String) -> Array:
+	var slots: Array = []
+	# Слот «Геймплей» (design + code равно 50/50).
+	slots.append({"id": "gameplay", "label": "Геймплей", "stage": "design", "share": 0.5, "co_stage": "code", "co_share": 0.5})
+	# Слот «Графика».
+	slots.append({"id": "graphics", "label": "Графика", "stage": "art", "share": 1.0})
+	# Слот «Звук».
+	slots.append({"id": "sound", "label": "Звук", "stage": "sound", "share": 1.0})
+	if era_id != "era_dawn" and era_id != "era_8bit":
+		# С 16-бит — добавляются нарратив-слоты (UI-shadow weights, не настоящие STAGES).
+		slots.append({"id": "story", "label": "Сюжет", "meta": "story"})
+		slots.append({"id": "world", "label": "Мир", "meta": "world"})
+	return slots
+
+
+# Pass 27 / Section 3 — пресеты по эпохам.
+# Заря: 3 пресета с тонами эпохи (аркадный экшн, мирный паззл, минимализм).
+# 8-бит: те же 3 что в Заре — переход.
+# 16-бит+: 5 пресетов — стандартные 3 + Сюжетная RPG + Большой мир.
+# Каждый preset → {"weights": {stage:val for 4 STAGES}, "meta": {story:?, world:?}}
+func _focus_presets_for_era(era_id: String) -> Array:
+	var presets: Array = []
+	if era_id == "era_dawn":
+		# Заря — аркадные имена эпохи.
+		presets.append({
+			"id": "arcade",
+			"title": "Аркадный экшн",
+			"subtitle": "Быстро бегаем, ярко стреляем.\nКод и арт — приоритет.",
+			"weights": {"design": 0.20, "code": 0.40, "art": 0.30, "sound": 0.10},
+		})
+		presets.append({
+			"id": "puzzle",
+			"title": "Мирный паззл",
+			"subtitle": "Тихая логика и сетка.\nДизайн рулит, звука почти нет.",
+			"weights": {"design": 0.50, "code": 0.30, "art": 0.15, "sound": 0.05},
+		})
+		presets.append({
+			"id": "minimal",
+			"title": "Минимализм",
+			"subtitle": "Всё поровну — гаражный почерк.\nНикого не подведёшь.",
+			"weights": {"design": 0.25, "code": 0.25, "art": 0.25, "sound": 0.25},
+		})
+	elif era_id == "era_8bit":
+		# 8-бит — переходный сет (те же три, но другие имена).
+		presets.append({
+			"id": "arcade",
+			"title": "Аркадный экшн",
+			"subtitle": "Картриджи, спрайты, тёплый чиптюн.\nКод и арт впереди.",
+			"weights": {"design": 0.20, "code": 0.40, "art": 0.30, "sound": 0.10},
+		})
+		presets.append({
+			"id": "puzzle",
+			"title": "Головоломка-долгожитель",
+			"subtitle": "Простой принцип, тысяча уровней.\nДизайн и код тащат.",
+			"weights": {"design": 0.40, "code": 0.40, "art": 0.10, "sound": 0.10},
+		})
+		presets.append({
+			"id": "balanced",
+			"title": "Аккуратное равновесие",
+			"subtitle": "Команда поровну тратится на всё.\nБезопасный почерк.",
+			"weights": {"design": 0.25, "code": 0.25, "art": 0.25, "sound": 0.25},
+		})
 	else:
-		_focus_custom_toggle_btn.text = "⌃ свой выбор ▾"
+		# 16-бит и далее — пять пресетов (с нарративом).
+		presets.append({
+			"id": "balanced",
+			"title": "Аккуратное равновесие",
+			"subtitle": "Команда поровну тратится на всё.\nБезопасный почерк.",
+			"weights": {"design": 0.25, "code": 0.25, "art": 0.25, "sound": 0.25},
+			"meta": {"story": 0.0, "world": 0.0},
+		})
+		presets.append({
+			"id": "gameplay",
+			"title": "Сильная механика",
+			"subtitle": "Дизайн и код — приоритет.\nДля игроков, что любят «играется».",
+			"weights": {"design": 0.40, "code": 0.40, "art": 0.10, "sound": 0.10},
+			"meta": {"story": 0.0, "world": 0.0},
+		})
+		presets.append({
+			"id": "art_sound",
+			"title": "Богатая презентация",
+			"subtitle": "Картинка и звук — впереди.\nЗапомнят взглядом и слухом.",
+			"weights": {"design": 0.10, "code": 0.10, "art": 0.40, "sound": 0.40},
+			"meta": {"story": 0.0, "world": 0.0},
+		})
+		presets.append({
+			"id": "story_rpg",
+			"title": "Сюжетная RPG",
+			"subtitle": "Сюжет ведёт игру.\nДизайн + сильный нарратив.",
+			"weights": {"design": 0.35, "code": 0.25, "art": 0.25, "sound": 0.15},
+			"meta": {"story": 0.85, "world": 0.30},
+		})
+		presets.append({
+			"id": "big_world",
+			"title": "Большой мир",
+			"subtitle": "Простор и атмосфера.\nАрт правит, мир дышит.",
+			"weights": {"design": 0.15, "code": 0.15, "art": 0.45, "sound": 0.25},
+			"meta": {"story": 0.30, "world": 0.85},
+		})
+	return presets
+
+
+# Пересоздаёт содержимое _focus_era_root для текущей эпохи. Вызывается:
+#   • один раз из _build_setup_panel (первый рендер)
+#   • из _show_setup_panel при открытии drawer'а (если эпоха сменилась)
+#   • из _on_year_changed_for_focus (era_bump в фоне)
+func _rebuild_focus_section_for_era() -> void:
+	if _focus_era_root == null:
+		return
+	var era_id: String = String(EraManager.current_era().get("id", "era_dawn"))
+	if era_id == _focus_era_current and _focus_era_root.get_child_count() > 0:
+		return
+	_focus_era_current = era_id
+	# Очищаем предыдущий рендер.
+	for child in _focus_era_root.get_children():
+		child.queue_free()
+	_focus_preset_buttons.clear()
+	_focus_ui_sliders.clear()
+	_focus_ui_value_labels.clear()
+	# 1. Preset row — era-зависимый набор карточек.
+	var preset_row := HBoxContainer.new()
+	preset_row.add_theme_constant_override("separation", Spacing.SPACE_2)
+	_focus_era_root.add_child(preset_row)
+	var presets: Array = _focus_presets_for_era(era_id)
+	for p in presets:
+		preset_row.add_child(_make_focus_preset_card(
+			String(p.get("id", "")),
+			String(p.get("title", "")),
+			String(p.get("subtitle", "")),
+		))
+	_FOCUS_PRESETS_RUNTIME = _build_runtime_preset_map(presets)
+	# 2. Toggle «свой выбор».
+	_focus_custom_toggle_btn = Button.new()
+	_focus_custom_toggle_btn.text = "⌃ свой выбор ▾" if not _focus_custom_visible else "▴ скрыть"
+	_focus_custom_toggle_btn.flat = true
+	_focus_custom_toggle_btn.focus_mode = Control.FOCUS_NONE
+	_focus_custom_toggle_btn.pressed.connect(_on_focus_custom_toggle_pressed)
+	_focus_era_root.add_child(_focus_custom_toggle_btn)
+	# 3. Era-aware слайдеры (3 в Заре, 5 в 16-бит+).
+	var sliders_wrap := VBoxContainer.new()
+	sliders_wrap.name = "EraSlidersWrap"
+	sliders_wrap.add_theme_constant_override("separation", Spacing.SPACE_2)
+	sliders_wrap.visible = _focus_custom_visible
+	_focus_era_root.add_child(sliders_wrap)
+	var era_grid := GridContainer.new()
+	era_grid.columns = 3
+	era_grid.add_theme_constant_override("h_separation", Spacing.SPACE_2)
+	era_grid.add_theme_constant_override("v_separation", Spacing.SPACE_1)
+	sliders_wrap.add_child(era_grid)
+	var slots: Array = _focus_slots_for_era(era_id)
+	for slot in slots:
+		var slot_id: String = String(slot.get("id", ""))
+		var name_lbl := Label.new()
+		name_lbl.text = String(slot.get("label", slot_id))
+		name_lbl.custom_minimum_size = Vector2(100, 0)
+		era_grid.add_child(name_lbl)
+		var slider := HSlider.new()
+		slider.min_value = 0.0
+		slider.max_value = 1.0
+		slider.step = 0.05
+		slider.value = _focus_ui_default_for_slot(slot)
+		slider.custom_minimum_size = Vector2(260, 0)
+		era_grid.add_child(slider)
+		_focus_ui_sliders[slot_id] = slider
+		var val_lbl := Label.new()
+		val_lbl.text = "%.0f%%" % (slider.value * 100.0)
+		val_lbl.custom_minimum_size = Vector2(48, 0)
+		val_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		era_grid.add_child(val_lbl)
+		_focus_ui_value_labels[slot_id] = val_lbl
+		slider.value_changed.connect(_on_focus_ui_slider_changed.bind(slot_id))
+	# Заметка для 16-бит+ — нарративные ползунки объясняем словами.
+	if era_id != "era_dawn" and era_id != "era_8bit":
+		var note := Label.new()
+		note.text = "«Сюжет» и «Мир» — нарративный акцент: добавляют веса дизайну и арту, но не отбирают у Звука и Графики."
+		note.theme_type_variation = "small"
+		note.add_theme_color_override("font_color", Colors.INK_SOFT)
+		note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		sliders_wrap.add_child(note)
+	# Подсветка активного пресета.
+	if _focus_preset_active != "" and not _focus_preset_buttons.has(_focus_preset_active):
+		# Активный пресет из предыдущей эпохи отсутствует — сбросим на первый.
+		if presets.size() > 0:
+			_focus_preset_active = String(presets[0].get("id", ""))
+		else:
+			_focus_preset_active = ""
+	# Применяем активный пресет если он есть — для сохранения консистентности.
+	if _focus_preset_active != "" and _FOCUS_PRESETS_RUNTIME.has(_focus_preset_active):
+		_apply_focus_preset(_focus_preset_active)
+	else:
+		_sync_focus_ui_from_backend()
+	_refresh_focus_preset_styles()
+
+
+# Дефолтное значение UI-слайдера для слота. Для backend-stage'ей берём из
+# `_focus_sliders[stage]`. Для meta-слотов («story», «world») — из локального
+# поля `_focus_meta_*`.
+func _focus_ui_default_for_slot(slot: Dictionary) -> float:
+	if slot.has("meta"):
+		var meta: String = String(slot.get("meta", ""))
+		if meta == "story":
+			return _focus_meta_story_emphasis
+		if meta == "world":
+			return _focus_meta_world_emphasis
+		return 0.0
+	# Объединённый слот «Геймплей» — берём design (он лидирующий).
+	var stage: String = String(slot.get("stage", ""))
+	var slider: HSlider = _focus_sliders.get(stage)
+	if slider == null:
+		return 0.25
+	# Если есть co_stage (для геймплей-слота — code), складываем.
+	if slot.has("co_stage"):
+		var co: String = String(slot.get("co_stage", ""))
+		var co_sl: HSlider = _focus_sliders.get(co)
+		if co_sl != null:
+			return clamp(slider.value + co_sl.value, 0.0, 1.0)
+	return slider.value
+
+
+# Pass 27 / Section 3 — pushes preset weights → 4-stage backend slot + meta.
+# Сохраняем активный preset в runtime-map, чтобы при ребилде эпохи мы могли
+# восстановить актуальные веса.
+var _FOCUS_PRESETS_RUNTIME: Dictionary = {}
+
+
+func _build_runtime_preset_map(presets: Array) -> Dictionary:
+	var out: Dictionary = {}
+	for p in presets:
+		var pid: String = String(p.get("id", ""))
+		if pid == "":
+			continue
+		out[pid] = {
+			"weights": Dictionary(p.get("weights", {})),
+			"meta": Dictionary(p.get("meta", {})),
+		}
+	return out
+
+
+# Pass 27 / Section 3 — реакция на пользовательский drag era-aware слайдера.
+# Для stage-слотов — пишем в backend HSlider'ы (с нормализацией среди других).
+# Для meta-слотов — обновляем _focus_meta_story_emphasis / _world.
+func _on_focus_ui_slider_changed(value: float, slot_id: String) -> void:
+	if _focus_ui_internal_change:
+		return
+	var era_id: String = _focus_era_current if _focus_era_current != "" else String(EraManager.current_era().get("id", "era_dawn"))
+	var slots: Array = _focus_slots_for_era(era_id)
+	var slot: Dictionary = {}
+	for s in slots:
+		if String(s.get("id", "")) == slot_id:
+			slot = s
+			break
+	if slot.is_empty():
+		return
+	# Обновляем подпись.
+	var val_lbl: Label = _focus_ui_value_labels.get(slot_id)
+	if val_lbl != null:
+		val_lbl.text = "%.0f%%" % (value * 100.0)
+	# Meta-слоты («Сюжет»/«Мир») — записываются как UI-shadow weights.
+	if slot.has("meta"):
+		var meta: String = String(slot.get("meta", ""))
+		if meta == "story":
+			_focus_meta_story_emphasis = value
+		elif meta == "world":
+			_focus_meta_world_emphasis = value
+		_focus_preset_active = ""
+		_refresh_focus_preset_styles()
+		return
+	# Stage-слоты — пишем в backend через _focus_sliders.value напрямую.
+	# Для «Геймплей»: значение делим 50/50 между design и code.
+	_focus_preset_internal_change = true
+	if slot.has("co_stage"):
+		var primary: String = String(slot.get("stage", "design"))
+		var co: String = String(slot.get("co_stage", "code"))
+		var primary_share: float = float(slot.get("share", 0.5))
+		var co_share: float = float(slot.get("co_share", 0.5))
+		var p_sl: HSlider = _focus_sliders.get(primary)
+		var c_sl: HSlider = _focus_sliders.get(co)
+		if p_sl != null:
+			p_sl.value = value * primary_share
+		if c_sl != null:
+			c_sl.value = value * co_share
+	else:
+		var stage: String = String(slot.get("stage", ""))
+		var sl: HSlider = _focus_sliders.get(stage)
+		if sl != null:
+			sl.value = value
+	# Нормализация суммой 1.0 — изменения нормируются по всем 4 STAGES.
+	_normalize_backend_focus_sliders()
+	_focus_preset_internal_change = false
+	# Сброс активного пресета — игрок ушёл в «свой расклад».
+	_focus_preset_active = ""
+	_refresh_focus_preset_styles()
+	# Подгоняем все UI-слайдеры под новые backend-значения (без рекурсии).
+	_sync_focus_ui_from_backend()
+	_mark_budget_dirty()
+
+
+# Нормализует _focus_sliders к сумме 1.0. Простая равномерная нормализация.
+func _normalize_backend_focus_sliders() -> void:
+	var total: float = 0.0
+	for stage in STAGES:
+		var sl: HSlider = _focus_sliders.get(stage)
+		if sl != null:
+			total += sl.value
+	if total <= 0.001:
+		# Деление на ноль — расставим всё поровну.
+		for stage in STAGES:
+			var sl: HSlider = _focus_sliders.get(stage)
+			if sl != null:
+				sl.value = 1.0 / float(STAGES.size())
+		return
+	for stage in STAGES:
+		var sl: HSlider = _focus_sliders.get(stage)
+		if sl != null:
+			sl.value = sl.value / total
+		var lbl: Label = _focus_value_labels.get(stage)
+		if lbl != null and sl != null:
+			lbl.text = "%.2f" % sl.value
+
+
+# Синхронизирует era-aware UI-слайдеры из backend-state _focus_sliders.
+func _sync_focus_ui_from_backend() -> void:
+	if _focus_ui_sliders.is_empty():
+		return
+	var era_id: String = _focus_era_current if _focus_era_current != "" else String(EraManager.current_era().get("id", "era_dawn"))
+	var slots: Array = _focus_slots_for_era(era_id)
+	_focus_ui_internal_change = true
+	for slot in slots:
+		var slot_id: String = String(slot.get("id", ""))
+		var slider: HSlider = _focus_ui_sliders.get(slot_id)
+		if slider == null:
+			continue
+		var new_val: float = _focus_ui_default_for_slot(slot)
+		slider.value = new_val
+		var val_lbl: Label = _focus_ui_value_labels.get(slot_id)
+		if val_lbl != null:
+			val_lbl.text = "%.0f%%" % (new_val * 100.0)
+	_focus_ui_internal_change = false
 
 
 func _build_upgrades_panel(panel: VBoxContainer) -> void:
@@ -3498,7 +4085,7 @@ func _build_upgrades_panel(panel: VBoxContainer) -> void:
 	_tech_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	tech_row.add_child(_tech_label)
 	_tech_button = Button.new()
-	_tech_button.text = "Прокачать — $ %s" % _format_money(int(UpgradesManager.TECH_LEVEL_COST))
+	_tech_button.text = _tech_button_text()
 	_tech_button.tooltip_text = "Один шаг вверх по технологиям.\nУскоряет разработку всех стадий.\nПотолок зависит от эпохи."
 	_tech_button.pressed.connect(_on_tech_upgrade_pressed)
 	tech_row.add_child(_tech_button)
@@ -4074,17 +4661,16 @@ func _refresh_tutorial_unlocks() -> void:
 	_refresh_new_project_btn_state()
 	# 3b. Кнопка «Команда» — disabled в Tier 0, enabled после первого релиза.
 	_refresh_team_btn_state()
-	# Pass 26 / Section 2: все 3 пресета фокуса видны с первого проекта —
+	# Pass 26 / Section 2: все пресеты фокуса видны с первого проекта —
 	# игрок чувствует выбор, не форму. Custom toggle тоже открыт сразу,
 	# даёт тонкий контроль для тех, кто хочет.
-	if _focus_preset_buttons.has("gameplay"):
-		var gp_card: PanelContainer = _focus_preset_buttons["gameplay"]
-		if gp_card != null:
-			gp_card.visible = true
-	if _focus_preset_buttons.has("art_sound"):
-		var as_card: PanelContainer = _focus_preset_buttons["art_sound"]
-		if as_card != null:
-			as_card.visible = true
+	# Pass 27 / Section 3: пресеты теперь era-aware (3 в Заре / 5 с 16-бит).
+	# Раньше unconditionally показывали "gameplay" / "art_sound" — в Заре их
+	# нет, проверяем по факту наличия в _focus_preset_buttons.
+	for preset_id in _focus_preset_buttons.keys():
+		var card: PanelContainer = _focus_preset_buttons[preset_id]
+		if card != null:
+			card.visible = true
 	if _focus_custom_toggle_btn != null:
 		_focus_custom_toggle_btn.visible = true
 	# 6. Студия: заглушки Tier 0 для маркетинга и разблокировок.
@@ -4146,6 +4732,9 @@ func _show_setup_panel() -> void:
 	_rebuild_hire_list()
 	_rebuild_upgrades()
 	_rebuild_team_panel()
+	# Pass 27 / Section 3: проверяем что era-aware focus UI соответствует текущей
+	# эпохе. При первом релизе или auto-bump эры — пересоберём блок (3↔5 слайдеров).
+	_rebuild_focus_section_for_era()
 	# Проход 2 / Этап 5 (Артдир): применить tutorial-visibility ко всем секциям.
 	_refresh_tutorial_unlocks()
 	# P9 Задача 4 этап 2: первое касание setup-формы после пролога — onboarding hint.
@@ -4325,6 +4914,15 @@ func _collect_focus_weights() -> Dictionary:
 	var out: Dictionary = {}
 	for stage in STAGES:
 		out[stage] = _focus_sliders[stage].value
+	# Pass 27 / Section 3 — UI-shadow weights от слотов «Сюжет» и «Мир»
+	# (доступны только с 16-бит). Лёгкий байас, нормируется внутри
+	# Project._normalize_focus → не ломает балансовое ядро.
+	#   Сюжет → design ×(1 + 0.3 × emphasis)
+	#   Мир   → art    ×(1 + 0.3 × emphasis)
+	if _focus_meta_story_emphasis > 0.0:
+		out["design"] = float(out.get("design", 0.0)) * (1.0 + 0.3 * _focus_meta_story_emphasis)
+	if _focus_meta_world_emphasis > 0.0:
+		out["art"] = float(out.get("art", 0.0)) * (1.0 + 0.3 * _focus_meta_world_emphasis)
 	return out
 
 
@@ -6606,6 +7204,16 @@ func _on_event_card_gui_input(event: InputEvent, ev: Dictionary) -> void:
 				get_viewport().set_input_as_handled()
 
 
+# Pass 27 / Section 3 — реакция на смену года. Если эпоха auto-bump'нула —
+# era-aware focus UI пересобирается (3↔5 слайдеров, разный набор пресетов).
+func _on_year_changed_for_focus(_year: int) -> void:
+	if _focus_era_root == null:
+		return
+	var new_era_id: String = String(EraManager.current_era().get("id", "era_dawn"))
+	if new_era_id != _focus_era_current:
+		_rebuild_focus_section_for_era()
+
+
 func _on_tech_level_changed(new_level: float) -> void:
 	_log("Tech level: %.2f" % new_level)
 	_rebuild_upgrades()
@@ -6702,7 +7310,7 @@ func _rebuild_upgrades() -> void:
 	# (стоимость: 10000$)». Словесная фраза + стоимость на кнопке.
 	_tech_label.text = _tech_phrase()
 	if _tech_button != null:
-		_tech_button.text = "Прокачать — $ %s" % _format_money(int(UpgradesManager.TECH_LEVEL_COST))
+		_tech_button.text = _tech_button_text()
 		if UpgradesManager.tech_level_cap() - GameState.tech_level <= 0.0001:
 			_tech_button.tooltip_text = "Уровень мастерства эпохи достигнут — новая ступень откроется со сменой эры."
 		else:
@@ -6817,7 +7425,7 @@ func _compute_upgrades_data_hash() -> int:
 func _refresh_upgrades_button_states() -> void:
 	if _tech_button != null:
 		_tech_label.text = _tech_phrase()
-		_tech_button.text = "Прокачать — $ %s" % _format_money(int(UpgradesManager.TECH_LEVEL_COST))
+		_tech_button.text = _tech_button_text()
 		if UpgradesManager.tech_level_cap() - GameState.tech_level <= 0.0001:
 			_tech_button.tooltip_text = "Уровень мастерства эпохи достигнут — новая ступень откроется со сменой эры."
 		else:
@@ -7578,6 +8186,44 @@ func _format_focus(focus: Dictionary) -> String:
 # Проход 2 / Этап 3 (Артдир): словесное описание tech level вместо «1.00 / 1.20».
 # Шкала current/cap. < 0.55 — молодые, 0.55..0.84 — средние, 0.85..0.99 — близко
 # к потолку, == cap — на потолке эпохи.
+# Pass 27 / Section 6 — прогрессирующая цена прокачки.
+# Agent-3 реализует tech_cost_for_level(level) в UpgradesManager. Здесь —
+# defensive read: если API не подгружен — fallback на старую TECH_LEVEL_COST.
+# Также показываем «ступень» прозой: «3-я ступень», «5-я ступень».
+#
+# Защита от парс-ошибки: static-методы RefCounted нельзя проверить через
+# `has_method()` на классе. Используем ClassDB.class_has_method, которое
+# регистрирует static-методы в Godot 4.6 reflection.
+func _tech_current_cost() -> float:
+	if ClassDB.class_has_method("UpgradesManager", "tech_cost_for_level"):
+		return float(UpgradesManager.tech_cost_for_level(GameState.tech_level))
+	return UpgradesManager.TECH_LEVEL_COST
+
+
+# Текущая «ступень» прокачки — сколько шагов уже сделано от TECH_LEVEL_MIN.
+# 0 = «1-я ступень» (стартовая), N = «(N+1)-я ступень».
+func _tech_current_step() -> int:
+	var step: float = UpgradesManager.TECH_LEVEL_STEP
+	var done: int = int(round((GameState.tech_level - UpgradesManager.TECH_LEVEL_MIN) / step))
+	return done + 1
+
+
+# Word-form для номера ступени (1-я, 2-я, 3-я, 10-я).
+func _step_ordinal(n: int) -> String:
+	return "%d-я" % n
+
+
+func _tech_button_text() -> String:
+	var cost: float = _tech_current_cost()
+	var step_now: int = _tech_current_step()
+	# Следующая ступень — на которую жмёт игрок.
+	var next_step: int = step_now + 1
+	# У потолка эпохи — кнопка disabled, показываем «потолок».
+	if UpgradesManager.tech_level_cap() - GameState.tech_level <= 0.0001:
+		return "Прокачать — потолок эпохи"
+	return "Прокачать — $ %s (%s ступень)" % [_format_money(int(cost)), _step_ordinal(next_step)]
+
+
 func _tech_phrase() -> String:
 	var current: float = GameState.tech_level
 	var cap: float = UpgradesManager.tech_level_cap()
@@ -7641,20 +8287,61 @@ func _refresh_tech_steps() -> void:
 func _format_focus_preset_label(weights: Dictionary) -> String:
 	# Расстояние L1 между weights и каждым пресетом — если < 0.05 (5%), считаем
 	# weights совпадающими с пресетом. Иначе — кастом.
+	# Pass 27 / Section 3: era-aware runtime preset map имеет приоритет —
+	# чтобы «Сюжетная RPG» / «Большой мир» / «Аркадный экшн» именовались по-человечески.
 	const EPS: float = 0.05
-	const NAMES: Dictionary = {
+	const NAMES_LEGACY: Dictionary = {
 		"balanced": "Аккуратное равновесие",
 		"gameplay": "Сильная механика",
 		"art_sound": "Богатая презентация",
 	}
+	# Сначала пробуем era-aware runtime presets.
+	for preset_id in _FOCUS_PRESETS_RUNTIME.keys():
+		var rt: Dictionary = _FOCUS_PRESETS_RUNTIME[preset_id]
+		var preset: Dictionary = Dictionary(rt.get("weights", {}))
+		var dist: float = 0.0
+		for stage in STAGES:
+			dist += abs(float(weights.get(stage, 0.0)) - float(preset.get(stage, 0.0)))
+		if dist <= EPS:
+			return _focus_preset_pretty_name(preset_id)
+	# Fallback на legacy const (если runtime пусто).
 	for preset_id in _FOCUS_PRESETS.keys():
 		var preset: Dictionary = _FOCUS_PRESETS[preset_id]
 		var dist: float = 0.0
 		for stage in STAGES:
 			dist += abs(float(weights.get(stage, 0.0)) - float(preset.get(stage, 0.0)))
 		if dist <= EPS:
-			return NAMES.get(preset_id, preset_id)
+			return NAMES_LEGACY.get(preset_id, preset_id)
 	return "свой расклад"
+
+
+# Pass 27 / Section 3 — словесное имя пресета для отображения в project_modal.
+# Подсасывает заголовок из runtime-map (если есть), fallback на статичные имена.
+func _focus_preset_pretty_name(preset_id: String) -> String:
+	const NAMES_ERA_DAWN: Dictionary = {
+		"arcade": "Аркадный экшн",
+		"puzzle": "Мирный паззл",
+		"minimal": "Минимализм",
+	}
+	const NAMES_ERA_8BIT: Dictionary = {
+		"arcade": "Аркадный экшн",
+		"puzzle": "Головоломка-долгожитель",
+		"balanced": "Аккуратное равновесие",
+	}
+	const NAMES_ERA_16BIT: Dictionary = {
+		"balanced": "Аккуратное равновесие",
+		"gameplay": "Сильная механика",
+		"art_sound": "Богатая презентация",
+		"story_rpg": "Сюжетная RPG",
+		"big_world": "Большой мир",
+	}
+	if NAMES_ERA_16BIT.has(preset_id):
+		return NAMES_ERA_16BIT[preset_id]
+	if NAMES_ERA_DAWN.has(preset_id):
+		return NAMES_ERA_DAWN[preset_id]
+	if NAMES_ERA_8BIT.has(preset_id):
+		return NAMES_ERA_8BIT[preset_id]
+	return preset_id
 
 
 func _fill_option_button(btn: OptionButton, ids: Array, name_fn: Callable) -> void:

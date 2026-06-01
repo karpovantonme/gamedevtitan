@@ -68,6 +68,32 @@ const WORLD_EVENT_DECISION_DEADLINE_WEEKS: int = 4
 const LAYER_0_NOTIFICATIONS_PATH: String = "res://data/finale/layer_0_notifications.json"
 const LAYER_0_SPAWN_INTERVAL_WEEKS: int = 2
 
+# Pass 30 / Stream A — "era arrived" + "platform retired" moments.
+# When the year flips into a new era, fire a one-shot notification so the player
+# feels the world shift instead of silently moving on. Likewise, when a console
+# enters its obsolete tail, announce it ("the era moved on, this hardware didn't").
+# Debounce on retire to avoid spamming if several consoles age out the same year.
+const CONSOLE_RETIRE_DEBOUNCE_WEEKS: int = 8
+const ERA_TRANSITION_DECISION_DEADLINE_WEEKS: int = 6
+const CONSOLE_RETIRE_DECISION_DEADLINE_WEEKS: int = 4
+
+# Cached era id between week ticks. Empty string before the first observation —
+# we don't fire a transition on the very first tick of a fresh game.
+static var _last_observed_era_id: String = ""
+# Week of last console-retire spawn (debounce).
+static var _last_console_retire_week: int = -10_000
+# Console ids we've already announced as retiring, to avoid re-firing if the
+# week-equality check is hit twice (e.g. headless advance reruns).
+static var _announced_retired_consoles: Dictionary = {}
+
+
+# Pass 30 / Stream A — reset transient era/retire trackers on a new game.
+# Called from headless harnesses + SaveManager fresh-game flow.
+static func reset_era_trackers() -> void:
+	_last_observed_era_id = ""
+	_last_console_retire_week = -10_000
+	_announced_retired_consoles.clear()
+
 
 # Главный вход: проверка триггеров для всех сотрудников в команде.
 # Возвращает список новых событий, добавленных в pending.
@@ -100,6 +126,11 @@ static func apply_default_outcomes() -> void:
 	for ev in GameState.pending_events.duplicate():
 		if int(ev.get("deadline_week", now + 1)) <= now:
 			resolve(int(ev.get("id", -1)), String(ev.get("default", "")))
+	# Pass 30 / Stream A — piggy-back on the existing weekly sweep so we don't
+	# need a fresh hook in GameState. Order matters only loosely: era arrival
+	# first (the world shifted), then console retire (a casualty of that shift).
+	maybe_spawn_era_transition_event(now)
+	maybe_spawn_console_retire_event(now)
 
 
 # Применить выбор игрока.
@@ -542,6 +573,143 @@ static func _apply_quit_placeholders(template: String, name: String, trigger: St
 	var out: String = template.replace("{name}", name)
 	out = out.replace("{trigger}", trigger)
 	return out
+
+
+# =============================================================================
+# Pass 30 / Stream A — era arrival moments + console retire flavor.
+# Both spawn lightweight "click to acknowledge" events. The player isn't deciding
+# anything — these exist so the world doesn't silently roll over a meaningful
+# threshold. Hooked from GameState._on_week_tick alongside other maybe_spawn_*.
+# =============================================================================
+
+# Watch the current year for an era flip. The very first observation in a
+# session just records the era — we don't fire a transition for the starting
+# epoch (the player already knows what era they're in).
+static func maybe_spawn_era_transition_event(_week: int) -> void:
+	var year: int = TimeManager.get_year()
+	if _last_observed_era_id == "":
+		# First observation: silently anchor. Era info already shown by HUD.
+		_last_observed_era_id = String(EraManager.current_era().get("id", ""))
+		return
+	var observed: Dictionary = EraManager.observe_era_transition(year, _last_observed_era_id)
+	if not bool(observed.get("changed", false)):
+		return
+	var new_era: Dictionary = observed.get("new_era", {})
+	var prev_era_id: String = String(observed.get("prev_era_id", ""))
+	_last_observed_era_id = String(observed.get("new_era_id", ""))
+	_spawn_era_transition_event(new_era, prev_era_id)
+
+
+# Spawn one "the new era arrived" notification. Plain prose, single OK button —
+# this is a moment, not a choice. Tagline from data/eras.json carries the era
+# voice, so the copy reads natural even though the wrapper is procedural.
+static func _spawn_era_transition_event(new_era: Dictionary, prev_era_id: String) -> void:
+	var new_name: String = String(new_era.get("name", ""))
+	var new_id: String = String(new_era.get("id", ""))
+	var tagline: String = String(new_era.get("tagline", ""))
+	var prev_name: String = ""
+	if prev_era_id != "":
+		var prev_era: Dictionary = ContentLoader.get_era(prev_era_id)
+		prev_name = String(prev_era.get("name", ""))
+	var summary: String
+	if prev_name != "":
+		summary = "Эпоха «%s» закончилась. Наступила эпоха «%s»." % [prev_name, new_name]
+	else:
+		summary = "Наступила эпоха «%s»." % new_name
+	if tagline != "":
+		summary += "\n" + tagline
+	var current_week: int = TimeManager.current_week
+	GameState._events_counter += 1
+	var ev: Dictionary = {
+		"id": GameState._events_counter,
+		"type": "era_transition",
+		"era_transition": true,
+		"new_era_id": new_id,
+		"prev_era_id": prev_era_id,
+		"title": "Эпоха %s" % new_name,
+		"summary": summary,
+		"created_week": current_week,
+		"deadline_week": current_week + ERA_TRANSITION_DECISION_DEADLINE_WEEKS,
+		"options": [
+			{"key": "ok", "label": "Дальше", "summary": ""},
+		],
+		"default": "ok",
+	}
+	GameState.pending_events.append(ev)
+	GameState.event_log.append({
+		"week": current_week,
+		"type": "event_pending",
+		"event_id": ev["id"],
+		"event_type": "era_transition",
+		"new_era_id": new_id,
+		"prev_era_id": prev_era_id,
+		"summary": summary,
+	})
+	GameState.life_event_pending.emit(ev)
+
+
+# Walk the console roster; for any console that has just entered its first year
+# past obsolete_year, fire a "platform retired" note. Debounce across weeks so
+# multiple consoles aging the same year don't double-toast.
+static func maybe_spawn_console_retire_event(_week: int) -> void:
+	var current_year: int = TimeManager.get_year()
+	var current_week: int = TimeManager.current_week
+	if current_week - _last_console_retire_week < CONSOLE_RETIRE_DEBOUNCE_WEEKS:
+		return
+	# Cap pending so we don't pile on top of life/world events.
+	if GameState.pending_events.size() >= WORLD_EVENT_PENDING_CAP:
+		return
+	for console_id in ContentLoader.console_ids():
+		var id_str: String = String(console_id)
+		if _announced_retired_consoles.has(id_str):
+			continue
+		var console: Dictionary = ContentLoader.get_console(id_str)
+		if console.is_empty():
+			continue
+		var obsolete_year: int = int(console.get("obsolete_year", 9999))
+		# Fire in the first year past obsolete_year — that's when the tail starts.
+		if current_year != obsolete_year + 1:
+			continue
+		var release_year: int = int(console.get("release_year", 0))
+		# Skip consoles the player never lived through (released after current year).
+		if release_year > current_year:
+			continue
+		_announced_retired_consoles[id_str] = current_week
+		_last_console_retire_week = current_week
+		_spawn_console_retire_event(id_str, console)
+		# One retire toast per debounce window — don't stack.
+		return
+
+
+static func _spawn_console_retire_event(console_id: String, console: Dictionary) -> void:
+	var current_week: int = TimeManager.current_week
+	var console_name: String = String(console.get("name", console_id))
+	var summary: String = "Платформу «%s» снимают с производства. Разработчики уходят на новые поколения." % console_name
+	GameState._events_counter += 1
+	var ev: Dictionary = {
+		"id": GameState._events_counter,
+		"type": "console_retired",
+		"console_retired": true,
+		"console_id": console_id,
+		"title": "Конец эпохи %s" % console_name,
+		"summary": summary,
+		"created_week": current_week,
+		"deadline_week": current_week + CONSOLE_RETIRE_DECISION_DEADLINE_WEEKS,
+		"options": [
+			{"key": "noted", "label": "Понятно", "summary": ""},
+		],
+		"default": "noted",
+	}
+	GameState.pending_events.append(ev)
+	GameState.event_log.append({
+		"week": current_week,
+		"type": "event_pending",
+		"event_id": ev["id"],
+		"event_type": "console_retired",
+		"console_id": console_id,
+		"summary": summary,
+	})
+	GameState.life_event_pending.emit(ev)
 
 
 # ---------------------------------------------------------------------------

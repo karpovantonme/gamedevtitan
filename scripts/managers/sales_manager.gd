@@ -27,6 +27,25 @@ const RATING_EXPONENT: float = 1.4
 # HISTORY_WINDOW — максимум хранимых недель (FIFO).
 const HISTORY_WINDOW: int = 16
 
+# Pass 30 / Stream A — console lifecycle curve.
+# A platform is not a flat audience number across all years. It ramps up at launch,
+# plateaus while it sells, then fades after it's discontinued. Without this, a 1977
+# home_pc still pulls the full audience in 2020 and the sim happily ships modern
+# games on a dead 8-bit. Curve shape:
+#   year < release_year                            -> 0.0   (not on the market yet)
+#   release_year .. +RAMP                          -> 0.2..1.0 linear  (early adopters)
+#   +RAMP .. obsolete_year                         -> 1.0              (plateau)
+#   obsolete_year+1 .. +TAIL                       -> 1.0..RESIDUAL    (legacy hardware tail)
+#   beyond +TAIL                                   -> RESIDUAL         (residual nostalgia floor)
+# RESIDUAL stays nonzero on purpose: releasing on a dead platform should feel
+# pointless, not be blocked. The "no" comes from the math, not from a hard gate.
+# Tuning lives in code (not data/consoles.json) — consoles.json is the balance zone.
+const LIFECYCLE_RAMP_YEARS: int = 2
+const LIFECYCLE_TAIL_YEARS: int = 5
+const LIFECYCLE_RESIDUAL: float = 0.05
+# Defensive fallback when a console row lacks obsolete_year — treat it as "still alive".
+const LIFECYCLE_FALLBACK_OBSOLETE_YEAR: int = 2030
+
 # Статический словарь — живёт всю сессию, сбрасывается в reset_history().
 # Ключ — ReleasedGame.title (уникален в рамках одной партии для студии).
 static var _weekly_sales_history: Dictionary = {}
@@ -175,6 +194,16 @@ static func breakdown(project: Project, rating: int) -> Dictionary:
 static func _audience(console_id: String) -> float:
 	var console: Dictionary = ContentLoader.get_console(console_id)
 	var base: float = float(console.get("audience", 0.0))
+	# Pass 30 / Stream A — lifecycle curve weighting.
+	# A console that's been retired for years pulls almost no one; a brand new
+	# console hasn't reached its full audience yet. tiger_pro deliberately uses
+	# the same curve: even our own platform ramps up after launch.
+	var lifecycle: float = _lifecycle_factor(
+		int(console.get("release_year", TimeManager.START_YEAR)),
+		int(console.get("obsolete_year", LIFECYCLE_FALLBACK_OBSOLETE_YEAR)),
+		TimeManager.get_year()
+	)
+	base = base * lifecycle
 	# P19-B Разрыв 3: market_share modifier от Hardware Lab.
 	# Применяется ТОЛЬКО к tiger_pro — нашей консоли, продажи которой мы контролируем.
 	# market_share хранится в процентах (0-100). Нормализуем в 0.0-1.0.
@@ -192,6 +221,27 @@ static func _audience(console_id: String) -> float:
 	if TimeManager.current_week < GameState.market_downturn_end_week:
 		return base * 0.7
 	return base
+
+
+# Pass 30 / Stream A — lifecycle multiplier for a console at a given year.
+# See LIFECYCLE_* constants above for the shape. Public-static so tests can probe it.
+static func _lifecycle_factor(release_year: int, obsolete_year: int, current_year: int) -> float:
+	if current_year < release_year:
+		return 0.0
+	# Ramp-up: linear from 0.2 to 1.0 over LIFECYCLE_RAMP_YEARS years post-release.
+	# 0.2 not 0.0 because day-one audience exists — fans, early adopters.
+	if current_year < release_year + LIFECYCLE_RAMP_YEARS:
+		var ramp_t: float = float(current_year - release_year) / float(LIFECYCLE_RAMP_YEARS)
+		return lerpf(0.2, 1.0, ramp_t)
+	if current_year <= obsolete_year:
+		return 1.0
+	# Tail: linear decay from 1.0 down to LIFECYCLE_RESIDUAL across LIFECYCLE_TAIL_YEARS.
+	# Linear (not exp) keeps the math obvious — exp would feel arbitrary in playtest.
+	var into_tail: int = current_year - obsolete_year
+	if into_tail <= LIFECYCLE_TAIL_YEARS:
+		var tail_t: float = float(into_tail) / float(LIFECYCLE_TAIL_YEARS)
+		return lerpf(1.0, LIFECYCLE_RESIDUAL, tail_t)
+	return LIFECYCLE_RESIDUAL
 
 
 static func _console_genre_bias(console_id: String, genre_id: String) -> float:

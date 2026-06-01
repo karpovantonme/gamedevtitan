@@ -53,3 +53,22 @@ static func available_console_ids(year: int) -> Array[String]:
 static func tech_baseline_now() -> float:
 	var era: Dictionary = current_era()
 	return float(era.get("tech_baseline", 1.0))
+
+
+# Pass 30 / Stream A — era transition observer.
+# EraManager is a pure static helper (RefCounted), so it can't own state across
+# ticks. Callers (e.g. EventsManager) feed it the current year and a "remembered"
+# era id; the helper reports whether the era flipped. The caller stores the new id.
+# Returns: {changed: bool, new_era_id: String, new_era: Dictionary, prev_era_id: String}
+# new_era is the full Dictionary (with name + tagline) so the caller can build event
+# copy without a second lookup.
+static func observe_era_transition(year: int, prev_era_id: String) -> Dictionary:
+	var era: Dictionary = era_at_year(year)
+	var new_id: String = String(era.get("id", ""))
+	var changed: bool = (new_id != "" and new_id != prev_era_id)
+	return {
+		"changed": changed,
+		"new_era_id": new_id,
+		"new_era": era,
+		"prev_era_id": prev_era_id,
+	}

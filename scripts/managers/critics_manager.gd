@@ -259,6 +259,14 @@ static func _score_to_antigravity_bucket(score: int) -> String:
 	return "86-100"
 
 
+# Section 4 (Pass 26): hardened lookup for the AntigravityContent autoload.
+# Earlier passes printed "get_critic_review() not present" when this manager ran
+# before the autoload finished _ready() (autoload race). The race was transient
+# but cost reviewer beats their fallback text. Now we:
+#   1. tolerate missing node (returns null, callers fall back),
+#   2. tolerate not-yet-loaded state (is_loaded() == false → null),
+#   3. only return the node once it is fully loaded so any caller who reaches
+#      get_critic_review() through this path is guaranteed a method+data ready.
 static func _get_antigravity_content() -> Node:
 	var tree: SceneTree = Engine.get_main_loop() as SceneTree
 	if tree == null or tree.root == null:
@@ -268,7 +276,47 @@ static func _get_antigravity_content() -> Node:
 		return null
 	if not node.has_method("get_critic_review"):
 		return null
+	# Guard against autoload race: if the content pack has not finished parsing
+	# its JSON yet, treat as "not available" so callers fall back to data/critics.json.
+	if node.has_method("is_loaded") and not bool(node.call("is_loaded")):
+		return null
 	return node
+
+
+# Public helper: pull a review text or fall back to a warm canned line.
+# Used by the cinematic release scene where an empty quote would leave the
+# critic card visibly broken. Never returns "" — even if both Antigravity and
+# the data pack are silent, we ship a human one-liner stitched from the genre
+# and the score bucket so the moment keeps its texture.
+static func review_or_fallback(genre_id: String, era_id: String, score_bucket: String) -> String:
+	var content: Node = _get_antigravity_content()
+	if content != null:
+		var text: String = String(content.call("get_critic_review", genre_id, era_id, score_bucket))
+		if text != "":
+			return text
+	return _warm_fallback_review(genre_id, score_bucket)
+
+
+# Warm fallback text — a one-line review keyed by score bucket and shaped by genre.
+# Tone: matter-of-fact era press, not parody, not memetic. Stays out of the player's way
+# but does not leave the card empty (compass: no stub sections).
+static func _warm_fallback_review(genre_id: String, score_bucket: String) -> String:
+	var genre_name: String = String(ContentLoader.get_genre(genre_id).get("name", genre_id)).to_lower()
+	if genre_name == "" or genre_name == genre_id:
+		genre_name = "эта вещь"
+	match score_bucket:
+		"86-100":
+			return "Редкий случай, когда %s удаётся почти всё: и атмосфера, и темп, и точность." % genre_name
+		"71-85":
+			return "Крепкая работа — %s сделана с уважением к жанру, без громких амбиций, но и без халтуры." % genre_name
+		"51-70":
+			return "Середняк, который не стыдно показать: %s где-то блестит, где-то скрипит — обычное дело." % genre_name
+		"31-50":
+			return "Идея на месте, исполнение хромает: %s оставляет странное чувство недоделанности." % genre_name
+		"1-30":
+			return "Сложно сказать что-то хорошее: %s выпускали будто торопясь, и это слышно в каждом такте." % genre_name
+		_:
+			return "Свежий релиз — рынок ещё не определился, что с ним делать."
 
 
 # P7-нарратив: архетип критика для tooltip / press cover (опциональное поле UI).

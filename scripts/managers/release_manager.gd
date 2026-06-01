@@ -34,6 +34,14 @@ const EDITION_RATING_BONUS: Dictionary = {
 static var _cult_combinations: Array = []
 static var _cult_loaded: bool = false
 
+# Pass 26 / Section 4 — deferred revenue payout.
+# Release as a moment: money does not appear before the on-screen first-sales beat.
+# When release() is called with defer_revenue=true (UI path), the revenue is parked
+# here keyed by the ReleasedGame instance. The UI calls commit_revenue(rg) once
+# Beat 2 "first sales" starts on screen. Headless paths keep the default (immediate
+# payout) so test_loop.gd and sweep are not perturbed.
+static var _deferred_revenue: Dictionary = {}  # ReleasedGame → float
+
 
 static func can_release(project: Project) -> bool:
 	if project == null:
@@ -43,7 +51,7 @@ static func can_release(project: Project) -> bool:
 	return project.is_finished()
 
 
-static func release(project: Project) -> ReleasedGame:
+static func release(project: Project, defer_revenue: bool = false) -> ReleasedGame:
 	if not can_release(project):
 		push_error("ReleaseManager.release: project не готов к релизу")
 		return null
@@ -98,7 +106,13 @@ static func release(project: Project) -> ReleasedGame:
 		audience_mult = EditionsManager.compute_total_audience_multiplier(project.selected_editions)
 	released.sales_units = max(0, int(roundf(audience * rating_factor * hype_mult * audience_mult)))
 	GameState.record_release(released)
-	GameState.add_money(revenue)
+	# Section 4 (Pass 26) — defer revenue if the UI scene drives the moment.
+	# Money lands when the on-screen "first sales" beat fires (Beat 2 in release_modal).
+	# Headless and sweep keep the immediate payout to preserve existing assertions.
+	if defer_revenue:
+		_deferred_revenue[released] = revenue
+	else:
+		GameState.add_money(revenue)
 	# Привязываем релиз к франшизе (рубеж 4): новый IP → создаём, сиквел → добавляем.
 	var released_index: int = GameState.released_games.size() - 1
 	if project.is_sequel():
@@ -351,3 +365,28 @@ static func _ensure_platforms(project: Project) -> void:
 		return
 	project.selected_platforms = [PlatformsManager.OWN_CONSOLE_ID]
 	project.is_exclusive = true
+
+
+# --- Pass 26 / Section 4: deferred revenue commit -------------------------
+
+# Credit the previously deferred revenue for a release. Called by the on-screen
+# release modal when Beat 2 (first sales) starts so the player feels the cash
+# arrive together with the event, not before it. Returns the credited amount;
+# zero if nothing was pending for this release (already credited or headless path).
+static func commit_revenue(rg: ReleasedGame) -> float:
+	if rg == null:
+		return 0.0
+	if not _deferred_revenue.has(rg):
+		return 0.0
+	var amount: float = float(_deferred_revenue[rg])
+	_deferred_revenue.erase(rg)
+	if amount > 0.0:
+		GameState.add_money(amount)
+	return amount
+
+
+# Inspect a pending payout without committing it. Used by debug/inspector code.
+static func pending_revenue_for(rg: ReleasedGame) -> float:
+	if rg == null or not _deferred_revenue.has(rg):
+		return 0.0
+	return float(_deferred_revenue[rg])

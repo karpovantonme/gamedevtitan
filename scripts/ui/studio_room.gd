@@ -123,6 +123,26 @@ var _plant_sway_angle: float = 0.0      # угол качания растени
 var _window_light_alpha: float = 0.0    # alpha дневного блика на полу (0.0..0.08)
 var _monitor_flicker: float = 1.0       # modulate-множитель мониторов (0.95..1.05)
 
+# Pass 24 / A — sharp ambient flicker (lamp/cloud blink). Drops _sun_flicker_alpha
+# briefly every 8..15 seconds for 0.2s. Sits on top of the slow sin-based
+# _sun_flicker_alpha breathing so the room feels less metronomic without adding a
+# whole new lamp prop (those land via studio_props.gd manifest when Artdir ships).
+const LAMP_FLICKER_MIN_GAP: float = 8.0
+const LAMP_FLICKER_MAX_GAP: float = 15.0
+const LAMP_FLICKER_DURATION: float = 0.20
+const LAMP_FLICKER_DEPTH: float = 0.18  # multiplies sun_flicker_alpha during the dip
+var _lamp_flicker_timer: float = 0.0
+var _lamp_flicker_next_gap: float = 10.0
+var _lamp_flicker_active_left: float = 0.0
+var _lamp_flicker_multiplier: float = 1.0   # 1.0 = no flicker, dips to 1.0-DEPTH
+
+# Pass 24 / A — coffee steam particles. CPUParticles2D spawned over the cup in
+# the coffee corner (_draw_corner_coffee). Position is re-anchored in
+# _relayout_seats so it tracks zoom / resize. GPUParticles2D is not used —
+# project.godot runs the gl_compatibility renderer where GPU particles are
+# unsupported (see ContextAnimations comment).
+var _coffee_steam: CPUParticles2D = null
+
 # Проход 13 / A3: TeamBubbles — speech overlay над персонажами.
 # Источник: AntigravityContent.get_team_reply(trigger, era).
 # _speech_bubbles: emp_id → Control (активный bubble). Макс 1 на сотрудника.
@@ -163,10 +183,18 @@ const CAT_LOOK_MIN_INTERVAL: float = 30.0
 const CAT_LOOK_MAX_INTERVAL: float = 60.0
 const CAT_LOOK_DURATION: float = 2.5       # полный цикл: поворот + пауза + обратно
 const CAT_LOOK_ANGLE: float = -0.4         # радианы (примерно 23°) поворот «к игроку»
+# Pass 24 / A — casual "lived-in studio" cat glances. Outside the finale the cat
+# also peeks at the camera, just rarer and shorter, so the room feels inhabited.
+# Finale-mode (LAYER_0_BLEEDING) keeps the longer, slower beat from P21.
+const CAT_LOOK_CASUAL_MIN_INTERVAL: float = 180.0  # 3 minutes
+const CAT_LOOK_CASUAL_MAX_INTERVAL: float = 360.0  # 6 minutes
+const CAT_LOOK_CASUAL_HOLD: float = 1.2            # short glance, then turns away
+const CAT_LOOK_FINALE_HOLD: float = 3.0            # longer, ominous stare
 var _cat_look_timer: float = 0.0           # сколько реального времени до следующего тика
 var _cat_look_next_interval: float = 40.0  # интервал до следующей анимации
 var _cat_look_active: bool = false         # идёт ли анимация прямо сейчас
 var _cat_head_rotation: float = 0.0        # текущий угол поворота головы (для _draw)
+var _cat_look_in_finale_mode: bool = false # set when LAYER_0_BLEEDING is active
 
 
 func _ready() -> void:
@@ -261,6 +289,9 @@ func _ready() -> void:
 	_zoom_save_timer.one_shot = true
 	_zoom_save_timer.timeout.connect(_on_zoom_save_timeout)
 	add_child(_zoom_save_timer)
+	# Pass 24 / A — coffee steam particles. Position is finalised in
+	# _relayout_coffee_steam (called from _relayout_seats).
+	_setup_coffee_steam()
 
 
 func _notification(what: int) -> void:
@@ -897,14 +928,16 @@ func _draw_wall_window(anchor: Vector2, w: float, h: float) -> void:
 	draw_colored_polygon(hill_pts, Colors.BLUE_2.lerp(Colors.INK, 0.3))
 	# Солнце — верхняя правая зона окна.
 	# P9 / Этап 2: alpha мерцает через _sun_flicker_alpha (0.85..1.0, period 5с).
+	# Pass 24 / A: дополнительный sharp flicker через _lamp_flicker_multiplier
+	# (короткие 0.2с просветы каждые 8-15с) поверх плавного дыхания.
 	var sun_center: Vector2 = tl.lerp(tr, 0.78).lerp(bl.lerp(br, 0.78), 0.30)
 	var sun_r: float = max(5.0, min(w, h) * 0.08)
 	var sun_col: Color = Colors.MUSTARD
-	sun_col.a = _sun_flicker_alpha
+	sun_col.a = _sun_flicker_alpha * _lamp_flicker_multiplier
 	draw_circle(sun_center, sun_r, sun_col)
 	# Мягкий ореол вокруг солнца (большой круг с низким alpha).
 	var halo_col: Color = Colors.MUSTARD_TINT
-	halo_col.a = _sun_flicker_alpha * 0.30
+	halo_col.a = _sun_flicker_alpha * 0.30 * _lamp_flicker_multiplier
 	draw_circle(sun_center, sun_r * 1.8, halo_col)
 	# Переплёт — крест (vertical + horizontal) в iso-пространстве.
 	var mull_w: float = max(2.5, w * 0.04)
@@ -1973,6 +2006,10 @@ func _relayout_seats() -> void:
 		badge.position = av.position + Vector2(-12.0, -20.0)
 	# P3-долг (Редактор P2.2): plaque-layout убран из _process. Теперь дёргается
 	# только на resized signal (см. _ready) + один раз в _ensure_project_poster.
+	# Pass 24 / A: re-anchor coffee steam over the corner cup. Constants mirror
+	# _draw_corner_coffee — the cup centre is counter_top + (14, -3) where
+	# counter_top = base + (8, -16) and base = iso_point(0, FLOOR_TILES_Y - 0.4).
+	_relayout_coffee_steam()
 
 
 func _on_seat_pressed(employee_id: String) -> void:
@@ -2421,42 +2458,75 @@ func _on_ambient_tick() -> void:
 		_furniture_overlay.modulate.b = f
 	# Проход 21 / A2 — Слой 0: тик таймера анимации кота.
 	_tick_cat_look_timer(0.10)
+	# Pass 24 / A: lamp/cloud sharp flicker tick.
+	_tick_lamp_flicker(0.10)
 	queue_redraw()
+
+
+# Pass 24 / A — sharp ambient flicker. State machine:
+#   gap-counting -> active dip (0.2s) -> back to gap-counting with new random gap.
+# Result is a brief, noticeable dim of the room key light every 8-15 seconds.
+func _tick_lamp_flicker(delta: float) -> void:
+	if _lamp_flicker_active_left > 0.0:
+		_lamp_flicker_active_left -= delta
+		if _lamp_flicker_active_left <= 0.0:
+			_lamp_flicker_active_left = 0.0
+			_lamp_flicker_multiplier = 1.0
+		return
+	_lamp_flicker_timer += delta
+	if _lamp_flicker_timer >= _lamp_flicker_next_gap:
+		_lamp_flicker_timer = 0.0
+		_lamp_flicker_next_gap = _rng.randf_range(LAMP_FLICKER_MIN_GAP, LAMP_FLICKER_MAX_GAP)
+		_lamp_flicker_active_left = LAMP_FLICKER_DURATION
+		_lamp_flicker_multiplier = 1.0 - LAMP_FLICKER_DEPTH
 
 
 # Проход 21 / A2 — Слой 0: тик таймера «кот поворачивает голову к игроку».
 # Вызывается из _on_ambient_tick каждые 0.1с.
-# При активном LAYER_0_BLEEDING накапливает время — когда достигает интервала,
-# запускает одну анимацию _play_cat_look_anim (через Tween на _cat_head_rotation).
+# Pass 24 / A: расширено — теперь работает всегда. В финале (LAYER_0_BLEEDING)
+# интервал короткий (30-60с) и взгляд длится 3с; вне финала — 3-6 мин с
+# коротким glance'ем (1.2с), достаточно чтобы студия казалась обитаемой,
+# но не дёргать игрока. Finale-gating сохранено через _cat_look_in_finale_mode.
 func _tick_cat_look_timer(delta: float) -> void:
 	# finale_layer: int — слоёвая модель (A1). LAYER_0_BLEEDING = 1.
 	var is_layer_0: bool = (GameState.finale_layer == 1)
-
-	if not is_layer_0:
-		return
+	# Mode switch: re-roll the next interval when we cross the finale boundary,
+	# so leaving/entering finale doesn't carry a stale "wait 4 minutes" budget.
+	if is_layer_0 != _cat_look_in_finale_mode:
+		_cat_look_in_finale_mode = is_layer_0
+		_cat_look_timer = 0.0
+		_cat_look_next_interval = _roll_next_cat_look_interval()
 	if _cat_look_active:
 		return
 
 	_cat_look_timer += delta
 	if _cat_look_timer >= _cat_look_next_interval:
 		_cat_look_timer = 0.0
-		_cat_look_next_interval = _rng.randf_range(CAT_LOOK_MIN_INTERVAL, CAT_LOOK_MAX_INTERVAL)
+		_cat_look_next_interval = _roll_next_cat_look_interval()
 		_play_cat_look_anim()
 
 
+func _roll_next_cat_look_interval() -> float:
+	if _cat_look_in_finale_mode:
+		return _rng.randf_range(CAT_LOOK_MIN_INTERVAL, CAT_LOOK_MAX_INTERVAL)
+	return _rng.randf_range(CAT_LOOK_CASUAL_MIN_INTERVAL, CAT_LOOK_CASUAL_MAX_INTERVAL)
+
+
 # Анимация «кот поворачивает голову к игроку».
-# Tween на _cat_head_rotation: 0 → CAT_LOOK_ANGLE за 0.4с, пауза 1.5с, обратно за 0.6с.
+# Tween на _cat_head_rotation: 0 → CAT_LOOK_ANGLE → пауза (mode-зависимая) → обратно.
 # _draw() рисует голову кота с этим углом через draw_set_transform.
 func _play_cat_look_anim() -> void:
 	if _cat_look_active:
 		return
 	_cat_look_active = true
+	# Hold duration depends on mode — finale stare lasts longer, casual peek is brief.
+	var hold: float = CAT_LOOK_FINALE_HOLD if _cat_look_in_finale_mode else CAT_LOOK_CASUAL_HOLD
 	var tw: Tween = create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	# Поворот к игроку.
 	tw.tween_method(func(angle: float) -> void: _cat_head_rotation = angle; queue_redraw(),
 		0.0, CAT_LOOK_ANGLE, 0.4)
 	# Пауза (кот смотрит).
-	tw.tween_interval(1.5)
+	tw.tween_interval(hold)
 	# Поворот обратно.
 	tw.tween_method(func(angle: float) -> void: _cat_head_rotation = angle; queue_redraw(),
 		CAT_LOOK_ANGLE, 0.0, 0.6)
@@ -2949,6 +3019,62 @@ func _mount_props_layer() -> void:
 func _refresh_props_layer(era_id: String) -> void:
 	if _props_layer != null and is_instance_valid(_props_layer) and _props_layer.has_method("populate_for_era"):
 		_props_layer.call("populate_for_era", era_id)
+
+
+# Pass 24 / A — coffee steam. Tiny upward-drifting wisps from the corner cup.
+# CPUParticles2D (gl_compatibility renderer — see ContextAnimations note).
+# Position is anchored in _relayout_coffee_steam against iso_point() so the
+# steam tracks scene resize and zoom.
+func _setup_coffee_steam() -> void:
+	if _coffee_steam != null:
+		return
+	var p := CPUParticles2D.new()
+	p.amount = 8
+	p.lifetime = 1.6
+	p.preprocess = 1.0       # avoid the cold-start empty puff at scene mount
+	p.emitting = true
+	p.one_shot = false
+	p.explosiveness = 0.0
+	p.randomness = 0.4
+	p.direction = Vector2(0.0, -1.0)
+	p.spread = 18.0
+	p.gravity = Vector2.ZERO
+	p.initial_velocity_min = 8.0
+	p.initial_velocity_max = 14.0
+	p.scale_amount_min = 1.0
+	p.scale_amount_max = 1.6
+	p.color = Color(1.0, 1.0, 1.0, 0.55)
+	# Slow horizontal drift so the steam plume doesn't read as a straight line.
+	p.angular_velocity_min = -10.0
+	p.angular_velocity_max = 10.0
+	# Fade through alpha gradient — wisps dissolve before they leave the cup zone.
+	var grad := Gradient.new()
+	grad.add_point(0.0, Color(1.0, 1.0, 1.0, 0.0))
+	grad.add_point(0.25, Color(1.0, 1.0, 1.0, 0.55))
+	grad.add_point(1.0, Color(1.0, 1.0, 1.0, 0.0))
+	p.color_ramp = grad
+	# 4x4 white square texture stand-in: omitting texture leaves CPUParticles2D
+	# drawing 1px points, which read as noise. A small built-in PlaceholderTexture2D
+	# gives consistent fluffy dots without bundling an asset.
+	var tex := PlaceholderTexture2D.new()
+	tex.size = Vector2(4, 4)
+	p.texture = tex
+	add_child(p)
+	_coffee_steam = p
+
+
+func _relayout_coffee_steam() -> void:
+	if _coffee_steam == null or not is_instance_valid(_coffee_steam):
+		return
+	# Mirror the cup centre maths from _draw_corner_coffee:
+	#   base       = iso_point(0, FLOOR_TILES_Y - 0.4)
+	#   counter_top = base + (_s(8), _s(-16))
+	#   cup_center = counter_top + (_s(14), _s(-3))
+	var base: Vector2 = iso_point(Vector2(0.0, float(FLOOR_TILES_Y) - 0.4))
+	var counter_top: Vector2 = base + Vector2(_s(8.0), _s(-16.0))
+	var cup_center: Vector2 = counter_top + Vector2(_s(14.0), _s(-3.0))
+	# Spawn just above the cup lip so wisps look like they're rising out.
+	_coffee_steam.position = cup_center + Vector2(0.0, -max(2.0, _s(2.0)))
 
 
 func _update_avatar_overlays_era(era_id: String) -> void:

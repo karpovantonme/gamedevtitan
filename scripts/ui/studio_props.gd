@@ -13,11 +13,19 @@ extends Control
 # fit the studio footprint; the zones below are tuned per anchor type so the
 # corner reservation rule from the canon holds (>=1 tile buffer to any seat).
 #
-# glow:true entries are tracked in _glow_props for the future P24 additive
-# pass — P23 only stores the hook, no extra rendering yet.
+# glow:true entries get an additive halo child node spawned inline (see
+# _attach_glow_halo). The halo colour is sourced from the atmosphere layer's
+# current_screen_glow() so each era's screen tint applies uniformly.
 
 const PROPS_MANIFEST_PATH: String = "res://data/art/props_manifest.json"
 const PROPS_PNG_DIR: String = "res://art/props/"
+
+# Glow halo geometry — tuned so a 60x60 prop placeholder still reads as "screen
+# is lit" without bleeding past the prop silhouette by more than ~30%.
+const GLOW_HALO_PADDING: float = 0.30   # halo extends 30% beyond prop bounds
+const GLOW_ALPHA_MIN: float = 0.50
+const GLOW_ALPHA_MAX: float = 0.70
+const GLOW_PULSE_PERIOD: float = 2.0    # seconds for a full min→max→min cycle
 
 # Same mapping shape as the atmosphere layer. Phase 2 art ids resolve cleanly
 # but the matching game era is dormant (no eras.json entry).
@@ -64,6 +72,7 @@ var _manifest: Dictionary = {}
 var _glow_props: Array = []     # array of dicts {name, file, era_artdir}
 var _current_era_artdir: String = "e1_dawn"
 var _sprites: Array = []        # nodes spawned for current era — recycled on apply
+var _glow_halos: Array = []     # halo controls spawned for glow:true props (debug only)
 
 # Set by the studio room after construction so we can ask for iso_point() and
 # the per-era seat layout. Kept loose-typed to avoid a cyclic class reference.
@@ -108,7 +117,8 @@ func populate_for_era(era_id: String) -> void:
 		if footprint is Array and footprint.size() >= 2:
 			fw = int(footprint[0])
 			fd = int(footprint[1])
-		if bool(data.get("glow", false)):
+		var has_glow: bool = bool(data.get("glow", false))
+		if has_glow:
 			_glow_props.append({"name": name_s, "file": file_s, "era": artdir_id})
 		# Decide the screen-space anchor and tile size for the placeholder.
 		match anchor:
@@ -118,21 +128,21 @@ func populate_for_era(era_id: String) -> void:
 					continue
 				var tile: Vector2 = FLOOR_ZONES[floor_idx]
 				floor_idx += 1
-				_spawn_floor_prop(name_s, file_s, tile, fw, fd)
+				_spawn_floor_prop(name_s, file_s, tile, fw, fd, has_glow)
 			"on-desk":
 				if seat_idx >= seats.size():
 					push_warning("StudioProps: out of seats for era %s (prop %s)" % [artdir_id, name_s])
 					continue
 				var seat_tile: Vector2 = seats[seat_idx]
 				seat_idx += 1
-				_spawn_on_desk_prop(name_s, file_s, seat_tile)
+				_spawn_on_desk_prop(name_s, file_s, seat_tile, has_glow)
 			"wall":
 				if wall_idx >= WALL_ZONES.size():
 					push_warning("StudioProps: out of wall zones for era %s (prop %s)" % [artdir_id, name_s])
 					continue
 				var uv: Vector2 = WALL_ZONES[wall_idx]
 				wall_idx += 1
-				_spawn_wall_prop(name_s, file_s, uv, fw, fd)
+				_spawn_wall_prop(name_s, file_s, uv, fw, fd, has_glow)
 			_:
 				push_warning("StudioProps: unknown anchor %s for prop %s" % [anchor, name_s])
 
@@ -170,25 +180,25 @@ func _load_manifest() -> void:
 # Spawners
 # -----------------------------------------------------------------------------
 
-func _spawn_floor_prop(name_s: String, file_s: String, tile: Vector2, fw: int, fd: int) -> void:
+func _spawn_floor_prop(name_s: String, file_s: String, tile: Vector2, fw: int, fd: int, has_glow: bool) -> void:
 	if parent_room == null:
 		return
 	var center: Vector2 = parent_room.iso_point(tile + Vector2(float(fw) * 0.5, float(fd) * 0.5))
 	var w_px: float = float(fw) * _tile_w() * 0.85
 	var h_px: float = float(fd) * _tile_d() * 0.85 + _tile_d() * 0.6
-	_spawn_prop_node(name_s, file_s, center, w_px, h_px, false)
+	_spawn_prop_node(name_s, file_s, center, w_px, h_px, false, has_glow)
 
 
-func _spawn_on_desk_prop(name_s: String, file_s: String, seat_tile: Vector2) -> void:
+func _spawn_on_desk_prop(name_s: String, file_s: String, seat_tile: Vector2, has_glow: bool) -> void:
 	if parent_room == null:
 		return
 	var center: Vector2 = parent_room.iso_point(seat_tile) + ON_DESK_OFFSET
 	var w_px: float = _tile_w() * 0.55
 	var h_px: float = _tile_d() * 0.9
-	_spawn_prop_node(name_s, file_s, center, w_px, h_px, false)
+	_spawn_prop_node(name_s, file_s, center, w_px, h_px, false, has_glow)
 
 
-func _spawn_wall_prop(name_s: String, file_s: String, uv: Vector2, fw: int, fd: int) -> void:
+func _spawn_wall_prop(name_s: String, file_s: String, uv: Vector2, fw: int, fd: int, has_glow: bool) -> void:
 	if parent_room == null:
 		return
 	# Try the back-right wall first (windows/posters live there in the manifest).
@@ -198,11 +208,12 @@ func _spawn_wall_prop(name_s: String, file_s: String, uv: Vector2, fw: int, fd: 
 	var center: Vector2 = _iso_pt_in_quad(quad, uv.x, uv.y)
 	var w_px: float = float(fw) * _tile_w() * 0.6
 	var h_px: float = float(fd) * _tile_d() * 0.8 + _tile_d() * 0.6
-	_spawn_prop_node(name_s, file_s, center, w_px, h_px, true)
+	_spawn_prop_node(name_s, file_s, center, w_px, h_px, true, has_glow)
 
 
-func _spawn_prop_node(name_s: String, file_s: String, center: Vector2, w_px: float, h_px: float, is_wall: bool) -> void:
+func _spawn_prop_node(name_s: String, file_s: String, center: Vector2, w_px: float, h_px: float, is_wall: bool, has_glow: bool) -> void:
 	var png_path: String = PROPS_PNG_DIR + file_s
+	var prop_node: Control = null
 	if file_s != "" and ResourceLoader.exists(png_path):
 		var tex_node := TextureRect.new()
 		tex_node.texture = load(png_path)
@@ -214,25 +225,107 @@ func _spawn_prop_node(name_s: String, file_s: String, center: Vector2, w_px: flo
 		tex_node.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		add_child(tex_node)
 		_sprites.append(tex_node)
-		return
-	# Placeholder path: a desaturated rectangle with the prop name label, so
-	# PO can read the layout while Artdir is still slicing the real PNGs.
-	var holder := _PlaceholderProp.new()
-	holder.prop_name = name_s
-	holder.is_wall = is_wall
-	holder.box_size = Vector2(w_px, h_px)
-	holder.size = Vector2(w_px, h_px)
-	holder.position = center - Vector2(w_px * 0.5, h_px)
-	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(holder)
-	_sprites.append(holder)
+		prop_node = tex_node
+	else:
+		# Placeholder path: a desaturated rectangle with the prop name label, so
+		# PO can read the layout while Artdir is still slicing the real PNGs.
+		var holder := _PlaceholderProp.new()
+		holder.prop_name = name_s
+		holder.is_wall = is_wall
+		holder.box_size = Vector2(w_px, h_px)
+		holder.size = Vector2(w_px, h_px)
+		holder.position = center - Vector2(w_px * 0.5, h_px)
+		holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(holder)
+		_sprites.append(holder)
+		prop_node = holder
+	if has_glow and prop_node != null:
+		_attach_glow_halo(prop_node, Vector2(w_px, h_px))
 
 
 func _clear_sprites() -> void:
+	# Halos are children of sprites — freeing the parent kills the halo too.
 	for s in _sprites:
 		if s != null and is_instance_valid(s):
 			(s as Node).queue_free()
 	_sprites.clear()
+	_glow_halos.clear()
+
+
+# -----------------------------------------------------------------------------
+# Glow halo (additive overlay)
+# -----------------------------------------------------------------------------
+
+# Attaches a _GlowHalo child to `parent` that draws an additive radial gradient
+# in the current era's screenGlow colour. The halo extends GLOW_HALO_PADDING
+# beyond the prop bounds on every side and pulses alpha on a 2s loop. Mounted
+# as a child of the prop so it inherits position/visibility automatically — no
+# manual layout bookkeeping on era switches.
+func _attach_glow_halo(parent: Control, prop_size: Vector2) -> void:
+	var glow_color: Color = _current_screen_glow()
+	# Halo geometry: scale up by padding, recenter around the prop. Negative
+	# offset shifts the halo's top-left so its centre stays on the prop centre.
+	var pad_x: float = prop_size.x * GLOW_HALO_PADDING
+	var pad_y: float = prop_size.y * GLOW_HALO_PADDING
+	var halo_size := Vector2(prop_size.x + pad_x * 2.0, prop_size.y + pad_y * 2.0)
+	var halo := _GlowHalo.new()
+	halo.glow_color = glow_color
+	halo.size = halo_size
+	halo.custom_minimum_size = halo_size
+	halo.position = Vector2(-pad_x, -pad_y)
+	halo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# Draw the halo *under* the prop sprite (z_index < 0 relative to parent).
+	# Additive blend keeps the prop silhouette readable on top.
+	halo.z_index = -1
+	parent.add_child(halo)
+	# Pulsation: alpha oscillates between GLOW_ALPHA_MIN and GLOW_ALPHA_MAX.
+	# One infinite tween per halo — cheap, and stops automatically when the
+	# parent prop is freed (Tween auto-kills when its bound node leaves the tree).
+	var tw: Tween = halo.create_tween()
+	tw.set_loops()
+	tw.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	tw.tween_property(halo, "modulate:a", GLOW_ALPHA_MAX, GLOW_PULSE_PERIOD * 0.5).from(GLOW_ALPHA_MIN)
+	tw.tween_property(halo, "modulate:a", GLOW_ALPHA_MIN, GLOW_PULSE_PERIOD * 0.5)
+	_glow_halos.append(halo)
+
+
+# Reads the current screenGlow from the studio atmosphere layer. Falls back to
+# a deterministic parse of atmo_spec.json when atmosphere is absent (keeps the
+# layer working in headless tests that mount studio_props without atmosphere).
+func _current_screen_glow() -> Color:
+	if parent_room != null:
+		var atmo: Variant = parent_room.get("_atmosphere_layer")
+		if atmo != null and is_instance_valid(atmo as Node) and (atmo as Object).has_method("current_screen_glow"):
+			return (atmo as Object).call("current_screen_glow")
+	# Fallback: pull from the manifest's screenGlow field by re-parsing the
+	# atmo spec for the current art-era id.
+	return _fallback_screen_glow(_current_era_artdir)
+
+
+func _fallback_screen_glow(artdir_id: String) -> Color:
+	const ATMO_PATH := "res://data/art/atmo_spec.json"
+	if not FileAccess.file_exists(ATMO_PATH):
+		return Color.WHITE
+	var f := FileAccess.open(ATMO_PATH, FileAccess.READ)
+	if f == null:
+		return Color.WHITE
+	var raw_text: String = f.get_as_text()
+	f.close()
+	var parsed = JSON.parse_string(raw_text)
+	if not (parsed is Dictionary):
+		return Color.WHITE
+	var eras: Variant = (parsed as Dictionary).get("eras", null)
+	if not (eras is Dictionary):
+		return Color.WHITE
+	var era_data: Variant = (eras as Dictionary).get(artdir_id, null)
+	if not (era_data is Dictionary):
+		return Color.WHITE
+	var hex: String = String((era_data as Dictionary).get("screenGlow", "#FFFFFF"))
+	if hex.length() != 7 and hex.length() != 9:
+		return Color.WHITE
+	if not hex.begins_with("#"):
+		hex = "#" + hex
+	return Color(hex)
 
 
 # -----------------------------------------------------------------------------
@@ -320,3 +413,48 @@ class _PlaceholderProp extends Control:
 			(box_size.y + label_size.y) * 0.5,
 		)
 		draw_string(font, pos, prop_name, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, Color(0.1, 0.08, 0.07, 0.95))
+
+
+# Additive radial gradient halo used for glow:true props (monitors, holograms,
+# RGB strips). Drawn under the prop sprite so the silhouette stays sharp; the
+# additive blend brightens whatever pixel sits below the falloff ring. Pulsing
+# alpha is driven by an external Tween on modulate:a, not the draw routine —
+# we re-render only when alpha changes, which is once per frame at most.
+class _GlowHalo extends Control:
+	var glow_color: Color = Color.WHITE
+
+	func _ready() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		# Additive blend = sum of source and destination — gives the "screen is
+		# lit" feel without crushing the prop's own colours.
+		material = CanvasItemMaterial.new()
+		(material as CanvasItemMaterial).blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+		queue_redraw()
+
+	func _draw() -> void:
+		if size.x <= 0.0 or size.y <= 0.0:
+			return
+		# Concentric ellipses with falling alpha = soft radial falloff without a
+		# shader. 10 rings is enough at studio prop sizes (40..160 px) to read
+		# as a smooth wash; more rings burn fillrate without visible payoff.
+		var center: Vector2 = size * 0.5
+		var max_r: float = max(size.x, size.y) * 0.55
+		var rings: int = 10
+		for i in rings:
+			# t in (0..1], outer ring = lowest alpha, inner ring = brightest.
+			var t: float = 1.0 - float(i) / float(rings)
+			var r: float = max_r * (0.10 + 0.90 * (1.0 - t))
+			var col: Color = glow_color
+			col.a = 0.14 * t
+			_fill_ellipse(center, r, col, 24)
+
+	func _fill_ellipse(center: Vector2, radius: float, col: Color, segments: int) -> void:
+		if radius <= 0.0:
+			return
+		var pts := PackedVector2Array()
+		pts.resize(segments)
+		for i in segments:
+			var a: float = (float(i) / float(segments)) * TAU
+			# Slight horizontal stretch matches typical CRT/monitor aspect.
+			pts[i] = center + Vector2(cos(a) * 1.15, sin(a) * 0.95) * radius
+		draw_colored_polygon(pts, col)

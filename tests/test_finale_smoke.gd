@@ -111,14 +111,20 @@ func _test_state_enum_layout() -> void:
 	_assert(FinaleStateConst.ENDING_NAMES.size() == 6, "ENDING_NAMES has 6 entries")
 
 
-# Триггер по году (legacy путь, без era_9_distributed).
+# Pass 29 — finale anchors to summer 2026. The earlier 2010 / Tier-5 / rep+cult
+# triggers were removed so the finale crowns the full arc instead of cutting
+# the modern + future spectrum short.
 func _test_trigger_year() -> void:
 	_reset_game_state_for_test()
 	GameState.endgame_active = true
-	# Прыгаем в 2010 (порог FINALE_TRIGGER_YEAR).
+	# 2010 must NO LONGER fire — it's mid-arc now.
 	TimeManager.current_week = (2010 - TimeManager.START_YEAR) * TimeManager.WEEKS_PER_YEAR
 	FinaleManager.maybe_trigger_finale()
-	_assert(GameState.finale_offered, "trigger by year >= 2010 → finale_offered")
+	_assert(not GameState.finale_offered, "year 2010 no longer triggers finale (Pass 29)")
+	# 2026 must fire (FINALE_TRIGGER_YEAR).
+	TimeManager.current_week = (2026 - TimeManager.START_YEAR) * TimeManager.WEEKS_PER_YEAR
+	FinaleManager.maybe_trigger_finale()
+	_assert(GameState.finale_offered, "trigger by year >= 2026 → finale_offered")
 	var has_event: bool = false
 	for ev in GameState.pending_events:
 		if String(ev.get("type", "")) == "meta_finale_started":
@@ -126,7 +132,8 @@ func _test_trigger_year() -> void:
 	_assert(has_event, "meta_finale_started event spawned")
 
 
-# P21 решение 1: триггер через rep + cult_followers (без era_9_distributed).
+# Pass 29 — rep + cult_followers alone NO LONGER triggers the finale mid-arc.
+# Tier 5 goals likewise stop being a trigger. The only trigger is the year.
 func _test_trigger_cult_rep() -> void:
 	_reset_game_state_for_test()
 	GameState.endgame_active = true
@@ -134,7 +141,7 @@ func _test_trigger_cult_rep() -> void:
 	GameState.reputation = 96.0
 	GameState.cult_followers = 100
 	FinaleManager.maybe_trigger_finale()
-	_assert(GameState.finale_offered, "trigger by rep>=95 + cult_followers>0")
+	_assert(not GameState.finale_offered, "rep+cult no longer triggers finale early (Pass 29)")
 
 
 # apply_choice transitions into LAYER_0_BLEEDING (legacy String mirror is gone).

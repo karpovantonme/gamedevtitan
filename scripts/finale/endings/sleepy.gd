@@ -172,8 +172,32 @@ func _narrator_react(key: String) -> void:
 func _on_finish() -> void:
 	# P21 / B1 — E5: complete_ending() вместо прямого GameState.finale_layer = 6.
 	FinaleManager.complete_ending(FinaleStateConst.Ending.SLEEPY)
+	_show_future_epilog_offer()
 	# Сонная концовка — без кнопки; экран остаётся чёрным.
 	# Раскомментировать для кнопки перезапуска:
 	# var btn = Button.new(); btn.text = "Начать заново"
+
+
+# Pass 29 / Stream B — non-terminal endings offer a future-epilog peek.
+# Sleepy fades to grey but the studio is still there in spirit, so the coda
+# is allowed. Terminal endings skip this entirely.
+func _show_future_epilog_offer() -> void:
+	var btn := Button.new()
+	btn.text = "Заглянуть в будущее"
+	btn.size_flags_horizontal = SIZE_SHRINK_CENTER
+	btn.anchor_left = 0.5
+	btn.anchor_right = 0.5
+	btn.anchor_top = 1.0
+	btn.anchor_bottom = 1.0
+	btn.offset_left = -120.0
+	btn.offset_right = 120.0
+	btn.offset_top = -88.0
+	btn.offset_bottom = -56.0
+	btn.pressed.connect(func ():
+		btn.queue_free()
+		var epilog := preload("res://scripts/finale/future_epilog.gd").new()
+		add_child(epilog)
+	)
+	add_child(btn)
 	# btn.pressed.connect(get_tree().reload_current_scene)
 	# $VBox.add_child(btn)

@@ -287,6 +287,30 @@ func _trigger_finish() -> void:
 func _on_finish() -> void:
 	# P21 / B1 — E5: complete_ending() вместо progress_to_layer(6).
 	FinaleManager.complete_ending(FinaleStateConst.Ending.TRANQUILITY)
+	_show_future_epilog_offer()
+
+
+# Pass 29 / Stream B — sunset ending is the warmest non-terminal beat, so the
+# future epilog fits naturally. Terminal endings (Greedy / Burned / Breaker)
+# skip this offer entirely.
+func _show_future_epilog_offer() -> void:
+	var btn := Button.new()
+	btn.text = "Заглянуть в будущее"
+	btn.size_flags_horizontal = SIZE_SHRINK_CENTER
+	btn.anchor_left = 0.5
+	btn.anchor_right = 0.5
+	btn.anchor_top = 1.0
+	btn.anchor_bottom = 1.0
+	btn.offset_left = -120.0
+	btn.offset_right = 120.0
+	btn.offset_top = -88.0
+	btn.offset_bottom = -56.0
+	btn.pressed.connect(func ():
+		btn.queue_free()
+		var epilog := preload("res://scripts/finale/future_epilog.gd").new()
+		add_child(epilog)
+	)
+	add_child(btn)
 
 
 # Helper: рисуем заполненный эллипс через polygon (Control.draw_ellipse не существует в GDScript).

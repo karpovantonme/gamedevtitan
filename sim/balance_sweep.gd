@@ -6,7 +6,10 @@ extends Node
 #
 # Запуск: Godot --headless --path . -- --sweep
 
-const END_YEAR: int = 2005
+# Pass 29 — finale moved to summer 2026, so the sweep follows the whole arc.
+# END_YEAR sits one beyond the trigger so any seed that survives to 2026 has
+# room for the finale tick to fire and the post-finale layers to drain.
+const END_YEAR: int = 2027
 const TICK_CAP: int = 10000
 
 # Canonical enum access for finale layer checks.
@@ -105,6 +108,13 @@ func _run_one(seed_value: int) -> Dictionary:
 			goals_done += 1
 	# Релизов «до первой катастрофы» — если она не случилась, это полные релизы.
 	var releases_before_collapse: int = releases_before_first_red if releases_before_first_red >= 0 else released_seen
+	# Pass 29 — finale-arc metrics:
+	# reached_finale = true once the finale layer ever fired in this run (any
+	# non-NORMAL state). Bankruptcy short-circuits to a failure ending and
+	# still counts as "reached" because the player saw a finale; runs that
+	# simply timed out at 2027 with no finale layer return false.
+	var reached_finale: bool = GameState.finale_layer != FinaleStateConst.FinaleState.NORMAL
+	var final_year: int = TimeManager.START_YEAR + int(TimeManager.current_week / TimeManager.WEEKS_PER_YEAR)
 	return {
 		"seed": seed_value,
 		"money": int(GameState.money),
@@ -123,6 +133,8 @@ func _run_one(seed_value: int) -> Dictionary:
 		"releases_at_min_team": releases_at_min_team,
 		"releases_before_collapse": releases_before_collapse,
 		"bankrupt_event_week": bankrupt_event_week,
+		"reached_finale": reached_finale,
+		"final_year": final_year,
 	}
 
 
@@ -417,6 +429,17 @@ func _print_aggregate() -> void:
 	print("Дожили до ≥4 релизов без катастрофы: %d / %d  (%.0f%%)" % [ge4_collapse, n, 100.0 * ge4_collapse / n])
 	print("Без катастрофы вообще: %d / %d" % [no_collapse_at_all, n])
 	print("Минимум кассы за партию: avg=%.0f" % (min_money_sum / n))
+	# Pass 29 — share of runs that actually reached the finale arc (any layer
+	# beyond NORMAL) and the average finish year so we can see whether the
+	# typical playthrough lives to 2026 or stalls earlier.
+	var reached: int = 0
+	var year_sum: int = 0
+	for r in _results:
+		if bool(r.get("reached_finale", false)):
+			reached += 1
+		year_sum += int(r.get("final_year", 0))
+	print("Дошли до финала-2026: %d / %d  (%.0f%%)" % [reached, n, 100.0 * reached / n])
+	print("Средний год финиша:  %.1f" % (float(year_sum) / n))
 
 
 static func _avg(arr: Array[int]) -> float:

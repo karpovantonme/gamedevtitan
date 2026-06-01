@@ -43,7 +43,13 @@ const FinaleStateConst = preload("res://scripts/finale/finale_state.gd")
 # в data/eras.json не существует (это Phase 2). Опционально к legacy:
 # rep >= FINALE_REP_TRIGGER + has_cult_release (см. _trigger_condition_met).
 
-const FINALE_TRIGGER_YEAR: int = 2010
+# Pass 29 — finale anchors to summer 2026 (end of era_modern). The earlier
+# achievement-based triggers (Tier 5 endgame goals, rep + cult release) used
+# to fire well inside the playthrough, clipping the modern / future arc and
+# the sweep. They are removed from _trigger_condition_met below; Tier 5 stays
+# as a gameplay peak but no longer ends the run. Bankruptcy still leads to a
+# Greedy/failure ending through CrisisManager — that path is intentional.
+const FINALE_TRIGGER_YEAR: int = 2026
 const FINALE_LEVELS: int = 4  # legacy 4-уровневый лабиринт (не трогаем)
 const PROLOGUE_GREED_LIMIT: int = 50
 
@@ -375,28 +381,15 @@ static func _has_bankruptcy_history() -> bool:
 	return false
 
 
-# Триггер старого финала (legacy + P21 решение 1):
-#   - все 5 эндгейм-целей выполнены, ИЛИ
-#   - год игры ≥ FINALE_TRIGGER_YEAR (2010), ИЛИ
-#   - rep >= FINALE_REP_TRIGGER + has_cult_release.
-# БЕЗ era_9_distributed (PO решение 1 — в Phase 1 этой эпохи нет).
+# Finale trigger (Pass 29 — single anchor on year 2026):
+# Only the year condition remains. Tier 5 goals and rep + cult release were
+# early triggers that fired mid-arc and cut the modern / future spectrum
+# short; they're removed so the finale crowns the full path. Tier 5 stays as
+# a gameplay peak inside endgame, not a trigger. The crisis / bankruptcy
+# path (Greedy ending) is handled outside this function and still fires
+# early when the studio actually fails.
 static func _trigger_condition_met() -> bool:
-	# Условие 1: все 5 эндгейм-целей.
-	var all_goals: bool = true
-	for id in EndgameManager.GOAL_IDS:
-		if not bool(GameState.endgame_goals.get(id, false)):
-			all_goals = false
-			break
-	if all_goals:
-		return true
-	# Условие 2: достигнут год FINALE_TRIGGER_YEAR.
-	if TimeManager.get_year() >= FINALE_TRIGGER_YEAR:
-		return true
-	# Условие 3 (P21): высокая репутация + культовый релиз.
-	# has_cult_release — есть ли среди released_games запись с cult_resonance.
-	if GameState.reputation >= FINALE_REP_TRIGGER and _has_cult_release():
-		return true
-	return false
+	return TimeManager.get_year() >= FINALE_TRIGGER_YEAR
 
 
 # Есть ли среди релизов «культовый» (cult_resonance triggered хотя бы раз).

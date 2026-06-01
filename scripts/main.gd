@@ -52,6 +52,11 @@ extends Node
 #                                  Covers Project platform fields, _resolve_platforms,
 #                                  _ensure_platforms, is_exclusive, pending_ports.
 #                                  Headless-only. See tests/test_p22a3_release_flow.gd.
+#   -- --p25w1-test               — Pass 25 / Wave 1: smoke test for era_cd + era_online unlock.
+#                                  Covers 5 eras, EraManager progression, 7 new consoles,
+#                                  licensed platforms (CD/Online), mobile form-factor gate,
+#                                  finale-year inside era_online. Headless-only.
+#                                  See tests/test_p25_era_unlock_wave1.gd.
 # Двойное тире — стандартный разделитель Godot: всё после `--` идёт в user args.
 
 
@@ -212,6 +217,14 @@ func _ready() -> void:
 		# is_exclusive flag, multi-platform revenue, GameState.pending_ports.
 		# Headless-only. See tests/test_p22a3_release_flow.gd.
 		_run_node("res://tests/test_p22a3_release_flow.gd")
+		return
+	if "--p25w1-test" in user_args:
+		# Pass 25 / Wave 1 — smoke test for era_cd + era_online unlock.
+		# Covers: 5 eras present, EraManager.era_at_year() progression, 7 new
+		# consoles available, licensed platforms for CD + Online eras, mobile
+		# form-factor gate active in era_online, finale-year inside era_online.
+		# Headless-only. See tests/test_p25_era_unlock_wave1.gd.
+		_run_node("res://tests/test_p25_era_unlock_wave1.gd")
 		return
 	if "--p17a-market-smoke" in user_args:
 		# Проход 17 / A — headless smoke-тест рыночных механик:

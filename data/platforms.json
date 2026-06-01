@@ -123,6 +123,69 @@
       "royalty_pct": 18,
       "base_audience_share": 0.18,
       "exclusive_advance_pct": 10
+    },
+    {
+      "id": "igrostation_lic",
+      "name": "ИгроСтанция",
+      "era": "era_cd",
+      "form_factor": "home",
+      "royalty_pct": 22,
+      "base_audience_share": 0.40,
+      "exclusive_advance_pct": 15
+    },
+    {
+      "id": "nintyatko_64_lic",
+      "name": "Нинтятко 64",
+      "era": "era_cd",
+      "form_factor": "home",
+      "royalty_pct": 20,
+      "base_audience_share": 0.28,
+      "exclusive_advance_pct": 12
+    },
+    {
+      "id": "mechtalyot_lic",
+      "name": "Мечталёт",
+      "era": "era_cd",
+      "form_factor": "home",
+      "royalty_pct": 18,
+      "base_audience_share": 0.18,
+      "exclusive_advance_pct": 12
+    },
+    {
+      "id": "igrostation_2_lic",
+      "name": "ИгроСтанция 2",
+      "era": "era_online",
+      "form_factor": "home",
+      "royalty_pct": 25,
+      "base_audience_share": 0.38,
+      "exclusive_advance_pct": 15
+    },
+    {
+      "id": "iksyaschik_lic",
+      "name": "Иксящик",
+      "era": "era_online",
+      "form_factor": "home",
+      "royalty_pct": 22,
+      "base_audience_share": 0.30,
+      "exclusive_advance_pct": 12
+    },
+    {
+      "id": "chudo_dryn_lic",
+      "name": "Чудо-Дрын",
+      "era": "era_online",
+      "form_factor": "home",
+      "royalty_pct": 20,
+      "base_audience_share": 0.35,
+      "exclusive_advance_pct": 12
+    },
+    {
+      "id": "dva_ekrana_lic",
+      "name": "ДваЭкрана",
+      "era": "era_online",
+      "form_factor": "handheld",
+      "royalty_pct": 18,
+      "base_audience_share": 0.22,
+      "exclusive_advance_pct": 10
     }
   ],
   "port_formula": {

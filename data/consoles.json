@@ -80,6 +80,76 @@
       "release_year": 1991,
       "obsolete_year": 1998,
       "genre_bias": { "strategy": 1.2, "rpg": 1.2, "simulation": 1.15, "shooter": 1.1 }
+    },
+    {
+      "id": "igrostation",
+      "name": "ИгроСтанция",
+      "audience": 1200,
+      "power": 1.7,
+      "era_id": "era_cd",
+      "release_year": 1995,
+      "obsolete_year": 2002,
+      "genre_bias": { "rpg": 1.2, "action": 1.15, "adventure": 1.1, "platformer": 1.05 }
+    },
+    {
+      "id": "nintyatko_64",
+      "name": "Нинтятко 64",
+      "audience": 800,
+      "power": 1.8,
+      "era_id": "era_cd",
+      "release_year": 1996,
+      "obsolete_year": 2001,
+      "genre_bias": { "platformer": 1.2, "action": 1.1, "adventure": 1.1, "racing": 1.05 }
+    },
+    {
+      "id": "mechtalyot",
+      "name": "Мечталёт",
+      "audience": 600,
+      "power": 2.0,
+      "era_id": "era_cd",
+      "release_year": 1999,
+      "obsolete_year": 2002,
+      "genre_bias": { "action": 1.15, "racing": 1.1, "sports": 1.1, "shooter": 1.1 }
+    },
+    {
+      "id": "igrostation_2",
+      "name": "ИгроСтанция 2",
+      "audience": 3500,
+      "power": 2.2,
+      "era_id": "era_online",
+      "release_year": 2000,
+      "obsolete_year": 2009,
+      "genre_bias": { "rpg": 1.2, "action": 1.2, "adventure": 1.1, "sports": 1.05 }
+    },
+    {
+      "id": "iksyaschik",
+      "name": "Иксящик",
+      "audience": 1800,
+      "power": 2.5,
+      "era_id": "era_online",
+      "release_year": 2001,
+      "obsolete_year": 2009,
+      "genre_bias": { "shooter": 1.25, "action": 1.15, "sports": 1.1, "racing": 1.05 }
+    },
+    {
+      "id": "chudo_dryn",
+      "name": "Чудо-Дрын",
+      "audience": 2800,
+      "power": 2.0,
+      "era_id": "era_online",
+      "release_year": 2006,
+      "obsolete_year": 2013,
+      "genre_bias": { "puzzle": 1.25, "sports": 1.2, "action": 1.1, "simulation": 1.1 }
+    },
+    {
+      "id": "dva_ekrana",
+      "name": "ДваЭкрана",
+      "audience": 1500,
+      "power": 1.6,
+      "era_id": "era_online",
+      "release_year": 2004,
+      "obsolete_year": 2013,
+      "genre_bias": { "puzzle": 1.2, "adventure": 1.1, "rpg": 1.1, "platformer": 1.05 }
     }
   ]
 }

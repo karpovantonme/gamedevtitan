@@ -39,6 +39,10 @@ var _description_label: Label
 var _options_box: HBoxContainer
 # P15-B D5: виньетка-оверлей (затемнение по краям экрана с цветовым акцентом эпохи).
 var _vignette_overlay: ColorRect
+# Pass 30.1 — era transition events spawn a fullscreen banner on dismiss so
+# the moment is not just a line in the feed. _pending_era_id is captured in
+# populate() and consumed in _on_choice_pressed().
+var _pending_era_id: String = ""
 
 
 # Соответствие типов событий → имеющимся виньеткам в assets/vignettes/.
@@ -148,6 +152,11 @@ func _build_layout() -> void:
 func populate(event: Dictionary) -> void:
 	_event_id = int(event.get("id", -1))
 	var event_type: String = String(event.get("type", ""))
+	# Pass 30.1 — remember the era id for the dismiss banner. Empty for all
+	# other event types so the helper stays a no-op.
+	_pending_era_id = ""
+	if event_type == "era_transition":
+		_pending_era_id = String(event.get("new_era_id", ""))
 	_meta_label.text = "СОБЫТИЕ · %s" % event_type.to_upper()
 	_title_label.text = String(event.get("summary", ""))
 	_description_label.text = ""
@@ -181,7 +190,35 @@ func _apply_era_vignette() -> void:
 func _on_choice_pressed(choice_key: String) -> void:
 	# Проход 4 / Этап 1: auto-close-after-action — нажатие опции закрывает модал.
 	choice_selected.emit(_event_id, choice_key)
+	_maybe_show_era_transition_banner()
 	_dismiss()
+
+
+# Pass 30.1 — when the dismissed event was an era_transition, drop the
+# fullscreen "year + era + tagline" banner on top of the scene tree so the
+# generation change reads as a moment, not just an entry in the feed.
+func _maybe_show_era_transition_banner() -> void:
+	if _pending_era_id == "":
+		return
+	var era_id: String = _pending_era_id
+	_pending_era_id = ""
+	var era: Dictionary = ContentLoader.get_era(era_id)
+	if era.is_empty():
+		return
+	var banner_script: GDScript = load("res://scripts/ui/era_transition_banner.gd")
+	if banner_script == null:
+		return
+	var banner: CanvasLayer = banner_script.new()
+	var root: Node = get_tree().root
+	if root == null:
+		return
+	root.add_child(banner)
+	banner.call(
+		"show_for",
+		era_id,
+		String(era.get("name", era_id)),
+		String(era.get("tagline", "")),
+	)
 
 
 # Pop-in анимация (HANDOFF §6.4).

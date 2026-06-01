@@ -4383,7 +4383,13 @@ func _fill_choices() -> void:
 	# снимается (все 10 жанров/тем). Источник истины — TIER0_GENRES / TIER0_THEMES.
 	var genre_ids: Array = _visible_genre_ids()
 	var theme_ids: Array = _visible_theme_ids()
-	_fill_option_button(_genre_pick, genre_ids, func(id): return ContentLoader.get_genre(id).get("name", id))
+	# Pass 30.1 — IconAtlas paints genre icons next to the labels so the picker
+	# is read by silhouette as well as by name. Theme has no atlas slot yet,
+	# so it stays text-only; the helper accepts a missing icon_fn cleanly.
+	var icon_style: int = IconAtlas.style_for_era(String(EraManager.current_era().get("id", "")))
+	_fill_option_button(_genre_pick, genre_ids,
+		func(id): return ContentLoader.get_genre(id).get("name", id),
+		func(id): return IconAtlas.icon_for_genre(String(id), icon_style))
 	_fill_option_button(_theme_pick, theme_ids, func(id): return ContentLoader.get_theme(id).get("name", id))
 	_refill_consoles()
 	_refill_ip_choices()
@@ -4494,7 +4500,11 @@ func _roman_numeral(n: int) -> String:
 func _refill_consoles() -> void:
 	# Проход 2 / Этап 5 (Артдир): Tier 0 — только home_pc.
 	var available: Array[String] = _visible_console_ids()
-	_fill_option_button(_console_pick, available, func(id): return ContentLoader.get_console(id).get("name", id))
+	# Pass 30.1 — paint a console icon (platform form factor) next to the name.
+	var console_icon_style: int = IconAtlas.style_for_era(String(EraManager.current_era().get("id", "")))
+	_fill_option_button(_console_pick, available,
+		func(id): return ContentLoader.get_console(id).get("name", id),
+		func(id): return IconAtlas.icon_for_console(String(id), console_icon_style))
 	# Проход 2 / Этап 3 (Артдир): после era-wash refill console — переcчитать color-dots.
 	if _picker_hint_label != null:
 		_refresh_picker_colors()
@@ -8344,10 +8354,18 @@ func _focus_preset_pretty_name(preset_id: String) -> String:
 	return preset_id
 
 
-func _fill_option_button(btn: OptionButton, ids: Array, name_fn: Callable) -> void:
+func _fill_option_button(btn: OptionButton, ids: Array, name_fn: Callable, icon_fn: Callable = Callable()) -> void:
 	btn.clear()
 	for i in ids.size():
-		btn.add_item(str(name_fn.call(ids[i])), i)
+		var label: String = str(name_fn.call(ids[i]))
+		btn.add_item(label, i)
+		# Pass 30.1 — optional icon column. icon_fn returns an AtlasTexture or
+		# null; the picker silently skips icons when the helper isn't supplied
+		# (legacy callers and pickers that have no matching atlas region).
+		if icon_fn.is_valid():
+			var icon = icon_fn.call(ids[i])
+			if icon != null:
+				btn.set_item_icon(i, icon)
 
 
 func _selected_id(btn: OptionButton, ids: Array) -> String:

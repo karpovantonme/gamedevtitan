@@ -45,6 +45,22 @@ const _BOX_ERA_ROW: Dictionary = {
 
 static var _box_sheet: Texture2D = null
 
+# --- Component atlas constants (components.png) -----------------------------
+# Pass 30.1 — components.png ships ten component portraits in source order:
+# manual_bw, manual_color, poster, sticker, map, playing_cards, button_badge,
+# key_ring, soundtrack, collector_figure. Sheet assumed laid out in a 5x2 grid
+# (5 cols, 2 rows). Cell size is computed from the sheet's actual texture size
+# at first use; placeholder SVGs continue to work as a fallback for any
+# component without a matching atlas region (e.g. if Artdir reshapes the grid).
+const COMPONENT_SHEET_PATH: String = "res://art/editions/components.png"
+const COMPONENT_GRID_COLS: int = 5
+const COMPONENT_GRID_ROWS: int = 2
+const _COMPONENT_ORDER: Array[String] = [
+	"manual_bw", "manual_color", "poster", "sticker", "map",
+	"playing_cards", "button_badge", "key_ring", "soundtrack", "collector_figure",
+]
+static var _component_sheet: Texture2D = null
+
 signal confirmed(selected_editions: Array, edition_components_map: Dictionary)
 
 # Эстимат — нужны для прогноза тиража. Передаются в populate().
@@ -501,13 +517,46 @@ func _make_component_icon(component_id: String, slot_index: int) -> Control:
 	tex_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	tex_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
 	tex_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var svg_path: String = "res://assets/editions/placeholder/component_%s.svg" % component_id
-	if ResourceLoader.exists(svg_path):
-		var tex: Texture2D = load(svg_path) as Texture2D
-		if tex != null:
-			tex_rect.texture = tex
+	# Pass 30.1 — prefer the painted components.png atlas over the placeholder
+	# SVG. Falls back to the SVG when the atlas region cannot be resolved.
+	var atlas: AtlasTexture = _component_atlas_for(component_id)
+	if atlas != null:
+		tex_rect.texture = atlas
+	else:
+		var svg_path: String = "res://assets/editions/placeholder/component_%s.svg" % component_id
+		if ResourceLoader.exists(svg_path):
+			var tex: Texture2D = load(svg_path) as Texture2D
+			if tex != null:
+				tex_rect.texture = tex
 	holder.add_child(tex_rect)
 	return holder
+
+
+# Resolve a component id to its region in components.png. Returns null when
+# the sheet is missing or the id has no slot — callers fall back to the SVG
+# placeholders in that case.
+static func _component_atlas_for(component_id: String) -> AtlasTexture:
+	if _component_sheet == null:
+		if not ResourceLoader.exists(COMPONENT_SHEET_PATH):
+			return null
+		_component_sheet = load(COMPONENT_SHEET_PATH) as Texture2D
+	if _component_sheet == null:
+		return null
+	var idx: int = _COMPONENT_ORDER.find(component_id)
+	if idx < 0:
+		return null
+	var sheet_w: int = _component_sheet.get_width()
+	var sheet_h: int = _component_sheet.get_height()
+	if sheet_w <= 0 or sheet_h <= 0 or COMPONENT_GRID_COLS <= 0 or COMPONENT_GRID_ROWS <= 0:
+		return null
+	var cell_w: float = float(sheet_w) / float(COMPONENT_GRID_COLS)
+	var cell_h: float = float(sheet_h) / float(COMPONENT_GRID_ROWS)
+	var col: int = idx % COMPONENT_GRID_COLS
+	var row: int = idx / COMPONENT_GRID_COLS
+	var atlas := AtlasTexture.new()
+	atlas.atlas = _component_sheet
+	atlas.region = Rect2(col * cell_w, row * cell_h, cell_w, cell_h)
+	return atlas
 
 
 func _animate_component_appear(node: Control) -> void:

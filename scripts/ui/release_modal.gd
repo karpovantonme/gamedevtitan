@@ -438,6 +438,11 @@ func _gather_reviews(rg: ReleasedGame, project: Project) -> Array:
 		era_id = String(EraManager.current_era().get("id", ""))
 	var bucket: String = _score_to_bucket(rg.rating)
 	var baseline: float = PressRating.baseline_score(project)
+	# Close the conception -> development -> release loop: the focus profile the
+	# player shaped during development now colors the fallback review template
+	# ("За графику: хвалят. — ...") so the verdict speaks back to the choices.
+	# Empty dict = silently skip the angle, so old call sites stay safe.
+	var focus_profile: Dictionary = ProjectManager.focus_profile_summary(project)
 	var out: Array = []
 	for critic in GameState.critics:
 		var cid: String = String(critic.get("id", ""))
@@ -446,7 +451,7 @@ func _gather_reviews(rg: ReleasedGame, project: Project) -> Array:
 		# critic voice. Antigravity + warm fallback layer behind it.
 		var quote_text: String = CriticsManager.quote_for(cid, project, score)
 		if quote_text == "":
-			quote_text = CriticsManager.review_or_fallback(rg.genre_id, era_id, bucket)
+			quote_text = CriticsManager.review_or_fallback(rg.genre_id, era_id, bucket, focus_profile)
 		out.append({
 			"id": cid,
 			"name": String(critic.get("name", "?")),

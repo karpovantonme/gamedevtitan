@@ -2412,7 +2412,13 @@ func _spawn_overhead_glyph(avatar: Control, text: String, color: Color, lifetime
 # Pass 26 / Agent-1.
 const IDLE_CHATTER_MIN_SEC: float = 25.0
 const IDLE_CHATTER_MAX_SEC: float = 40.0
+# Warm-start the studio: the first bubble lands quickly so the player sees the
+# room is alive within a few seconds, not after almost a minute of silence.
+# After the first fire the timer switches to the regular idle cadence above.
+const IDLE_CHATTER_WARM_MIN_SEC: float = 5.0
+const IDLE_CHATTER_WARM_MAX_SEC: float = 12.0
 var _idle_chatter_timer: Timer = null
+var _idle_chatter_first_fired: bool = false
 
 
 func _setup_idle_chatter_timer() -> void:
@@ -2423,9 +2429,8 @@ func _setup_idle_chatter_timer() -> void:
 	_idle_chatter_timer.autostart = false
 	add_child(_idle_chatter_timer)
 	_idle_chatter_timer.timeout.connect(_fire_idle_chatter)
-	# Stagger the very first bubble — we don't want it to appear the moment
-	# the studio opens; let the room settle first.
-	_idle_chatter_timer.start(_rng.randf_range(IDLE_CHATTER_MIN_SEC, IDLE_CHATTER_MAX_SEC))
+	# First fire uses the warm window so the room speaks within seconds.
+	_idle_chatter_timer.start(_rng.randf_range(IDLE_CHATTER_WARM_MIN_SEC, IDLE_CHATTER_WARM_MAX_SEC))
 
 
 func _fire_idle_chatter() -> void:
@@ -2449,7 +2454,8 @@ func _fire_idle_chatter() -> void:
 			text = AntigravityContent.pick_team_chatter(era_id)
 		if text != "":
 			_spawn_bubble_for_text(text)
-	# Re-arm with a fresh random interval inside the 25-40s window.
+	# Re-arm: warm-start is one-shot, every subsequent fire uses the regular cadence.
+	_idle_chatter_first_fired = true
 	if _idle_chatter_timer != null and is_instance_valid(_idle_chatter_timer):
 		_idle_chatter_timer.start(_rng.randf_range(IDLE_CHATTER_MIN_SEC, IDLE_CHATTER_MAX_SEC))
 

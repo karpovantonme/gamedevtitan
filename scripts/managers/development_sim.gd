@@ -39,6 +39,35 @@ const RATE_PER_SKILL: float = 0.013
 const QUALITY_PER_SKILL: float = 9.0
 const MIN_FOCUS_FRACTION: float = 0.2  # доля усилий на «забытую» фокусом стадию
 
+# Era-aware development time multiplier (Pass 30 / Stream B).
+# Reality: an Atari 1972 game shipped in weeks by a single dev; a PS5 AAA
+# title takes years from a team. Without scaling, dev rate is constant
+# across 54 in-game years and the player ships ~373 titles — grind, not
+# a standout career arc.
+# The multiplier divides effective rate, so the same team takes
+# multiplier-times longer in later eras. Numbers come from PO proposal;
+# balance_sweep verifies whether the typical run lands near ~50 releases.
+const ERA_DEV_TIME_MULTIPLIER: Dictionary = {
+	"era_dawn":   1.0,
+	"era_8bit":   1.5,
+	"era_16bit":  2.0,
+	"era_cd":     3.5,
+	"era_online": 5.0,
+	"era_modern": 8.0,
+	"era_future": 10.0,
+}
+
+
+# Lookup with safe default — unknown era_id falls back to 1.0 (dawn pace).
+static func era_dev_multiplier(era_id: String) -> float:
+	return float(ERA_DEV_TIME_MULTIPLIER.get(era_id, 1.0))
+
+
+# Current era multiplier from EraManager — single source of truth for tick & forecast.
+static func current_era_dev_multiplier() -> float:
+	var era_id: String = String(EraManager.current_era().get("id", "era_dawn"))
+	return era_dev_multiplier(era_id)
+
 
 # Один тик симуляции для активного проекта.
 # P14-A: интегрируется synergy_mult от психотипов команды.
@@ -54,6 +83,10 @@ static func tick_project(project: Project, team: Array[Employee]) -> void:
 	# P14-A: синергетический множитель по психотипам команды.
 	var synergy_sum: float = TeamManager.team_synergy_sum(team)
 	var synergy_mult: float = clampf(1.0 + synergy_sum * 0.1, 0.7, 1.3)
+	# Pass 30 / Stream B: era pace scaling — divides rate so later eras take longer.
+	# Applied here ONCE at the bottom; tick_breakdown mirrors for UI transparency,
+	# economy_forecast applies the same divisor in its own rate calculation.
+	var era_mult: float = current_era_dev_multiplier()
 	for stage in STAGES:
 		var focus_share: float = _focus_share(project, stage)
 		# P14-A: burnout absent — исключаем сотрудников на больничном из вклада.
@@ -62,7 +95,7 @@ static func tick_project(project: Project, team: Array[Employee]) -> void:
 		var stage_weight: float = _stage_weight_for_genre(project.genre_id, stage)
 		var unlock_q_mult: float = UpgradesManager.unlock_quality_mult(stage)
 
-		var rate: float = (BASE_RATE + effective * RATE_PER_SKILL) * tech_speed * synergy_mult
+		var rate: float = (BASE_RATE + effective * RATE_PER_SKILL) * tech_speed * synergy_mult / era_mult
 		project.progress[stage] = min(1.0, float(project.progress.get(stage, 0.0)) + rate)
 		project.quality[stage] = float(project.quality.get(stage, 0.0)) + effective * QUALITY_PER_SKILL * stage_weight * unlock_q_mult * morale_mult * synergy_mult
 
@@ -72,6 +105,8 @@ static func tick_breakdown(project: Project, team: Array[Employee]) -> Dictionar
 	var out: Dictionary = {}
 	var tech_speed: float = UpgradesManager.tech_speed_mult()
 	var morale_mult: float = MoraleManager.team_morale_mult(team)
+	# Mirror tick_project's era divisor so breakdown displays real, era-scaled pace.
+	var era_mult: float = current_era_dev_multiplier()
 	for stage in STAGES:
 		var focus_share: float = _focus_share(project, stage)
 		var team_skill: float = TeamManager.team_skill_sum(team, stage)
@@ -87,7 +122,8 @@ static func tick_breakdown(project: Project, team: Array[Employee]) -> Dictionar
 			"tech_speed_mult": tech_speed,
 			"unlock_quality_mult": unlock_q_mult,
 			"team_morale_mult": morale_mult,
-			"rate_per_tick": (BASE_RATE + effective * RATE_PER_SKILL) * tech_speed,
+			"era_dev_multiplier": era_mult,
+			"rate_per_tick": (BASE_RATE + effective * RATE_PER_SKILL) * tech_speed / era_mult,
 			"quality_per_tick": effective * QUALITY_PER_SKILL * stage_weight * unlock_q_mult * morale_mult,
 		}
 	return out

@@ -71,13 +71,17 @@ static func runway(money: float, weekly_payroll: float) -> int:
 static func predict_project_weeks(team: Array[Employee], focus_weights: Dictionary, _genre_id: String) -> int:
 	var normalized: Dictionary = _normalize_focus(focus_weights)
 	var tech_speed: float = UpgradesManager.tech_speed_mult()
+	# Pass 30 / Stream B: mirror DevelopmentSim era pace scaling so the forecast
+	# (weeks/cost) stays honest in later eras. Without this the player sees
+	# "8 weeks" in 2010 while the actual sim takes 64 — UI lies.
+	var era_mult: float = DevelopmentSim.current_era_dev_multiplier()
 	var max_weeks: float = 0.0
 	for stage in STAGES:
 		var weight: float = float(normalized.get(stage, 1.0 / float(STAGES_COUNT)))
 		var focus_share: float = max(MIN_FOCUS_FRACTION, weight * float(STAGES_COUNT))
 		var team_skill: float = TeamManager.team_skill_sum(team, stage)
 		var effective: float = team_skill * focus_share
-		var rate: float = (BASE_RATE + effective * RATE_PER_SKILL) * tech_speed
+		var rate: float = (BASE_RATE + effective * RATE_PER_SKILL) * tech_speed / era_mult
 		if rate <= 0.0:
 			return 999  # защита от деления на 0; быть не должно
 		var weeks_for_stage: float = 1.0 / rate

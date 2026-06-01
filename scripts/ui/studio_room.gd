@@ -57,25 +57,21 @@ const SEAT_POSITIONS_DEFAULT: Array[Vector2] = [
 # layouts (matching L/P footprint presets) ship in a follow-up pass once Artdir
 # nails down each era's room geometry. Legacy callers keep reading SEAT_POSITIONS
 # directly; new logic should read _seat_positions() so per-era seats land cleanly.
-const SEAT_POSITIONS_PER_ERA: Dictionary = {
-	"era_dawn":  SEAT_POSITIONS_DEFAULT,
-	"era_8bit":  SEAT_POSITIONS_DEFAULT,
-	"era_16bit": SEAT_POSITIONS_DEFAULT,
-}
+# Static var rather than const because referencing another const array inside a
+# const dictionary literal can trip Godot 4.6's GUI parser; static var sidesteps
+# the issue while preserving the same shape.
+static var _seat_positions_per_era: Dictionary = {}
 # Source of truth for legacy direct callers (drawer / panels referencing
 # StudioRoom.SEAT_POSITIONS). Always equals the default layout.
 const SEAT_POSITIONS: Array[Vector2] = SEAT_POSITIONS_DEFAULT
 
 # Per-era footprint masks (FLOOR_TILES_X * FLOOR_TILES_Y bytes, row-major,
-# non-zero = tile is in the floor). Empty PackedByteArray means "use the full
-# 11x6 rectangle" — current behaviour for all live eras. Future L/P shapes per
-# era plug into this dictionary by id; _draw_floor / props placement read via
-# _in_floor() which transparently honours the active mask.
-const FOOTPRINT_MASK_PER_ERA: Dictionary = {
-	"era_dawn":  PackedByteArray(),
-	"era_8bit":  PackedByteArray(),
-	"era_16bit": PackedByteArray(),
-}
+# non-zero = tile is in the floor). Empty means "use the full 11x6 rectangle"
+# — current behaviour for every live era. Future L/P shapes per era assign a
+# non-empty PackedByteArray here. Stored as static var rather than const
+# because PackedByteArray() is not a constant expression in Godot 4.6 (the
+# GUI parser rejects it even though --check-only / --test let it slip).
+static var _footprint_mask_per_era: Dictionary = {}
 const WORK_TICK_INTERVAL_WEEKS: int = 1  # каждый игровой тик
 const WORK_TICK_LIFETIME: float = 1.4
 const WORK_TICK_RISE: float = 60.0
@@ -494,11 +490,12 @@ func _in_floor(tx: int, ty: int) -> bool:
 
 
 # Lookup helper so external callers (studio_props) can ask "what shape is the
-# room right now". Falls through to default when the era has no entry.
+# room right now". Falls through to empty (full rectangle) when no entry exists.
 func _footprint_mask_for_era(era_id: String) -> PackedByteArray:
-	if FOOTPRINT_MASK_PER_ERA.has(era_id):
-		return FOOTPRINT_MASK_PER_ERA[era_id]
-	return PackedByteArray()
+	var entry: Variant = _footprint_mask_per_era.get(era_id, null)
+	if entry == null:
+		return PackedByteArray()
+	return entry
 
 
 # Per-era seat layout accessor. Live eras return the shared default array;
@@ -506,7 +503,10 @@ func _footprint_mask_for_era(era_id: String) -> PackedByteArray:
 # should read this instead of the legacy SEAT_POSITIONS constant.
 func _seat_positions() -> Array:
 	var era: String = _drawn_era_id if _drawn_era_id != "" else "era_dawn"
-	return SEAT_POSITIONS_PER_ERA.get(era, SEAT_POSITIONS_DEFAULT)
+	var entry: Variant = _seat_positions_per_era.get(era, null)
+	if entry == null:
+		return SEAT_POSITIONS_DEFAULT
+	return entry
 
 
 func _draw_walls() -> void:

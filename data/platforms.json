@@ -186,6 +186,69 @@
       "royalty_pct": 18,
       "base_audience_share": 0.22,
       "exclusive_advance_pct": 10
+    },
+    {
+      "id": "karman_platform_lic",
+      "name": "Карман-платформа",
+      "era": "era_modern",
+      "form_factor": "mobile",
+      "royalty_pct": 30,
+      "base_audience_share": 0.45,
+      "exclusive_advance_pct": 8
+    },
+    {
+      "id": "slitok_lic",
+      "name": "Слиток",
+      "era": "era_modern",
+      "form_factor": "handheld",
+      "royalty_pct": 18,
+      "base_audience_share": 0.28,
+      "exclusive_advance_pct": 12
+    },
+    {
+      "id": "igrostation_5_lic",
+      "name": "ИгроСтанция 5",
+      "era": "era_modern",
+      "form_factor": "home",
+      "royalty_pct": 22,
+      "base_audience_share": 0.35,
+      "exclusive_advance_pct": 15
+    },
+    {
+      "id": "iksyaschik_serii_iks_lic",
+      "name": "Иксящик Серии Икс",
+      "era": "era_modern",
+      "form_factor": "home",
+      "royalty_pct": 20,
+      "base_audience_share": 0.30,
+      "exclusive_advance_pct": 12
+    },
+    {
+      "id": "oblakopotok_lic",
+      "name": "ОблакоПоток",
+      "era": "era_modern",
+      "form_factor": "home",
+      "royalty_pct": 15,
+      "base_audience_share": 0.10,
+      "exclusive_advance_pct": 8
+    },
+    {
+      "id": "holosphere_lic",
+      "name": "ГолоСфера",
+      "era": "era_future",
+      "form_factor": "home",
+      "royalty_pct": 22,
+      "base_audience_share": 0.40,
+      "exclusive_advance_pct": 15
+    },
+    {
+      "id": "neyrodek_lic",
+      "name": "НейроДек",
+      "era": "era_future",
+      "form_factor": "home",
+      "royalty_pct": 25,
+      "base_audience_share": 0.30,
+      "exclusive_advance_pct": 15
     }
   ],
   "port_formula": {

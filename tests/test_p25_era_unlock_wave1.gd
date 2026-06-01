@@ -64,7 +64,8 @@ func _assert(cond: bool, label: String) -> void:
 
 func _test_era_count() -> void:
 	var ids: Array = ContentLoader.era_ids()
-	_assert(ids.size() == 5, "era count == 5 (got %d)" % ids.size())
+	# Wave 1 introduced 5 eras; later waves may add more — require at least 5.
+	_assert(ids.size() >= 5, "era count >= 5 (got %d)" % ids.size())
 
 
 func _test_era_ids_present() -> void:

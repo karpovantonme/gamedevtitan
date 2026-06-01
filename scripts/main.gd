@@ -226,6 +226,16 @@ func _ready() -> void:
 		# Headless-only. See tests/test_p25_era_unlock_wave1.gd.
 		_run_node("res://tests/test_p25_era_unlock_wave1.gd")
 		return
+	if "--p28w2-test" in user_args:
+		# Pass 28 / Wave 2 — smoke test for era_modern + era_future unlock.
+		# Covers: 7 eras present, era_at_year() across all epochs (1972→2028),
+		# 7 new consoles (5 modern + 2 future), karman_platform mobile form_factor,
+		# oblakopotok short lifespan, licensed platforms for modern/future eras,
+		# mobile gate in era_modern/future, finale year 2010 still in era_online,
+		# TIER5_ERA_ORDER covers era_modern and era_future.
+		# Headless-only. See tests/test_p28w2_era_unlock_wave2.gd.
+		_run_node("res://tests/test_p28w2_era_unlock_wave2.gd")
+		return
 	if "--p17a-market-smoke" in user_args:
 		# Проход 17 / A — headless smoke-тест рыночных механик:
 		#   sequel fatigue тиерный, publisher contracts, sparkline backend.

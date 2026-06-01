@@ -40,6 +40,22 @@
       "end_year": 2013,
       "tech_baseline": 4.0,
       "tagline": "2002–2013 · Большой онлайн и глянец"
+    },
+    {
+      "id": "era_modern",
+      "name": "Современная",
+      "start_year": 2014,
+      "end_year": 2026,
+      "tech_baseline": 5.0,
+      "tagline": "2014–2026 · Всё везде и сразу: карман, облако, поток"
+    },
+    {
+      "id": "era_future",
+      "name": "Будущее",
+      "start_year": 2027,
+      "end_year": 2099,
+      "tech_baseline": 6.0,
+      "tagline": "2027–2099 · Голограммы и нейрогарнитуры"
     }
   ]
 }

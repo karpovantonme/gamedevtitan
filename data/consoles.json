@@ -150,6 +150,77 @@
       "release_year": 2004,
       "obsolete_year": 2013,
       "genre_bias": { "puzzle": 1.2, "adventure": 1.1, "rpg": 1.1, "platformer": 1.05 }
+    },
+    {
+      "id": "karman_platform",
+      "name": "Карман-платформа",
+      "audience": 4500,
+      "power": 1.5,
+      "era_id": "era_modern",
+      "form_factor": "mobile",
+      "release_year": 2008,
+      "obsolete_year": 2030,
+      "genre_bias": { "puzzle": 1.3, "casual": 1.3, "simulation": 1.15, "racing": 1.1 }
+    },
+    {
+      "id": "slitok",
+      "name": "Слиток",
+      "audience": 2500,
+      "power": 2.5,
+      "era_id": "era_modern",
+      "release_year": 2017,
+      "obsolete_year": 2027,
+      "genre_bias": { "platformer": 1.2, "adventure": 1.15, "rpg": 1.1, "action": 1.05 }
+    },
+    {
+      "id": "igrostation_5",
+      "name": "ИгроСтанция 5",
+      "audience": 3000,
+      "power": 3.5,
+      "era_id": "era_modern",
+      "release_year": 2020,
+      "obsolete_year": 2030,
+      "genre_bias": { "rpg": 1.2, "action": 1.2, "adventure": 1.1, "sports": 1.05 }
+    },
+    {
+      "id": "iksyaschik_serii_iks",
+      "name": "Иксящик Серии Икс",
+      "audience": 2400,
+      "power": 3.6,
+      "era_id": "era_modern",
+      "release_year": 2020,
+      "obsolete_year": 2030,
+      "genre_bias": { "shooter": 1.25, "action": 1.15, "sports": 1.1, "racing": 1.05 }
+    },
+    {
+      "id": "oblakopotok",
+      "name": "ОблакоПоток",
+      "audience": 1000,
+      "power": 2.8,
+      "era_id": "era_modern",
+      "release_year": 2019,
+      "obsolete_year": 2024,
+      "genre_bias": { "rpg": 1.1, "action": 1.1, "strategy": 1.1, "casual": 1.05 }
+    },
+    {
+      "id": "holosphere",
+      "name": "ГолоСфера",
+      "audience": 3500,
+      "power": 4.5,
+      "era_id": "era_future",
+      "release_year": 2027,
+      "obsolete_year": 2037,
+      "genre_bias": { "adventure": 1.2, "rpg": 1.15, "simulation": 1.15 }
+    },
+    {
+      "id": "neyrodek",
+      "name": "НейроДек",
+      "audience": 2000,
+      "power": 5.0,
+      "era_id": "era_future",
+      "release_year": 2030,
+      "obsolete_year": 2040,
+      "genre_bias": { "rpg": 1.2, "strategy": 1.15, "puzzle": 1.1, "simulation": 1.1 }
     }
   ]
 }

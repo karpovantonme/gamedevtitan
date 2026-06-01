@@ -869,7 +869,7 @@ const TIER5_REVENUE_THRESHOLD: float = 50_000_000.0
 const TIER5_FRANCHISE_GAMES: int = 5
 const TIER5_FRANCHISE_RATING: int = 80
 # Эпохи в порядке прогресса (для сравнения «не раньше era_16bit»).
-const TIER5_ERA_ORDER: Array[String] = ["era_dawn", "era_8bit", "era_16bit", "era_online", "era_hd"]
+const TIER5_ERA_ORDER: Array[String] = ["era_dawn", "era_8bit", "era_16bit", "era_online", "era_hd", "era_modern", "era_future"]
 const TIER5_MIN_ERA: String = "era_16bit"
 
 func _check_tier5_unlock() -> void:

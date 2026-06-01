@@ -17,8 +17,21 @@ extends RefCounted
 
 # --- Tech level ---
 const TECH_LEVEL_STEP: float = 0.1
-const TECH_LEVEL_COST: float = 10000.0
+# Pass 27 — progressive tech upgrade cost. The first rung is intentionally the
+# same $10k it used to be at, so the first purchase feels familiar and so the
+# legacy phase_0_ui button copy ("Прокачать — $10 000") still reads honestly
+# before the player crosses tier 1. Later rungs ramp so the cap of the era
+# costs real money and feels like a final goal, not a $10k spam fest. See
+# tech_cost_for_level() for the lookup; balance sweep should re-run after any
+# change here (PO directive — balance layer).
+const TIER_COSTS: Array[float] = [10000.0, 25000.0, 50000.0, 100000.0, 200000.0]
+const TECH_LEVEL_COST: float = 10000.0  # Legacy alias — first rung; kept for back-compat.
 const TECH_LEVEL_MIN: float = 1.0  # стартовое значение
+# Tech tier resolution — every TECH_LEVEL_STEP × TIER_STRIDE steps above the
+# baseline counts as one tier up the cost ladder. At STEP=0.1 and STRIDE=2,
+# that means tier 0 covers +0.0..+0.2 above baseline, tier 1 covers +0.2..+0.4,
+# and so on, lining up neatly with the 5 entries in TIER_COSTS.
+const TECH_TIER_STRIDE: int = 2
 
 # --- Тренировки ---
 const TRAIN_SKILL_STEP: float = 0.05
@@ -62,8 +75,35 @@ static func tech_level_cap() -> float:
 	return EraManager.tech_baseline_now()
 
 
+# Progressive tech cost. Tier is keyed off absolute progress from the starting
+# tech_level so the ladder reads as "the more you've already upgraded, the
+# steeper the next rung" — independent of which era the studio currently
+# inhabits. STARTING_TECH_LEVEL = 1.0 is tier 0 ($10k); each
+# TECH_TIER_STRIDE × TECH_LEVEL_STEP further along bumps to the next tier.
+# Clamped to the final TIER_COSTS entry so we never index off the end.
+# The era baseline still gates whether an upgrade is allowed at all (see
+# can_upgrade_tech) — the cost ladder is orthogonal to the era cap.
+static func tech_cost_for_level(tech_level: float) -> float:
+	var delta: float = maxf(0.0, tech_level - GameState.STARTING_TECH_LEVEL)
+	var step: float = TECH_LEVEL_STEP * float(TECH_TIER_STRIDE)
+	var tier: int = int(floor(delta / maxf(step, 0.0001)))
+	tier = clampi(tier, 0, TIER_COSTS.size() - 1)
+	return TIER_COSTS[tier]
+
+
+# Has the studio reached the era's tech cap?
+# Convenience helper for HUD widgets that want to show "максимум для эпохи"
+# instead of a greyed-out "Прокачать" button — keeps the UI from looking dead
+# when the player has simply outgrown the current era's headroom.
+static func is_at_era_cap(tech_level: float = NAN) -> bool:
+	var level: float = tech_level
+	if is_nan(level):
+		level = GameState.tech_level
+	return level + TECH_LEVEL_STEP > tech_level_cap() + 0.0001
+
+
 static func can_upgrade_tech() -> bool:
-	if GameState.money < TECH_LEVEL_COST:
+	if GameState.money < tech_cost_for_level(GameState.tech_level):
 		return false
 	return GameState.tech_level + TECH_LEVEL_STEP <= tech_level_cap() + 0.0001
 
@@ -71,7 +111,8 @@ static func can_upgrade_tech() -> bool:
 static func upgrade_tech() -> bool:
 	if not can_upgrade_tech():
 		return false
-	GameState.spend_money(TECH_LEVEL_COST)
+	# Spend whatever the current rung costs — not the legacy flat TECH_LEVEL_COST.
+	GameState.spend_money(tech_cost_for_level(GameState.tech_level))
 	GameState.tech_level += TECH_LEVEL_STEP
 	GameState.tech_level_changed.emit(GameState.tech_level)
 	return true

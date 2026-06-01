@@ -28,6 +28,11 @@ var distribution_choice: String = "self_publish"
 # P20-A6: маркетинговый буст от издателя. 1.0 = нет буста, 1.3 = +30% хайп/фанбаза.
 # Применяется в будущих тиках хайп-менеджера; пока хранится для будущего использования.
 var marketing_boost: float = 1.0
+# Pass 27 — milestone indices this game has crossed (LegacyManager thresholds).
+# Index aligns with LegacyManager.MILESTONE_THRESHOLDS / MILESTONE_LABELS.
+# Optional field — empty array for legacy saves and games released before the
+# milestones feature.
+var milestones_passed: Array[int] = []
 
 
 func _init(p_title: String, p_genre: String, p_theme: String, p_console: String, p_rating: int, p_revenue: float, p_week: int) -> void:
@@ -57,6 +62,7 @@ func to_dict() -> Dictionary:
 		"sales_units": sales_units,
 		"distribution_choice": distribution_choice,
 		"marketing_boost": marketing_boost,
+		"milestones_passed": milestones_passed.duplicate(),
 	}
 
 
@@ -78,4 +84,11 @@ static func from_dict(d: Dictionary) -> ReleasedGame:
 	rg.sales_units = int(d.get("sales_units", 0))
 	rg.distribution_choice = String(d.get("distribution_choice", "self_publish"))
 	rg.marketing_boost = float(d.get("marketing_boost", 1.0))
+	# milestones_passed — optional; defaults to empty for legacy saves.
+	var raw_ms: Variant = d.get("milestones_passed", [])
+	if raw_ms is Array:
+		var ms: Array[int] = []
+		for v in raw_ms:
+			ms.append(int(v))
+		rg.milestones_passed = ms
 	return rg

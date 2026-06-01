@@ -35,6 +35,16 @@ const MODAL_W: float = 720.0
 const MODAL_H: float = 640.0
 const SCRIM_ALPHA: float = 0.5
 
+# --- Display scale (Pass 27) ----------------------------------------------
+# sales_units is a condensed audience unit emitted by ReleaseManager
+# (audience × rating_factor × hype_mult ≈ a few hundred for an average release).
+# Internally the economy treats one sales_unit as a "thousand-copy bucket",
+# so the on-screen wording needs to multiply by this scale before being shown
+# to the player — otherwise a hit looks like "416 copies" instead of "416k".
+# DO NOT use this constant to rescale revenue or any balance value — it is
+# strictly a UI translation between economy units and player-facing copies.
+const DISPLAY_SCALE: int = 1000
+
 # --- Beat timings ---------------------------------------------------------
 const POP_IN_DURATION: float = 0.42
 const BEAT_FADE_IN: float = 0.40       # how long each beat fades in
@@ -93,6 +103,12 @@ var _skipped: bool = false
 var _ready_done: bool = false
 var _revenue_committed: bool = false
 
+# Tracks the highest LegacyManager milestone index already celebrated for the
+# current release — guards against firing the same toast twice if the sales
+# ticker steps over multiple thresholds in one frame, and keeps idempotency
+# across the skip path.
+var _last_milestone_celebrated: int = -1
+
 # Beat 3 internal state for skip.
 var _critic_cards_built: int = 0
 
@@ -143,6 +159,14 @@ func populate(rg: ReleasedGame, project: Project, effects: Dictionary) -> void:
 	_project_ref = project
 	_rg_ref = rg
 	_effects_ref = effects
+	# Re-arm milestone tracker for this release. Pre-seed with any milestones
+	# the game already had recorded (e.g. resumed via skip + reopen) so we
+	# don't re-celebrate a past million.
+	_last_milestone_celebrated = -1
+	if rg != null and not rg.milestones_passed.is_empty():
+		for idx in rg.milestones_passed:
+			if int(idx) > _last_milestone_celebrated:
+				_last_milestone_celebrated = int(idx)
 	# Fix the final sales/revenue numbers up-front so the on-screen ticker
 	# has a target. Numbers themselves are not shown raw — only prose thresholds.
 	if rg != null:
@@ -282,7 +306,18 @@ func _build_beat2_first_sales(rg: ReleasedGame, _project: Project) -> Control:
 
 
 # Build the four prose-threshold messages keyed by the final unit count.
-# Higher final = louder language. Never returns numbers in the prose itself.
+# Pass 27 recalibration: thresholds now operate in sales_units that map to
+# DISPLAY_SCALE × copies on screen. An average release ≈ 200-500 sales_units
+# (200k-500k copies); a hit ≈ 1000+ sales_units (1M+ copies).
+#
+# Buckets (sales_units → displayed copies):
+#   0       — silence ("первые покупатели" / shelf silence)
+#   1-50    — under 50k copies, slow burn
+#   50-200  — 50k-200k, healthy local hit
+#   200-500 — 200k-500k, regional buzz
+#   500-1000 — 500k-1M, mainstream success
+#   1000+   — 1M+, headline event
+# Higher final = louder language. Never returns raw numbers in the prose.
 func _sales_prose_steps(final_units: int) -> Array[String]:
 	if final_units <= 0:
 		return [
@@ -291,40 +326,69 @@ func _sales_prose_steps(final_units: int) -> Array[String]:
 			"Тираж стоит на полках.",
 			"К концу недели — тишина.",
 		]
-	if final_units < 500:
+	if final_units < 50:
 		return [
 			"Первая сотня…",
 			"Кому-то понравилось — несут друзьям.",
 			"Тираж расходится медленно, но идёт.",
 			"К выходным — последние коробки на полке.",
 		]
-	if final_units < 5000:
-		return [
-			"Первая сотня…",
-			"Первая тысяча!",
-			"Магазины перезаказывают.",
-			"К концу недели — четвёртый тираж в печати.",
-		]
-	if final_units < 50000:
+	if final_units < 200:
 		return [
 			"Первая тысяча!",
-			"Разлетается!",
-			"Очередь у магазинов.",
-			"Студии звонят прессы — просят интервью.",
+			"Расходится — магазины перезаказывают.",
+			"Десять тысяч копий разошлось.",
+			"К концу недели — второй тираж в печати.",
 		]
-	if final_units < 500000:
+	if final_units < 500:
 		return [
-			"Тираж распродан за день!",
-			"Заводы печатают вторую партию.",
-			"Очереди до угла квартала.",
-			"Магазины срочно перезаказывают.",
+			"Десять тысяч!",
+			"Магазины перезаказывают по три раза.",
+			"Сотня тысяч на руках у игроков.",
+			"Пресса просит интервью.",
+		]
+	if final_units < 1000:
+		return [
+			"Сотня тысяч — за неделю!",
+			"Очередь у магазинов до угла квартала.",
+			"Полмиллиона копий разошлось.",
+			"Заводы работают в две смены.",
 		]
 	return [
-		"Первая партия — за час.",
-		"Заводы работают в три смены.",
-		"Магазины звонят: «дайте ещё».",
+		"Тираж распродан за день!",
+		"Полмиллиона ушло за выходные.",
+		"Миллион копий — звонят из газет.",
 		"Это — событие года.",
 	]
+
+
+# Human-readable "X тысяч / миллионов копий" rendering of a sales_units value.
+# Always scales by DISPLAY_SCALE before phrasing so the player never sees the
+# raw economy unit. Used in Beat 2 sub-label, Beat 4 verdict prose, and the
+# celebration toast caption.
+func _format_displayed_copies(units: int) -> String:
+	var displayed: int = int(roundf(float(units) * DISPLAY_SCALE))
+	if displayed <= 0:
+		return "ни одной копии"
+	if displayed < 1_000:
+		return "%d копий" % displayed
+	if displayed < 10_000:
+		# ~1k-10k → "пять тысяч копий" range; round to nearest thousand.
+		var k: int = int(roundf(float(displayed) / 1_000.0))
+		return "%d тыс. копий" % max(1, k)
+	if displayed < 1_000_000:
+		# Use a tidy "NNN тыс." rendering — round to nearest 1k for clarity.
+		var kk: int = int(roundf(float(displayed) / 1_000.0))
+		return "%s тыс. копий" % _group_thousands(kk)
+	# Millions — one decimal where it adds clarity.
+	var m: float = float(displayed) / 1_000_000.0
+	if m >= 10.0:
+		return "%d млн копий" % int(roundf(m))
+	# 1.x — 9.x millions: keep one decimal but drop ".0".
+	var m_rounded: float = roundf(m * 10.0) / 10.0
+	if absf(m_rounded - roundf(m_rounded)) < 0.05:
+		return "%d млн копий" % int(roundf(m_rounded))
+	return "%.1f млн копий" % m_rounded
 
 
 # --- Beat 3 — REVIEWS ------------------------------------------------------
@@ -579,19 +643,78 @@ func _build_beat4_verdict(rg: ReleasedGame, project: Project, effects: Dictionar
 
 
 # Verdict prose — keyed by rating, lightly varied by whether it was a hit.
+# Beat 4 also appends a human "разошлась тиражом в ..." line when the release
+# crossed at least the 100k-displayed threshold, so the player carries away a
+# concrete sense of scale instead of a bare adjective.
 func _verdict_prose(rg: ReleasedGame) -> String:
 	if rg == null:
 		return "Релиз состоялся. Сейчас рано судить."
 	var r: int = rg.rating
+	var base: String
 	if r >= 85:
-		return "Хит. Будут вспоминать. Полку придётся расширить."
-	if r >= 70:
-		return "Удачный релиз — заметили, обсудили, любят."
-	if r >= 55:
-		return "Крепкий середняк, который заметили. Команда довольна."
-	if r >= 40:
-		return "Сонный релиз — почти не заметили, но команда выстояла."
-	return "Провал. Болезненно, но студия живёт дальше."
+		base = "Хит. Будут вспоминать. Полку придётся расширить."
+	elif r >= 70:
+		base = "Удачный релиз — заметили, обсудили, любят."
+	elif r >= 55:
+		base = "Крепкий середняк, который заметили. Команда довольна."
+	elif r >= 40:
+		base = "Сонный релиз — почти не заметили, но команда выстояла."
+	else:
+		base = "Провал. Болезненно, но студия живёт дальше."
+	# Append a concrete tirage line when the displayed copies crossed at least
+	# the first milestone (100k). Below that, the verdict stays purely about
+	# reception — adding "разошлась тиражом в 30 тыс." reads as bragging.
+	if rg.sales_units >= LegacyManager.MILESTONE_THRESHOLDS[0]:
+		base += "\nИгра разошлась тиражом в %s." % _format_displayed_copies(rg.sales_units)
+	return base
+
+
+# --- Milestone celebration (Pass 27) ---------------------------------------
+
+# Fire a celebration when the running sales counter steps over a LegacyManager
+# threshold. Multiple thresholds crossed in one tick produce one toast per
+# threshold (queued back-to-back). Always idempotent — guarded by
+# _last_milestone_celebrated so a re-enter / skip path doesn't duplicate.
+func _check_and_celebrate_milestones(partial_units: int) -> void:
+	if _rg_ref == null:
+		return
+	var top_now: int = LegacyManager.milestone_index_for(partial_units)
+	while top_now > _last_milestone_celebrated:
+		var next_idx: int = _last_milestone_celebrated + 1
+		_fire_milestone_celebration(next_idx)
+		_last_milestone_celebrated = next_idx
+
+
+func _fire_milestone_celebration(milestone_idx: int) -> void:
+	if _rg_ref == null:
+		return
+	# Persist on the ReleasedGame and the studio ledger.
+	if not _rg_ref.milestones_passed.has(milestone_idx):
+		_rg_ref.milestones_passed.append(milestone_idx)
+	LegacyManager.record_milestone(_rg_ref.title, milestone_idx)
+	# Player-facing toast. Feedback layer renders it warm-paper with a mustard
+	# border (kind="era") — same visual language as era transitions, since a
+	# milestone is the same "moment in history" beat.
+	var label: String = LegacyManager.label_for(milestone_idx)
+	var text: String = "🏆 %s!" % label
+	if Feedback != null and Feedback.has_method("toast"):
+		Feedback.toast(text, "era")
+
+
+# Skip path: still write the legacy record for the final tirage so the studio
+# ledger and per-game milestones_passed reflect what the player shipped, even
+# though they bypassed the celebrating Beat 2. No toast — that would be jarring
+# right after the player asked to skip.
+func _record_final_milestones_silently() -> void:
+	if _rg_ref == null:
+		return
+	var top_final: int = LegacyManager.milestone_index_for(_final_sales_units)
+	while top_final > _last_milestone_celebrated:
+		var idx: int = _last_milestone_celebrated + 1
+		if not _rg_ref.milestones_passed.has(idx):
+			_rg_ref.milestones_passed.append(idx)
+		LegacyManager.record_milestone(_rg_ref.title, idx)
+		_last_milestone_celebrated = idx
 
 
 # Studio effect summary — human language, no signed numbers on screen.
@@ -878,10 +1001,15 @@ func _start_beat2() -> void:
 				return
 			if _sales_ticker_label != null and is_instance_valid(_sales_ticker_label):
 				_sales_ticker_label.text = step_text
-			# Quiet units sub-label updates only when there is a meaningful figure.
+			# Partial sales_units at this step (linear interpolation across steps).
+			var partial_units: int = int(roundf(float(_final_sales_units) * (float(idx + 1) / float(steps.size()))))
+			# Quiet sub-label renders the running copy count in human prose,
+			# always scaled by DISPLAY_SCALE so the player never sees raw units.
 			if _sales_units_label != null and is_instance_valid(_sales_units_label):
-				var partial: int = int(roundf(float(_final_sales_units) * (float(idx + 1) / float(steps.size()))))
-				_sales_units_label.text = "≈ %s копий разошлось" % _group_thousands(partial))
+				_sales_units_label.text = "≈ %s разошлось" % _format_displayed_copies(partial_units)
+			# Milestone celebration — fire when the running count steps over a
+			# LegacyManager threshold. Idempotent via _last_milestone_celebrated.
+			_check_and_celebrate_milestones(partial_units))
 	# Hand off to beat 3.
 	var t: SceneTreeTimer = get_tree().create_timer(BEAT_FADE_IN + BEAT2_HOLD)
 	t.timeout.connect(_handoff_to_beat3)
@@ -989,6 +1117,10 @@ func _skip_reveal() -> void:
 	if not _revenue_committed and _rg_ref != null:
 		ReleaseManager.commit_revenue(_rg_ref)
 		_revenue_committed = true
+	# Record milestones for the final tirage even though Beat 2 was skipped —
+	# silently, no toast, so a skip doesn't lose the legacy record. Verdict
+	# prose will still mention the tirage on screen.
+	_record_final_milestones_silently()
 	# Make sure all critic cards exist on the verdict beat is bypassed — but since
 	# they live in beat 3 which is hidden, no need to instantiate the rest.
 	if _beat4 != null and is_instance_valid(_beat4):

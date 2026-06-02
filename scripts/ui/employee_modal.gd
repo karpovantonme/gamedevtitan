@@ -183,6 +183,8 @@ func _make_avatar(emp: Employee) -> Control:
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	wrap.add_child(bg)
 	var png_path: String = _avatar_png_for(emp.id)
+	# Current era resolved once — the modal is built per-open, no per-frame work.
+	var current_era_id: String = String(EraManager.current_era().get("id", "era_dawn"))
 	if ResourceLoader.exists(png_path):
 		var tex := TextureRect.new()
 		tex.texture = load(png_path)
@@ -193,6 +195,10 @@ func _make_avatar(emp: Employee) -> Control:
 		tex.size = Vector2(size_px, size_px)
 		tex.custom_minimum_size = Vector2(size_px, size_px)
 		wrap.add_child(tex)
+		# P35 — same era shader as the studio room, applied to the modal portrait.
+		EraAvatarTreat.apply_to(tex, current_era_id)
+	# P35 — aging overlay sits on top of whatever portrait branch fired.
+	EraAvatarTreat.attach_age_overlay(wrap, emp, current_era_id, size_px)
 	return wrap
 
 

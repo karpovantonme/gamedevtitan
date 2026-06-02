@@ -1345,6 +1345,10 @@ func _make_seated_avatar(emp: Employee, tile: Vector2) -> Control:
 		wrap.add_child(tex)
 		wrap.set_meta("atlas_tex", atlas)   # cached for later region updates
 		wrap.set_meta("archetype", arch)
+		# P35 era treatment + cached portrait reference for the era-crossfade
+		# refresh path. See _finalize_era_crossfade for the per-era reapply.
+		EraAvatarTreat.apply_to(tex, era)
+		wrap.set_meta("portrait_tex", tex)
 	else:
 		# Legacy single-portrait path: era-specific PNG for hire_* candidates,
 		# SVG portraits for starters and custom employee ids.
@@ -1367,6 +1371,9 @@ func _make_seated_avatar(emp: Employee, tile: Vector2) -> Control:
 			# No PRESET_FULL_RECT — that would override the explicit size.
 			tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			wrap.add_child(tex)
+			# P35 era treatment — same shader path as the atlas branch above.
+			EraAvatarTreat.apply_to(tex, era)
+			wrap.set_meta("portrait_tex", tex)
 		else:
 			var lbl := Label.new()
 			lbl.theme_type_variation = "h3"
@@ -1398,6 +1405,10 @@ func _make_seated_avatar(emp: Employee, tile: Vector2) -> Control:
 	_install_hover_feedback(wrap, 1.05)
 	# Idle float: ±1 px Y sine, random phase so avatars don't bob in sync.
 	_p20a2_attach_idle(wrap)
+	# P35 aging overlay — veteran-level wrinkles/grey hair drawn on top of the
+	# era-treated portrait. Skipped silently if hired_era_id is missing or the
+	# AgeOverlay class isn't installed yet (Stream B).
+	EraAvatarTreat.attach_age_overlay(wrap, emp, era, size_px)
 	return wrap
 
 
@@ -2727,8 +2738,30 @@ func _finalize_era_crossfade(new_era_id: String) -> void:
 	# Update era_id on all avatar overlays so scarf colour reflects the new epoch
 	# without rebuilding the avatars.
 	_update_avatar_overlays_era(new_era_id)
+	# P35 — re-apply era shader to each seated portrait and refresh aging level.
+	# Material lookup is cached per era, so this is a swap of an existing ref.
+	for emp_id in _avatars.keys():
+		var wrap: Control = _avatars[emp_id]
+		if wrap == null or not is_instance_valid(wrap):
+			continue
+		var portrait: CanvasItem = wrap.get_meta("portrait_tex", null)
+		if portrait != null and is_instance_valid(portrait):
+			EraAvatarTreat.apply_to(portrait, new_era_id)
+		var emp: Employee = _lookup_team_employee(String(emp_id))
+		if emp != null:
+			EraAvatarTreat.attach_age_overlay(wrap, emp, new_era_id, 56)
 	_refresh_props_layer(new_era_id)
 	_refresh_atmosphere_layer(new_era_id)
+
+
+# Helper used by _finalize_era_crossfade — GameState.team is a small array, a
+# linear scan keeps this dependency-free (no new index map) and avoids stale
+# references when the team list mutates.
+func _lookup_team_employee(emp_id: String) -> Employee:
+	for emp in GameState.team:
+		if emp != null and emp.id == emp_id:
+			return emp
+	return null
 
 
 # Atmosphere overlay (atmo_spec.json) lives ABOVE everything else inside the

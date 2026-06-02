@@ -3228,6 +3228,9 @@ func _make_avatar(employee_id: String, employee_name: String, size: int = 48, st
 	bg.size = Vector2(size, size)
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	wrap.add_child(bg)
+	# Current era resolved once per row — used by both the shader pass and
+	# the (optional) aging overlay for team members.
+	var current_era_id: String = String(EraManager.current_era().get("id", "era_dawn"))
 	# SVG portrait if available; otherwise — first letter of the name.
 	var svg_path: String = _avatar_svg_for(employee_id)
 	if ResourceLoader.exists(svg_path):
@@ -3238,6 +3241,9 @@ func _make_avatar(employee_id: String, employee_name: String, size: int = 48, st
 		tex.size = Vector2(size, size)
 		tex.set_anchors_preset(Control.PRESET_FULL_RECT)
 		wrap.add_child(tex)
+		# P35 era treatment — applies to candidates and team members alike, so
+		# the hiring panel previews how the face will read in the current era.
+		EraAvatarTreat.apply_to(tex, current_era_id)
 	else:
 		var lbl := Label.new()
 		lbl.theme_type_variation = "h3"
@@ -3246,6 +3252,12 @@ func _make_avatar(employee_id: String, employee_name: String, size: int = 48, st
 		lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		lbl.set_anchors_preset(Control.PRESET_FULL_RECT)
 		wrap.add_child(lbl)
+	# P35 — aging overlay only for actual team members (candidates have no
+	# hired_era_id yet, so attach_age_overlay would skip anyway, but the team
+	# lookup avoids even constructing the parameters).
+	var team_emp: Employee = _find_team_member_by_id(employee_id)
+	if team_emp != null:
+		EraAvatarTreat.attach_age_overlay(wrap, team_emp, current_era_id, size)
 	# Ink border isn't easily done through ColorRect; would need a custom _draw
 	# on the Control or a PanelContainer with a round stylebox border. For
 	# now SVG + paper background is enough; the border lives on the card.
@@ -3258,6 +3270,18 @@ func _make_avatar(employee_id: String, employee_name: String, size: int = 48, st
 		dot.position = Vector2(size - dot_size, size - dot_size)
 		wrap.add_child(dot)
 	return wrap
+
+
+# P35 helper — linear scan over GameState.team. Used by _make_avatar to decide
+# whether to attach the aging overlay (candidates have no hired_era_id). Team
+# arrays in this game stay tiny (<= ~10), so a scan is cheaper than a map.
+func _find_team_member_by_id(emp_id: String) -> Employee:
+	if emp_id == "":
+		return null
+	for emp in GameState.team:
+		if emp != null and emp.id == emp_id:
+			return emp
+	return null
 
 
 # Era bar (HUD): pill with a coloured dot + era name.

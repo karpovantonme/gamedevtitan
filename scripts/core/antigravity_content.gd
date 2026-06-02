@@ -1,29 +1,24 @@
 extends Node
 
-# AntigravityContent — autoload-синглтон для контент-пака Antigravity texts-v1.
-# Загружает 6 JSON при старте, хранит в типизированных полях, предоставляет API выборки.
-#
-# Проход 13 / A1 — ContentLoaderAntigravity.
-# JSON остаются в assets/generated/antigravity-texts-v1/ (решение PO).
-# Интеграция в менеджеры — A2/A3.
+# Autoload "AntigravityContent". Loads the Antigravity texts-v1 content pack
+# (6 JSON files) at startup and provides typed query APIs.
+# Files live in assets/generated/antigravity-texts-v1/.
 
 const BASE_PATH: String = "res://assets/generated/antigravity-texts-v1/"
 
 # Типизированные поля хранения.
-var events: Array = []                # 600 записей
-var competitor_releases: Array = []   # 300 записей
-var critic_reviews: Array = []        # 400 записей (score_bucket нормализован: P13/A1)
+var events: Array = []                # ~600 entries
+var competitor_releases: Array = []   # ~300 entries
+var critic_reviews: Array = []        # ~400 entries; score_bucket is normalised on load
 var team_replies: Dictionary = {}     # trigger (String) → Array[Dictionary]
-# Pass 26 / Agent-1 — Section 1 (living studio).
-# Secondary index over the same `team_replies.json` entries grouped by the
-# new `category` field (work / life / world / relationship / money). The
-# trigger index above is kept verbatim for the event-driven path (release,
-# salary, hire, ...). This category index powers the idle chatter loop,
-# where lines are picked by category WEIGHTS, not by trigger.
+# Secondary index over team_replies.json grouped by the `category` field
+# (work / life / world / relationship / money). The trigger index is kept for
+# event-driven lookups (release, salary, hire, ...); this category index
+# powers the idle chatter loop where selection is by weight, not trigger.
 var team_replies_by_category: Dictionary = {}  # category (String) → Array[Dictionary]
-# Idle chatter weights — work-heavy, money-rare. PO directive from the P26
-# kickoff: ratio 45 / 20 / 15 / 15 / 5. Order intentional — work first because
-# it's the most common visible state of the studio.
+# Idle chatter weights: work-heavy, money-rare.
+# Ratio 45/20/15/15/5 per PO directive. Order matters — work first because
+# it is the most commonly visible studio state.
 const TEAM_CHATTER_WEIGHTS: Dictionary = {
 	"work":         45,
 	"life":         20,
@@ -31,8 +26,8 @@ const TEAM_CHATTER_WEIGHTS: Dictionary = {
 	"relationship": 15,
 	"money":         5,
 }
-var media_events: Array = []          # 250 записей
-var trends: Array = []                # 150 записей
+var media_events: Array = []          # ~250 entries
+var trends: Array = []                # ~150 entries
 
 var _loaded: bool = false
 
@@ -48,8 +43,9 @@ func _load_all() -> void:
 	var team_replies_raw: Array = _load_array(BASE_PATH + "team_replies.json")
 	team_replies = _build_team_replies_index(team_replies_raw)
 	team_replies_by_category = _build_team_replies_by_category(team_replies_raw)
-	# P21 / B1 — E2: мёрж finale-реплик (meta_unrest и другие слоёвые триггеры).
-	# A2 создал data/finale/layer_0_team_replies.json — подгружаем и мержим в индекс.
+	# Merge finale-specific replies (meta_unrest and other layer triggers) into
+	# the same index. data/finale/layer_0_team_replies.json was added for the
+	# finale arc; duplicates are intentional (distinct ids).
 	_merge_finale_team_replies("res://data/finale/layer_0_team_replies.json")
 	media_events = _load_array(BASE_PATH + "media_events.json")
 	trends = _load_array(BASE_PATH + "trends.json")
@@ -74,12 +70,11 @@ func is_loaded() -> bool:
 # API
 # ---------------------------------------------------------------------------
 
-# get_event(filter) — фильтр по era/weight/cooldown_weeks.
-# filter ключи (все опциональны):
-#   era: String — точное совпадение поля "era" (или "any")
-#   min_weight: int — минимальный вес события (поле "weight", если есть)
-#   max_cooldown: int — максимальное cooldown_weeks события (поле "cooldown_weeks", если есть)
-# Возвращает случайный словарь из пула или {} если пул пуст.
+# Returns a random event matching the filter, or {} if the pool is empty.
+# Filter keys (all optional):
+#   era: String        — exact match on "era" field (or "any")
+#   min_weight: int    — minimum "weight" value (default 0)
+#   max_cooldown: int  — maximum "cooldown_weeks" value (default 9999)
 func get_event(filter: Dictionary = {}) -> Dictionary:
 	var pool: Array = []
 	var era_filter: String = filter.get("era", "")
@@ -88,17 +83,14 @@ func get_event(filter: Dictionary = {}) -> Dictionary:
 	for ev in events:
 		if not ev is Dictionary:
 			continue
-		# era-фильтр
 		if era_filter != "":
 			var ev_era: String = ev.get("era", "")
 			if ev_era != era_filter and ev_era != "any":
 				continue
-		# weight-фильтр (поле может отсутствовать — считаем вес=5)
-		var w: int = int(ev.get("weight", 5))
+		var w: int = int(ev.get("weight", 5))  # absent field defaults to 5
 		if w < min_weight:
 			continue
-		# cooldown-фильтр (поле может отсутствовать — считаем cooldown=0)
-		var cd: int = int(ev.get("cooldown_weeks", 0))
+		var cd: int = int(ev.get("cooldown_weeks", 0))  # absent field defaults to 0
 		if cd > max_cooldown:
 			continue
 		pool.append(ev)
@@ -107,10 +99,8 @@ func get_event(filter: Dictionary = {}) -> Dictionary:
 	return pool[randi() % pool.size()]
 
 
-# get_critic_review(genre, era, score_bucket) — случайная рецензия из пула.
-# Параметры совпадают с полями critic_reviews.json после нормализации.
-# genre_trigger "any" подходит к любому жанру.
-# Возвращает строку-текст рецензии или "" если пул пуст.
+# Returns a random review text matching genre/era/score_bucket, or "" if empty.
+# genre_trigger "any" matches any genre.
 func get_critic_review(genre: String, era: String, score_bucket: String) -> String:
 	var pool: Array = []
 	for rev in critic_reviews:
@@ -120,7 +110,7 @@ func get_critic_review(genre: String, era: String, score_bucket: String) -> Stri
 			continue
 		if str(rev.get("score_bucket", "")) != score_bucket:
 			continue
-		# genre_trigger может быть null в данных Antigravity — трактуем как "any".
+		# Antigravity data may have null genre_trigger — treat as "any".
 		var gt_raw: Variant = rev.get("genre_trigger", "any")
 		var gt: String = "any" if gt_raw == null else str(gt_raw)
 		if gt != "any" and gt != genre:
@@ -133,17 +123,14 @@ func get_critic_review(genre: String, era: String, score_bucket: String) -> Stri
 	return "" if text_raw == null else str(text_raw)
 
 
-# get_team_reply(trigger, era) — случайная фраза из пула по триггеру.
-# era — опциональный дополнительный фильтр (поле context_tags или era, если есть).
-# Если era-специфичных нет — берём из всего пула триггера.
-# Возвращает строку или "".
+# Returns a random reply string for the trigger, optionally biased by era.
+# Falls back to the full trigger pool when no era-specific entries exist.
 func get_team_reply(trigger: String, era: String = "") -> String:
 	if not team_replies.has(trigger):
 		return ""
 	var pool: Array = team_replies[trigger]
 	if pool.is_empty():
 		return ""
-	# Попробуем era-специфичный пул (поле "era" в записи, если Antigravity его добавил)
 	if era != "":
 		var era_pool: Array = pool.filter(func(r: Dictionary) -> bool:
 			var r_era: String = r.get("era", "")
@@ -197,8 +184,7 @@ func pick_team_chatter(era_id: String = "") -> String:
 	return String(pool[randi() % pool.size()].get("text", ""))
 
 
-# get_competitor_releases_for_era(era_id, year) — релизы конкурентов эпохи.
-# year=0 → все записи эпохи; year>0 → только за конкретный год.
+# year=0 returns all entries for the era; year>0 filters to that specific year.
 func get_competitor_releases_for_era(era_id: String, year: int = 0) -> Array:
 	var result: Array = []
 	for rel in competitor_releases:
@@ -212,9 +198,7 @@ func get_competitor_releases_for_era(era_id: String, year: int = 0) -> Array:
 	return result
 
 
-# get_media_event_for_year(year) — медиа-событие, активное в заданный год.
-# Возвращает словарь или {} если нет подходящего.
-# Логика: ищем media_events с полем year == year; если несколько — random из них.
+# Returns a random media event active in the given year, or {} if none.
 func get_media_event_for_year(year: int) -> Dictionary:
 	var pool: Array = []
 	for me in media_events:
@@ -227,8 +211,7 @@ func get_media_event_for_year(year: int) -> Dictionary:
 	return pool[randi() % pool.size()]
 
 
-# get_active_trend(year) — активный тренд для года.
-# Возвращает словарь или {}.
+# Returns a random active trend for the given year, or {}.
 func get_active_trend(year: int) -> Dictionary:
 	var pool: Array = []
 	for tr in trends:
@@ -245,9 +228,8 @@ func get_active_trend(year: int) -> Dictionary:
 # Internals
 # ---------------------------------------------------------------------------
 
-# P21 / B1 — E2: подгрузить finale team replies и смержить в существующий индекс.
-# Формат файла: JSON array с теми же полями что team_replies.json (trigger, text, ...).
-# Мёрж: trigger → append items в team_replies[trigger]; дублей не проверяем (разные id).
+# Appends entries from a supplemental JSON array into the existing trigger index.
+# No duplicate check — entries have distinct ids.
 func _merge_finale_team_replies(path: String) -> void:
 	if not FileAccess.file_exists(path):
 		push_warning("[AntigravityContent] finale team replies not found: %s" % path)
@@ -268,8 +250,7 @@ func _merge_finale_team_replies(path: String) -> void:
 		added += 1
 	print("[AntigravityContent] merged %d finale team replies from %s" % [added, path])
 
-# Загрузить JSON-файл как Array. При ошибке — вернуть [].
-# Файл должен содержать JSON array на корне.
+# Loads a JSON file whose root is an Array. Returns [] on any error.
 func _load_array(path: String) -> Array:
 	if not FileAccess.file_exists(path):
 		push_warning("[AntigravityContent] file not found: %s" % path)
@@ -287,8 +268,7 @@ func _load_array(path: String) -> Array:
 	return parsed
 
 
-# Построить индекс team_replies: trigger → Array[Dictionary].
-# Это оптимизирует get_team_reply до O(1) по триггеру.
+# Builds trigger → Array[Dictionary] index for O(1) lookup by trigger.
 func _build_team_replies_index(raw: Array) -> Dictionary:
 	var index: Dictionary = {}
 	for item in raw:
@@ -303,10 +283,8 @@ func _build_team_replies_index(raw: Array) -> Dictionary:
 	return index
 
 
-# Pass 26 / Agent-1: build the by-category index used by `pick_team_chatter`.
-# Each entry in `team_replies.json` was tagged with a `category` field during
-# P26 content prep — work / life / world / relationship / money. Entries that
-# somehow lack the tag fall into "work" so the idle loop never returns "".
+# Builds category → Array[Dictionary] index for idle chatter.
+# Entries without a category tag default to "work" so the loop never returns "".
 func _build_team_replies_by_category(raw: Array) -> Dictionary:
 	var index: Dictionary = {}
 	for item in raw:

@@ -1,22 +1,14 @@
 extends Node
 
-# Проход 2 / Этап 0 — визуальный канал.
-# Сохраняет PNG-снимок текущего экрана средствами самого Godot, без
-# зависимости от MCP capture_screenshot (он подвёл в Проходе 1, см.
-# CLAUDE.md уроки 21-24).
+# Captures a PNG screenshot using Godot's own Viewport — no external MCP
+# dependency.
 #
-# Использование:
-#   1. Хоткей F12 — мгновенный снимок в /tmp/gdt-snap-<timestamp>.png.
-#   2. CLI флаг при запуске: `Godot --path . -- --snapshot <delay> <path>`
-#      → через `delay` секунд после старта сохраняет снимок в `path`.
-#      Если path не указан — `/tmp/gdt-snap-<timestamp>.png`.
-#      Если delay не указан — 2.0 секунды.
-#   3. CLI флаг `--snapshot-quit` (в комбо с `--snapshot`) — после снимка
-#      выходит из игры. Удобно для programmatic-захвата из shell.
-#
-# Применять каждый UI-блок: Прораб запустил `--snapshot 3 /tmp/p1.png`,
-# дождался файла, открыл, посмотрел не поехало ли. Это и есть «визуальный
-# канал работает».
+# Usage:
+#   1. F12 hotkey — instant snapshot to /tmp/gdt-snap-<timestamp>.png.
+#   2. CLI: `Godot --path . -- --snapshot <delay> <path>`
+#      Saves after `delay` seconds (default 2.0) to `path`
+#      (default /tmp/gdt-snap-<timestamp>.png).
+#   3. Add `--snapshot-quit` to exit after saving. Useful for scripted capture.
 
 
 const DEFAULT_DIR: String = "/tmp"
@@ -31,9 +23,8 @@ func _ready() -> void:
 
 
 func _maybe_schedule_snapshot(args: PackedStringArray) -> void:
-	# Сканируем args. `--snapshot` принимает 2 опциональных аргумента:
-	# delay (float) и path (string). Оба позиционные сразу после флага.
-	# `--snapshot-quit` — флаг без аргументов, дополнительный к `--snapshot`.
+	# --snapshot accepts two optional positional args: delay (float), path (string).
+	# --snapshot-quit is a flag with no arguments; it combines with --snapshot.
 	if "--snapshot-quit" in args:
 		_quit_after_snap = true
 	var i: int = 0

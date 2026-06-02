@@ -1,17 +1,17 @@
 extends Node
 
-# Headless-демо «реалистичной партии» Фазы 1 рубежа 1.
-# Запуск: Godot --headless --path . -- --sim  (см. main.gd).
+# Realistic single-run headless simulation for balance calibration.
+# Launch: Godot --headless --path . -- --sim  (see main.gd).
 #
-# Имитирует игрока, который:
-#   - сразу запускает проект, как только освободился;
-#   - выбирает жанр+тему «адекватно» (фокус по stage_weights жанра);
-#   - тратит часть денег на апгрейды между релизами;
-#   - нанимает по мере накопления денег;
-#   - играет до END_YEAR.
-# Цель — увидеть кривую экономики и калибровать константы (блок 4 рубежа 1).
+# Simulates a player who:
+#   - starts a new project as soon as the previous one finishes;
+#   - picks genre + theme by console bias and stage_weights;
+#   - spends a portion of earnings on upgrades between releases;
+#   - hires when cash allows;
+#   - plays until END_YEAR.
 
-const END_YEAR: int = 2005  # 10 лет эндгейма; финал триггерится игроком через request_finale
+# 10-year endgame window; finale is triggered by the player via request_finale.
+const END_YEAR: int = 2005
 const TICK_CAP: int = 10000
 
 # Canonical enum access for finale layer checks.
@@ -47,10 +47,10 @@ func _run() -> void:
 	if _started:
 		return
 	_started = true
-	_log("=== GameDevTitan headless-прогон, реалистичная партия ===")
+	_log("=== GameDevTitan headless run — realistic playthrough ===")
 	_complete_prologue_safely()
 	_seed_starting_team()
-	_log("Старт: %d г. (%s). Деньги: %.0f. Команда payroll/нед: %.0f" % [
+	_log("Start: year %d (%s). Cash: %.0f. Team payroll/week: %.0f" % [
 		TimeManager.get_year(), EraManager.current_era().get("name", "?"),
 		GameState.money, TeamManager.weekly_payroll(GameState.team),
 	])
@@ -67,7 +67,7 @@ func _run() -> void:
 		if TimeManager.get_year() != _last_logged_year:
 			_record_year_snapshot()
 			_last_logged_year = TimeManager.get_year()
-	# Если финал начат, но не завершён — пройти его до конца.
+	# If finale started but not finished, advance it to completion.
 	while GameState.finale_layer >= FinaleStateConst.FinaleState.LAYER_0_BLEEDING and GameState.finale_layer <= FinaleStateConst.FinaleState.LAYER_3_META:
 		var lvl: Dictionary = FinaleManager.current_level()
 		if lvl.is_empty():
@@ -77,8 +77,8 @@ func _run() -> void:
 			break
 		FinaleManager.choose(String(opts[0].get("key", "")))
 
-	_log("\n=== Конец партии (%d г.) ===" % TimeManager.get_year())
-	_log("Релизов: %d, тиков: %d, деньги: %.0f, команда: %d" % [
+	_log("\n=== End of run (year %d) ===" % TimeManager.get_year())
+	_log("Releases: %d, ticks: %d, cash: %.0f, team: %d" % [
 		GameState.released_games.size(), ticks, GameState.money, GameState.team.size(),
 	])
 	_log_year_snapshots()
@@ -88,8 +88,8 @@ func _run() -> void:
 	get_tree().quit(0)
 
 
-# Совестливый путь по умолчанию — минимум +greed_score (решение «исследования»
-# headless должны идти по обычной ветке, чтобы балансик отражал нормальную игру).
+# "Clean conscience" default path — minimises greed_score so balance reflects
+# a normal playthrough rather than a greed-optimised one.
 func _complete_prologue_safely() -> void:
 	var safe_choices: Dictionary = {
 		"morning": "observe",
@@ -105,23 +105,21 @@ func _complete_prologue_safely() -> void:
 		PrologueManager.choose(String(safe_choices.get(scene_id, "observe")))
 
 
-# --- ход игрока ---
-
 func _player_turn() -> void:
-	_resolve_pending_events()  # сначала закрываем «человеческие» события
+	_resolve_pending_events()
 	if GameState.has_active_project() and GameState.current_project.is_finished():
 		_release_current_project()
 		_player_invest_between()
 	if not GameState.has_active_project():
 		_start_new_project()
-	# Если в эндгейме нет доступных консолей (эпохи кончились) — попросить финал.
+	# When in endgame with no consoles left (eras exhausted), request the finale.
 	if GameState.endgame_active and not GameState.finale_offered:
 		var consoles: Array[String] = EraManager.available_console_ids(TimeManager.get_year())
 		if consoles.is_empty():
 			FinaleManager.request_finale()
 
 
-# Эвристика «среднего игрока» для жизненных, ретро- и дирижёрских событий.
+# "Average player" heuristic for life, retro, and director events.
 func _resolve_pending_events() -> void:
 	var queue: Array = GameState.pending_events.duplicate()
 	for ev in queue:
@@ -130,7 +128,7 @@ func _resolve_pending_events() -> void:
 
 
 func _resolve_choice(ev: Dictionary) -> String:
-	# Мета-финал — единственный выбор «войти».
+	# Meta-finale has only one meaningful choice: enter.
 	if String(ev.get("type", "")) == "meta_finale_started":
 		return "enter"
 	if String(ev.get("type", "")) == "campaign_complete":
@@ -170,7 +168,7 @@ func _start_new_project() -> void:
 	var console_id: String = consoles[_rng.randi() % consoles.size()]
 	var bias: Dictionary = ContentLoader.get_console(console_id).get("genre_bias", {})
 
-	# 50% шанс выбрать сиквел, если есть подходящая франшиза (вес > 60).
+	# 50% chance to pick a sequel when a suitable franchise exists (weight > 60).
 	var parent_franchise_id: String = _pick_franchise_for_sequel(console_id)
 	var genre_id: String
 	if parent_franchise_id != "":
@@ -187,8 +185,8 @@ func _start_new_project() -> void:
 		return
 
 
-# Если у студии есть франшиза с весом > 60, и консоль подходит её жанру —
-# 50% шанс выбрать сиквел. Иначе пусто (новый IP).
+# Return a franchise id for a sequel when weight > 60 and console genre matches;
+# 50% random skip so new IPs still appear. Returns "" when no sequel is chosen.
 func _pick_franchise_for_sequel(console_id: String) -> String:
 	var summaries: Array = FranchiseManager.owned_franchises_summary()
 	var good: Array = []
@@ -211,11 +209,10 @@ func _release_current_project() -> void:
 
 
 func _player_invest_between() -> void:
-	# Очередь приоритетов: 1) tech_level если ниже потолка эпохи,
-	# 2) разблокировка с лучшим эффектом, 3) найм если payroll позволяет,
-	# 4) тренировка слабого скилла стартовых сотрудников.
+	# Priority queue: 1) hire (faster team → faster projects → more cash),
+	# 2) tech_level (speed gain, payroll savings), 3) unlocks (quality boost),
+	# 4) train weak skills on starting employees.
 	for _try in 3:
-		# Сначала — найм (быстрее команда, быстрее проекты, больше денег).
 		var hired_someone: bool = false
 		for candidate in HiringManager.candidates():
 			var cost: float = HiringManager.hire_cost(candidate)
@@ -225,11 +222,9 @@ func _player_invest_between() -> void:
 				break
 		if hired_someone:
 			continue
-		# Tech_level — даёт скорость, экономит payroll.
 		if UpgradesManager.can_upgrade_tech() and GameState.money > UpgradesManager.TECH_LEVEL_COST * 2:
 			UpgradesManager.upgrade_tech()
 			continue
-		# Разблокировки — точечный буст качества.
 		var bought_unlock: bool = false
 		for unlock_id in UpgradesManager.unlocks_list():
 			if UpgradesManager.can_buy_unlock(String(unlock_id)) and GameState.money > float(UpgradesManager.get_unlock(String(unlock_id)).get("cost", 0)) * 1.5:
@@ -238,7 +233,6 @@ func _player_invest_between() -> void:
 				break
 		if bought_unlock:
 			continue
-		# Тренировки — слабые скиллы.
 		var trained: bool = false
 		for emp in GameState.team:
 			for stage in Project.STAGES:
@@ -251,8 +245,6 @@ func _player_invest_between() -> void:
 		if not trained:
 			break
 
-
-# --- эвристики выбора ---
 
 func _pick_genre_for_console(_console_id: String, bias: Dictionary) -> String:
 	var best_id: String = ""
@@ -283,7 +275,7 @@ func _pick_theme_for_genre(genre_id: String) -> String:
 	return best_id
 
 
-# Фокус — по stage_weights жанра, чтобы вкладывать в важные стадии.
+# Normalise stage_weights from genre data into a focus allocation dict.
 func _focus_for_genre(genre_id: String) -> Dictionary:
 	var weights: Dictionary = ContentLoader.get_genre(genre_id).get("stage_weights", {})
 	var out: Dictionary = {}
@@ -297,8 +289,6 @@ func _focus_for_genre(genre_id: String) -> Dictionary:
 			out[stage] = float(out[stage]) / sum
 	return out
 
-
-# --- логи и метрики ---
 
 func _seed_starting_team() -> void:
 	for emp in TeamManager.create_starting_team():
@@ -319,7 +309,7 @@ func _record_year_snapshot() -> void:
 
 
 func _log_year_snapshots() -> void:
-	_log("\nПо годам:")
+	_log("\nBy year:")
 	_log("year | era      | money       | releases | team | tech | unlocks")
 	for s in _yearly_snapshots:
 		_log("%4d | %-8s | %11.0f | %8d | %4d | %.2f | %7d" % [
@@ -342,12 +332,12 @@ func _log_rating_distribution() -> void:
 		elif rg.rating < 60: buckets["40-59"] += 1
 		elif rg.rating < 80: buckets["60-79"] += 1
 		else: buckets["80-100"] += 1
-	_log("\nРейтинги: avg=%.1f min=%d max=%d" % [float(sum) / GameState.released_games.size(), min_r, max_r])
-	_log("Распределение: %s" % str(buckets))
+	_log("\nRatings: avg=%.1f min=%d max=%d" % [float(sum) / GameState.released_games.size(), min_r, max_r])
+	_log("Distribution: %s" % str(buckets))
 
 
 func _log_release_table() -> void:
-	_log("\nПоследние 10 релизов:")
+	_log("\nLast 10 releases:")
 	var games: Array = GameState.released_games
 	var start: int = max(0, games.size() - 10)
 	for i in range(start, games.size()):
@@ -392,26 +382,26 @@ func _log_life_events_summary() -> void:
 			if kind in retro_events: retro_events[kind] += 1
 		elif type_value == "retro_ignored":
 			retro_events["ignored"] += 1
-	_log("\nЖизненные события: burnout=%d, parental=%d, quit(let_go)=%d, quit(retained)=%d, departures=%d" % [
+	_log("\nLife events: burnout=%d, parental=%d, quit(let_go)=%d, quit(retained)=%d, departures=%d" % [
 		burnouts, parental, quits_let, quits_retained, departures,
 	])
-	_log("Дирижёр (тиков=%d): %s" % [director_ticks, str(director_events)])
-	_log("Ретро: %s" % str(retro_events))
+	_log("Director (ticks=%d): %s" % [director_ticks, str(director_events)])
+	_log("Retro: %s" % str(retro_events))
 	_log_endgame_summary()
 
 
 func _log_endgame_summary() -> void:
 	if not GameState.endgame_active and not GameState.endgame_offered:
-		_log("Эндгейм: не достигнут (кампания не доиграла).")
+		_log("Endgame: not reached (campaign didn't run long enough).")
 		return
 	if not GameState.endgame_active:
-		_log("Эндгейм: предложен, но не принят.")
+		_log("Endgame: offered but not accepted.")
 		return
 	var goals_done: int = 0
 	for id in EndgameManager.GOAL_IDS:
 		if bool(GameState.endgame_goals.get(id, false)):
 			goals_done += 1
-	_log("Эндгейм: давление %d/4, prestige=%d, целей выполнено %d/%d" % [
+	_log("Endgame: pressure %d/4, prestige=%d, goals done %d/%d" % [
 		GameState.endgame_pressure, GameState.prestige_points,
 		goals_done, EndgameManager.GOAL_IDS.size(),
 	])

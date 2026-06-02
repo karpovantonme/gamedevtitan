@@ -1,24 +1,21 @@
 extends Node
 
-# SettingsManager — сохранение/загрузка настроек игры. Проход 8 / Этап 3.
-# P18B: добавлена опция show_prologue (bool, default true).
-# P18C: добавлена опция cinematic_mode (always/important/off).
+# Autoload "SettingsManager". Persists user preferences independently of the
+# game save — settings.json survives "New Game".
 #
-# Autoload "SettingsManager". Отдельно от SaveManager (партия) — settings.json
-# сохраняется независимо от игрового прогресса.
-#
-# Структура user://settings.json:
+# user://settings.json schema:
 #   {
-#     "volume_music":  <float 0..100>,
-#     "volume_sfx":    <float 0..100>,
-#     "show_prologue": <bool>   — показывать Prologue при «Новая игра» (P18B)
-#     "cinematic_mode": <str>  — always/important/off (P18C)
+#     "volume_music":    float 0..100
+#     "volume_sfx":      float 0..100
+#     "show_prologue":   bool   — show Prologue on New Game
+#     "cinematic_mode":  str    — "always" / "important" / "off"
+#     "studio_zoom_level": float 0.5..2.5
 #   }
 #
 # API:
-#   SettingsManager.load_settings() -> Dictionary   — читает файл (дефолты если нет)
-#   SettingsManager.save_settings(data: Dictionary) — пишет файл
-#   SettingsManager.apply_to_audio()                — применяет к Audio-шинам
+#   SettingsManager.load_settings() -> Dictionary
+#   SettingsManager.save_settings(data: Dictionary)
+#   SettingsManager.apply_to_audio()
 
 const SETTINGS_PATH := "user://settings.json"
 
@@ -26,17 +23,14 @@ const DEFAULT_VOLUME_MUSIC  := 80.0
 const DEFAULT_VOLUME_SFX    := 85.0
 const DEFAULT_SHOW_PROLOGUE := true
 
-# P18-C: Cinematic рецензий. Значения: "always" / "important" / "off".
-# "important" = только когда score >= 80 или score <= 30.
+# "important" = show cinematic only when score >= 80 or score <= 30.
 const DEFAULT_CINEMATIC_MODE := "always"
 
-# P20-Hotfix-A: Зум Studio Room. Сохраняется между сессиями.
 const DEFAULT_STUDIO_ZOOM := 1.0
 
 
 func _ready() -> void:
-	# Применяем сохранённые настройки при старте — до того как любой UI
-	# успеет воспроизвести звук.
+	# Apply saved settings before any UI node can play audio.
 	apply_to_audio()
 
 
@@ -52,7 +46,7 @@ func load_settings() -> Dictionary:
 	if typeof(parsed) != TYPE_DICTIONARY:
 		return _defaults()
 	var d: Dictionary = parsed
-	# Validate ranges — на случай ручного редактирования файла.
+	# Clamp/validate in case the file was hand-edited.
 	var raw_cinematic: String = String(d.get("cinematic_mode", DEFAULT_CINEMATIC_MODE))
 	if raw_cinematic not in ["always", "important", "off"]:
 		raw_cinematic = DEFAULT_CINEMATIC_MODE
@@ -93,7 +87,7 @@ func apply_to_audio() -> void:
 	Audio.set_sfx_volume(_pct_to_db(vol_sfx))
 
 
-# 0..100 → dB. 0% → -80 dB (инаудибельно), 100% → 0 dB.
+# 0..100 → dB: 0% maps to -80 dB (inaudible), 100% maps to 0 dB.
 func _pct_to_db(pct: float) -> float:
 	if pct <= 0.0:
 		return -80.0
@@ -110,7 +104,6 @@ func _defaults() -> Dictionary:
 	}
 
 
-# P18-C: хелпер — нужно ли показывать cinematic для данного score?
 func cinematic_enabled_for_score(score: int) -> bool:
 	var mode: String = String(load_settings().get("cinematic_mode", DEFAULT_CINEMATIC_MODE))
 	match mode:

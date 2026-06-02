@@ -1,14 +1,12 @@
 extends Node
 
-# Balance sweep: запускает партию N раз с разными RNG-seed'ами и собирает
-# сводную таблицу. Цель — убедиться, что баланс не «случайно сошёлся» на одном
-# seed'е, а кривая «риск + подъём» держится поперёк прогонов.
+# Runs N games with different RNG seeds and prints an aggregate table.
+# Ensures the risk+growth curve holds across seeds, not just one lucky run.
 #
-# Запуск: Godot --headless --path . -- --sweep
+# Launch: Godot --headless --path . -- --sweep
 
-# Pass 29 — finale moved to summer 2026, so the sweep follows the whole arc.
-# END_YEAR sits one beyond the trigger so any seed that survives to 2026 has
-# room for the finale tick to fire and the post-finale layers to drain.
+# END_YEAR is one past the finale trigger (2026) so seeds that reach 2026
+# have room for the finale tick and post-finale layer drain.
 const END_YEAR: int = 2027
 const TICK_CAP: int = 10000
 
@@ -34,7 +32,7 @@ func _run() -> void:
 	if _started:
 		return
 	_started = true
-	print("=== Balance sweep: %d прогонов до %d г. ===" % [SEEDS.size(), END_YEAR])
+	print("=== Balance sweep: %d runs to year %d ===" % [SEEDS.size(), END_YEAR])
 	for seed_value in SEEDS:
 		var summary: Dictionary = _run_one(seed_value)
 		_results.append(summary)
@@ -47,42 +45,40 @@ func _run() -> void:
 	get_tree().quit(0)
 
 
-# Одна партия: сброс state + полный run + сбор метрик.
-# Проход 6 / Этап 1 — расширенные метрики раннего банкротства.
-# В каждом тике трекаем: минимум money за всю партию, дошёл ли player до 3 / 4
-# релизов без потери всей команды и без ухода в -50k. Sweep avg «улетает в
-# небеса» из-за endgame'а; короткие метрики раскрывают, проходима ли *петля*.
+# Single run: reset state, simulate, collect metrics.
+# avg money skews high due to endgame; short-loop metrics reveal whether the
+# core loop is survivable (see releases_before_collapse, ge3_collapse).
 func _run_one(seed_value: int) -> Dictionary:
 	GameState.reset()
 	TimeManager.reset()
 	_rng.seed = seed_value
-	GameState.events_rng.seed = seed_value ^ 0xACE1ACE1  # отдельный seed для жизненных событий
+	GameState.events_rng.seed = seed_value ^ 0xACE1ACE1  # separate seed for life events
 	_project_counter = 0
 	_complete_prologue_safely()
 	for emp in TeamManager.create_starting_team():
 		GameState.add_employee(emp)
 	var ticks: int = 0
-	# Метрики раннего банкротства (P6/Э1).
+	# Early-bankruptcy metrics: track cash floor and first "critical red" event.
 	var min_money: float = GameState.money
 	var min_team_size: int = GameState.team.size()
-	var releases_at_min_team: int = 0          # сколько релизов было когда команда упала до 0
-	var releases_before_first_red: int = -1    # сколько релизов было перед первым money < -10k
-	var bankrupt_event_week: int = -1          # неделя первого money < -10k
+	var releases_at_min_team: int = 0          # releases count when team first hit 0
+	var releases_before_first_red: int = -1    # releases count before first money < -10k
+	var bankrupt_event_week: int = -1          # week of first money < -10k crossing
 	var released_seen: int = 0
 	# Reads canonical enum finale_layer; legacy String mirror has been removed.
 	while TimeManager.get_year() <= END_YEAR and ticks < TICK_CAP and GameState.finale_layer != FinaleStateConst.FinaleState.ENDING_DONE:
 		_player_turn()
 		TimeManager.advance(1)
 		ticks += 1
-		# Трекинг состояния партии.
+		# Track run-health floor values each tick.
 		if GameState.money < min_money:
 			min_money = GameState.money
 		if GameState.team.size() < min_team_size:
 			min_team_size = GameState.team.size()
 			if min_team_size == 0:
 				releases_at_min_team = GameState.released_games.size()
-		# Первый момент когда касса серьёзно (-10k) — фиксируем сколько релизов
-		# успел сделать. Это «как далеко довела игра до первой катастрофы».
+		# Record first moment cash drops below -10k and how many releases the run
+		# had by then — "how far did the loop carry the player before first crisis".
 		if bankrupt_event_week < 0 and GameState.money < -10000.0:
 			bankrupt_event_week = TimeManager.current_week
 			releases_before_first_red = GameState.released_games.size()
@@ -95,7 +91,7 @@ func _run_one(seed_value: int) -> Dictionary:
 		if opts.is_empty():
 			break
 		FinaleManager.choose(String(opts[0].get("key", "")))
-	# Финализируем недоделанный проект — игнорируем (как «не успели»).
+	# Any in-progress project at loop exit is discarded (counts as "didn't ship").
 	var rating_sum: int = 0
 	var rating_max: int = 0
 	for rg in GameState.released_games:
@@ -106,7 +102,7 @@ func _run_one(seed_value: int) -> Dictionary:
 	for id in EndgameManager.GOAL_IDS:
 		if bool(GameState.endgame_goals.get(id, false)):
 			goals_done += 1
-	# Релизов «до первой катастрофы» — если она не случилась, это полные релизы.
+	# Releases before first crisis; if no crisis occurred, use total releases.
 	var releases_before_collapse: int = releases_before_first_red if releases_before_first_red >= 0 else released_seen
 	# Pass 29 — finale-arc metrics:
 	# reached_finale = true once the finale layer ever fired in this run (any
@@ -163,8 +159,7 @@ func _resolve_choice(ev: Dictionary) -> String:
 		return "enter"
 	if String(ev.get("type", "")) == "campaign_complete":
 		return "begin"
-	# P10-S2: dev-events (в проекте). AI берёт «качество» когда оно дёшево
-	# (хватает на цену + проект ещё не на финише), иначе пропускает.
+	# For dev-events: take "quality" options when affordable and project not near done.
 	if bool(ev.get("dev_event", false)):
 		return _resolve_dev_event_choice(ev)
 	match String(ev.get("type", "")):
@@ -193,11 +188,10 @@ func _resolve_choice(ev: Dictionary) -> String:
 		"expo_opportunity":
 			return "accept" if GameState.has_active_project() and GameState.money > 10000.0 else "skip"
 		"crisis":
-			# P4: AI sweep'а — берёт инвестора если идёт активный проект и
-			# хочет его доделать (релиз без команды не закроется). Endure только
-			# когда команда минимальна (1 чел) или нет проекта.
-			# Это симулирует «обычного» игрока, который не теряет команду из-за
-			# нескольких недель просадки.
+			# Take investor when an active project needs finishing (release can't
+			# close without a team). Endure only when team is at minimum (1 person)
+			# or no project is running — simulates a typical player who doesn't
+			# sacrifice the team over a short cash dip.
 			if GameState.team.size() <= 1:
 				return "endure"
 			if GameState.has_active_project():
@@ -208,9 +202,8 @@ func _resolve_choice(ev: Dictionary) -> String:
 	return String(ev.get("default", ""))
 
 
-# P10-S2: AI sweep'а для dev-events — берёт «качество» если есть запас денег и
-# проект ещё не близок к 100% (weeks_delay не критичен). Иначе — пропуск.
-# publisher_preview всегда accept (даёт деньги и хайп — net-positive для AI).
+# Sweep AI dev-event resolver: take "quality" when cash buffer allows and project
+# is not near 100%. publisher_preview is always accepted (cash + hype, net-positive).
 func _resolve_dev_event_choice(ev: Dictionary) -> String:
 	var t: String = String(ev.get("type", ""))
 	var options: Array = ev.get("options", [])
@@ -218,21 +211,21 @@ func _resolve_dev_event_choice(ev: Dictionary) -> String:
 		return String(ev.get("default", ""))
 	match t:
 		"publisher_preview":
-			# accept всегда — бонус $4-5k и хайп.
+			# Always accept — $4-5k bonus plus hype, unconditionally net-positive.
 			return "accept"
 		"bug_wave":
-			# Refactor если есть запас (>= $20k), иначе ship_buggy.
+			# Refactor when cash buffer allows (>= $20k), otherwise ship_buggy.
 			return "refactor" if GameState.money >= 20000.0 else "ship_buggy"
 		"team_idea":
-			# accept если хороший money buffer (>= $25k) — иначе пропуск.
+			# Accept with a healthy buffer (>= $25k), otherwise decline.
 			return "accept" if GameState.money >= 25000.0 else "decline"
 		"tech_pivot":
-			# Дорогое решение: 2 нед задержки. Берём только при big money buffer.
+			# Expensive: 2-week delay. Only take with a large cash buffer.
 			if GameState.money >= 40000.0:
 				return "migrate" if options.size() > 0 and String(options[0].get("key", "")) == "migrate" else "integrate"
 			return "stay" if options.size() > 0 and String(options[options.size()-1].get("key", "")) == "stay" else "decline"
 		"polish_dilemma":
-			# Поздняя стадия — polish если деньги есть, иначе ship.
+			# Late-stage: polish when cash allows, otherwise ship.
 			return "polish" if GameState.money >= 15000.0 else "ship"
 	# Generic fallback — первый вариант.
 	return String(options[0].get("key", ev.get("default", "")))
@@ -263,17 +256,13 @@ func _start_new_project() -> void:
 	var focus: Dictionary = _focus_for_genre(genre_id)
 	_project_counter += 1
 	ProjectManager.start_project("Проект #%d" % _project_counter, genre_id, theme_id, console_id, focus, parent_franchise_id)
-	# P20.2 / S1 (audit 1.4): sweep моделирует «обычного» игрока с активными
-	# изданиями. Берём все издания, доступные в ТЕКУЩЕЙ эпохе через
-	# is_edition_available_for_era — это гейтит digital (требует era_online,
-	# в Phase 1 не существует). Sweep больше не приписывает себе ×1.80 на
-	# базе digital, которого живой игрок Phase 1 не имеет.
+	# Apply only editions available in the current era — prevents sweep from
+	# claiming the digital ×1.80 multiplier that a real Phase-1 player cannot use.
 	_setup_available_editions_for_current_project()
 
 
-# P20.2 / S1: выставить selected_editions проекту = все издания, доступные в
-# текущей эпохе. Это синхронизирует sweep с реальным live (UI editions_modal
-# тоже фильтрует по эпохе, см. EDITION_MIN_ERA).
+# Set selected_editions to all editions available in the current era, keeping
+# sweep in sync with the live UI (editions_modal also gates by EDITION_MIN_ERA).
 func _setup_available_editions_for_current_project() -> void:
 	if not GameState.has_active_project():
 		return
@@ -417,18 +406,18 @@ func _print_aggregate() -> void:
 	collapse_list.sort()
 	var median_releases: int = releases_list[n / 2]
 	var median_collapse: int = collapse_list[n / 2]
-	print("\n=== Сводка ===")
-	print("Финал деньги:  avg=%.0f  min=%.0f  max=%.0f" % [money_sum / n, money_min, money_max])
-	print("Рейтинг avg:   %.1f" % (rating_sum / n))
-	print("Релизов/прогон: avg=%.1f  median=%d" % [float(releases_sum) / n, median_releases])
-	print("Прогонов в плюс: %d / %d" % [positive, n])
-	# P6/Э1: что хочет видеть Антон — «дожить до 3-4 релизов» — это про петлю,
-	# не про эндгейм. Считаем по «до первой катастрофы» (money < -10k).
-	print("Релизов до первой катастрофы: avg=%.1f median=%d" % [_avg(collapse_list), median_collapse])
-	print("Дожили до ≥3 релизов без катастрофы: %d / %d  (%.0f%%)" % [ge3_collapse, n, 100.0 * ge3_collapse / n])
-	print("Дожили до ≥4 релизов без катастрофы: %d / %d  (%.0f%%)" % [ge4_collapse, n, 100.0 * ge4_collapse / n])
-	print("Без катастрофы вообще: %d / %d" % [no_collapse_at_all, n])
-	print("Минимум кассы за партию: avg=%.0f" % (min_money_sum / n))
+	print("\n=== Aggregate ===")
+	print("Final cash:    avg=%.0f  min=%.0f  max=%.0f" % [money_sum / n, money_min, money_max])
+	print("Avg rating:    %.1f" % (rating_sum / n))
+	print("Releases/run:  avg=%.1f  median=%d" % [float(releases_sum) / n, median_releases])
+	print("Runs in profit: %d / %d" % [positive, n])
+	# Key loop-health metric: "survived to 3-4 releases" measures loop durability,
+	# not endgame reach. Counted as releases before first money < -10k crisis.
+	print("Releases before first crisis: avg=%.1f median=%d" % [_avg(collapse_list), median_collapse])
+	print("Reached >=3 releases before crisis: %d / %d  (%.0f%%)" % [ge3_collapse, n, 100.0 * ge3_collapse / n])
+	print("Reached >=4 releases before crisis: %d / %d  (%.0f%%)" % [ge4_collapse, n, 100.0 * ge4_collapse / n])
+	print("No crisis at all: %d / %d" % [no_collapse_at_all, n])
+	print("Min cash floor (avg): %.0f" % (min_money_sum / n))
 	# Pass 29 — share of runs that actually reached the finale arc (any layer
 	# beyond NORMAL) and the average finish year so we can see whether the
 	# typical playthrough lives to 2026 or stalls earlier.
@@ -438,8 +427,8 @@ func _print_aggregate() -> void:
 		if bool(r.get("reached_finale", false)):
 			reached += 1
 		year_sum += int(r.get("final_year", 0))
-	print("Дошли до финала-2026: %d / %d  (%.0f%%)" % [reached, n, 100.0 * reached / n])
-	print("Средний год финиша:  %.1f" % (float(year_sum) / n))
+	print("Reached finale-2026: %d / %d  (%.0f%%)" % [reached, n, 100.0 * reached / n])
+	print("Average finish year: %.1f" % (float(year_sum) / n))
 
 
 static func _avg(arr: Array[int]) -> float:

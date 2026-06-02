@@ -3,25 +3,21 @@ extends Control
 # P21 / A1: enum'ы финала (FinaleState / Ending).
 const FinaleStateConst = preload("res://scripts/finale/finale_state.gd")
 
-# debug_overlay.gd — P19 Поток A.
-# Дев-оверлей для плейтеста Антона. Активируется через F12 или --debug CLI флаг.
-# НЕ попадает в релизный билд — привязан к GameState.debug_mode.
+# Dev overlay for playtesting. Activated via F12 or the --debug CLI flag.
+# Excluded from release builds — gated by GameState.debug_mode.
 #
-# Секции:
-#   1. Время      — перемотка + переход к эпохе
-#   2. Ресурсы    — деньги, репутация, tech_level, unlock платформ
-#   3. Триггеры   — эндгейм / пролог / cinematic / финал-состояние
-#   4. Симуляция  — ручной запуск событий (конкурент, media-event, стресс и т.д.)
-#   5. Состояние  — read-only диагностика (обновление каждые 0.5s)
+# Sections:
+#   1. Time       — fast-forward + era jump
+#   2. Resources  — money, reputation, tech_level, platform unlocks
+#   3. Triggers   — endgame / prologue / cinematic / finale state
+#   4. Simulation — manual event injection (competitor, media-event, burnout, ...)
+#   5. Status     — read-only diagnostics, updated every 0.5s
 #
-# ОГРАНИЧЕНИЯ (TODO / эскалация PO):
-#   - fast_forward_to_year: прямое выставление TimeManager.current_week +
-#     единственный tick вместо N тиков. Payroll, dev-progress, events пропускаются.
-#     Если Антон хочет «честную» симуляцию при перемотке — нужна эскалация PO
-#     и отдельная реализация (она будет тормозить при большом прыжке).
-#   - Без интеграции с settings-экраном (нет явной Settings-сцены в проекте).
+# Known limitations (escalate to PO before changing):
+#   - fast_forward_to_year: direct week assignment + one tick, not a full simulation.
+#     Payroll, dev-progress, and events are skipped over the jump.
+#   - No settings-screen integration (no dedicated Settings scene exists yet).
 
-# ───── UI LABELS (русские, технический стиль) ─────
 const LABELS: Dictionary = {
 	"title":          "[P19/P21] Dev Overlay",
 	"section_time":   "ВРЕМЯ",
@@ -54,7 +50,7 @@ const LABELS: Dictionary = {
 	"btn_expand":     "▶ Развернуть",
 }
 
-# Годы начала эпох для dropdown.
+# Era start years for the era-jump dropdown.
 const ERA_YEARS: Array = [
 	{"label": "Заря 1971",    "year": 1971},
 	{"label": "8-бит 1980",   "year": 1980},
@@ -68,7 +64,6 @@ const ERA_YEARS: Array = [
 	{"label": "NextGen 2020", "year": 2020},
 ]
 
-# Игровые фейковые жанры и студии для симуляции конкурента.
 const FAKE_COMPETITORS: Array = [
 	{"genre": "action",   "studio": "Konami Clone"},
 	{"genre": "rpg",      "studio": "SquareSoft Jr."},
@@ -77,43 +72,34 @@ const FAKE_COMPETITORS: Array = [
 	{"genre": "sport",    "studio": "EA Sports Jr."},
 ]
 
-# Обновление статус-секции раз в 0.5с.
 const STATUS_UPDATE_INTERVAL: float = 0.5
-# Хранить последние N сигнальных записей.
 const SIGNAL_LOG_CAP: int = 10
-# Фейковые данные для финал-состояния.
 const FINALE_MONEY: float = 100_000_000.0
 const FINALE_REP:   float = 100.0
 const FINALE_FRANCHISES: int = 5
 
-# ───── STATE ─────
 var _collapsed: bool = false
 var _status_timer: float = 0.0
-var _signal_log: Array = []  # кольцевой буфер сигналов за последние 5 сек
+var _signal_log: Array = []  # ring buffer of the last SIGNAL_LOG_CAP signal events
 
-# ───── UI REFS (заполняются в _build_ui) ─────
 var _status_label: RichTextLabel
 var _time_label: Label
 var _rep_spin: SpinBox
 var _money_spin: SpinBox
 var _tech_spin: SpinBox
-var _console_boxes: Dictionary = {}   # console_id -> CheckBox
+var _console_boxes: Dictionary = {}   # console_id → CheckBox
 var _competitor_option: OptionButton
 var _media_option: OptionButton
 var _burnout_option: OptionButton
 var _critic_option: OptionButton
-var _section_containers: Array = []   # [VBox,...] по секциям (для collapse)
+var _section_containers: Array = []   # one VBox per section; toggled by collapse
 var _collapse_btn: Button
 var _scroll: ScrollContainer
 var _main_vbox: VBoxContainer
 
-# ───── LIFECYCLE ─────
-
 func _ready() -> void:
 	_build_ui()
 	_subscribe_signals()
-	# При --debug флаге main.gd сразу показывает overlay через set_visible(true).
-	# По умолчанию visible — иначе игрок не понимает что F12 что-то делает.
 	visible = true
 	set_process(true)
 
@@ -132,11 +118,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 
 
-# ───── UI BUILDER ─────
-
 func _build_ui() -> void:
-	# Root: панель справа, full-height, поверх всего.
-	# Anchor правая колонка 380px, от верха до низа.
+	# Right-side panel, full height, 380px wide, on top of everything.
 	anchor_left = 1.0
 	anchor_right = 1.0
 	anchor_top = 0.0
@@ -164,7 +147,6 @@ func _build_ui() -> void:
 	outer.add_theme_constant_override("separation", 0)
 	bg.add_child(outer)
 
-	# Header: title + collapse button.
 	var header := HBoxContainer.new()
 	header.add_theme_constant_override("separation", 6)
 	outer.add_child(header)
@@ -201,13 +183,11 @@ func _build_section_time() -> void:
 	var vbox := _make_section(LABELS.section_time)
 	_section_containers.append(vbox)
 
-	# Текущая дата — крупный label.
 	_time_label = Label.new()
 	_time_label.text = _get_time_text()
 	_time_label.add_theme_color_override("font_color", Color(1.0, 0.9, 0.4))
 	vbox.add_child(_time_label)
 
-	# Кнопки быстрой перемотки.
 	var btns := HBoxContainer.new()
 	btns.add_theme_constant_override("separation", 4)
 	vbox.add_child(btns)
@@ -224,7 +204,6 @@ func _build_section_time() -> void:
 		btn.pressed.connect(_on_advance_weeks.bind(int(item["w"])))
 		btns.add_child(btn)
 
-	# Dropdown «перейти к эпохе».
 	var era_row := HBoxContainer.new()
 	era_row.add_theme_constant_override("separation", 4)
 	vbox.add_child(era_row)
@@ -246,19 +225,15 @@ func _build_section_resources() -> void:
 	var vbox := _make_section(LABELS.section_res)
 	_section_containers.append(vbox)
 
-	# Репутация.
 	_rep_spin = _add_spin_row(vbox, LABELS.lbl_rep, 0.0, 100.0, GameState.reputation)
 	_rep_spin.get_parent().get_child(-1).pressed.connect(_on_apply_rep)
 
-	# Деньги.
 	_money_spin = _add_spin_row(vbox, LABELS.lbl_money, -1_000_000.0, 100_000_000.0, GameState.money)
 	_money_spin.get_parent().get_child(-1).pressed.connect(_on_apply_money)
 
-	# tech_level (очки исследований).
 	_tech_spin = _add_spin_row(vbox, LABELS.lbl_tech, 0.0, 1000.0, GameState.tech_level)
 	_tech_spin.get_parent().get_child(-1).pressed.connect(_on_apply_tech)
 
-	# Чекбоксы платформ.
 	var console_lbl := Label.new()
 	console_lbl.text = LABELS.lbl_consoles
 	vbox.add_child(console_lbl)
@@ -295,28 +270,23 @@ func _build_section_simulation() -> void:
 	var vbox := _make_section(LABELS.section_sim)
 	_section_containers.append(vbox)
 
-	# Конкурент выпустил игру — dropdown + кнопка.
 	_competitor_option = _add_option_row(vbox, LABELS.btn_competitor, [], _on_sim_competitor)
 	for comp in FAKE_COMPETITORS:
 		_competitor_option.add_item("%s / %s" % [comp.genre, comp.studio])
 
-	# Media-event — dropdown + кнопка.
 	_media_option = _add_option_row(vbox, LABELS.btn_media, [], _on_sim_media)
 	_media_option.add_item("Бум RPG (rpg ×1.5, 26 нед)")
 	_media_option.add_item("Кризис action (action ×0.7, 13 нед)")
 	_media_option.add_item("Тренд puzzle (puzzle ×1.3, 26 нед)")
 	_media_option.add_item("Бум strategy (strategy ×1.4, 26 нед)")
 
-	# Выгорание — dropdown сотрудников.
 	_burnout_option = _add_option_row(vbox, LABELS.btn_burnout, [], _on_sim_burnout)
-	# Заполняется при обновлении статуса.
+	# Populated dynamically on each status refresh.
 
-	# Новый критик.
 	_critic_option = _add_option_row(vbox, LABELS.btn_critic, [], _on_sim_add_critic)
 	for cid in CriticsManager.CRITIC_IDS:
 		_critic_option.add_item(cid)
 
-	# Промотать год прессы.
 	var press_btn := Button.new()
 	press_btn.text = LABELS.btn_press_year
 	press_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -325,13 +295,11 @@ func _build_section_simulation() -> void:
 
 
 func _build_section_finale() -> void:
-	# Проход 21 / A1 — кнопки финала. Прямой forcing слоёв + выбора концовок.
 	var vbox := _make_section(LABELS.section_finale)
 	_section_containers.append(vbox)
 
-	# Слои (4 кнопки в одну строку).
 	var layer_lbl := Label.new()
-	layer_lbl.text = "Принудительно установить слой:"
+	layer_lbl.text = "Force layer:"
 	vbox.add_child(layer_lbl)
 	var layers_row := HBoxContainer.new()
 	layers_row.add_theme_constant_override("separation", 4)
@@ -348,9 +316,8 @@ func _build_section_finale() -> void:
 		btn.pressed.connect(_on_force_layer.bind(int(item["v"])))
 		layers_row.add_child(btn)
 
-	# Концовки (6 кнопок в две строки).
 	var ending_lbl := Label.new()
-	ending_lbl.text = "Запустить концовку:"
+	ending_lbl.text = "Play ending:"
 	vbox.add_child(ending_lbl)
 	var endings_grid := GridContainer.new()
 	endings_grid.columns = 2
@@ -370,9 +337,8 @@ func _build_section_finale() -> void:
 		btn.pressed.connect(_on_play_ending.bind(int(item["v"])))
 		endings_grid.add_child(btn)
 
-	# Сброс финала.
 	var reset_btn := Button.new()
-	reset_btn.text = "Сброс финала → NORMAL"
+	reset_btn.text = "Reset finale → NORMAL"
 	reset_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	reset_btn.pressed.connect(_on_reset_finale)
 	vbox.add_child(reset_btn)
@@ -389,8 +355,6 @@ func _build_section_status() -> void:
 	vbox.add_child(_status_label)
 	_refresh_status()
 
-
-# ───── HELPER BUILDERS ─────
 
 func _make_section(title: String) -> VBoxContainer:
 	var sep := HSeparator.new()
@@ -441,8 +405,6 @@ func _add_option_row(parent: Control, btn_label: String, _items: Array, callback
 	return opt
 
 
-# ───── SIGNAL SUBSCRIPTIONS ─────
-
 func _subscribe_signals() -> void:
 	GameState.money_changed.connect(_on_gs_signal.bind("money_changed"))
 	GameState.reputation_changed.connect(_on_gs_signal_rep)
@@ -476,8 +438,6 @@ func _push_signal_log(text: String) -> void:
 		_signal_log.pop_front()
 
 
-# ───── HANDLERS — ВРЕМЯ ─────
-
 func _on_advance_weeks(count: int) -> void:
 	TimeManager.pause()
 	for i in count:
@@ -507,8 +467,6 @@ func _get_time_text() -> String:
 	return "Нед.%d  |  %d  |  %s" % [week, year, era_name]
 
 
-# ───── HANDLERS — РЕСУРСЫ ─────
-
 func _on_apply_rep() -> void:
 	GameState.reputation = clampf(_rep_spin.value, 0.0, 100.0)
 	GameState.reputation_changed.emit(GameState.reputation, 0.0, "debug_overlay")
@@ -532,8 +490,6 @@ func _on_console_toggled(enabled: bool, console_id: String) -> void:
 	GameState.unlock_acquired.emit(console_id)
 
 
-# ───── HANDLERS — ТРИГГЕРЫ ─────
-
 func _on_trigger_hardware_lab() -> void:
 	if not GameState.tier5_unlocked:
 		GameState.tier5_unlocked = true
@@ -546,7 +502,6 @@ func _on_trigger_hardware_lab() -> void:
 func _on_trigger_prologue_restart() -> void:
 	GameState.prologue_state = "not_started"
 	GameState.prologue_scene_index = 0
-	# Загружаем сцену пролога напрямую.
 	var prologue_scene: PackedScene = load("res://scenes/screens/prologue.tscn")
 	if prologue_scene == null:
 		_push_signal_log("debug: prologue.tscn не найдена")
@@ -576,7 +531,6 @@ func _on_trigger_cinematic() -> void:
 	}
 	var fake_project: Project = GameState.current_project
 	if fake_project == null and not GameState.released_games.is_empty():
-		# Нет активного проекта — используем заглушку.
 		fake_project = null
 	var cin_script: GDScript = load("res://scripts/ui/cinematic_review.gd")
 	if cin_script == null:
@@ -598,7 +552,6 @@ func _on_trigger_finale_state() -> void:
 	var delta: float = FINALE_MONEY - GameState.money
 	if delta > 0.0:
 		GameState.add_money(delta)
-	# Добавляем 5 фейковых франшиз если не хватает.
 	var fi: int = 0
 	while GameState.franchises.size() < FINALE_FRANCHISES:
 		var fake_id: String = "debug_franchise_%d" % fi
@@ -615,8 +568,6 @@ func _on_trigger_finale_state() -> void:
 		_money_spin.value = GameState.money
 	_push_signal_log("debug: финал-состояние выставлено")
 
-
-# ───── HANDLERS — СИМУЛЯЦИЯ ─────
 
 func _on_sim_competitor() -> void:
 	var idx: int = _competitor_option.selected
@@ -642,7 +593,6 @@ func _on_sim_competitor() -> void:
 
 func _on_sim_media() -> void:
 	var idx: int = _media_option.selected
-	# Фейковые события согласно items из _build_section_simulation.
 	var fake_events: Array = [
 		{"id": "dbg_rpg_boom",    "multipliers": {"rpg": 1.5},      "duration_weeks": 26},
 		{"id": "dbg_action_cr",   "multipliers": {"action": 0.7},   "duration_weeks": 13},
@@ -672,7 +622,6 @@ func _on_sim_add_critic() -> void:
 	if idx < 0 or idx >= CriticsManager.CRITIC_IDS.size():
 		return
 	var cid: String = CriticsManager.CRITIC_IDS[idx]
-	# Проверить не добавлен ли уже.
 	for c in GameState.critics:
 		if str(c.get("id", "")) == cid:
 			_push_signal_log("debug: критик %s уже в пуле" % cid)
@@ -686,7 +635,6 @@ func _on_sim_add_critic() -> void:
 		"severity": rng.randf_range(CriticsManager.SEVERITY_MIN, CriticsManager.SEVERITY_MAX),
 		"mood": CriticsManager.STARTING_MOOD,
 	}
-	# Жанровые предпочтения — случайные.
 	for gid in ContentLoader.genre_ids():
 		new_critic.genre_bias[gid] = rng.randf_range(
 			CriticsManager.GENRE_BIAS_MIN, CriticsManager.GENRE_BIAS_MAX
@@ -700,19 +648,15 @@ func _on_sim_press_year() -> void:
 	_push_signal_log("debug: annual_mood_drift() вызван")
 
 
-# ───── HANDLERS — ФИНАЛ (P21 / A1) ─────
-
 func _on_force_layer(layer: int) -> void:
-	# Direct layer assignment without _can_progress guards (debug tool). The
-	# setter on finale_layer already emits finale_layer_changed; there is no
-	# legacy String mirror to keep in sync.
+	# Bypasses _can_progress guards intentionally — this is a debug tool.
+	# The setter on finale_layer emits finale_layer_changed automatically.
 	GameState.finale_layer = layer
 	_push_signal_log("debug: финал → layer=%d" % layer)
 
 
 func _on_play_ending(ending: int) -> void:
-	# Для запуска концовки слой должен быть >= LAYER_3 (как в проде).
-	# Debug: подымаем сразу в LAYER_3 → play_ending.
+	# Production requires LAYER_3 before playing an ending; force it here.
 	if GameState.finale_layer < FinaleStateConst.FinaleState.LAYER_3_META:
 		_on_force_layer(FinaleStateConst.FinaleState.LAYER_3_META)
 	FinaleManager.play_ending(ending)
@@ -724,15 +668,11 @@ func _on_reset_finale() -> void:
 	_push_signal_log("debug: финал сброшен → NORMAL")
 
 
-# ───── COLLAPSE ─────
-
 func _on_toggle_collapse() -> void:
 	_collapsed = !_collapsed
 	_scroll.visible = !_collapsed
 	_collapse_btn.text = LABELS.btn_expand if _collapsed else LABELS.btn_collapse
 
-
-# ───── STATUS REFRESH ─────
 
 func _rebuild_burnout_option() -> void:
 	if _burnout_option == null:
@@ -750,7 +690,6 @@ func _refresh_status() -> void:
 
 	var lines: Array = []
 
-	# Последние сигналы.
 	lines.append("[color=cyan]Сигналы:[/color]")
 	var log_slice: Array = _signal_log.slice(max(0, _signal_log.size() - 5), _signal_log.size())
 	for entry in log_slice:
@@ -758,7 +697,6 @@ func _refresh_status() -> void:
 	if log_slice.is_empty():
 		lines.append("  (нет)")
 
-	# Активные media-events.
 	lines.append("[color=cyan]Media-events:[/color]")
 	var active_events: Array = MediaMultipliers.list_active_events()
 	if active_events.is_empty():
@@ -772,21 +710,17 @@ func _refresh_status() -> void:
 				int(ev.get("expire_week", 0))
 			])
 
-	# Dev-events для текущего проекта.
 	lines.append("[color=cyan]Dev-events:[/color]")
 	lines.append("  spawned=%d" % GameState.dev_events_spawned_for_project)
 
-	# Активные критики.
 	lines.append("[color=cyan]Критики:[/color]")
 	for c in GameState.critics:
 		lines.append("  %s mood=%.0f" % [str(c.get("name", "?")), float(c.get("mood", 50.0))])
 
-	# Market share.
 	lines.append("[color=cyan]Market share:[/color]")
 	for console_id in GameState.market_share.keys():
 		lines.append("  %s: %.1f%%" % [str(console_id), float(GameState.market_share[console_id])])
 
-	# Последние 5 релизов (своих).
 	lines.append("[color=cyan]Релизы (свои):[/color]")
 	var own := GameState.released_games
 	var own_slice: Array = own.slice(max(0, own.size() - 5), own.size())
@@ -795,7 +729,6 @@ func _refresh_status() -> void:
 	if own_slice.is_empty():
 		lines.append("  (нет)")
 
-	# Последние 5 релизов конкурентов.
 	lines.append("[color=cyan]Релизы (конкуренты):[/color]")
 	var comp_j: Array = CompetitorReleasesJournal.journal
 	var comp_slice: Array = comp_j.slice(max(0, comp_j.size() - 5), comp_j.size())

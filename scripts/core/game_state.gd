@@ -1,10 +1,9 @@
 extends Node
 
-# GameState — состояние партии (autoload).
-# Хранит деньги, команду, текущий проект, историю релизов.
-# В фокус-модели (рубеж 1 Фазы 1) GameState — координатор тика:
-# подписан на TimeManager.tick, каждую неделю списывает payroll и двигает
-# симуляцию активного проекта через DevelopmentSim.
+# GameState — run-state autoload.
+# Holds cash, team, active project, release history, and all per-run flags.
+# Coordinates the weekly tick: subscribes to TimeManager.tick, charges payroll,
+# and advances the active project via DevelopmentSim.
 
 signal money_changed(new_value: float)
 signal project_started(project)
@@ -28,74 +27,64 @@ signal prologue_scene_progressed(scene: Dictionary)
 signal prologue_completed(choices: Dictionary)
 signal finale_triggered(branch: String)
 signal finale_completed(branch: String)
-# Проход 21 / A1 — слоёвая модель финала Stanley Parable.
+# Finale layer model (Stanley Parable-inspired).
 # finale_layer_changed: new_layer — FinaleStateConst.FinaleState (int 0..6).
 # finale_ending_chosen: ending — FinaleStateConst.Ending (int 0..5).
-# phase_0_ui подписывается на finale_ending_chosen для swap'а на сцену концовки.
-# meta_layer (A5) / button_swap (A4) / narrator (A3) — подписываются на
-# finale_layer_changed для активации своей логики.
+# phase_0_ui subscribes to finale_ending_chosen to swap in the ending scene.
+# meta_layer / button_swap / narrator subscribe to finale_layer_changed.
 signal finale_layer_changed(new_layer: int)
 signal finale_ending_chosen(ending: int)
-# P21 / B1 — E3: ползунок «Реальность» в settings_modal пишет finale_reality_value.
-# Setter эмитит этот сигнал → MetaLayer._on_reality_changed обновляет шейдер.
+# "Reality" slider in settings_modal writes finale_reality_value.
+# Setter emits this signal → MetaLayer._on_reality_changed updates the distortion shader.
 signal finale_reality_changed(value: float)
-# P6: «прозрачная связь» по правилу 7 CLAUDE.md — greed-chip в HUD подписывается
-# на этот сигнал и обновляется реактивно. Эмиттится из MoralityTracker.record.
+# greed-chip in HUD subscribes here and updates reactively.
+# Emitted by MoralityTracker.record().
 signal greed_changed(new_value: int, delta: int, reason: String)
-# P15-A #5: культовый резонанс — cult_followers растут при попадании в культовое сочетание.
+# cult_followers grow when a cult combination is triggered at release.
 signal cult_followers_changed(new_value: int, delta: int, reason: String)
-# P15-A #5: культовая комбинация сработала при релизе — UI показывает золотую печать.
+# Fired when a cult combination fires at release — UI shows the gold stamp.
 signal cult_resonance_triggered(combination_data: Dictionary)
-# P15-A §3: критик перешёл в другое издание (Press Room timeline обновляется).
+# Fired when a critic changes publication (Press Room timeline update).
 signal critic_changed_publication(critic_id: String, old_pub: String, new_pub: String)
-# P14-A: сигналы стресса и выгорания.
 signal stress_changed(employee: Employee, new_stress: int)
 signal burnout_started(employee: Employee)
 signal employee_returned(employee: Employee)
-# P16-D: эпохальный glitch при релизе игры с bug_count > 30.
-# Эмиттится ReleaseManager после релиза — EraGlitchEffect подписывается и триггерит визуальный эффект.
+# Fired by ReleaseManager when a game with bug_count > 30 ships.
+# EraGlitchEffect subscribes and triggers the visual glitch.
 signal release_glitch_triggered(era_id: String, severity: float)
-# Проход 17 / A #17 — контракты издателей.
+# Publisher contract signals.
 signal contract_accepted(contract: Dictionary)
 signal contract_overdue(contract: Dictionary, weeks_overdue: int)
 signal contract_completed(contract: Dictionary)
 signal franchise_locked_signal(franchise_id: String)
-# Проход 18 / A — Hardware Lab (Tier 5 endgame).
+# Tier 5 Hardware Lab endgame.
 signal tier5_unlocked_signal()
-# P19-B Разрыв 3: эмитируется при запуске консоли в производство.
-# Слушатели (Press Room, CriticsManager и др.) могут реагировать на запуск.
+# Emitted when the player launches console production.
+# Listeners (Press Room, CriticsManager, etc.) can react to the launch.
 signal console_launched(console_id: String, config: Dictionary)
-# P20-A6: экран выбора после релиза — «Издать самому / Найти издателя / DLC».
-# post_release_choice_required эмитится из ReleaseManager.release() сразу после
-# создания ReleasedGame. UI-слой (phase_0_ui) инстанцирует overlay асинхронно.
-# post_release_choice_made эмитится overlay'ом при выборе игрока.
+# post_release_choice_required: emitted by ReleaseManager.release() right after
+# ReleasedGame is created. phase_0_ui instantiates the overlay asynchronously.
+# post_release_choice_made: emitted by the overlay when the player chooses.
 signal post_release_choice_required(released_game: ReleasedGame)
 signal post_release_choice_made(released_game: ReleasedGame, choice: String)
-# P20-A5: топ-3 рецензии каждого релиза показываются полноэкранным газетным разворотом.
-# Эмитится из CriticsManager._emit_top3_reviews_for_project() после сбора всех рецензий.
-# critic_id   — id критика (из CRITIC_IDS).
-# project     — объект Project (по нему GameCover и прочие данные).
-# score       — итоговый балл этой конкретной рецензии.
-# full_text   — полный текст рецензии (quote).
+# Top-3 reviews for each release shown as a full-screen newspaper spread.
+# Emitted by CriticsManager._emit_top3_reviews_for_project() after all reviews
+# are collected. critic_id = id from CRITIC_IDS; score = this review's score.
 signal fullscreen_review_requested(critic_id: String, project: Project, score: int, full_text: String)
 
-# Проход 2 / Этап 1 dev signal — для --skip-prologue. UI ловит и сразу
-# переключает на main UI без показа recap-сцены пролога. Production-флоу
-# не использует этот сигнал.
+# Dev-only signal for --skip-prologue: UI catches this and jumps straight to
+# the main UI without showing the prologue recap scene.
+# Not used in the normal production flow.
 signal dev_skip_to_main_ui()
 
 # Emitted when a pending port ships: the port was queued via ship-now-port-later
 # and its release_week has arrived. UI listeners can show a toast notification.
 signal port_shipped(target_platform: String, revenue: float, source_game_title: String)
 
-# Проход 6 / Этап 1 — баланс петли (2026-05-25).
-# До правки: 50000.0 → плейтест Антона + sweep: 7/10 партий ломаются на 1-2 релизе.
-# В P3S5 уже была «гаражная» команда 750$/нед и старт впритык — но без буфера
-# на провал первого релиза или чуть длиннее второй проект. После: 75000.0
-# (1.5×) даёт «подушку» на провал/доводку, но не уходит в роскошь.
-# Альтернативы: 100k+ — натуралистично теряется гаражная эстетика; 60k — почти
-# не меняет картину sweep'а (тестировано). 75k — sweet spot между «легко» и
-# «впритык». Sweep после: ≥3 релизов без катастрофы вырастает с 30% до 70%+.
+# Starting cash raised from 50k to 75k after playtest showed 7/10 runs
+# collapsing on the first or second project. 75k gives a buffer for a bad
+# first release without losing the "garage startup" feel. Sweep confirmed
+# >=3 releases before crisis improves from ~30% to 70%+ at this level.
 const STARTING_MONEY: float = 75000.0
 const STARTING_TECH_LEVEL: float = 1.0
 
@@ -107,153 +96,132 @@ var released_games: Array[ReleasedGame] = []
 var tech_level: float = STARTING_TECH_LEVEL
 var unlocks: Dictionary = {}        # unlock_id -> bool
 var relationships: Dictionary = {}  # pair_key -> float (RelationshipsManager.SCORE_MIN..MAX)
-var event_log: Array = []           # хроника событий рубежа 2: морали, отношений, жизни
-var pending_events: Array = []      # жизненные события, ожидающие решения игрока
+var event_log: Array = []           # chronicle of morale/relationship/life events
+var pending_events: Array = []      # life events awaiting player resolution
 var events_rng: RandomNumberGenerator = RandomNumberGenerator.new()
-var _events_counter: int = 0        # монотонный id событий
-var reputation: float = ReputationManager.STARTING_REPUTATION  # 0..100, «вес имени»
-var hype: float = 0.0               # 0..100, копится перед релизом, сбрасывается после
-var fanbase: float = 0.0            # лояльные покупатели (целое в сути, float для точности)
-var critics: Array = []             # 4 «обезличенных» критика (CriticsManager создаёт)
+var _events_counter: int = 0        # monotonically increasing event id
+var reputation: float = ReputationManager.STARTING_REPUTATION  # 0..100, studio name weight
+var hype: float = 0.0               # 0..100, accumulates before release then resets
+var fanbase: float = 0.0            # loyal buyers (float for precision, conceptually integer)
+var critics: Array = []             # 4 critic archetypes (created by CriticsManager)
 var franchises: Dictionary = {}     # id → record (FranchiseManager.create_for_release)
-var _franchise_counter: int = 0     # монотонный id для новых франшиз
-var money_history: Array[float] = []  # rolling buffer для дирижёра, последние недели
-var last_director_tick_week: int = 0  # когда DirectorManager в последний раз тикал
-var last_director_event_week: int = 0  # последний впрыск — для кулдауна
-var market_downturn_end_week: int = 0  # пока current_week < этого, audience × 0.7 (рубеж 5 + шаг 0 рубежа 6)
-# P10-S2: режиссёр темпа dev-событий (in-project события «наполненной середины»).
-# last_dev_event_week — для cooldown 4-6 нед между впрысками.
-# dev_events_spawned_for_project — счётчик за текущий проект; сбрасывается при
-# project_started (CAP_PER_PROJECT в DirectorEvents).
+var _franchise_counter: int = 0     # monotonic id for new franchises
+var money_history: Array[float] = []  # rolling buffer for DirectorManager, recent weeks
+var last_director_tick_week: int = 0  # last week DirectorManager ticked
+var last_director_event_week: int = 0  # last event injected — for cooldown
+var market_downturn_end_week: int = 0  # while current_week < this, audience × 0.7
+# Dev-event pacing (in-project "filled middle" events).
+# last_dev_event_week: cooldown of 4-6 weeks between injections.
+# dev_events_spawned_for_project: resets at project_started (CAP_PER_PROJECT in DirectorEvents).
 var last_dev_event_week: int = 0
 var dev_events_spawned_for_project: int = 0
-var endgame_active: bool = false           # рубеж 6: игрок в эндгейм-режиме
-var endgame_offered: bool = false          # campaign_complete уже создан (не дублировать)
-var endgame_pressure: int = 0              # 0..4, ось богатство → давление
-var endgame_last_pressure_check_week: int = 0  # для пересчёта раз в 26 недель
-var prestige_points: int = 0               # счётчик прогресса эндгейма
-var endgame_goals: Dictionary = {}         # goal_id → bool (5 целей, см. EndgameManager)
-# Рубеж 7: пролог, мета-финал, трекинг «жадности».
+var endgame_active: bool = false           # player is in endgame mode
+var endgame_offered: bool = false          # campaign_complete event already created
+var endgame_pressure: int = 0              # 0..4, wealth → pressure axis
+var endgame_last_pressure_check_week: int = 0  # for recalculation once every 26 weeks
+var prestige_points: int = 0               # endgame progress counter
+var endgame_goals: Dictionary = {}         # goal_id → bool (5 goals, see EndgameManager)
 var prologue_state: String = "not_started"  # not_started / in_progress / completed
 var prologue_scene_index: int = 0
 var prologue_choices: Dictionary = {}      # scene_id → choice_key
-var greed_score: int = 0                   # MoralityTracker накапливает
-# P15-A #5: культовые последователи — особая аудитория, которая ценит «правильные» сочетания.
+var greed_score: int = 0                   # accumulated by MoralityTracker
+# cult_followers: special audience segment that prizes the "right" genre+theme combos.
 var cult_followers: int = 0
-var finale_level: int = 0                  # LEGACY: индекс внутри 4-уровневого лабиринта.
-var finale_branch: String = ""             # LEGACY: default / negative.
+var finale_level: int = 0                  # LEGACY: index inside the 4-level maze (unused).
+var finale_branch: String = ""             # LEGACY: default / negative (unused).
 var finale_offered: bool = false
-# Проход 21 / A1 — каноническая слоёвая модель (FinaleStateConst.FinaleState).
+# Canonical layer model (FinaleStateConst.FinaleState).
 # finale_layer: 0=NORMAL, 1=LAYER_0_BLEEDING, 2=LAYER_1_VOICE, 3=LAYER_2_BROKEN,
 #               4=LAYER_3_META, 5=ENDING_PLAYING, 6=ENDING_DONE.
-# Тип int — обязательное требование PO (решение 2 АДДЕНДУМ 2026-05-29).
-# Миграция legacy String saves: см. save_manager.gd::_apply_game_state.
-# Setter only emits the layer_changed signal; the legacy String mirror field
-# has been removed. Old saves with `finale_state` are still migrated to the
-# enum on load (see save_manager.gd::_apply_game_state).
+# Must be int — PO decision. Old saves with String finale_state are migrated on
+# load (see save_manager.gd::_apply_game_state).
 var finale_layer: int = 0 :  # FinaleStateConst.FinaleState.NORMAL
 	set(v):
 		finale_layer = v
 		finale_layer_changed.emit(v)
-# finale_ending: FinaleStateConst.Ending (0..5) или -1 если не определена.
+# finale_ending: FinaleStateConst.Ending (0..5), or -1 when not yet determined.
 var finale_ending: int = -1
-# Idle accumulator в финале — для скрытой концовки TRANQUILITY (30 мин бездействия).
-# Обновляется в phase_0_ui._process; сбрасывается в _unhandled_input при любом
-# действии игрока. (P21 кикоф, секция «phase_0_ui — что добавить».)
+# Idle accumulator in the finale — for the hidden TRANQUILITY ending (30 min idle).
+# Updated in phase_0_ui._process; reset in _unhandled_input on any player action.
 var finale_idle_seconds: float = 0.0
-# P21 / B1 — E3: ползунок «Реальность» (0..100). Default 100 = «Реальность включена».
-# Setter эмитит finale_reality_changed → MetaLayer обновляет шейдер искажения.
+# "Reality" slider (0..100). Default 100 = reality on.
+# Setter emits finale_reality_changed → MetaLayer updates the distortion shader.
 var finale_reality_value: float = 100.0 :
 	set(v):
 		finale_reality_value = v
 		finale_reality_changed.emit(v)
-# Счётчики для choose_ending / прогрессии слоёв.
-# broke_ui_count → BREAKER ending. A4 (Слой 2 / ломка UI) инкрементит при действиях
-# игрока с «странными» UI-элементами (slider Реальность, mock-кнопки).
+# broke_ui_count → BREAKER ending. Layer 2 increments when player interacts
+# with "broken" UI elements (Reality slider, mock buttons).
 var broke_ui_count: int = 0
-# narrator_reactions_count — суммарное число реакций Narrator на действия игрока
-# (P21: LAYER_1_VOICE → LAYER_2_BROKEN порог 8). A3 инкрементит через Narrator.react().
+# narrator_reactions_count: total Narrator reactions in LAYER_1_VOICE.
+# Threshold 8 triggers transition to LAYER_2_BROKEN.
 var narrator_reactions_count: int = 0
-# ui_manipulations_count — суммарное число «странностей UI» отыгранных движком
-# (swap кнопок, флип цвета, и т.д.). A4 инкрементит. Порог L2→L3 = 15.
+# ui_manipulations_count: total UI oddities played (button swaps, colour flips, etc.).
+# Threshold 15 triggers transition LAYER_2 → LAYER_3.
 var ui_manipulations_count: int = 0
-# last_quit_timestamp — Time.get_unix_time_from_system() при выходе из игры.
-# A5 (meta_layer) в Слое 3 читает: «Я ждал тебя N дней. Где ты был?».
-# Persisted через save_manager.
+# last_quit_timestamp: Time.get_unix_time_from_system() at game exit.
+# meta_layer in Layer 3 reads: "I waited N days. Where were you?". Persisted.
 var last_quit_timestamp: int = 0
-# team_high_burnout_count — счётчик случаев burnout_started в команде за партию.
-# Подписка ниже в _ready на burnout_started → инкремент.
-# Используется FinaleManager.choose_ending для BURNED concovки (порог >= 3).
+# team_high_burnout_count: burnout episodes per run; FinaleManager.choose_ending
+# uses it for the BURNED ending (threshold >= 3).
 var team_high_burnout_count: int = 0
-# P4: прозрачная экономика — мягкое банкротство.
-# consecutive_weeks_in_red — счётчик недель подряд с money < 0 (после payroll-tick).
-# При достижении CrisisManager.UNPAID_WAGES_THRESHOLD триггерится уход «самого
-# дорогого». Сбрасывается при money >= 0 или при увольнении (даём передышку).
+# consecutive_weeks_in_red: weeks in a row with money < 0 after payroll.
+# At CrisisManager.UNPAID_WAGES_THRESHOLD the most expensive employee quits.
+# Resets when money >= 0 or on departure (gives the player breathing room).
 var consecutive_weeks_in_red: int = 0
-# crisis_endure_active — игрок выбрал «терпеть» в КРИЗИС'е. Пока флаг + money<0,
-# каждый week tick мораль всех −5. Сбрасывается когда money >= 0.
+# crisis_endure_active: player chose "endure" during CRISIS. While set and money < 0,
+# all employees lose morale each tick. Clears when money >= 0.
 var crisis_endure_active: bool = false
-# last_crisis_week — для cooldown 8 недель между КРИЗИС-событиями.
-var last_crisis_week: int = -999
-# Проход 2 / Этап 5 (Артдир): онбординг по модели GDT — узкий старт + прогрессивное
-# раскрытие. Tier 0 (старт партии) — все 5 флагов = false → урезанные picker'ы +
-# скрытые карточки. После 1-го релиза 4 из 5 поднимаются (genres/themes/hiring/
-# upgrades). После 3-го релиза — focus_custom. После 5-го — апгрейды-unlocks
-# (это уже работает через UpgradesManager.can_buy_unlock). См. бриф
-# `studio/phase-1-p2-stage5-artdir-onboarding.md`.
-var tutorial_genres_open: bool = false        # все 10 жанров доступны (false → action/rpg/puzzle)
-var tutorial_themes_open: bool = false        # все 10 тем (false → sci_fi/fantasy/mystery)
-var tutorial_hiring_open: bool = false        # НАЙМ-секция в setup-drawer
-var tutorial_upgrades_open: bool = false      # HUD-кнопка «⚒ РАЗВИТИЕ» + drawer
-var tutorial_custom_focus_open: bool = false  # toggle «свой выбор» в фокус-секции
-# Счётчик показов Game Report — для решения «показывать ли ещё». Условие:
-# < 2 — всегда; == 2 и rating < 60 — показ; иначе — пропуск.
+var last_crisis_week: int = -999  # cooldown: 8 weeks between CRISIS events
+# Onboarding progression flags (GDT-style narrow start + progressive unlock).
+# All five are false at run start → restricted pickers and hidden cards.
+# After 1st release: genres/themes/hiring/upgrades open (4 flags).
+# After 3rd release: focus_custom. After 5th: unlocks via UpgradesManager.can_buy_unlock.
+var tutorial_genres_open: bool = false        # all 10 genres (false → action/rpg/puzzle only)
+var tutorial_themes_open: bool = false        # all 10 themes (false → sci_fi/fantasy/mystery)
+var tutorial_hiring_open: bool = false        # Hire section in setup-drawer
+var tutorial_upgrades_open: bool = false      # HUD "UPGRADES" button + drawer
+var tutorial_custom_focus_open: bool = false  # "custom focus" toggle in focus section
+# Game Report shown count — rule: show always for first 2; show on 2nd only if
+# rating < 60; skip thereafter.
 var game_reports_shown_count: int = 0
 
-# Проход 13 / A2 — мировые события из AntigravityContent (events.json, 600 шт.).
-# world_event_cooldowns: ev_id (String) -> next_eligible_week (int). Уважает
-# поле cooldown_weeks в событии. Параллельно с life-events и dev-events:
-# EventsManager.maybe_spawn_world_event() работает поверх существующего пайплайна,
-# не вытесняет старые источники событий.
+# World event cooldowns from AntigravityContent (events.json, ~600 entries).
+# world_event_cooldowns: ev_id (String) → next_eligible_week (int).
+# EventsManager.maybe_spawn_world_event() runs alongside life/dev/director pipelines.
 var world_event_cooldowns: Dictionary = {}
-var last_world_event_week: int = -999  # для глобального min-gap между world-event'ами
-# P14-A: трекинг кранча для выгорания.
-# crunch_weeks_active — сколько недель подряд идёт активный проект (без перерыва).
-# Если > CRUNCH_THRESHOLD_WEEKS — каждую неделю stress += CRUNCH_STRESS_PER_WEEK.
-# При отсутствии кранча — stress -= STRESS_RECOVERY_PER_WEEK (минимум 0).
+var last_world_event_week: int = -999  # global min-gap between world events
+# crunch_weeks_active: consecutive weeks with an active unfinished project.
+# When > CRUNCH_THRESHOLD_WEEKS, stress += CRUNCH_STRESS_PER_WEEK each week.
+# Without crunch, stress -= STRESS_RECOVERY_PER_WEEK (floor 0).
 var crunch_weeks_active: int = 0
 
-# Проход 17 / A #17 — контракты издателей.
-# active_contracts: Array[Dictionary], каждый Dictionary:
-#   advance       : float   — сумма аванса
-#   deadline_week : int     — неделя дедлайна
-#   penalty_per_week : float — штраф за просрочку (advance × 0.1)
-#   franchise_id  : String  — привязка к франшизе (если для сиквела, иначе "")
-#   required_rating : int   — минимальный рейтинг (50)
-#   accepted_week : int     — когда принят
-#   completed     : bool    — выполнен (игра выпущена в срок)
-#   overdue       : bool    — просрочен
+# active_contracts: publisher contract records. Each Dictionary:
+#   advance          : float — advance amount
+#   deadline_week    : int   — deadline week
+#   penalty_per_week : float — penalty for overdue (advance × 0.1)
+#   franchise_id     : String — bound franchise (sequel contracts only, else "")
+#   required_rating  : int   — minimum rating (50); below this → franchise_locked
+#   accepted_week    : int   — week accepted
+#   completed        : bool  — shipped in time
+#   overdue          : bool  — past deadline
 var active_contracts: Array = []
 
-# franchise_locked: {franchise_id: bool} — заблокированные издателем франшизы.
-# При рейтинге < required_rating по контракту → franchise_locked[id] = true.
+# franchise_locked: franchise_id → bool.
+# Set when a release under contract scores below required_rating.
 var franchise_locked: Dictionary = {}
 
-# Проход 18 / A — Tier 5 Hardware Lab.
-# tier5_unlocked: bool — открыт после достижения всех условий Tier 5.
-# console_in_production: bool — игрок запустил производство TIGER PRO.
-# console_config: Dictionary — выбранные компоненты {cpu, ram, gpu, sound, storage, cartridge_format, cooling, video_output}.
-# market_share: Dictionary — доля рынка {"tiger_pro": float, "snes_pro": float, "genesis_ii": float}.
+# Tier 5 Hardware Lab state.
+# console_config keys: cpu, ram, gpu, sound, storage, cartridge_format, cooling, video_output.
+# market_share: {"tiger_pro": float, "snes_pro": float, "genesis_ii": float}.
 var tier5_unlocked: bool = false
 var console_in_production: bool = false
 var console_config: Dictionary = {}
 var market_share: Dictionary = {"tiger_pro": 0.0, "snes_pro": 48.0, "genesis_ii": 32.0}
-# Накопленный доход всех релизов (суммируется при record_release, используется для Tier 5 unlock).
+# Sum of all release revenues; used for the Tier 5 unlock revenue threshold check.
 var cumulative_revenue: float = 0.0
 
-# P19 / Поток A — Debug-оверлей.
-# debug_mode: true → overlay доступен через F12. По умолчанию false.
-# Активируется через --debug CLI флаг (см. main.gd) или вручную в сессии.
+# debug_mode: true → F12 overlay available. Enabled via --debug CLI flag or manually.
 var debug_mode: bool = false
 
 # Pass 22 / A3 — queued ports (ship-now-port-later).
@@ -275,17 +243,15 @@ var next_publisher_offer_week: int = -1
 
 func _ready() -> void:
 	reset()
-	# Подписку на TimeManager.tick можно ставить здесь сразу: signal — поле
-	# класса, оно существует с момента инстанцирования autoload-а. Порядок
-	# вызовов _ready между autoload-ами для этого неважен.
+	# tick signal is a class field; exists from autoload instantiation regardless
+	# of _ready call order between autoloads.
 	TimeManager.tick.connect(_on_week_tick)
-	# Проход 21 / A1 — инкремент team_high_burnout_count для FinaleManager.choose_ending
-	# (BURNED ending триггерится при count >= 3 за партию). Сигнал burnout_started
-	# эмитится из _weekly_stress_pass когда сотрудник впервые переходит порог стресса.
+	# Increment team_high_burnout_count for FinaleManager.choose_ending (BURNED
+	# ending threshold >= 3 per run). burnout_started fires from _weekly_stress_pass
+	# when an employee first crosses the burnout threshold.
 	burnout_started.connect(_p21_on_burnout_started)
 
 
-# Проход 21 / A1 — счётчик burnout-эпизодов команды (для choose_ending BURNED).
 func _p21_on_burnout_started(_emp) -> void:
 	team_high_burnout_count += 1
 
@@ -302,7 +268,7 @@ func reset() -> void:
 	event_log.clear()
 	pending_events.clear()
 	_events_counter = 0
-	events_rng.seed = 0  # детерминизм; sweep/sim перетирают своим seed-ом отдельно
+	events_rng.seed = 0  # deterministic default; sweep/sim override with their own seed
 	reputation = ReputationManager.STARTING_REPUTATION
 	hype = 0.0
 	fanbase = 0.0
@@ -313,7 +279,6 @@ func reset() -> void:
 	last_director_tick_week = 0
 	last_director_event_week = 0
 	market_downturn_end_week = 0
-	# P10-S2: сброс трекинга dev-событий.
 	last_dev_event_week = 0
 	dev_events_spawned_for_project = 0
 	endgame_active = false
@@ -329,11 +294,9 @@ func reset() -> void:
 	finale_level = 0
 	finale_branch = ""
 	finale_offered = false
-	# Проход 21 / A1 — слоёвая модель.
-	finale_layer = 0  # FinaleStateConst.FinaleState.NORMAL — setter эмитит layer_changed(0)
+	finale_layer = 0  # FinaleStateConst.FinaleState.NORMAL — setter emits layer_changed(0)
 	finale_ending = -1
 	finale_idle_seconds = 0.0
-	# P21 / B1 — E3: сброс ползунка «Реальность».
 	finale_reality_value = 100.0
 	broke_ui_count = 0
 	narrator_reactions_count = 0
@@ -343,37 +306,30 @@ func reset() -> void:
 	consecutive_weeks_in_red = 0
 	crisis_endure_active = false
 	last_crisis_week = -999
-	# Проход 2 / Этап 5 (Артдир): онбординг-флаги — все в false на новую партию.
+	# Onboarding flags: all false at run start (narrow initial state).
 	tutorial_genres_open = false
 	tutorial_themes_open = false
 	tutorial_hiring_open = false
 	tutorial_upgrades_open = false
 	tutorial_custom_focus_open = false
 	game_reports_shown_count = 0
-	# Проход 13 / A2 — мировые события Antigravity.
 	world_event_cooldowns.clear()
 	last_world_event_week = -999
-	# P14-A: сброс счётчика кранча.
 	crunch_weeks_active = 0
-	# P15-A #5: культовые последователи.
 	cult_followers = 0
-	# Проход 17 / A #17 — контракты издателей.
 	active_contracts.clear()
 	franchise_locked.clear()
 	last_publisher_offer_week = -999
 	next_publisher_offer_week = -1
-	# Проход 18 / A — Hardware Lab.
 	tier5_unlocked = false
 	console_in_production = false
 	console_config.clear()
 	market_share = {"tiger_pro": 0.0, "snes_pro": 48.0, "genesis_ii": 32.0}
 	cumulative_revenue = 0.0
-	# Проход 17 / A — сброс истории продаж.
 	SalesManager.reset_history()
-	# Pass 28 / Stream A0 — wipe the milestone ledger so a fresh game does not
-	# inherit the previous studio's legacy hits.
+	# Wipe the milestone ledger so a fresh run does not inherit the previous studio's legacy hits.
 	LegacyManager.reset()
-	# Пролог стартует автоматически при новой партии (рубеж 7, C).
+	# Prologue starts automatically at the beginning of each new run.
 	PrologueManager.start()
 	money_changed.emit(money)
 	team_changed.emit()
@@ -381,9 +337,8 @@ func reset() -> void:
 	reputation_changed.emit(reputation, 0.0, "reset")
 	hype_changed.emit(hype, 0.0, "reset")
 	fanbase_changed.emit(fanbase, 0.0, "reset")
-	# P6-ревью P1-4: greed_changed.emit(0, 0, "reset") — без этого после restart'а
-	# партии без re-enter prologue greed-chip оставался visible с прошлым значением
-	# (HUD-обработчик уйдёт в visible=false по new_value<=0).
+	# Without this emit, after restarting a run the greed-chip would stay visible
+	# with the previous value (handler hides it when new_value <= 0).
 	greed_changed.emit(0, 0, "reset")
 
 
@@ -393,13 +348,10 @@ func add_money(amount: float) -> void:
 
 
 func spend_money(amount: float) -> void:
-	# P4: money МОЖЕТ уходить в минус — это часть мягкого банкротства.
-	# Видимость минуса обеспечивает UI через сигнал money_changed:
-	#   - runway-chip в HUD (visible когда runway ≤ 4)
-	#   - money chip переключает state на zero (magenta breathing)
-	#   - CrisisManager триггерит событие "crisis" при первом переходе money<0
-	#   - после 3 недель в минусе самый дорогой уходит (unpaid_wages)
-	# Возвращаемого значения нет — вызовы списывают деньги безусловно.
+	# Cash can go negative — that is the soft-bankruptcy mechanic. UI reacts via
+	# money_changed: runway-chip appears, money chip breathes magenta, CrisisManager
+	# spawns the "crisis" event at first crossing, and after 3 consecutive red weeks
+	# the most expensive employee quits (unpaid_wages). No return value — unconditional.
 	money -= amount
 	money_changed.emit(money)
 
@@ -432,9 +384,8 @@ func remove_employee(employee_id: String, reason: String) -> Employee:
 	return null
 
 
-# Удар по студии при потере сотрудника:
-#  - если идёт проект, его прогресс по всем стадиям проседает (команда отвлекается);
-#  - оставшиеся теряют мораль («потеряли коллегу»).
+# Studio shock on employee departure: active project loses progress across all
+# stages (team distracted), and remaining employees lose morale.
 func _apply_departure_shock(left: Employee, reason: String) -> void:
 	if has_active_project() and not current_project.is_finished():
 		for stage in Project.STAGES:
@@ -445,11 +396,11 @@ func _apply_departure_shock(left: Employee, reason: String) -> void:
 			"type": "project_setback",
 			"project_title": current_project.title,
 			"trigger_employee_id": left.id,
-			"reason": "уход %s" % left.employee_name,
+			"reason": "departure of %s" % left.employee_name,
 			"progress_loss": DEPARTURE_PROJECT_PROGRESS_LOSS,
 		})
 	for other in team:
-		MoraleManager.apply_change(other, -DEPARTURE_TEAM_MORALE_PENALTY, "потеря коллеги (%s, %s)" % [left.employee_name, reason])
+		MoraleManager.apply_change(other, -DEPARTURE_TEAM_MORALE_PENALTY, "lost colleague (%s, %s)" % [left.employee_name, reason])
 
 
 func find_employee(id: String) -> Employee:
@@ -462,9 +413,8 @@ func find_employee(id: String) -> Employee:
 func set_current_project(project: Project) -> void:
 	current_project = project
 	if project != null:
-		# P10-S2: сброс счётчиков dev-event на новый проект. last_dev_event_week
-		# тоже обнуляем, чтобы первое dev-событие могло появиться не раньше чем
-		# через DEV_EVENT_MIN_GAP_IN_PROJECT недель с момента старта.
+		# Reset dev-event counters so the first event can appear no sooner than
+		# DEV_EVENT_MIN_GAP_IN_PROJECT weeks after project start.
 		dev_events_spawned_for_project = 0
 		last_dev_event_week = TimeManager.current_week
 		project_started.emit(project)
@@ -472,8 +422,7 @@ func set_current_project(project: Project) -> void:
 
 func record_release(released_game: ReleasedGame) -> void:
 	released_games.append(released_game)
-	# Проход 18 / A: накапливаем для Tier 5 unlock-проверки.
-	cumulative_revenue += released_game.revenue
+	cumulative_revenue += released_game.revenue  # accumulated for Tier 5 unlock check
 	project_released.emit(released_game)
 
 
@@ -481,61 +430,44 @@ func has_active_project() -> bool:
 	return current_project != null and not current_project.is_released
 
 
-# --- координация тика ---
-
 func _on_week_tick(week: int) -> void:
 	_charge_payroll(week)
 	_weekly_morale_pass()
 	if has_active_project() and not current_project.is_finished():
 		DevelopmentSim.tick_project(current_project, team)
 		HypeManager.weekly_accumulate()
-	# Проход 5 / Этап 2: project_progressed эмитится всегда при активном проекте —
-	# включая момент когда is_finished() стало true на этом тике. Иначе
-	# _maybe_auto_pop_project_modal в phase_0_ui никогда не срабатывает:
-	# условие (not is_finished()) блокировало emit именно в тот тик,
-	# когда модал должен всплыть. Emit безопасен — получатели сами гвардятся.
+	# project_progressed emits even on the tick when is_finished() first becomes true —
+	# otherwise _maybe_auto_pop_project_modal in phase_0_ui never fires: the
+	# (not is_finished()) guard blocked the emit on exactly that tick.
 	if has_active_project():
 		project_progressed.emit(current_project)
-	# Ежегодные события — drift mood критиков + проверка ретро-бума.
+	# Annual events: critic mood drift + retro-boom check.
 	if week % TimeManager.WEEKS_PER_YEAR == 0 and week > 0:
 		CriticsManager.annual_mood_drift()
 		RetroManager.annual_check()
-	# Дирижёр темпа: трекинг money_history + квартальный тик.
 	_track_money_history()
 	DirectorManager.maybe_tick()
-	# P10-S2 — режиссёр темпа dev-событий (in-project «наполненная середина»).
-	# Спавнит развилки во время активной разработки чаще, чем основной дирижёр.
-	# Не конфликтует с DirectorManager: тот живёт квартально (13 нед) и сидит
-	# на pending_events.size() < 3, dev-event цикл — каждые 4-6 нед, только при
-	# активном проекте, ставит флаг dev_event:true в Dictionary.
+	# Dev-event pacing: spawns in-project branch events every 4-6 weeks.
+	# Does not conflict with DirectorManager (quarterly, caps at pending < 3).
+	# Uses dev_event:true flag in the event Dictionary.
 	DirectorEvents.maybe_spawn_dev_event()
-	# Проход 13 / A2 — мировые события Antigravity (events.json, 600 шт.).
-	# Работает поверх существующих life/dev/director потоков. Минимальный gap
-	# WORLD_EVENT_MIN_GAP_WEEKS между двумя world-event'ами + индивидуальный
-	# cooldown_weeks каждого id. Эпоха-фильтр через EraManager.current_era().
+	# World events from AntigravityContent: runs alongside life/dev/director pipelines.
+	# Respects WORLD_EVENT_MIN_GAP_WEEKS global gap and per-event cooldown_weeks.
 	EventsManager.maybe_spawn_world_event()
-	# Эндгейм: переход (если пора), пересчёт давления, проверка целей.
 	EndgameManager.maybe_trigger_endgame()
 	if endgame_active:
 		EndgameManager.maybe_recheck_pressure()
 		EndgameManager.check_goals()
-		# Мета-финал (рубеж 7): триггер если выполнены условия.
 		FinaleManager.maybe_trigger_finale()
 	# Ship any queued ports whose release_week has arrived.
 	ReleaseManager.tick_pending_ports(week)
-	# Проход 21 / A2 — Слой 0 просачивание: безымянные уведомления раз в 2 недели.
-	# Работает параллельно с обычными world/life events, не конфликтует.
+	# Layer 0 bleed: unnamed notifications every 2 weeks. Runs alongside other event pipelines.
 	EventsManager.maybe_spawn_layer_0_notification()
-	# P4: мягкое банкротство — спавн КРИЗИС'а если money < 0 и cooldown прошёл.
 	CrisisManager.maybe_spawn_crisis()
-	# P14-A: выгорание — обновляем stress + crunch-счётчик каждую неделю.
 	_weekly_stress_pass()
-	# Проход 17 / A #17 — тик контрактов издателей + спавн новых предложений.
 	_tick_publisher_contracts(week)
 	_maybe_spawn_publisher_offer(week)
-	# Проход 17 / A — обновление weekly_sales_history для всех выпущенных игр.
 	_record_post_release_sales(week)
-	# Проход 18 / A — Tier 5 Hardware Lab.
 	if not tier5_unlocked:
 		_check_tier5_unlock()
 	if console_in_production:
@@ -548,22 +480,22 @@ func _track_money_history() -> void:
 		money_history.pop_front()
 
 
-# Еженедельный «слой людей»:
-#   1. Drift морали к 50 у всех сотрудников.
-#   2. Перегрузка фокуса активного проекта (>50% на любую стадию) — −1 морали всем.
-#   3. Слабый drift отношений к 0 + штраф морали участникам активных конфликтов.
-#   4. Жизненные события: проверка триггеров + применение default outcome просроченным.
+# Weekly people layer:
+#   1. Drift morale toward 50 for each employee.
+#   2. Focus overload penalty (>50% on any stage) → −morale for all.
+#   3. Gentle relationship drift toward 0 + morale penalty for active conflicts.
+#   4. Life events: check triggers + apply default outcome for expired events.
 func _weekly_morale_pass() -> void:
 	for emp in team:
 		MoraleManager.weekly_drift(emp)
 	if has_active_project() and MoraleManager.is_focus_overloaded(current_project):
 		for emp in team:
-			MoraleManager.apply_change(emp, -MoraleManager.FOCUS_OVERLOAD_PENALTY, "перегрузка фокуса")
-	# P4: пока выбран «терпеть» в КРИЗИС'е и money < 0 — мораль всех −5/нед.
-	# Это самое тяжёлое последствие пассивности (3 недели → потеря «звезды»).
+			MoraleManager.apply_change(emp, -MoraleManager.FOCUS_OVERLOAD_PENALTY, "focus overload")
+	# While "endure" is chosen during CRISIS and money < 0, all employees lose
+	# morale each tick — the harshest consequence of inaction.
 	if crisis_endure_active and money < 0.0:
 		for emp in team:
-			MoraleManager.apply_change(emp, -CrisisManager.ENDURE_MORALE_PENALTY, "терпим невыплату зарплаты")
+			MoraleManager.apply_change(emp, -CrisisManager.ENDURE_MORALE_PENALTY, "tolerating unpaid wages")
 	RelationshipsManager.weekly_drift(team)
 	RelationshipsManager.apply_conflict_morale_penalty(team)
 	EventsManager.apply_default_outcomes()
@@ -576,56 +508,49 @@ func _charge_payroll(week: int) -> void:
 		return
 	spend_money(payroll)
 	payroll_charged.emit(payroll, week)
-	# P4: после payroll проверяем «недели в минусе подряд».
-	# При money>=0 счётчик обнуляется (даёт игроку передышку после восстановления).
-	# При consecutive_weeks_in_red >= UNPAID_WAGES_THRESHOLD — самый дорогой уходит.
+	# Track consecutive weeks in red after each payroll charge.
+	# Resets when money >= 0 (breathing room after recovery).
+	# At UNPAID_WAGES_THRESHOLD the most expensive employee quits.
 	if money < 0.0:
 		consecutive_weeks_in_red += 1
 	else:
 		consecutive_weeks_in_red = 0
-		# crisis_endure_active сбрасывается тоже — мораль-штраф прекращается.
-		crisis_endure_active = false
-	# Защита: последний сотрудник не уходит через unpaid_wages — иначе студия
-	# теряет команду навсегда (нет дохода → бесконечный минус → game over в P6).
-	# Спека P4 не делает game over; задача 6 — забрать «звезду», не обнулить.
+		crisis_endure_active = false  # morale penalty stops when cash is positive again
+	# Guard: last employee never leaves via unpaid_wages — no team means no income.
+	# Soft-bankruptcy spec does not have a game-over; it removes the "star", not the studio.
 	if consecutive_weeks_in_red >= CrisisManager.UNPAID_WAGES_THRESHOLD and team.size() >= 2:
 		_trigger_unpaid_wages_departure()
 
 
-# P4: «самый дорогой первым» — звезда команды первой не выдержит без зарплаты.
-# Этот reason приходит в employee_left, UI показывает специальный toast.
+# Most expensive employee quits first — they won't tolerate unpaid wages longest.
+# The "unpaid_wages" reason triggers a special UI toast.
 func _trigger_unpaid_wages_departure() -> void:
 	if team.size() < 2:
-		return  # Защита от обнуления команды.
+		return  # Never clear the team entirely.
 	var victim: Employee = TeamManager.most_expensive_employee(team)
 	if victim == null:
 		return
-	# Сбрасываем счётчик — даём игроку UNPAID_WAGES_THRESHOLD недель передышки.
+	# Reset counter to give the player UNPAID_WAGES_THRESHOLD weeks of breathing room.
 	consecutive_weeks_in_red = 0
 	remove_employee(victim.id, "unpaid_wages")
 
 
-# P14-A: еженедельный стресс-пасс.
-# Логика кранча: если active project идёт > CRUNCH_THRESHOLD_WEEKS недель без перерыва
-# — все сотрудники получают +CRUNCH_STRESS_PER_WEEK стресса.
-# Без кранча — stress -= STRESS_RECOVERY_PER_WEEK (до 0).
-# При stress >= BURNOUT_THRESHOLD → burnout_active = true, сигнал burnout_started.
-# При burnout && stress == 0 → burnout_active = false.
-# С 10% вероятностью за неделю при burnout_active → больничный BURNOUT_ABSENT_MIN..MAX нед.
-# Проход 14+15 / балансовая калибровка (2026-05-25). Sweep после Волны 1 показал
-# 0/10 партий ≥3 релизов и avg рейтинг 31 (baseline P13 был 56). Burnout+sick leave
-# на 1-2 проекте ломали петлю.
-#   CRUNCH_THRESHOLD_WEEKS: 3 → 5 — первая игра ~48 нед, не должна сразу триггерить кранч.
-#   CRUNCH_STRESS_PER_WEEK: 5 → 3 — мягче накопление (порог 100 достигается дольше).
-#   STRESS_RECOVERY_PER_WEEK: 20 → 30 — быстрее восстанавливается.
-#   BURNOUT_ABSENT_CHANCE:  0.10 → 0.05 — больничный 5%/нед вместо 10%/нед.
+# Crunch-based stress model:
+# - stress accumulates while an active project has been running > CRUNCH_THRESHOLD_WEEKS.
+# - stress recovers when no crunch is active (floor 0).
+# - at BURNOUT_THRESHOLD: burnout_active = true, sick-leave chance each week.
+# - burnout clears only when stress reaches 0.
+# Calibrated constants (sweep showed 0/10 runs reaching 3+ releases at tighter values):
+#   CRUNCH_THRESHOLD_WEEKS: 5 — first game ~48 weeks, should not trigger crunch immediately.
+#   CRUNCH_STRESS_PER_WEEK: 3 — gentler accumulation.
+#   STRESS_RECOVERY_PER_WEEK: 30 — faster recovery between projects.
+#   BURNOUT_ABSENT_CHANCE: 0.05 — 5%/week sick-leave chance instead of 10%.
 const CRUNCH_THRESHOLD_WEEKS: int = 5
 const CRUNCH_STRESS_PER_WEEK: int = 3
 const STRESS_RECOVERY_PER_WEEK: int = 30
 const BURNOUT_ABSENT_CHANCE: float = 0.05
 
 func _weekly_stress_pass() -> void:
-	# Обновляем счётчик кранча: если есть активный незавершённый проект — кранч идёт.
 	if has_active_project() and not current_project.is_finished():
 		crunch_weeks_active += 1
 	else:
@@ -636,26 +561,22 @@ func _weekly_stress_pass() -> void:
 		var old_stress: int = emp.stress
 		var old_burnout: bool = emp.burnout_active
 
-		# Drift стресса.
 		if in_crunch:
 			emp.stress = min(Employee.STRESS_MAX, emp.stress + CRUNCH_STRESS_PER_WEEK)
 		else:
 			emp.stress = max(Employee.STRESS_MIN, emp.stress - STRESS_RECOVERY_PER_WEEK)
 
-		# Эмитим stress_changed если изменилось.
 		if emp.stress != old_stress:
 			stress_changed.emit(emp, emp.stress)
 
-		# Переход в выгорание.
 		if emp.stress >= Employee.BURNOUT_THRESHOLD and not emp.burnout_active:
 			emp.burnout_active = true
 			burnout_started.emit(emp)
 
-		# Снятие выгорания: только при stress == 0.
+		# Burnout clears only when stress fully recovers to 0.
 		if emp.burnout_active and emp.stress == Employee.STRESS_MIN:
 			emp.burnout_active = false
 
-		# Больничный при выгорании: 10%/нед, только если ещё не на больничном.
 		if emp.burnout_active and not emp.is_on_sick_leave():
 			if events_rng.randf() < BURNOUT_ABSENT_CHANCE:
 				var absent_weeks: int = events_rng.randi_range(
@@ -664,38 +585,29 @@ func _weekly_stress_pass() -> void:
 				)
 				emp.absent_until_week = TimeManager.current_week + absent_weeks
 
-		# Возврат с больничного: был на больничном, теперь вернулся.
-		# (is_on_sick_leave() уже учитывает current_week — если false, значит вернулся)
+		# Return from sick leave: is_on_sick_leave() already accounts for current_week.
 		if old_burnout and emp.burnout_active and not emp.is_on_sick_leave() and emp.absent_until_week > 0:
-			# Только если absent_until_week в прошлом (только что вернулся).
 			if emp.absent_until_week <= TimeManager.current_week:
 				employee_returned.emit(emp)
 
 
-# --- Проход 17 / A #17 — контракты издателей ---
-
-# Эры в которых спавнится publisher_offer. С era_online студии издают сами — нет.
+# Publisher contracts. From era_online onward studios self-publish, so no offers.
 const PUBLISHER_OFFER_ERAS: Array[String] = ["era_dawn", "era_8bit", "era_16bit", "era_cd"]
-# Интервал спавна: 8-26 недель случайно.
-const PUBLISHER_OFFER_MIN_GAP: int = 8
+const PUBLISHER_OFFER_MIN_GAP: int = 8   # weeks between spawns (random in range)
 const PUBLISHER_OFFER_MAX_GAP: int = 26
-# Дедлайн контракта: 4-12 недель.
-const PUBLISHER_DEADLINE_MIN: int = 4
+const PUBLISHER_DEADLINE_MIN: int = 4    # weeks to deliver
 const PUBLISHER_DEADLINE_MAX: int = 12
-# Минимальный рейтинг по контракту (ниже → franchise_locked).
-const PUBLISHER_REQUIRED_RATING: int = 50
+const PUBLISHER_REQUIRED_RATING: int = 50  # below this → franchise_locked
 
 
 func _maybe_spawn_publisher_offer(week: int) -> void:
-	# Не спавним если уже есть pending publisher_offer или active_contract без completed.
 	for ev in pending_events:
 		if String(ev.get("type", "")) == "publisher_offer":
 			return
-	# Проверить эру.
 	var era_id: String = String(EraManager.current_era().get("id", ""))
 	if not PUBLISHER_OFFER_ERAS.has(era_id):
 		return
-	# Инициализировать next_publisher_offer_week при первом вызове.
+	# Initialise next spawn week on first call.
 	if next_publisher_offer_week < 0:
 		var gap: int = events_rng.randi_range(PUBLISHER_OFFER_MIN_GAP, PUBLISHER_OFFER_MAX_GAP)
 		next_publisher_offer_week = week + gap
@@ -706,17 +618,15 @@ func _maybe_spawn_publisher_offer(week: int) -> void:
 	var next_gap: int = events_rng.randi_range(PUBLISHER_OFFER_MIN_GAP, PUBLISHER_OFFER_MAX_GAP)
 	next_publisher_offer_week = week + next_gap
 	last_publisher_offer_week = week
-	# Рассчитываем аванс: зависит от репутации и эры.
 	var base_advance: float = 20000.0
 	match era_id:
 		"era_8bit":  base_advance = 30000.0
 		"era_16bit": base_advance = 50000.0
 		"era_cd":    base_advance = 80000.0
-	var rep_mult: float = 1.0 + (reputation / 100.0) * 0.5  # до 1.5× при max репутации
+	var rep_mult: float = 1.0 + (reputation / 100.0) * 0.5  # up to 1.5× at max reputation
 	var advance: float = roundf(base_advance * rep_mult / 1000.0) * 1000.0
 	var deadline_weeks: int = events_rng.randi_range(PUBLISHER_DEADLINE_MIN, PUBLISHER_DEADLINE_MAX)
 	var penalty_per_week: float = roundf(advance * 0.1)
-	# Строим event в общий pending_events pipeline.
 	var summary: String = (
 		"Издатель предлагает контракт.\n" +
 		"Аванс: $%.0f | Дедлайн: %d нед. | Штраф за просрочку: $%.0f/нед.\n" +
@@ -731,7 +641,7 @@ func _maybe_spawn_publisher_offer(week: int) -> void:
 		"advance": advance,
 		"penalty_per_week": penalty_per_week,
 		"required_rating": PUBLISHER_REQUIRED_RATING,
-		"franchise_id": "",  # заполняется при accept если для сиквела
+		"franchise_id": "",  # filled on accept when the active project is a sequel
 		"summary": summary,
 		"options": [
 			{"key": "accept", "label": "Принять (аванс $%.0f)" % advance, "summary": "Издатель доволен. Аванс зачислен."},
@@ -756,7 +666,7 @@ func accept_publisher_contract(ev: Dictionary) -> void:
 	var deadline_week: int = int(ev.get("deadline_week", 0))
 	var penalty_per_week: float = float(ev.get("penalty_per_week", 0.0))
 	var franchise_id: String = String(ev.get("franchise_id", ""))
-	# Определить franshice_id для сиквела если не задан в event.
+	# Determine franchise_id for sequels when the event didn't include one.
 	if franchise_id == "" and has_active_project() and current_project != null and current_project.is_sequel():
 		franchise_id = String(current_project.parent_franchise_id)
 	var contract: Dictionary = {
@@ -856,30 +766,24 @@ func _record_post_release_sales(week: int) -> void:
 		SalesManager.record_weekly_sales(rg.title, weekly_units)
 
 
-# --- Проход 18 / A — Hardware Lab / Tier 5 ---
-
-# Tier 5 условия:
+# Tier 5 Hardware Lab unlock conditions:
 #   - reputation >= 90
 #   - cumulative_revenue >= $50M
-#   - хотя бы 1 франшиза с 5+ играми и avg_rating >= 80
-#   - эпоха >= era_16bit (era_cd в eras.json нет — используем era_16bit как минимум)
-# При выполнении всех — tier5_unlocked = true + сигнал.
+#   - at least one franchise with 5+ games and avg_rating >= 80
+#   - era >= era_16bit
 const TIER5_REP_THRESHOLD: float = 90.0
 const TIER5_REVENUE_THRESHOLD: float = 50_000_000.0
 const TIER5_FRANCHISE_GAMES: int = 5
 const TIER5_FRANCHISE_RATING: int = 80
-# Эпохи в порядке прогресса (для сравнения «не раньше era_16bit»).
+# Era order for progression comparison (not raided from eras.json, intentionally minimal).
 const TIER5_ERA_ORDER: Array[String] = ["era_dawn", "era_8bit", "era_16bit", "era_online", "era_hd", "era_modern", "era_future"]
 const TIER5_MIN_ERA: String = "era_16bit"
 
 func _check_tier5_unlock() -> void:
-	# Проверка репутации.
 	if reputation < TIER5_REP_THRESHOLD:
 		return
-	# Проверка накопленного дохода.
 	if cumulative_revenue < TIER5_REVENUE_THRESHOLD:
 		return
-	# Проверка франшизы: хотя бы одна с 5+ играми и avg_rating >= 80.
 	var franchise_ok: bool = false
 	for fid in franchises.keys():
 		var rec: Dictionary = franchises[fid]
@@ -900,13 +804,11 @@ func _check_tier5_unlock() -> void:
 			break
 	if not franchise_ok:
 		return
-	# Проверка эпохи: текущая эпоха >= TIER5_MIN_ERA.
 	var cur_era_id: String = String(EraManager.current_era().get("id", "era_dawn"))
 	var cur_idx: int = TIER5_ERA_ORDER.find(cur_era_id)
 	var min_idx: int = TIER5_ERA_ORDER.find(TIER5_MIN_ERA)
 	if cur_idx < min_idx:
 		return
-	# Все условия выполнены.
 	tier5_unlocked = true
 	event_log.append({
 		"week": TimeManager.current_week,
@@ -917,25 +819,20 @@ func _check_tier5_unlock() -> void:
 	tier5_unlocked_signal.emit()
 
 
-# Еженедельный тик доли рынка TIGER PRO после запуска производства.
-# Формула: прирост = (performance × marketing_factor × 0.5%/week).
-# Конкуренты теряют пропорционально.
-const MARKET_SHARE_GROWTH_PER_WEEK_BASE: float = 0.005  # 0.5% в неделю при performance=5
-const MARKET_SHARE_CAP: float = 45.0  # максимум TIGER PRO
+# Weekly market-share tick for TIGER PRO after console launch.
+# growth = base × (total_perf / 20.0) × marketing_factor; competitors lose proportionally.
+const MARKET_SHARE_GROWTH_PER_WEEK_BASE: float = 0.005  # 0.5%/week at performance=5
+const MARKET_SHARE_CAP: float = 45.0  # TIGER PRO ceiling
 
 func _tick_market_share(_week: int) -> void:
 	if console_config.is_empty():
 		return
-	# Вычисляем суммарные performance points из конфига.
 	var total_perf: int = _compute_console_performance()
-	# marketing_factor базируется на репутации студии (0.5..1.5).
-	var marketing_factor: float = 0.5 + (reputation / 100.0)
-	# Прирост = base × (total_perf / 5.0) × marketing_factor.
+	var marketing_factor: float = 0.5 + (reputation / 100.0)  # 0.5..1.5 based on studio reputation
 	var growth: float = MARKET_SHARE_GROWTH_PER_WEEK_BASE * (float(total_perf) / 20.0) * marketing_factor
 	growth = clampf(growth, 0.0, 1.0)
 	var tiger_share: float = float(market_share.get("tiger_pro", 0.0))
 	tiger_share = minf(tiger_share + growth, MARKET_SHARE_CAP)
-	# Конкуренты теряют пропорционально.
 	var competitor_total: float = float(market_share.get("snes_pro", 48.0)) + float(market_share.get("genesis_ii", 32.0))
 	if competitor_total > 0.0:
 		var snes_frac: float = float(market_share.get("snes_pro", 48.0)) / competitor_total
@@ -947,7 +844,7 @@ func _tick_market_share(_week: int) -> void:
 	market_share["tiger_pro"] = tiger_share
 
 
-# Суммарные performance points выбранной конфигурации.
+# Sum of performance points for the selected console configuration.
 func _compute_console_performance() -> int:
 	var components_data: Dictionary = _load_hardware_components()
 	if components_data.is_empty():
@@ -963,7 +860,7 @@ func _compute_console_performance() -> int:
 	return total
 
 
-# Себестоимость выбранной конфигурации ($).
+# Total manufacturing cost ($) for the selected console configuration.
 func compute_console_cost() -> float:
 	var components_data: Dictionary = _load_hardware_components()
 	if components_data.is_empty():
@@ -979,7 +876,7 @@ func compute_console_cost() -> float:
 	return total
 
 
-# Загрузить hardware_components.json (без кэша — файл небольшой, читается при нужде).
+# Load hardware_components.json without caching (file is small; read on demand).
 static func _load_hardware_components() -> Dictionary:
 	var path: String = "res://data/hardware_components.json"
 	if not FileAccess.file_exists(path):
@@ -995,26 +892,16 @@ static func _load_hardware_components() -> Dictionary:
 	return parsed.get("components", {}) as Dictionary
 
 
-# --- P19 / Поток A — fast_forward_to_year ---
-
-# Перемотать игровое время к целевому году без полной симуляции N тиков.
-#
-# TODO / ОГРАНИЧЕНИЕ (эскалация PO):
-#   Реализация использует прямое присваивание TimeManager.current_week + один tick.
-#   Payroll за пропущенные недели НЕ списывается, dev-progress НЕ продвигается,
-#   life-events НЕ спавнятся. Это намеренное упрощение для dev-инструмента:
-#   цель — быстро посмотреть UI/механики эпохи, не симулировать честное течение.
-#   Если Антон захочет «честную» перемотку — нужна отдельная реализация (медленная
-#   при прыжках 10+ лет — каждый тик гоняет полный пайплайн ~260 раз).
-#
-# После присваивания эмитируем один tick(week) — подписчики (EraManager,
-# StudioRoom, FeedbackLayer) обновляют UI для новой эпохи.
+# Jump game time to target_year without simulating N ticks.
+# Intentional simplification for a dev tool: payroll for skipped weeks is not
+# charged, dev-progress does not advance, life-events do not fire. If a "honest"
+# fast-forward is needed it requires a separate implementation (~260 full pipeline
+# ticks per 10-year jump — slow). One tick is emitted after the jump so
+# EraManager, StudioRoom, and FeedbackLayer update for the new era.
 func fast_forward_to_year(target_year: int) -> void:
 	var target_week: int = (target_year - TimeManager.START_YEAR) * TimeManager.WEEKS_PER_YEAR
-	# Не идём назад — debug-инструмент только вперёд во времени.
 	if target_week <= TimeManager.current_week:
-		return
+		return  # dev tool only goes forward
 	TimeManager.pause()
 	TimeManager.current_week = target_week
-	# Один tick вместо N — обновит era, market, endgame-check и т.д. одним шагом.
 	TimeManager.tick.emit(target_week)

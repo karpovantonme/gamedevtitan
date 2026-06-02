@@ -74,7 +74,10 @@ const STARTER_EMPLOYEES: Array = [
 static func create_starting_team() -> Array[Employee]:
 	var team: Array[Employee] = []
 	for spec in STARTER_EMPLOYEES:
-		team.append(_make_employee(spec))
+		var emp: Employee = _make_employee(spec)
+		# Founders joined at the Dawn era by design — anchor for AgeOverlay tenure.
+		emp.hired_era_id = "era_dawn"
+		team.append(emp)
 	return team
 
 

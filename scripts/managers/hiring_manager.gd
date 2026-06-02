@@ -118,6 +118,14 @@ static func hire(candidate_id: String) -> Employee:
 	# Random psychotype on hire via the weighted pool; uses events_rng so headless
 	# and sweep stay deterministic.
 	employee.psychotype = TeamManager.random_psychotype(GameState.events_rng)
+	# Stamp the era this hire belongs to. AgeOverlay derives tenure from this
+	# field — eras survived between hire and "now" drive the aging stage.
+	# Fallback to era_dawn if EraManager can't resolve (should not happen in
+	# real play, but keeps headless and broken-content paths safe).
+	var era_id: String = String(EraManager.current_era().get("id", ""))
+	if era_id.is_empty():
+		era_id = "era_dawn"
+	employee.hired_era_id = era_id
 	GameState.add_employee(employee)
 	# Narrator voice reacts when the player hires during the finale. react()
 	# self-gates by layer/cooldown, regular play is unaffected. Narrator is an

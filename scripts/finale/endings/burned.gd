@@ -1,43 +1,39 @@
 extends Control
 
-# P21 / B1 — E5: preload для FinaleStateConst (доступ к enum).
+# Preload for FinaleStateConst — accesses the enum without a class_name runtime lookup.
 const FinaleStateConst = preload("res://scripts/finale/finale_state.gd")
 
-# Проход 21 / A7 — Концовка «Сгорел» (Burned).
+# Ending: "Burned".
+# Condition: team_high_burnout_count >= 3 (player crunch-drove the team; P14 burnout tracking).
 #
-# Контекст: team_high_burnout_count >= 3 (игрок гнал команду в кранчах, P14 burnout tracking).
+# Placeholder visual:
+#   - Dark-blue ColorRect background (hospital ward tone).
+#   - ECGLine — Node2D with custom _draw() rendering an animated pulse waveform.
+#   - HBoxContainer with "Yes" / "No" buttons and a LineEdit for a typed reply.
+#   - Narrator label for the end_burned_* lines.
 #
-# Placeholder визуал:
-#   - Тёмно-синий ColorRect (больничная палата, Color(0.1, 0.15, 0.3, 1)).
-#   - ECGLine — Node2D с custom _draw() рисующий синусоидальную линию пульса.
-#   - HBoxContainer с кнопками «Да» / «Нет» + LineEdit для свободного ответа.
-#   - Label'ы для реплик Рассказчика (серии end_burned_*).
+# Flow:
+#   - Narrator asks "Was it worth it?".
+#   - Player can type a reply or press Yes / No.
+#   - "Yes" → warm end_burned_3a line.
+#   - "No" or 2-min silence → cold end_burned_3b line + flatline ECG.
+#   - Hard auto-finish after 45 s + 2 min wait.
 #
-# Геймплей:
-#   - Рассказчик задаёт вопрос «Стоило это того?».
-#   - Игрок может напечатать ответ (LineEdit) или нажать кнопки «Да» / «Нет».
-#   - «Да» → end_burned_3a («Я надеялся, что ты так скажешь.» — warm).
-#   - «Нет» или молчание 2 мин → end_burned_3b («…Понятно.» — cold).
-#   - Auto-finish через 45 секунд от старта или 2 минуты молчания после вопроса.
-#
-# Длительность: 45 с + до 2 мин ожидания ответа.
-#
-# Голос: Narrator.react("end_burned_*", true) — force=true минует слой-гард.
-# Завершение: FinaleManager.progress_to_layer(FinaleStateConst.FinaleState.ENDING_DONE).
+# Voice: Narrator.react("end_burned_*", true) — force=true bypasses the layer guard.
 
 const BG_PATH: String = "res://art/finale/burned.png"
 const ECG_AMPLITUDE: float = 24.0
-const ECG_FREQ: float = 1.2         # волн в секунду
-const ECG_SPEED: float = 80.0       # пикселей в секунду (сдвиг рисунка влево)
-const AUTO_ANSWER_WAIT_SEC: float = 120.0   # 2 мин молчания → ответ «нет»
-const AUTO_FINISH_SEC: float = 45.0         # максимальное время всей концовки
+const ECG_FREQ: float = 1.2         # waves per second
+const ECG_SPEED: float = 80.0       # pixels per second (scrolls the waveform left)
+const AUTO_ANSWER_WAIT_SEC: float = 120.0   # 2 min silence → treat as "No"
+const AUTO_FINISH_SEC: float = 45.0         # hard cap on total ending duration
 
-# Индексы реплик Рассказчика.
-const STEP_INTRO: int = 0     # end_burned_1: «Узнаёшь? Это пульс.»
-const STEP_QUESTION: int = 1  # end_burned_2: «Стоило это того?»
-const STEP_REPLY: int = 2     # end_burned_3 (a или b) — по ответу игрока
+# Narrator step indices.
+const STEP_INTRO: int = 0     # end_burned_1: recognition beat
+const STEP_QUESTION: int = 1  # end_burned_2: "Was it worth it?"
+const STEP_REPLY: int = 2     # end_burned_3 — branch chosen by player answer
 
-# Интервалы между репликами (секунды real-time).
+# Delays between narrator lines (real-time seconds).
 const DELAY_INTRO_SEC: float = 5.0
 const DELAY_QUESTION_SEC: float = 6.0
 const DELAY_FINISH_AFTER_REPLY_SEC: float = 8.0
@@ -60,8 +56,8 @@ var _finished: bool = false
 
 # ECG animation state.
 var _ecg_offset: float = 0.0
-var _ecg_phase: float = 0.0   # [0..1] в «спокойном» режиме; spike_t в режиме «линия»
-var _flatline: bool = false    # true после ответа «нет» или молчания
+var _ecg_phase: float = 0.0   # [0..1] during normal mode; used as decay timer during flatline
+var _flatline: bool = false    # true after "No" answer or 2-min silence
 
 
 func _ready() -> void:
@@ -78,7 +74,7 @@ func _process(delta: float) -> void:
 	if _elapsed >= AUTO_FINISH_SEC + AUTO_ANSWER_WAIT_SEC:
 		_trigger_finish()
 		return
-	# Ожидание ответа: если вопрос задан, но ответ не получен — счётчик молчания.
+	# Silence counter — increments only while the question is live and unanswered.
 	if _question_active and not _answered:
 		_question_elapsed += delta
 		if _question_elapsed >= AUTO_ANSWER_WAIT_SEC:
@@ -113,14 +109,14 @@ func _build_ui() -> void:
 		_bg.color = Color(0.1, 0.15, 0.3, 1.0)
 		add_child(_bg)
 
-	# ECG монитор — занимает верхнюю половину экрана.
+	# ECG monitor — anchored to the upper third of the screen.
 	_ecg = Node2D.new()
 	var vp_h: float = get_viewport_rect().size.y
 	_ecg.position = Vector2(0.0, vp_h * 0.3 if vp_h > 0.0 else 200.0)
 	_ecg.draw.connect(_draw_ecg.bind(_ecg))
 	add_child(_ecg)
 
-	# Label реплики Рассказчика — по центру.
+	# Narrator label — centered, fades in/out per line.
 	_narrator_label = Label.new()
 	_narrator_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_narrator_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -132,7 +128,7 @@ func _build_ui() -> void:
 	_narrator_label.text = ""
 	add_child(_narrator_label)
 
-	# Контейнер ответа (скрыт до вопроса).
+	# Answer container — hidden until the question line plays.
 	_answer_container = VBoxContainer.new()
 	_answer_container.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
 	_answer_container.offset_top = -160.0
@@ -165,14 +161,14 @@ func _build_ui() -> void:
 	_btn_no.pressed.connect(_on_answer_no)
 	btn_row.add_child(_btn_no)
 
-	# Fade overlay (alpha 0 → 1 в конце).
+	# Fade overlay — transitions from alpha 0 to 1 at the end.
 	_fade_overlay = ColorRect.new()
 	_fade_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_fade_overlay.color = Color(0.0, 0.0, 0.0, 0.0)
 	add_child(_fade_overlay)
 
 
-# Custom ECG draw — синусоидальная линия пульса с периодическими спайками.
+# Custom ECG draw — sinusoidal baseline with simplified QRS complexes.
 func _draw_ecg(node: Node2D) -> void:
 	if not is_instance_valid(node):
 		return
@@ -181,34 +177,34 @@ func _draw_ecg(node: Node2D) -> void:
 	var step: float = 4.0
 	var points: PackedVector2Array = PackedVector2Array()
 
-	var spike_period: float = 60.0 / ECG_FREQ  # секунды между спайками ≈ пульс
+	var spike_period: float = 60.0 / ECG_FREQ  # seconds per beat
 
 	for x in range(0, int(w) + int(step), int(step)):
-		# Относительная позиция с учётом скроллинга.
+		# Scroll-adjusted position.
 		var t: float = (x + _ecg_offset) / (w * 0.5)
 		var y: float
 		if _flatline:
-			# Flatline: чуть подрагивает в начале, потом ровная линия.
+			# Flatline: slight initial tremor that damps to zero.
 			y = sin(t * 0.3) * 2.0 * (1.0 - clamp(_ecg_phase, 0.0, 1.0))
 		else:
-			# QRS-комплекс (упрощённый): базовая синусоида + редкий высокий спайк.
+			# Simplified QRS: sinusoidal baseline + periodic spike.
 			var base: float = sin(t * TAU * 0.8) * 4.0
 			var phase_in_period: float = fmod(t * ECG_FREQ, 1.0)
 			var spike: float = 0.0
 			if phase_in_period < 0.06:
-				# P-волна.
+				# P-wave.
 				spike = sin(phase_in_period / 0.06 * PI) * ECG_AMPLITUDE * 0.25
 			elif phase_in_period < 0.14:
-				# QRS нисходящий.
+				# Q — descending.
 				spike = -(phase_in_period - 0.06) / 0.08 * ECG_AMPLITUDE * 0.4
 			elif phase_in_period < 0.22:
-				# R-пик (максимум).
+				# R — peak.
 				spike = ((phase_in_period - 0.14) / 0.08) * ECG_AMPLITUDE
 			elif phase_in_period < 0.3:
-				# S-нисходящий.
+				# S — descending.
 				spike = (1.0 - (phase_in_period - 0.22) / 0.08) * ECG_AMPLITUDE
 			elif phase_in_period < 0.5:
-				# T-волна.
+				# T-wave.
 				var nt: float = (phase_in_period - 0.3) / 0.2
 				spike = sin(nt * PI) * ECG_AMPLITUDE * 0.35
 			y = base + spike
@@ -229,7 +225,7 @@ func _start_ending_sequence() -> void:
 	_ecg_offset = 0.0
 	_ecg_phase = 0.0
 	_flatline = false
-	# Небольшой стартовый fade-in.
+	# Brief fade-in before the first line.
 	var tw := create_tween()
 	tw.tween_property(_narrator_label, "modulate", Color(0.85, 0.9, 1.0, 0.0), 0.0)
 	tw.tween_interval(1.5)
@@ -253,7 +249,7 @@ func _play_step_question() -> void:
 		Engine.get_singleton("Narrator").react("end_burned_2", true)
 	_question_active = true
 	_question_elapsed = 0.0
-	# Показываем контейнер ответа.
+	# Reveal the answer UI with a short delay so the narrator line lands first.
 	var tw := create_tween()
 	tw.tween_interval(1.5)
 	tw.tween_property(_answer_container, "modulate", Color.WHITE, 0.8)
@@ -345,5 +341,5 @@ func _trigger_finish() -> void:
 
 
 func _on_finish() -> void:
-	# P21 / B1 — E5: complete_ending() вместо progress_to_layer(6).
+	# complete_ending() is the canonical way to set ENDING_DONE — never write finale_layer directly.
 	FinaleManager.complete_ending(FinaleStateConst.Ending.BURNED)

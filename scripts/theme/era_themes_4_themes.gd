@@ -1,54 +1,54 @@
 class_name EraThemes4
 extends RefCounted
 
-# Четыре темы эпох — P16-B (Sonnet-B).
-# Поток B: era_8bit_famicom (D11), era_16bit_bullfrog (D12),
-#           era_cd_win98 (D13), era_cd_diablo (D14 event-trigger mode).
+# Four era themes for the game's visual progression.
+# Stream B: era_8bit_famicom (D11), era_16bit_bullfrog (D12),
+#            era_cd_win98 (D13), era_cd_diablo (D14 event-trigger mode).
 #
-# Использование:
+# Usage:
 #   var theme := EraThemes4.build_8bit_famicom()
 #   get_tree().root.theme = theme
 #
-# Все цвета — локальные константы внутри каждой функции.
-# Не загрязняем Colors autoload — это era-специфичные токены.
+# All palette constants are local to each era — they do not pollute the
+# shared Colors autoload, which carries only the default paper+ink tokens.
 #
-# Шрифты: пробуем загрузить era-specific .ttf из res://theme/fonts/.
-# Если не найден — SystemFont fallback.
-# Pixel font (8-bit): PressStart2P → fallback to monospace.
-# Serif (16-bit/Diablo): Cinzel → fallback to Georgia/serif.
-# Sans (Win98): Tahoma/Verdana → fallback to system sans-serif.
+# Fonts: attempt to load era-specific .ttf from res://theme/fonts/;
+# fall back to SystemFont if the file is absent.
+# Pixel font (8-bit): PressStart2P → monospace fallback.
+# Serif (16-bit / Diablo): Cinzel → Georgia / serif fallback.
+# Sans (Win98): Tahoma / Verdana → system sans-serif fallback.
 
 # ---------------------------------------------------------------------------
 # D11 — era_8bit_famicom
-# Источник: concepts/era-2-8bit.html
+# Source: concepts/era-2-8bit.html
 # Famicom Disk System warm. 1983–1988.
-# Палитра: тёплый кремовый (#FFE4A8) фон, тёмно-синие JRPG-боксы (#102058),
-# оранжевые рамки (#F26B1F), белый текст на тёмном.
-# StyleBox: pixel-bordered — никаких скруглений, solid 2-3px border.
+# Palette: warm cream (#FFE4A8) bg, dark-navy JRPG boxes (#102058),
+#          orange borders (#F26B1F), white text on dark.
+# StyleBox: pixel-bordered — zero corner radius, solid 2-3px border.
 # ---------------------------------------------------------------------------
 
-# era_8bit палитра (из era-2-8bit.html :root + JRPG box semantics)
-const _8BIT_CREAM        := Color("#FFE4A8")  # --cream: основной тёплый bg
-const _8BIT_CREAM_2      := Color("#F2C97A")  # --cream-2: hover / отступление
-const _8BIT_ORANGE       := Color("#F26B1F")  # --orange: акцент, рамки
-const _8BIT_ORANGE_D     := Color("#B83A00")  # --orange-d: pressed / тёмный
-const _8BIT_RED          := Color("#D43017")  # --red: опасность, важные элементы
-const _8BIT_NAVY         := Color("#102058")  # --navy: JRPG box bg (карточки)
-const _8BIT_NAVY_2       := Color("#06112E")  # --navy-2: pressed card / тёмный
-const _8BIT_WHITE        := Color("#FFFFFF")  # --white: текст на тёмном bg
-const _8BIT_GOLD         := Color("#FFD040")  # --gold: highlight, деньги
+# era_8bit palette (from era-2-8bit.html :root + JRPG box semantics)
+const _8BIT_CREAM        := Color("#FFE4A8")  # --cream: warm background
+const _8BIT_CREAM_2      := Color("#F2C97A")  # --cream-2: hover / secondary bg
+const _8BIT_ORANGE       := Color("#F26B1F")  # --orange: accent, borders
+const _8BIT_ORANGE_D     := Color("#B83A00")  # --orange-d: pressed / dark variant
+const _8BIT_RED          := Color("#D43017")  # --red: danger, important elements
+const _8BIT_NAVY         := Color("#102058")  # --navy: JRPG box bg (cards)
+const _8BIT_NAVY_2       := Color("#06112E")  # --navy-2: pressed card / deepest dark
+const _8BIT_WHITE        := Color("#FFFFFF")  # --white: text on dark bg
+const _8BIT_GOLD         := Color("#FFD040")  # --gold: highlight, money
 const _8BIT_BLACK        := Color("#000000")  # --black: outer border
-const _8BIT_GREEN        := Color("#58D044")  # --green: успех / прогресс fill
-const _8BIT_MAGENTA      := Color("#E04098")  # --magenta: фокус outline
+const _8BIT_GREEN        := Color("#58D044")  # --green: success / progress fill
+const _8BIT_MAGENTA      := Color("#E04098")  # --magenta: focus outline
 
 static func build_8bit_famicom() -> Theme:
 	var theme := Theme.new()
 	var pixel_font: Font = _load_pixel_font()
-	var display_font: Font = pixel_font  # 8-bit — один шрифт везде
+	var display_font: Font = pixel_font  # 8-bit era uses one font everywhere
 
 	# --- Default font ---
 	theme.default_font = pixel_font
-	theme.default_font_size = 11  # Press Start 2P читается на 10-12px
+	theme.default_font_size = 11  # Press Start 2P is readable at 10-12 px
 
 	# --- Label ---
 	theme.set_color("font_color", "Label", _8BIT_WHITE)
@@ -67,10 +67,10 @@ static func build_8bit_famicom() -> Theme:
 	_set_label_var(theme, "caps",    display_font, 13, _8BIT_GOLD)
 	_set_label_var(theme, "money",   pixel_font,   12, _8BIT_GOLD)
 
-	# --- PanelContainer (карточка) — JRPG navy box ---
-	# Sharp corners (0 radius), 2px outer black border + 1px inner white border = double-pixel border.
-	# В Godot StyleBoxFlat нет double-border, имитируем: border=3, border_color=black, bg=navy.
-	# Pixel-art: никаких radius, никакого shadow blur.
+	# --- PanelContainer — JRPG navy box ---
+	# Sharp corners (0 radius), 2px outer black border + 1px inner white = double-pixel border.
+	# StyleBoxFlat has a single border_color, so we simulate double-border via border=3 + black.
+	# Pixel-art: no radius, no shadow blur.
 	var card := StyleBoxFlat.new()
 	card.bg_color = _8BIT_NAVY
 	card.border_color = _8BIT_BLACK
@@ -121,11 +121,11 @@ static func build_8bit_famicom() -> Theme:
 	chip.content_margin_bottom = 4
 	theme.set_stylebox("panel", "ChipHUD", chip)
 
-	# --- Button — pixel-art стиль ---
-	# Normal: navy bg, orange 2px border, square corners.
-	# Hover:  cream bg, orange border — инверсия.
-	# Pressed: navy-2 bg, offset-down.
-	# Disabled: dim version.
+	# --- Button — pixel-art style ---
+	# Normal:   navy bg, orange 2px border, square corners.
+	# Hover:    cream bg, orange border — color-swap.
+	# Pressed:  navy-2 bg, shadow offset removed.
+	# Disabled: dimmed version.
 	var btn_normal := _make_8bit_button("normal")
 	var btn_hover  := _make_8bit_button("hover")
 	var btn_press  := _make_8bit_button("pressed")
@@ -157,9 +157,9 @@ static func build_8bit_famicom() -> Theme:
 	theme.set_color("font_pressed_color",  "Button", _8BIT_WHITE)
 	theme.set_color("font_disabled_color", "Button", _8BIT_CREAM_2)
 
-	# --- ProgressBar — 8-bit dithered fill ---
+	# --- ProgressBar — 8-bit fill ---
 	# Trough: cream bg, black border.
-	# Fill: solid green — дизайн-намёк на 8-bit.
+	# Fill: solid green — deliberate 8-bit palette nod.
 	var prog_bg := StyleBoxFlat.new()
 	prog_bg.bg_color = _8BIT_CREAM_2
 	prog_bg.border_color = _8BIT_BLACK
@@ -275,25 +275,25 @@ static func _make_pixel_grabber(fill_color: Color, border_color: Color) -> Textu
 
 # ---------------------------------------------------------------------------
 # D12 — era_16bit_bullfrog
-# Источник: concepts/era-3-bullfrog.html
+# Source: concepts/era-3-bullfrog.html
 # Theme Hospital / Dungeon Keeper / Syndicate aesthetic. 1989–1995.
-# Палитра: медно-латунная (#C8A040), тёмно-коричневое дерево (#4A2A10),
-# бледная бумага (#E8D8A8), зелёный LCD (#58E040).
-# StyleBox: skeumorphic beveled borders, no pure-flat fills.
+# Palette: copper-brass (#C8A040), dark wood (#4A2A10),
+#          pale paper (#E8D8A8), green LCD (#58E040).
+# StyleBox: skeuomorphic beveled borders, no pure-flat fills.
 # ---------------------------------------------------------------------------
 
-const _16BIT_BRASS       := Color("#C8A040")  # --brass: основной металл
-const _16BIT_BRASS_HI    := Color("#F0D070")  # --brass-hi: highlight (svет)
-const _16BIT_BRASS_MD    := Color("#A88030")  # --brass-md: средний
-const _16BIT_BRASS_LO    := Color("#604018")  # --brass-lo: тень бортика
-const _16BIT_BRASS_DEEP  := Color("#2A1A08")  # --brass-deep: самая тёмная тень
-const _16BIT_STEEL       := Color("#9E988C")  # --steel: сталь (нейтральный)
-const _16BIT_STEEL_HI    := Color("#D4D0BC")  # --steel-hi: светлый блик стали
-const _16BIT_WOOD        := Color("#4A2A10")  # --wood: морёное дерево (bg panels)
-const _16BIT_WOOD_LO     := Color("#1F1006")  # --wood-lo: тёмный край дерева
-const _16BIT_PAPER       := Color("#E8D8A8")  # --paper: текст/контент
-const _16BIT_GREEN_LCD   := Color("#58E040")  # --green-lcd: LCD/индикатор
-const _16BIT_GREEN_LCD_D := Color("#1A6020")  # --green-lcd-d: LCD темнее
+const _16BIT_BRASS       := Color("#C8A040")  # --brass: primary metal
+const _16BIT_BRASS_HI    := Color("#F0D070")  # --brass-hi: lit highlight
+const _16BIT_BRASS_MD    := Color("#A88030")  # --brass-md: mid tone
+const _16BIT_BRASS_LO    := Color("#604018")  # --brass-lo: bevel shadow
+const _16BIT_BRASS_DEEP  := Color("#2A1A08")  # --brass-deep: deepest shadow
+const _16BIT_STEEL       := Color("#9E988C")  # --steel: neutral metal
+const _16BIT_STEEL_HI    := Color("#D4D0BC")  # --steel-hi: steel highlight
+const _16BIT_WOOD        := Color("#4A2A10")  # --wood: dark wood (bg panels)
+const _16BIT_WOOD_LO     := Color("#1F1006")  # --wood-lo: dark wood edge
+const _16BIT_PAPER       := Color("#E8D8A8")  # --paper: text / content
+const _16BIT_GREEN_LCD   := Color("#58E040")  # --green-lcd: LCD indicator
+const _16BIT_GREEN_LCD_D := Color("#1A6020")  # --green-lcd-d: LCD darker
 
 static func build_16bit_bullfrog() -> Theme:
 	var theme := Theme.new()
@@ -310,7 +310,7 @@ static func build_16bit_bullfrog() -> Theme:
 	theme.set_font("font", "Label", serif_font)
 	theme.set_font_size("font_size", "Label", 14)
 
-	# Type variations — тяжёлый serif, бронзовые заголовки
+	# Type variations — heavy serif, brass-toned headings
 	_set_label_var(theme, "display", display_font, 36, _16BIT_BRASS_HI)
 	_set_label_var(theme, "h1",      display_font, 28, _16BIT_BRASS_HI)
 	_set_label_var(theme, "h2",      display_font, 20, _16BIT_BRASS)
@@ -322,11 +322,10 @@ static func build_16bit_bullfrog() -> Theme:
 	_set_label_var(theme, "caps",    display_font, 20, _16BIT_BRASS)
 	_set_label_var(theme, "money",   mono_font,    16, _16BIT_BRASS_HI)
 
-	# --- PanelContainer (латунная рамка) ---
-	# Beveled-эффект через вложенный bevel: offset shadow top-left = highlight,
-	# bottom-right shadow = dark.
-	# Godot StyleBoxFlat: shadow_offset (4,4) = heavy shadow один раз с нижнего-правого.
-	# Имитируем латунный bevel через border_color = BRASS, bg = WOOD.
+	# --- PanelContainer — brass frame ---
+	# Bevel simulation: StyleBoxFlat has a single border_color, so we set it
+	# to BRASS and use shadow_offset (4,4) as the bottom-right dark edge.
+	# bg = WOOD gives the dark recessed panel behind the brass frame.
 	var card := _make_bullfrog_card(false)
 	theme.set_stylebox("panel", "PanelContainer", card)
 
@@ -440,8 +439,7 @@ static func build_16bit_bullfrog() -> Theme:
 
 
 static func _make_bullfrog_card(large: bool) -> StyleBoxFlat:
-	# Латунная рамка: border = BRASS (2px), внутри offset = BRASS_LO (имитация bevel).
-	# bg = WOOD (тёмная деревянная панель). shadow = BRASS_DEEP offset (4,4).
+	# Brass frame: BRASS border, WOOD bg, BRASS_DEEP sticker-shadow offset (4,4).
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = _16BIT_WOOD
 	sb.border_color = _16BIT_BRASS
@@ -455,7 +453,7 @@ static func _make_bullfrog_card(large: bool) -> StyleBoxFlat:
 	sb.corner_radius_top_right    = r
 	sb.corner_radius_bottom_left  = r
 	sb.corner_radius_bottom_right = r
-	# Sticker-shadow = BRASS_DEEP, offset (4,4) — золотая тень (skeumorphic)
+	# Sticker-shadow = BRASS_DEEP, offset (4,4) — skeuomorphic golden drop shadow.
 	sb.shadow_color = _16BIT_BRASS_DEEP
 	sb.shadow_size = 0
 	sb.shadow_offset = Vector2(6, 6) if large else Vector2(4, 4)
@@ -507,14 +505,14 @@ static func _make_bullfrog_button(state: String) -> StyleBoxFlat:
 
 
 static func _make_bullfrog_grabber(highlight: bool) -> Texture2D:
-	# 20×28 — brass riveted grabber: round rect с highlight strip top.
+	# 20×28 — brass riveted grabber: rounded rect with highlight strip at the top.
 	var w := 20
 	var h := 28
 	var img := Image.create(w, h, false, Image.FORMAT_RGBA8)
 	img.fill(Color(0, 0, 0, 0))
 	var fill_color: Color = _16BIT_BRASS_HI if highlight else _16BIT_BRASS
 	var border_color: Color = _16BIT_BRASS_LO
-	# Заполняем rect с 2px rounded bevel
+	# Fill rect with 2px rounded bevel.
 	for y in range(h):
 		for x in range(w):
 			var on_border: bool = (x < 2 or x >= w - 2 or y < 2 or y >= h - 2)
@@ -541,14 +539,14 @@ static func _make_bullfrog_grabber(highlight: bool) -> Texture2D:
 
 # ---------------------------------------------------------------------------
 # D13 — era_cd_win98
-# Источник: concepts/era-4a-win98.html
+# Source: concepts/era-4a-win98.html
 # Win98 chrome. 1996–2002. Windows 98 / Theme Hospital / RollerCoaster Tycoon.
-# Палитра: серый (#C0C0C0), белый highlight (#FFFFFF), тёмно-серый shadow (#404040),
-# синий title bar (#0A246A → #A6CAF0).
-# StyleBox: 2px outset bevel (top+left light, bottom+right dark) — классический 3D.
+# Palette: grey (#C0C0C0), white highlight (#FFFFFF), dark-grey shadow (#404040),
+#          blue title bar (#0A246A → #A6CAF0).
+# StyleBox: 2px outset bevel (top+left light, bottom+right dark) — classic 3D look.
 # ---------------------------------------------------------------------------
 
-const _WIN98_GRAY        := Color("#C0C0C0")  # --gray: основной chrome bg
+const _WIN98_GRAY        := Color("#C0C0C0")  # --gray: primary chrome bg
 const _WIN98_LIGHT       := Color("#DFDFDF")  # --light: lighter gray
 const _WIN98_HI          := Color("#FFFFFF")  # --hi: outset top+left highlight
 const _WIN98_MD          := Color("#808080")  # --md: mid-gray shadow
@@ -585,10 +583,10 @@ static func build_cd_win98() -> Theme:
 	_set_label_var(theme, "caps",    sans_font, 16, _WIN98_TB_BLUE)
 	_set_label_var(theme, "money",   mono_font, 14, _WIN98_TB_BLUE)
 
-	# --- PanelContainer (flat gray, outset border) ---
-	# Win98 card = solid gray + 1px outset bevel.
-	# Outset bevel: border_color = top+left HI (light), bottom+right LO (dark).
-	# StyleBoxFlat один border_color — симулируем через shadow (bottom-right dark).
+	# --- PanelContainer — flat grey, outset border ---
+	# Win98 card = solid grey + 1px outset bevel.
+	# Outset bevel: top+left HI (light), bottom+right LO (dark).
+	# StyleBoxFlat has one border_color — simulate via shadow (bottom-right dark).
 	var card := _make_win98_card(false)
 	theme.set_stylebox("panel", "PanelContainer", card)
 
@@ -704,9 +702,9 @@ static func build_cd_win98() -> Theme:
 
 
 static func _make_win98_card(large: bool) -> StyleBoxFlat:
-	# Flat gray + outset bevel simulation.
-	# StyleBoxFlat имеет один border_color — используем LIGHT (top highlight).
-	# Shadow (4,4) = LO (имитирует bottom+right dark bevel выступающий).
+	# Flat grey + outset bevel simulation.
+	# StyleBoxFlat has one border_color — use LIGHT for the top/left highlight.
+	# Shadow (2,2) = LO simulates the bottom-right dark bevel edge.
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = _WIN98_GRAY
 	sb.border_color = _WIN98_HI  # top+left highlight
@@ -800,25 +798,25 @@ static func _make_win98_grabber(highlight: bool) -> Texture2D:
 
 # ---------------------------------------------------------------------------
 # D14 — era_cd_diablo (event-trigger mode)
-# Источник: concepts/era-4b-diablo.html
+# Source: concepts/era-4b-diablo.html
 # Diablo II / AoE II / Heroes III dark. 1996–2002.
-# Event-trigger mode: включается при event_diablo_commission (жанр dark_fantasy).
-# Палитра: тёмный камень (#2A1E14), кость/пергамент (#C8B080),
-# кровь (#8C1414), золото (#D4A030).
-# StyleBox: готическая орнаментика через border, тёмные панели.
+# Event-trigger mode: activates on event_diablo_commission (dark_fantasy genre).
+# Palette: dark stone (#2A1E14), bone/parchment (#C8B080),
+#          blood (#8C1414), gold (#D4A030).
+# StyleBox: gothic ornamental borders, dark panels.
 # ---------------------------------------------------------------------------
 
-const _DIB_STONE_D    := Color("#2A1E14")  # --stone-d: тёмная каменная база
-const _DIB_STONE      := Color("#4A3828")  # --stone: каменная поверхность
-const _DIB_STONE_H    := Color("#6E5238")  # --stone-h: highlight камня
-const _DIB_STONE_MID  := Color("#1A100A")  # --stone-mid: inner border/mortise
-const _DIB_BONE       := Color("#C8B080")  # --bone: текст — пергамент/кость
-const _DIB_BONE_D     := Color("#806040")  # --bone-d: border/frame
-const _DIB_BLOOD      := Color("#8C1414")  # --blood: акцент (опасность, focus)
+const _DIB_STONE_D    := Color("#2A1E14")  # --stone-d: darkest stone base
+const _DIB_STONE      := Color("#4A3828")  # --stone: stone surface
+const _DIB_STONE_H    := Color("#6E5238")  # --stone-h: stone highlight
+const _DIB_STONE_MID  := Color("#1A100A")  # --stone-mid: inner border / mortise
+const _DIB_BONE       := Color("#C8B080")  # --bone: text — parchment / bone
+const _DIB_BONE_D     := Color("#806040")  # --bone-d: border / frame
+const _DIB_BLOOD      := Color("#8C1414")  # --blood: accent (danger, focus)
 const _DIB_BLOOD_H    := Color("#C82828")  # --blood-h: hover accent
-const _DIB_GOLD       := Color("#D4A030")  # --gold: заголовки, монеты
-const _DIB_GOLD_H     := Color("#F8D070")  # --gold-h: highlight заголовков
-const _DIB_PARCH      := Color("#E0C890")  # --parch: пергаментный текст
+const _DIB_GOLD       := Color("#D4A030")  # --gold: headings, coins
+const _DIB_GOLD_H     := Color("#F8D070")  # --gold-h: heading highlight
+const _DIB_PARCH      := Color("#E0C890")  # --parch: parchment text
 
 static func build_cd_diablo() -> Theme:
 	var theme := Theme.new()
@@ -874,7 +872,7 @@ static func build_cd_diablo() -> Theme:
 	chip.content_margin_bottom = 4
 	theme.set_stylebox("panel", "ChipHUD", chip)
 
-	# --- Button — dark stone с gold border ---
+	# --- Button — dark stone with gold border ---
 	theme.set_stylebox("normal",   "Button", _make_diablo_button("normal"))
 	theme.set_stylebox("hover",    "Button", _make_diablo_button("hover"))
 	theme.set_stylebox("pressed",  "Button", _make_diablo_button("pressed"))
@@ -961,24 +959,22 @@ static func build_cd_diablo() -> Theme:
 
 
 static func _make_diablo_card(large: bool) -> StyleBoxFlat:
-	# Тёмный камень. Внешний border = BONE_D (орнаментальный).
-	# Внутренний эффект = shadow STONE_MID offset (2,2) = inset mortise.
+	# Dark stone panel. Outer border = BONE_D (ornamental).
+	# StyleBoxFlat has one border_color — use BONE_D as the primary frame color.
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = _DIB_STONE_D
-	# Ornamental border: тройная граница — STONE_MID (outer mortar) + BONE_D (frame) + STONE (inner).
-	# В StyleBoxFlat один border_color — берём BONE_D как основную латунь обводки.
 	sb.border_color = _DIB_BONE_D
 	var bw: int = 3
 	sb.border_width_left   = bw
 	sb.border_width_right  = bw
 	sb.border_width_top    = bw
 	sb.border_width_bottom = bw
-	var r: int = 2  # минимальный радиус — не pure square, но почти
+	var r: int = 2  # minimal radius — almost square, gothic feel
 	sb.corner_radius_top_left     = r
 	sb.corner_radius_top_right    = r
 	sb.corner_radius_bottom_left  = r
 	sb.corner_radius_bottom_right = r
-	# Shadow = STONE_MID, offset (4,4) = тёмная пещерная тень
+	# Sticker-shadow = STONE_MID — deep cave shadow.
 	sb.shadow_color = _DIB_STONE_MID
 	sb.shadow_size = 0
 	sb.shadow_offset = Vector2(6, 6) if large else Vector2(4, 4)
@@ -1030,7 +1026,7 @@ static func _make_diablo_button(state: String) -> StyleBoxFlat:
 
 
 static func _make_diablo_grabber(highlight: bool) -> Texture2D:
-	# 18×26 — stone-carved grabber: тёмный прямоугольник с gold accent line.
+	# 18×26 — stone-carved grabber: dark rectangle with a gold accent line.
 	var w := 18
 	var h := 26
 	var img := Image.create(w, h, false, Image.FORMAT_RGBA8)
@@ -1059,15 +1055,15 @@ static func _make_diablo_grabber(highlight: bool) -> Texture2D:
 # ---------------------------------------------------------------------------
 
 static func _load_pixel_font() -> Font:
-	# Press Start 2P = идеальный pixel font для 8-bit эпохи.
+	# Press Start 2P is the ideal pixel font for the 8-bit era.
 	var f: Font = _try_load_font("res://theme/fonts/PressStart2P-Regular.ttf")
 	if f != null: return f
-	# Fallback: monospace SystemFont (максимально pixel-like из системных)
+	# Fallback: most pixel-like system monospace.
 	return _system_font(["Courier New", "Menlo", "Consolas", "monospace"])
 
 
 static func _load_serif_font() -> Font:
-	# Для 16-bit Bullfrog и Diablo: Cinzel или IM Fell.
+	# For 16-bit Bullfrog and Diablo: Cinzel or IM Fell English.
 	var cinzel: Font = _try_load_font("res://theme/fonts/Cinzel-Regular.ttf")
 	if cinzel != null: return cinzel
 	var im: Font = _try_load_font("res://theme/fonts/IMFellDWPica-Regular.ttf")
@@ -1084,15 +1080,15 @@ static func _load_display_serif_font() -> Font:
 
 
 static func _load_gothic_font() -> Font:
-	# Для Diablo: готический/средневековый шрифт.
+	# For Diablo: gothic / medieval blackletter font.
 	var frak: Font = _try_load_font("res://theme/fonts/UnifrakturMaguntia.ttf")
 	if frak != null: return frak
-	# Fallback to Cinzel (latin serif, достаточно medieval feel)
+	# Cinzel is a reasonable medieval fallback.
 	return _load_display_serif_font()
 
 
 static func _load_win98_font() -> Font:
-	# Tahoma / Verdana / MS Sans Serif для Win98.
+	# Tahoma / Verdana / MS Sans Serif — standard Win98 UI fonts.
 	return _system_font(["Tahoma", "Verdana", "MS Sans Serif", "Arial", "sans-serif"])
 
 

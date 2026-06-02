@@ -1,22 +1,22 @@
 class_name EraThemes5
 extends RefCounted
 
-# P16-C: Пять тем для эпох D15-D17c.
-# Каждая функция строит полноценный Theme Godot-ресурс — шрифты, StyleBox'ы,
-# цвета, type variations.
+# Five era themes for eras D15-D17c.
+# Each function builds a complete Godot Theme resource — fonts, StyleBoxes,
+# colors, and type variations.
 #
-# Использование:
+# Usage:
 #   var theme := EraThemes5.build_online_frutiger()
 #   get_tree().root.theme = theme
 #
-# Архитектурно: не зависит от UIThemeBuilder — автономный модуль.
-# EraThemeManager вызывает эти функции по era_id.
+# Architecturally independent of UIThemeBuilder — a self-contained module.
+# EraThemeManager calls these functions by era_id.
 
 
 # ============================================================
-# D15 — era_online / Frutiger Aero (эталонная тема)
-# Глянцевый пластик, semi-3D, glow, aqua-blue + lime.
-# Референс: concepts/era-5-frutiger.html + preview/studio-room-sims.html
+# D15 — era_online / Frutiger Aero (reference theme)
+# Glossy plastic, semi-3D, glow, aqua-blue + lime.
+# Reference: concepts/era-5-frutiger.html + preview/studio-room-sims.html
 # ============================================================
 static func build_online_frutiger() -> Theme:
 	var theme := Theme.new()
@@ -32,8 +32,8 @@ static func build_online_frutiger() -> Theme:
 
 # ============================================================
 # D16 — era_hd / Steam HD
-# Chrome тёмно-серый, achievement-card style, стальной blue.
-# Референс: concepts/era-6-hd-steam.html
+# Dark chrome grey, achievement-card style, steel blue.
+# Reference: concepts/era-6-hd-steam.html
 # ============================================================
 static func build_hd_steam() -> Theme:
 	var theme := Theme.new()
@@ -49,8 +49,8 @@ static func build_hd_steam() -> Theme:
 
 # ============================================================
 # D17a — era_modern / Glassmorphism
-# blur-эффект через ColorRect overlay, aurora gradient borders.
-# Референс: concepts/era-7-modern.html
+# Blur effect simulated via semi-transparent ColorRect overlay, aurora gradient borders.
+# Reference: concepts/era-7-modern.html
 # ============================================================
 static func build_modern_glass() -> Theme:
 	var theme := Theme.new()
@@ -65,9 +65,9 @@ static func build_modern_glass() -> Theme:
 
 
 # ============================================================
-# D17b — era_future / Holographic (слабая — Артдир отметил, пока as-is)
+# D17b — era_future / Holographic
 # Neon cyan/magenta, transparent panels, scan-line aesthetic.
-# Референс: concepts/era-8-future.html
+# Reference: concepts/era-8-future.html
 # ============================================================
 static func build_future_holo() -> Theme:
 	var theme := Theme.new()
@@ -83,9 +83,9 @@ static func build_future_holo() -> Theme:
 
 # ============================================================
 # D17c — era_future_distributed
-# Paper-with-modern-warmth: бежевый теплее era_dawn, sans-serif.
-# Используется ВНУТРИ dollhouse-комнат Era 9.
-# Референс: concepts/era-9-distributed.html
+# Paper-with-modern-warmth: warmer beige than era_dawn, sans-serif.
+# Used inside the Era 9 dollhouse rooms.
+# Reference: concepts/era-9-distributed.html
 # ============================================================
 static func build_future_distributed() -> Theme:
 	var theme := Theme.new()
@@ -100,7 +100,7 @@ static func build_future_distributed() -> Theme:
 
 
 # ================================================================
-#  ПАЛИТРЫ
+#  PALETTES
 # ================================================================
 
 # --- Frutiger Aero (D15) ---
@@ -167,7 +167,7 @@ const DIST_BORDER       := Color("#D4C5A0")
 
 
 # ================================================================
-#  ШРИФТЫ
+#  FONTS
 # ================================================================
 
 static func _system_sans() -> Font:
@@ -221,7 +221,7 @@ static func _set_var(theme: Theme, name: String, font: Font, size: int, color: C
 
 
 # ================================================================
-#  TYPE VARIATIONS — по теме
+#  TYPE VARIATIONS — per theme
 # ================================================================
 
 static func _apply_frutiger_variations(theme: Theme) -> void:
@@ -370,7 +370,7 @@ static func _apply_steam_panels(theme: Theme) -> void:
 
 # Glass panels — semi-transparent frosted, aurora gradient border (approximated)
 static func _apply_glass_panels(theme: Theme) -> void:
-	# Godot StyleBoxFlat не делает настоящий blur — стилизуем через semi-transparent bg.
+	# Godot StyleBoxFlat does not support real blur — approximate with a semi-transparent bg.
 	var card := StyleBoxFlat.new()
 	card.bg_color = Color(0.12, 0.12, 0.22, 0.72)   # frosted dark
 	card.border_color = GLASS_BORDER_AURORA
@@ -426,7 +426,7 @@ static func _apply_glass_panels(theme: Theme) -> void:
 static func _apply_holo_panels(theme: Theme) -> void:
 	var card := _make_flat(HOLO_BG_2, HOLO_BORDER, Spacing.R_SM,
 			HOLO_CYAN.darkened(0.8), Spacing.SHADOW_OFFSET, Spacing.SPACE_5)
-	card.corner_radius_top_left = 0   # sharp corners для sci-fi
+	card.corner_radius_top_left = 0   # asymmetric corners — sci-fi aesthetic
 	card.corner_radius_top_right = Spacing.R_SM
 	card.corner_radius_bottom_left = Spacing.R_SM
 	card.corner_radius_bottom_right = 0
@@ -641,10 +641,10 @@ static func _apply_progress_distributed(theme: Theme) -> void:
 
 
 # ================================================================
-#  SLIDER (общий — просто базовый grabber без темизации)
+#  SLIDER (shared — minimal, functional grabber without era theming)
 # ================================================================
 
 static func _apply_slider_base(theme: Theme) -> void:
-	# Минимальный slider — UI остаётся функциональным.
-	# Глубокая стилизация grabber — при необходимости позже.
+	# Minimal slider so the UI remains functional.
+	# Deep grabber theming can be added per-era later if needed.
 	pass

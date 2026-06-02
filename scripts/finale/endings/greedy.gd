@@ -1,38 +1,29 @@
 extends Control
 
-# P21 / B1 — E5: preload для FinaleStateConst (доступ к enum).
+# Preload for FinaleStateConst — accesses the enum without a class_name runtime lookup.
 const FinaleStateConst = preload("res://scripts/finale/finale_state.gd")
-# Pass 24 / Agent-B — sand mini-game scene (drawing on sand) appended after
-# the 60-second auto-cinematic regression. Brief: §5.2 of the finale shaping
-# document, 2026-05-30 update.
+# Sand mini-game scene played after the 60-second auto-cinematic regression.
 const SandMinigameScript = preload("res://scripts/finale/sand_minigame.gd")
 
-# Проход 21 / A6 — Концовка «Жадный».
-#
-# Условие: bankruptcy_history == true OR money < 0
+# Ending: "Greedy".
+# Condition: bankruptcy_history == true OR money < 0
 # (FinaleManager.choose_ending → GREEDY).
 #
-# Визуал placeholder:
-#   - ColorRect серый, постепенно темнеет за 60 секунд (Tween alpha + color)
-#   - Каждые 5 секунд — Label «Эпоха N» (откат от Era 9 назад к Era 1)
-#   - Финальный кадр: Label «=====» (деревянные счёты ASCII)
-#   - 4 реплики end_greedy_1..4 через Narrator.react()
-#   - Legacy негативный текст из _level_3_data (Антонов!)
-#   - Длительность 60 секунд
+# Placeholder visual:
+#   - ColorRect fades from grey to black over ENDING_DURATION_SEC.
+#   - Era labels regress from Era 9 back to Era 1 every 5 seconds.
+#   - Final frame shows an ASCII abacus label.
+#   - 4 Narrator lines (end_greedy_1..4) fired at fixed timings.
+#   - Negative legacy text from _level_3_data.
+#   - Duration: 60 seconds, then sand mini-game hand-off (~30 s).
 #
-# Pass 24 — after the auto-cinematic the scene hands off to SandMinigame
-# (~30 s of player-driven drawing + a stick-figure pathwalk + fade) before
-# completing the GREEDY ending. The original labels / abacus / regression
-# tween are preserved as the lead-in; the mini-game appears on top with the
-# darkened background still visible at 50% alpha behind it.
-#
-# Аудио: voice_end_greedy_N.ogg — пустые строки, Антон запишет позже.
+# Voice: Narrator.react("end_greedy_N") — empty strings until Anton records them.
 
 const ENDING_DURATION_SEC: float = 60.0
 const BG_START_COLOR: Color = Color(0.55, 0.55, 0.55, 1.0)
 const BG_END_COLOR: Color = Color(0.0, 0.0, 0.0, 1.0)
 const BG_PATH: String = "res://art/finale/greedy.png"
-# Метки «отката эпох»: каждые 5 сек меняем
+# Player-facing era regression labels — untouched.
 const ERA_LABELS: Array = [
 	"Эра 9: Распределённые миры",
 	"Эра 8: Облачные платформы",
@@ -43,7 +34,7 @@ const ERA_LABELS: Array = [
 	"Эра 3: 8-битная классика",
 	"Эра 2: Аркадный бум",
 	"Эра 1: Рассвет",
-	"",  # деревянные счёты
+	"",  # abacus reveal
 ]
 
 @onready var _bg: ColorRect = $BG
@@ -56,18 +47,17 @@ var _elapsed: float = 0.0
 var _era_tick: float = 0.0
 var _era_index: int = 0
 var _sequence_done: bool = false
-# Pass 24 — guard so the mini-game is spawned exactly once and finishing the
-# ending is gated on its completion signal.
+# Guard so the mini-game is spawned exactly once; ending completion is gated on its signal.
 var _minigame_spawned: bool = false
 var _minigame: Control = null
 
 var _narrator_lines: Array[String] = [
 	"[TODO Антон: end_greedy_1] Ты выжимал всё. Людей, время, рынок. Рынок запомнил.",
-	"[TODO Антон: end_greedy_2]",  # регрессия — без слов (placeholder)
+	"[TODO Антон: end_greedy_2]",  # era regression — wordless
 	"[TODO Антон: end_greedy_3] Вот они, твои миллиарды. Десять в девятой степени деревянных костяшек. Посчитай, если хочешь.",
 	"[TODO Антон: end_greedy_4] Четвёртая мировая будет на палках и копьях. Спасибо тебе.",
 ]
-# Таймы для реплик (в секундах от старта)
+# Absolute timings (seconds from start) at which each line fires.
 var _narrator_timings: Array[float] = [2.0, 18.0, 50.0, 56.0]
 var _narrator_fired: Array[bool] = [false, false, false, false]
 var _narrator_keys: Array[String] = [
@@ -86,7 +76,7 @@ func _process(delta: float) -> void:
 	_elapsed += delta
 	_era_tick += delta
 
-	# Откат эпох каждые 5 секунд
+	# Advance era regression one step every 5 seconds.
 	if _era_tick >= 5.0 and _era_index < ERA_LABELS.size():
 		_era_tick = 0.0
 		_era_label.text = ERA_LABELS[_era_index]
@@ -94,16 +84,15 @@ func _process(delta: float) -> void:
 		if _era_index >= ERA_LABELS.size():
 			_show_abacus()
 
-	# Реплики по таймингам
+	# Fire narrator lines at their scheduled timings.
 	for i in range(_narrator_timings.size()):
 		if not _narrator_fired[i] and _elapsed >= _narrator_timings[i]:
 			_narrator_fired[i] = true
 			_show_narrator_line(i)
 			_narrator_react(_narrator_keys[i])
 
-	# Pass 24 — after the auto-cinematic ends, spawn the sand mini-game
-	# instead of completing the ending immediately. The ending is finalised
-	# once the mini-game emits `minigame_finished` (~30 s later).
+	# After the auto-cinematic ends, hand off to the sand mini-game rather than
+	# completing the ending immediately — completion fires on minigame_finished.
 	if not _sequence_done and _elapsed >= ENDING_DURATION_SEC:
 		_sequence_done = true
 		_spawn_sand_minigame()
@@ -191,28 +180,27 @@ func _narrator_react(key: String) -> void:
 		Narrator.react(key)
 
 
-# ---------- Завершение ----------
+# ---------- Finish ----------
 
 func _on_finish() -> void:
-	# P21 / B1 — E5: complete_ending() вместо прямого GameState.finale_layer = 6.
+	# complete_ending() is the canonical way to set ENDING_DONE — never write finale_layer directly.
 	FinaleManager.complete_ending(FinaleStateConst.Ending.GREEDY)
-	# Нет кнопки «Начать заново» — концовка просто затухает в чёрном
+	# Terminal ending — no "Start over" button; screen simply fades to black.
 
 
-# ---------- Pass 24 / Agent-B — Sand mini-game hand-off ----------
+# ---------- Sand mini-game hand-off ----------
 
 func _spawn_sand_minigame() -> void:
 	if _minigame_spawned:
 		return
 	_minigame_spawned = true
 
-	# Dim the auto-cinematic backdrop so the sand panel reads as the focal
-	# element. We keep the era / narrator labels in place — they have already
-	# played their last line ("Четвёртая мировая будет на палках и копьях").
+	# Dim the auto-cinematic backdrop so the sand panel reads as the focal element.
+	# The era/narrator labels have already played their last line by this point.
 	if is_instance_valid(_bg):
-		# At this point the regression tween has driven _bg to BG_END_COLOR
-		# (opaque black or the PNG-darkening end colour). Knock it down to
-		# half so the sand panel sits above a recognisable cave silhouette.
+		# The regression tween has driven _bg to BG_END_COLOR (opaque black or
+		# the PNG-darkening end colour). Drop it to half alpha so the sand panel
+		# sits above a recognisable silhouette rather than pure black.
 		var dim_tw: Tween = create_tween()
 		dim_tw.tween_property(_bg, "modulate:a", 0.5, 0.8)
 

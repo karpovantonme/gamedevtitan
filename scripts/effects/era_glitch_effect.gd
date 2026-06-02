@@ -1,63 +1,64 @@
 class_name EraGlitchEffect
 extends CanvasLayer
 
-# P16-D: Эпохальные glitch-эффекты. Накладывается поверх всего UI когда
-# игрок выпускает игру с bug_count > 30. Мета-механика — плохие игры физически
-# ломают мир симулятора.
+# Era-specific glitch effects overlaid on top of all UI when the player
+# releases a game with bug_count > 30. Meta-mechanic — buggy games
+# visually break the simulator world.
 #
 # API:
-#   trigger(era_id, severity)        — severity 0..1, где 1 = bug_count=100
-#   trigger_for_release(rg)          — вычисляет era + severity из ReleasedGame
+#   trigger(era_id, severity)        — severity 0..1, where 1 = bug_count=100
+#   trigger_for_release(rg)          — derives era + severity from a ReleasedGame
 #   is_active() -> bool
 #
-# Длительность: 5-10 секунд real-time (зависит от severity).
-# Dismiss: auto-fade или кнопка «✕» в правом верхнем углу.
+# Duration: 5-10 real-time seconds depending on severity.
+# Dismiss: auto-fade or the "✕" button in the top-right corner.
 #
-# Эффекты по эпохам:
+# Effects per era:
 #   era_8bit    — NES palette shift: ColorRect modulate flicker + scanline overlay
-#   era_16bit   — shake (position jitter) + dot-scanline overlay
-#   era_cd*     — RGB split (3 ColorRect overlay со смещением)
-#   era_online  — OS «не отвечает» окно, dismiss через кнопку «Нет»
-#   era_modern  — glassmorphism crack: nested ColorRect параллелограммы
-#   era_future* — alpha noise overlay + «SIGNAL LOST» label
+#   era_16bit   — position shake + dot-scanline overlay
+#   era_cd*     — RGB split (3 offset ColorRects)
+#   era_online  — OS "not responding" dialog, dismissed via "No" button
+#   era_modern  — glassmorphism crack: diagonal ColorRect fragments
+#   era_future* — alpha noise overlay + "SIGNAL LOST" label
 
-# Сигнал для внешней подписки (phase_0_ui и тесты).
+# Signals for external subscribers (phase_0_ui and tests).
 signal glitch_started(era_id: String, severity: float)
 signal glitch_ended(era_id: String)
 
-# Bug count threshold'ы из бриф.
-const BUG_THRESHOLD_TRIGGER: int = 30   # ниже — глитч не стартует
-const BUG_THRESHOLD_HARD: int = 50      # severity > 0.5: жёстче
+# Bug count thresholds.
+const BUG_THRESHOLD_TRIGGER: int = 30   # below this — no glitch
+const BUG_THRESHOLD_HARD: int = 50      # severity > 0.5: harder effects
 const BUG_THRESHOLD_CRASH: int = 80     # severity > 0.8: crash-mode
 
-# Длительность: 5с при мягком severity, 10с при severity=1.
+# Duration: 5 s at low severity, 10 s at severity=1.
 const DURATION_MIN: float = 5.0
 const DURATION_MAX: float = 10.0
 
-# Framerate glitch-кадров AnimationPlayer (мерцание).
+# Glitch-frame rate for the _process-driven animation.
 const ANIM_FPS_NORMAL: float = 8.0
 const ANIM_FPS_HARD: float = 20.0
 
 var _active: bool = false
 var _era_id: String = ""
 var _severity: float = 0.0
-var _overlay_root: Control       # корневой Control-слой поверх UI
-var _dismiss_timer: Timer        # дочерняя Timer-нода — освобождается с родителем
+var _overlay_root: Control       # root Control that holds all effect nodes
+var _dismiss_timer: Timer        # child Timer — freed automatically with the parent
 var _anim_player: AnimationPlayer
-var _glitch_timer: float = 0.0   # накопитель для frame-глитчей в _process
+var _glitch_timer: float = 0.0   # accumulator for per-frame glitch updates
 var _glitch_interval: float = 0.1
 
 
 func _ready() -> void:
-	layer = 100  # CanvasLayer.layer — поверх основного UI (который на 0)
-	# Создаём корневой Control через который все эффекты будут child'ами.
+	# layer = 100 — above the main UI (which lives at layer 0), below debug overlays (1000+).
+	layer = 100
+	# Root Control that parent all effect children.
 	_overlay_root = Control.new()
 	_overlay_root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_overlay_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_overlay_root.visible = false
 	add_child(_overlay_root)
-	# Дочерняя Timer-нода: автоматически освобождается вместе с родителем,
-	# в отличие от SceneTreeTimer — безопасно при queue_free во время отсчёта.
+	# Child Timer: freed automatically with the parent, unlike SceneTreeTimer
+	# which would fire its callback even after queue_free.
 	_dismiss_timer = Timer.new()
 	_dismiss_timer.one_shot = true
 	_dismiss_timer.autostart = false
@@ -81,32 +82,31 @@ func is_active() -> bool:
 	return _active
 
 
-# Вычислить bug_count из ReleasedGame. Т.к. Project не хранит bug_count явно,
-# деривируем из rating: rating=100 → bug_count≈0, rating=0 → bug_count≈100.
-# Формула: bug_count ≈ (100 - rating), clamp 0..100.
+# Derive bug_count from rating: rating=100 → bug_count≈0, rating=0 → bug_count≈100.
+# Project does not store bug_count explicitly, so we reverse it from the rating.
 static func bug_count_from_rating(rating: int) -> int:
 	return clampi(100 - rating, 0, 100)
 
 
-# trigger_for_release — точка входа из release flow.
+# Entry point from the release flow.
 func trigger_for_release(rg: ReleasedGame) -> void:
 	if rg == null:
 		return
 	var bc: int = bug_count_from_rating(rg.rating)
 	if bc <= BUG_THRESHOLD_TRIGGER:
 		return
-	# Определяем era на момент релиза.
+	# Determine the era at the time of release.
 	var rel_year: int = TimeManager.START_YEAR + int(rg.week_released / TimeManager.WEEKS_PER_YEAR)
 	var era_dict: Dictionary = EraManager.era_at_year(rel_year)
 	var era_id: String = String(era_dict.get("id", ""))
 	if era_id == "":
 		era_id = String(EraManager.current_era().get("id", "era_8bit"))
-	# severity 0..1 от BUG_THRESHOLD_TRIGGER до 100.
+	# Map bug count linearly onto severity 0..1.
 	var severity: float = clampf(float(bc - BUG_THRESHOLD_TRIGGER) / float(100 - BUG_THRESHOLD_TRIGGER), 0.0, 1.0)
 	trigger(era_id, severity)
 
 
-# Главный вход — прямой вызов с era_id и severity.
+# Primary entry point — direct call with era_id and severity.
 func trigger(era_id: String, severity: float) -> void:
 	if _active:
 		_dismiss_immediately()
@@ -117,19 +117,19 @@ func trigger(era_id: String, severity: float) -> void:
 	_overlay_root.visible = true
 	_active = true
 	set_process(true)
-	# Таймер auto-dismiss — запускаем дочернюю Timer-ноду (безопасна при queue_free).
+	# Start the auto-dismiss child Timer.
 	var duration: float = lerpf(DURATION_MIN, DURATION_MAX, _severity)
 	_dismiss_timer.start(duration)
 	glitch_started.emit(era_id, _severity)
 
 
-# --- Построение оверлеев ---
+# --- Overlay builders ---
 
 func _build_overlay(era_id: String, severity: float) -> void:
-	# Очистить старые child'ы overlay_root.
+	# Clear any leftover children from a previous glitch.
 	for c in _overlay_root.get_children():
 		c.queue_free()
-	# Отдельный метод per-era.
+	# Dispatch to the per-era builder.
 	match era_id:
 		"era_8bit":
 			_build_8bit(severity)
@@ -144,9 +144,9 @@ func _build_overlay(era_id: String, severity: float) -> void:
 		"era_future", "era_future1", "era_future2_distributed", "era_hd":
 			_build_future(severity)
 		_:
-			# Fallback для неизвестных эпох — базовый RGB split.
+			# Fallback for unknown eras — basic RGB split.
 			_build_cd(severity)
-	# «✕» кнопка в правом верхнем углу (кроме era_online — там своя кнопка «Нет»).
+	# Add the dismiss button for all eras except era_online (which has its own "No" button).
 	if era_id != "era_online":
 		_add_dismiss_button()
 
@@ -154,24 +154,24 @@ func _build_overlay(era_id: String, severity: float) -> void:
 # --- era_8bit: NES palette flicker ---
 
 func _build_8bit(severity: float) -> void:
-	# Базовый tint overlay.
+	# Base tint overlay.
 	var base := ColorRect.new()
 	base.name = "GlitchBase8bit"
 	base.set_anchors_preset(Control.PRESET_FULL_RECT)
 	base.color = Color(0.0, 0.0, 0.0, 0.15 + severity * 0.15)
 	base.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_overlay_root.add_child(base)
-	# Scanline overlay — горизонтальные полосы (рисуем ColorRect'ами с шагом).
+	# Scanline overlay — horizontal bands.
 	var scanlines := Control.new()
 	scanlines.name = "Scanlines8bit"
 	scanlines.set_anchors_preset(Control.PRESET_FULL_RECT)
 	scanlines.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_overlay_root.add_child(scanlines)
-	# Palette glitch rect — меняет модуляцию в _on_glitch_frame.
+	# Palette glitch rect — modulation changes each frame in _on_glitch_frame.
 	var glitch_rect := ColorRect.new()
 	glitch_rect.name = "PaletteGlitch"
 	glitch_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
-	glitch_rect.color = Color(1.0, 0.0, 0.0, 0.0)  # начинается прозрачным
+	glitch_rect.color = Color(1.0, 0.0, 0.0, 0.0)  # starts transparent
 	glitch_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_overlay_root.add_child(glitch_rect)
 
@@ -179,20 +179,20 @@ func _build_8bit(severity: float) -> void:
 # --- era_16bit: shake + dot-matrix overlay ---
 
 func _build_16bit(severity: float) -> void:
-	# Shake wrapper — его position двигаем в _on_glitch_frame.
+	# Shake wrapper — position is jittered each frame in _on_glitch_frame.
 	var shake_wrap := Control.new()
 	shake_wrap.name = "ShakeWrap16bit"
 	shake_wrap.set_anchors_preset(Control.PRESET_FULL_RECT)
 	shake_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_overlay_root.add_child(shake_wrap)
-	# Dot-matrix overlay (имитация полос через ColorRect'ы с alpha).
+	# Dot-matrix overlay.
 	var dot_overlay := ColorRect.new()
 	dot_overlay.name = "DotOverlay16bit"
 	dot_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
 	dot_overlay.color = Color(0.0, 0.0, 0.2, 0.08 + severity * 0.1)
 	dot_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_overlay_root.add_child(dot_overlay)
-	# Shake rect поверх — мерцающий белый блик.
+	# Flicker rect on top — white flash that fades in/out.
 	var flicker := ColorRect.new()
 	flicker.name = "FlickerRect16bit"
 	flicker.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -201,11 +201,11 @@ func _build_16bit(severity: float) -> void:
 	_overlay_root.add_child(flicker)
 
 
-# --- era_cd: RGB split (3 ColorRect'а с цветовыми смещениями) ---
+# --- era_cd: RGB split (3 offset ColorRects) ---
 
 func _build_cd(severity: float) -> void:
-	# Три слоя: R смещён влево, G по центру, B вправо.
-	# Mode=Blend RGB split — имитация раннего OpenGL z-fighting.
+	# Three layers: R shifted left, G centered, B shifted right.
+	# Simulates early-OpenGL texture z-fighting / CD read error.
 	var offset: float = 4.0 + severity * 8.0
 	# Red channel layer.
 	var r_rect := ColorRect.new()
@@ -214,34 +214,34 @@ func _build_cd(severity: float) -> void:
 	r_rect.color = Color(1.0, 0.0, 0.0, 0.12 + severity * 0.08)
 	r_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_overlay_root.add_child(r_rect)
-	# Blue channel layer (смещён вправо).
+	# Blue channel layer — shifted right.
 	var b_rect := ColorRect.new()
 	b_rect.name = "CDBlue"
 	b_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
 	b_rect.color = Color(0.0, 0.0, 1.0, 0.10 + severity * 0.08)
 	b_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_overlay_root.add_child(b_rect)
-	# Green tint overlay — «текстуры налезают».
+	# Green tint — texture bleed.
 	var g_rect := ColorRect.new()
 	g_rect.name = "CDGreen"
 	g_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
 	g_rect.color = Color(0.0, 1.0, 0.2, 0.06 + severity * 0.06)
 	g_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_overlay_root.add_child(g_rect)
-	# UV jitter rect (мерцает позицией в _on_glitch_frame).
+	# UV jitter rect — a half-screen strip that moves each frame.
 	var jitter := ColorRect.new()
 	jitter.name = "CDJitter"
-	# Не full_rect — полоса шириной 50% экрана, перемещается.
+	# Not full_rect — a band covering 50% width that repositions each frame.
 	jitter.set_anchors_preset(Control.PRESET_LEFT_WIDE)
 	jitter.color = Color(0.8, 0.6, 0.0, 0.0)
 	jitter.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_overlay_root.add_child(jitter)
 
 
-# --- era_online: OS «не отвечает» окно ---
+# --- era_online: OS "not responding" dialog ---
 
 func _build_online(_severity: float) -> void:
-	# Затемнение фона.
+	# Background dim.
 	var dim := ColorRect.new()
 	dim.name = "OnlineDim"
 	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -251,12 +251,11 @@ func _build_online(_severity: float) -> void:
 	# OS Error Window — imitating Win98/early OS.
 	var win := PanelContainer.new()
 	win.name = "OSErrorWindow"
-	# Позиционируем по центру экрана.
 	win.set_anchors_preset(Control.PRESET_CENTER)
 	win.custom_minimum_size = Vector2(420, 200)
 	win.pivot_offset = Vector2(210, 100)
 	win.mouse_filter = Control.MOUSE_FILTER_STOP
-	# StyleBox Win98-подобный — серый flat.
+	# Win98-style flat grey StyleBox.
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = Color(0.753, 0.753, 0.753, 1.0)   # Win98 silver
 	sb.border_width_left = 2
@@ -298,7 +297,7 @@ func _build_online(_severity: float) -> void:
 	var msg_row := HBoxContainer.new()
 	msg_row.add_theme_constant_override("separation", 12)
 	content.add_child(msg_row)
-	# Error icon (имитация).
+	# Error icon (placeholder red square with ✕).
 	var icon_rect := ColorRect.new()
 	icon_rect.custom_minimum_size = Vector2(40, 40)
 	icon_rect.color = Color(1.0, 0.0, 0.0, 1.0)
@@ -311,7 +310,7 @@ func _build_online(_severity: float) -> void:
 	icon_x.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	icon_x.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	icon_x.custom_minimum_size = Vector2(40, 40)
-	# Накладываем поверх icon_rect через Control-обёртку.
+	# Wrap both in a Control so the ✕ overlays the red rect.
 	var icon_wrap := Control.new()
 	icon_wrap.custom_minimum_size = Vector2(40, 40)
 	icon_wrap.add_child(icon_rect)
@@ -342,30 +341,29 @@ func _build_online(_severity: float) -> void:
 	btn_no.custom_minimum_size = Vector2(80, 28)
 	btn_no.add_theme_font_size_override("font_size", 13)
 	btn_row.add_child(btn_no)
-	# «Да» = dismiss (условная потеря данных — игровая шутка).
+	# Both buttons dismiss — intentional game joke: you can't actually quit.
 	btn_yes.pressed.connect(_dismiss_with_fade)
-	# «Нет» = dismiss через кнопку — намеренная игровая шутка.
 	btn_no.pressed.connect(_dismiss_with_fade)
 
 
 # --- era_modern: glassmorphism crack ---
 
 func _build_modern(severity: float) -> void:
-	# Blur overlay — белый полупрозрачный слой (имитация blur).
+	# White semi-transparent layer simulates the glassmorphism blur.
 	var blur := ColorRect.new()
 	blur.name = "ModernBlurOverlay"
 	blur.set_anchors_preset(Control.PRESET_FULL_RECT)
 	blur.color = Color(1.0, 1.0, 1.0, 0.08 + severity * 0.1)
 	blur.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_overlay_root.add_child(blur)
-	# «Трещины» через несколько тонких ColorRect'ов (диагональные).
+	# "Cracks" — thin diagonal ColorRects at deterministic random positions.
 	var crack_count: int = 3 + int(severity * 5)
 	var rng := RandomNumberGenerator.new()
-	rng.seed = 42  # детерминированный паттерн трещин
+	rng.seed = 42  # deterministic crack pattern — same every time
 	for i in crack_count:
 		var crack := ColorRect.new()
 		crack.name = "Crack%d" % i
-		# Случайная позиция и размер трещины.
+		# Random position and size per crack.
 		var cx: float = rng.randf_range(0.05, 0.9)
 		var cy: float = rng.randf_range(0.05, 0.9)
 		var cw: float = rng.randf_range(0.01, 0.02)
@@ -378,7 +376,7 @@ func _build_modern(severity: float) -> void:
 		crack.rotation = rng.randf_range(-0.8, 0.8)
 		crack.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_overlay_root.add_child(crack)
-	# Typography «дребезжание» — смещение текста имитируем через Label overlay.
+	# Text glitch label — jitters position each frame.
 	var glitch_label := Label.new()
 	glitch_label.name = "ModernGlitchLabel"
 	glitch_label.text = "SYSTEM ERROR"
@@ -393,14 +391,14 @@ func _build_modern(severity: float) -> void:
 # --- era_future / era_hd: holographic flicker ---
 
 func _build_future(severity: float) -> void:
-	# Alpha noise overlay — синий/зелёный holographic tint.
+	# Holographic tint — blue/green alpha noise.
 	var holo_base := ColorRect.new()
 	holo_base.name = "FutureHoloBase"
 	holo_base.set_anchors_preset(Control.PRESET_FULL_RECT)
 	holo_base.color = Color(0.0, 0.8, 1.0, 0.06 + severity * 0.12)
 	holo_base.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_overlay_root.add_child(holo_base)
-	# Scanline strip (горизонтальные полосы через ColorRect'ы).
+	# Horizontal scanline strips.
 	for i in range(0, 20):
 		var strip := ColorRect.new()
 		strip.name = "FutureStrip%d" % i
@@ -412,7 +410,7 @@ func _build_future(severity: float) -> void:
 		strip.color = Color(0.0, 1.0, 0.9, 0.04 + severity * 0.04)
 		strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_overlay_root.add_child(strip)
-	# «SIGNAL LOST» текст.
+	# "SIGNAL LOST" label — flickers each frame.
 	var signal_label := Label.new()
 	signal_label.name = "SignalLostLabel"
 	signal_label.text = "SIGNAL LOST"
@@ -422,7 +420,7 @@ func _build_future(severity: float) -> void:
 	signal_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	signal_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_overlay_root.add_child(signal_label)
-	# Noise flicker rect (alpha меняется в _on_glitch_frame).
+	# Noise flicker rect — alpha changes in _on_glitch_frame.
 	var noise_rect := ColorRect.new()
 	noise_rect.name = "FutureNoiseRect"
 	noise_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -431,7 +429,7 @@ func _build_future(severity: float) -> void:
 	_overlay_root.add_child(noise_rect)
 
 
-# --- Кнопка «✕» dismiss ---
+# --- Dismiss button (✕) ---
 
 func _add_dismiss_button() -> void:
 	var btn := Button.new()
@@ -439,7 +437,7 @@ func _add_dismiss_button() -> void:
 	btn.tooltip_text = "Закрыть глитч"
 	btn.custom_minimum_size = Vector2(32, 32)
 	btn.add_theme_font_size_override("font_size", 16)
-	# Anchors в правый верхний угол.
+	# Anchor to the top-right corner.
 	btn.anchor_left = 1.0
 	btn.anchor_top = 0.0
 	btn.anchor_right = 1.0
@@ -461,7 +459,7 @@ func _add_dismiss_button() -> void:
 	btn.pressed.connect(_dismiss_with_fade)
 
 
-# --- Glitch frame callback (вызывается из _process) ---
+# --- Per-frame glitch callbacks ---
 
 func _on_glitch_frame() -> void:
 	if not _active:
@@ -485,7 +483,7 @@ func _glitch_frame_8bit() -> void:
 	var glitch_rect: ColorRect = _overlay_root.get_node_or_null("PaletteGlitch")
 	if glitch_rect == null:
 		return
-	# NES palette: random hue shift от одного из 4 каналов.
+	# NES palette: random hue from one of the four channels.
 	var r: float = rng.randf_range(0.0, 1.0) if rng.randf() > 0.5 else 0.0
 	var g: float = rng.randf_range(0.0, 1.0) if rng.randf() > 0.5 else 0.0
 	var b: float = rng.randf_range(0.0, 1.0) if rng.randf() > 0.5 else 0.0
@@ -496,7 +494,7 @@ func _glitch_frame_8bit() -> void:
 func _glitch_frame_16bit() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.randomize()
-	# Shake: случайное смещение overlay_root position.
+	# Shake: random position offset on overlay_root.
 	var shake_amp: float = 2.0 + _severity * 6.0
 	_overlay_root.position = Vector2(
 		rng.randf_range(-shake_amp, shake_amp),
@@ -511,7 +509,7 @@ func _glitch_frame_16bit() -> void:
 func _glitch_frame_cd() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.randomize()
-	# Jitter: перемещаем CDJitter ColorRect случайно.
+	# Move the jitter band to a random position each frame.
 	var jitter: ColorRect = _overlay_root.get_node_or_null("CDJitter")
 	if jitter != null:
 		var jitter_x: float = rng.randf_range(0.0, 0.6)
@@ -521,7 +519,7 @@ func _glitch_frame_cd() -> void:
 		jitter.anchor_top = rng.randf_range(0.0, 0.9)
 		jitter.anchor_bottom = jitter.anchor_top + jitter_h
 		jitter.color = Color(rng.randf(), rng.randf(), rng.randf(), rng.randf_range(0.0, 0.18 * _severity))
-	# Смещаем красный/синий слои для RGB split ощущения.
+	# Shift red/blue layers for the RGB split illusion.
 	var r_rect: ColorRect = _overlay_root.get_node_or_null("CDRed")
 	var b_rect: ColorRect = _overlay_root.get_node_or_null("CDBlue")
 	if r_rect != null:
@@ -535,7 +533,7 @@ func _glitch_frame_cd() -> void:
 func _glitch_frame_modern() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.randomize()
-	# Дребезжание glitch label.
+	# Jitter the glitch label position.
 	var lbl: Label = _overlay_root.get_node_or_null("ModernGlitchLabel")
 	if lbl != null:
 		lbl.position.x = rng.randf_range(-3.0, 3.0) * _severity
@@ -550,7 +548,7 @@ func _glitch_frame_future() -> void:
 	var noise_rect: ColorRect = _overlay_root.get_node_or_null("FutureNoiseRect")
 	if noise_rect != null:
 		noise_rect.color.a = rng.randf_range(0.0, 0.3 * _severity)
-	# SIGNAL LOST мерцание.
+	# "SIGNAL LOST" random visibility.
 	var lbl: Label = _overlay_root.get_node_or_null("SignalLostLabel")
 	if lbl != null:
 		lbl.visible = rng.randf() > 0.3
@@ -569,10 +567,10 @@ func _dismiss_with_fade() -> void:
 		return
 	_active = false
 	set_process(false)
-	# Остановить таймер auto-dismiss чтобы не получить повторный callback.
+	# Stop the timer so the callback does not fire twice.
 	if _dismiss_timer != null and not _dismiss_timer.is_stopped():
 		_dismiss_timer.stop()
-	# Сбросить shake offset если остался.
+	# Reset any shake offset that may still be applied.
 	_overlay_root.position = Vector2.ZERO
 	# Fade-out tween.
 	var tw := create_tween()

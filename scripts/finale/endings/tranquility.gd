@@ -1,43 +1,38 @@
 extends Control
 
-# P21 / B1 — E5: preload для FinaleStateConst (доступ к enum).
+# Preload for FinaleStateConst — accesses the enum without a class_name runtime lookup.
 const FinaleStateConst = preload("res://scripts/finale/finale_state.gd")
 
-# Проход 21 / A7 — Концовка «Спокойствие» (Tranquility) — СКРЫТАЯ.
+# Ending: "Tranquility" — hidden ending.
+# Condition: finale_idle_seconds >= 30*60 (player idle for 30 minutes inside the finale).
+# Trigger fires via Narrator.react("meta_idle_30") / FinaleManager.choose_ending().
 #
-# Контекст: finale_idle_seconds >= 30*60 (бездействие 30 минут в финале).
-# Триггер срабатывает через Narrator.react("meta_idle_30") / FinaleManager.choose_ending().
+# Placeholder visual:
+#   - Warm orange-pink ColorRect (sunset, Color(1.0, 0.6, 0.5, 1.0)).
+#   - "Cat" — placeholder Control with custom _draw() rendering an orange ellipse + ears.
+#     Replaced by a real cat asset when one becomes available in studio_room.
+#   - Label with placeholder text below the cat shape.
+#   - AudioStreamPlayer pre-wired for birds ambient audio (no stream yet).
+#   - Narrator lines (end_tranquility_1..3) at NARRATOR_*_AT seconds.
+#   - Slow warm fade-out to white over 12 seconds starting at FADEOUT_AT.
 #
-# Placeholder визуал:
-#   - Оранжево-розовый ColorRect (закат, Color(1.0, 0.6, 0.5, 1.0)).
-#   - «Кошка» — placeholder ColorRect-эллипс (кружочек 60×40, тёплый цвет);
-#     если ассет cat_sleep найден в studio_room — используем его.
-#   - Label «здесь спит кошка» (placeholder).
-#   - AudioStreamPlayer — placeholder (без реального stream; при наличии пустого
-#     ресурса можно подключить; сейчас создаётся но остаётся без stream).
-#   - Label реплики Рассказчика (серии end_tranquility_*).
-#   - Медленный fade-out за 90 секунд.
-#
-# Геймплей: нет интерактивности. Только наблюдение.
-#   Рассказчик произносит 3 реплики в течение 90 секунд, потом мягкий fade-out.
-#
-# Длительность: 90 с.
+# No interactivity — observation only.
+# Duration: 90 seconds.
 
 const ENDING_DURATION_SEC: float = 90.0
 
-# Тайминги реплик (секунды от старта).
-const NARRATOR_1_AT: float = 6.0    # end_tranquility_1: «Ты ничего не делаешь.»
-const NARRATOR_2_AT: float = 35.0   # end_tranquility_2: тишина — только птицы
-const NARRATOR_3_AT: float = 65.0   # end_tranquility_3: «Ожидание — твой последний свободный поступок.»
-const FADEOUT_AT: float = 78.0      # начало fade-out
+# Narrator line timings (seconds from start).
+const NARRATOR_1_AT: float = 6.0    # end_tranquility_1: opening reflection
+const NARRATOR_2_AT: float = 35.0   # end_tranquility_2: silence — only birdsong
+const NARRATOR_3_AT: float = 65.0   # end_tranquility_3: closing thought
+const FADEOUT_AT: float = 78.0      # warm white fade begins here
 
-# Анимация кошки (покачивание).
 const BG_PATH: String = "res://art/finale/tranquility.png"
 const CAT_SWAY_AMP: float = 3.0
-const CAT_SWAY_FREQ: float = 0.18   # very slow — sleeping breath
+const CAT_SWAY_FREQ: float = 0.18   # very slow — simulates sleeping breath
 
 var _bg: ColorRect
-var _cat_node: Control     # placeholder кружочек или Sprite2D
+var _cat_node: Control     # placeholder circle or future Sprite2D
 var _cat_label: Label
 var _narrator_label: Label
 var _audio_player: AudioStreamPlayer
@@ -50,7 +45,7 @@ var _narrator_2_done: bool = false
 var _narrator_3_done: bool = false
 var _fade_started: bool = false
 
-# Позиция кошки (центрирована с небольшим смещением вниз).
+# Cat base position (centered with a slight downward offset).
 var _cat_base_pos: Vector2 = Vector2.ZERO
 
 
@@ -65,7 +60,7 @@ func _process(delta: float) -> void:
 		return
 	_elapsed += delta
 
-	# Реплики Рассказчика по таймингу.
+	# Fire narrator lines at their scheduled timings.
 	if not _narrator_1_done and _elapsed >= NARRATOR_1_AT:
 		_narrator_1_done = true
 		_play_narrator_1()
@@ -76,16 +71,13 @@ func _process(delta: float) -> void:
 		_narrator_3_done = true
 		_play_narrator_3()
 
-	# Fade-out.
 	if not _fade_started and _elapsed >= FADEOUT_AT:
 		_fade_started = true
 		_start_fadeout()
 
-	# Конец концовки.
 	if _elapsed >= ENDING_DURATION_SEC:
 		_trigger_finish()
 
-	# Анимация кошки — медленное покачивание.
 	_animate_cat(delta)
 
 
@@ -111,11 +103,11 @@ func _build_ui() -> void:
 		_bg.color = Color(1.0, 0.6, 0.5, 1.0)
 		add_child(_bg)
 
-	# Попытка загрузить существующий cat asset.
+	# Attempt to load an existing cat asset from studio_room.
 	_cat_node = _try_load_cat_asset()
 	add_child(_cat_node)
 
-	# Label под кошкой.
+	# Placeholder label below the cat shape.
 	_cat_label = Label.new()
 	_cat_label.text = "здесь спит кошка"
 	_cat_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -128,8 +120,8 @@ func _build_ui() -> void:
 	_cat_label.offset_right = 100.0
 	add_child(_cat_label)
 
-	# AudioStreamPlayer — placeholder без реального stream.
-	# При появлении assets/audio/birds_ambient.ogg — подключить вручную.
+	# AudioStreamPlayer pre-wired for ambient birds.
+	# When assets/audio/birds_ambient.ogg is ready — set stream + autoplay here.
 	_audio_player = AudioStreamPlayer.new()
 	_audio_player.name = "BirdsAmbientPlayer"
 	# [TODO Антон: _audio_player.stream = load("res://assets/audio/birds_ambient.ogg")]
@@ -137,7 +129,7 @@ func _build_ui() -> void:
 	# _audio_player.volume_db = -12.0
 	add_child(_audio_player)
 
-	# Narrator label — внизу экрана.
+	# Narrator label — docked to the bottom of the screen.
 	_narrator_label = Label.new()
 	_narrator_label.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
 	_narrator_label.offset_top = -90.0
@@ -151,23 +143,21 @@ func _build_ui() -> void:
 	_narrator_label.text = ""
 	add_child(_narrator_label)
 
-	# Fade overlay.
+	# Warm white fade overlay — used for both the opening fade-in and the closing fade-out.
 	_fade_overlay = ColorRect.new()
 	_fade_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_fade_overlay.color = Color(1.0, 0.95, 0.85, 0.0)  # тёплый белый fade
+	_fade_overlay.color = Color(1.0, 0.95, 0.85, 0.0)
 	add_child(_fade_overlay)
 
 
-# Создаём placeholder кошку: Control с custom _draw (эллипс).
+# Returns a placeholder cat Control. Replace with a real asset when available.
 func _try_load_cat_asset() -> Control:
-	# [TODO Артдир: заменить на реальный cat asset когда появится]
-	# Пробуем найти asset в studio_room.
-	var cat_placeholder := _make_cat_placeholder()
-	return cat_placeholder
+	# [TODO Артдир: replace with the real cat asset when ready]
+	return _make_cat_placeholder()
 
 
 func _make_cat_placeholder() -> Control:
-	# Рисуем кошку как простой тёплый эллипс (placeholder).
+	# Warm orange ellipse + ears drawn via Control._draw.
 	var node := Control.new()
 	node.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
 	node.offset_left = -45.0
@@ -175,7 +165,7 @@ func _make_cat_placeholder() -> Control:
 	node.offset_top = -25.0
 	node.offset_bottom = 25.0
 	node.draw.connect(_draw_cat.bind(node))
-	_cat_base_pos = Vector2(0.0, 0.0)  # относительно node
+	_cat_base_pos = Vector2(0.0, 0.0)
 	return node
 
 
@@ -184,7 +174,7 @@ func _draw_cat(node: Control) -> void:
 		return
 	var rect := node.get_rect()
 	var center := rect.size * 0.5
-	# Тело кошки — оранжевый эллипс через polygon-апроксимацию.
+	# Body — orange ellipse via polygon approximation (draw_ellipse does not exist in GDScript).
 	var rx: float = 42.0
 	var ry: float = 26.0
 	var body_pts := PackedVector2Array()
@@ -193,7 +183,7 @@ func _draw_cat(node: Control) -> void:
 		var angle: float = i * TAU / seg
 		body_pts.append(center + Vector2(cos(angle) * rx, sin(angle) * ry))
 	node.draw_colored_polygon(body_pts, Color(0.9, 0.6, 0.3, 0.9))
-	# Ушки — два маленьких треугольника.
+	# Ears — two small triangles.
 	var ear_l := PackedVector2Array([
 		center + Vector2(-28.0, -20.0),
 		center + Vector2(-18.0, -36.0),
@@ -206,11 +196,11 @@ func _draw_cat(node: Control) -> void:
 	])
 	node.draw_colored_polygon(ear_l, Color(0.9, 0.6, 0.3, 0.9))
 	node.draw_colored_polygon(ear_r, Color(0.9, 0.6, 0.3, 0.9))
-	# Хвост — дуга.
+	# Tail — arc.
 	node.draw_arc(center + Vector2(30.0, 15.0), 20.0, PI * 0.5, PI * 1.5, 24, Color(0.85, 0.55, 0.25, 0.8), 3.0)
 
 
-# Анимация кошки — медленное вертикальное покачивание (дыхание).
+# Slow vertical sway simulating breathing — updates every frame.
 var _cat_sway_phase: float = 0.0
 
 func _animate_cat(delta: float) -> void:
@@ -218,7 +208,6 @@ func _animate_cat(delta: float) -> void:
 		return
 	_cat_sway_phase += CAT_SWAY_FREQ * delta * TAU
 	var sway: float = sin(_cat_sway_phase) * CAT_SWAY_AMP
-	# Плавно двигаем кошку вверх-вниз.
 	_cat_node.offset_top = -25.0 + sway
 	_cat_node.offset_bottom = 25.0 + sway
 	_cat_node.queue_redraw()
@@ -235,7 +224,7 @@ func _start_ending_sequence() -> void:
 	_fade_started = false
 	_cat_sway_phase = 0.0
 
-	# Мягкий fade-in из белого.
+	# Fade in from warm white.
 	_fade_overlay.color = Color(1.0, 0.95, 0.85, 1.0)
 	var tw := create_tween()
 	tw.tween_property(_fade_overlay, "color", Color(1.0, 0.95, 0.85, 0.0), 3.0)
@@ -248,7 +237,7 @@ func _play_narrator_1() -> void:
 
 
 func _play_narrator_2() -> void:
-	# Тишина — только птицы; текст пустой.
+	# Silence — only birdsong; clear the text label.
 	_narrator_label.text = ""
 	_narrator_label.modulate = Color(0.2, 0.1, 0.05, 0.0)
 	if Engine.has_singleton("Narrator"):
@@ -270,7 +259,7 @@ func _show_narrator_text(text: String) -> void:
 
 
 func _start_fadeout() -> void:
-	# Очень мягкий fade в тёплый белый (не чёрный — светлый финал).
+	# Fade to warm white rather than black — bright ending, not dark.
 	var tw := create_tween()
 	tw.tween_property(_fade_overlay, "color", Color(1.0, 0.95, 0.85, 1.0), 12.0)
 
@@ -285,14 +274,14 @@ func _trigger_finish() -> void:
 
 
 func _on_finish() -> void:
-	# P21 / B1 — E5: complete_ending() вместо progress_to_layer(6).
+	# complete_ending() is the canonical way to set ENDING_DONE — never write finale_layer directly.
 	FinaleManager.complete_ending(FinaleStateConst.Ending.TRANQUILITY)
 	_show_future_epilog_offer()
 
 
-# Pass 29 / Stream B — sunset ending is the warmest non-terminal beat, so the
-# future epilog fits naturally. Terminal endings (Greedy / Burned / Breaker)
-# skip this offer entirely.
+# Non-terminal endings offer the future epilog peek.
+# Tranquility is the warmest non-terminal beat — the coda fits naturally.
+# Terminal endings (Greedy / Burned / Breaker) skip this entirely.
 func _show_future_epilog_offer() -> void:
 	var btn := Button.new()
 	btn.text = "Заглянуть в будущее"
@@ -311,7 +300,3 @@ func _show_future_epilog_offer() -> void:
 		add_child(epilog)
 	)
 	add_child(btn)
-
-
-# Helper: рисуем заполненный эллипс через polygon (Control.draw_ellipse не существует в GDScript).
-# Используется в _draw_cat.

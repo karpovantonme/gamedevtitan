@@ -780,15 +780,34 @@ func _start_main_menu() -> void:
 		_start_new_game_flow())
 	(menu as MainMenu).continue_pressed.connect(func():
 		menu.queue_free()
-		# Грузим перед стартом UI. SaveManager.load_from_file() переписывает
-		# GameState/TimeManager и эмитит финальные _changed-сигналы, которые
-		# UI поймает уже на старте _ready (он подписан на эти сигналы).
+		# Load before starting UI. SaveManager.load_from_file() rewrites
+		# GameState/TimeManager and emits _changed signals that the UI
+		# catches in _ready() (it subscribes to these signals on start).
 		var ok: bool = SaveManager.load_from_file()
 		if not ok:
-			printerr("[main] load_from_file failed — старт новой игры")
+			printerr("[main] load_from_file failed — starting new game")
 		_start_ui())
+	(menu as MainMenu).saves_pressed.connect(func():
+		_open_saves_modal(menu))
 	(menu as MainMenu).quit_pressed.connect(func():
 		get_tree().quit())
+
+
+# Opens SaveSlotsModal over the main menu. If player picks "Загрузить",
+# removes the menu and starts the game with the restored save.
+func _open_saves_modal(menu: Node) -> void:
+	var modal_script: GDScript = load("res://scripts/ui/save_slots_modal.gd")
+	if modal_script == null:
+		printerr("[main] save_slots_modal.gd not found")
+		return
+	var modal: Control = modal_script.new() as Control
+	menu.add_child(modal)
+	modal.load_requested.connect(func():
+		menu.queue_free()
+		var ok: bool = SaveManager.load_from_file()
+		if not ok:
+			printerr("[main] load_from_file failed from saves modal — starting new game")
+		_start_ui())
 
 
 # P18B — Новая игра: Prologue → Studio Room.

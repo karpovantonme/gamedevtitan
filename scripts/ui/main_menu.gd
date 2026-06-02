@@ -11,6 +11,7 @@ extends Control
 
 signal new_game_pressed
 signal continue_pressed
+signal saves_pressed
 signal quit_pressed
 
 const CARD_WIDTH  := 480
@@ -109,7 +110,7 @@ func _build_layout() -> void:
 	# Subtitle — INK_SOFT (~4.8:1 on PAPER_2) instead of INK_FAINT (~3.2:1)
 	# for contrast.
 	var subtitle := Label.new()
-	subtitle.text = "трибьют игровому сообществу"
+	subtitle.text = "тайкун-трибьют тем, кто делает игры"
 	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	subtitle.add_theme_font_size_override("font_size", Spacing.FS_SM)
 	subtitle.add_theme_color_override("font_color", Colors.INK_SOFT)
@@ -140,23 +141,27 @@ func _build_layout() -> void:
 
 	var btn_new   := _make_button("Новая игра",   true)
 	var btn_cont  := _make_button("Продолжить",   has_save, continue_tooltip)
-	# Settings button opens SettingsModal.
+
+	# Bottom row: Settings + Saves side by side.
+	var bottom_row := HBoxContainer.new()
+	bottom_row.add_theme_constant_override("separation", Spacing.SPACE_3)
 	var btn_sett  := _make_button("Настройки",    true)
-	var btn_quit  := _make_button("Выход",        true)
+	var btn_saves := _make_button("Сохранения",   true)
+	bottom_row.add_child(btn_sett)
+	bottom_row.add_child(btn_saves)
 
 	buttons_box.add_child(btn_new)
 	buttons_box.add_child(btn_cont)
-	buttons_box.add_child(btn_sett)
-	buttons_box.add_child(btn_quit)
+	buttons_box.add_child(bottom_row)
 
 	btn_new.pressed.connect(_on_new_game_pressed)
 	btn_cont.pressed.connect(_on_continue_pressed)
 	btn_sett.pressed.connect(_on_settings_pressed)
-	btn_quit.pressed.connect(_on_quit_pressed)
+	btn_saves.pressed.connect(_on_saves_pressed)
 
-	# Footer — version and year.
+	# Footer — engine, build, studio.
 	var footer := Label.new()
-	footer.text = "v0.1.0 · pre-alpha · 2026"
+	footer.text = "Godot 4.6 · v0.32 «Рубеж 1» · MEDIATiger"
 	footer.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	footer.add_theme_font_size_override("font_size", Spacing.FS_XS)
 	footer.add_theme_color_override("font_color", Colors.INK_FAINT)
@@ -258,6 +263,11 @@ func _on_settings_pressed() -> void:
 	# Inherit theme from the main menu.
 	modal.theme = theme
 	add_child(modal)
+
+
+func _on_saves_pressed() -> void:
+	Audio.play_sfx("click")
+	saves_pressed.emit()
 
 
 # Loading the saved run happens in main.gd via SaveManager.load_from_file()

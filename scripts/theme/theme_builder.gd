@@ -1,26 +1,39 @@
 class_name ThemeBuilder
 extends RefCounted
 
-# ThemeBuilder — era-aware theme factory (Pass 32, Design System 10).
+# ThemeBuilder — era-aware theme factory (Design System 10).
 #
-# Each era reconstructs the **chrome** of the three core controls — Button,
-# Panel/Card, Chip — by the recipe in handoff/ERA_SKIN_SPEC.md (terminal keys,
-# notched pixel, emboss, gloss, lozenge, neon, glass). Shared infrastructure
-# (fonts, type variations, ProgressBar/HSlider, OptionButton, toasts, popup
-# menu) stays identical across eras so the era-swap only changes the surfaces
-# the player consciously notices.
+# Each era reconstructs the **chrome** of the high-visibility controls — Button,
+# Panel/Card, Chip, LineEdit, OptionButton + PopupMenu, HSlider, ProgressBar,
+# HUDBar — by the recipe in handoff/ERA_SKIN_SPEC.md (terminal keys, notched
+# pixel, emboss, gloss, lozenge, neon, glass). Shared infrastructure (fonts,
+# type variations, toasts) stays identical across eras so the era-swap only
+# changes the surfaces the player consciously notices.
 #
-# Theme variation "Calm" is exposed on every era (HUD calm-buttons from P26).
-# phase_0_ui migrates inline _apply_calm_hud_button_style into
-# `button.theme_type_variation = "Calm"` in pass C (Agent-C).
+# Stage-progress fills are LOCKED across eras (design=BLUE, code=VIOLET,
+# art=ORANGE, sound=LIME, hype=MAGENTA). The trough varies per era; the fill
+# colour is an identity constant — that is the storytelling beat for the
+# "tool ages, stages keep their identity" rule.
+#
+# Theme variations exposed on every era:
+#   - "Calm" (Button)   — HUD calm-buttons.
+#   - "Primary" (Button) — blue identity, used for "Continue" main-menu.
+#   - "Accent" (Button)  — era-specific accent, used for "New game".
+#   - "Card" / "CardLg" (PanelContainer) — era surface, lifted variant.
+#   - "Chip" (PanelContainer)   — compact era badge.
+#   - "ChipHUD" (PanelContainer)— compact non-bordered HUD chip.
+#   - "HUDBar" (PanelContainer) — top bar surface per era.
+#   - "ProgressDesign/Code/Art/Sound" (ProgressBar) — stage-locked fills.
+#   - "ProgressHype"   (ProgressBar) — magenta identity, every era.
+#   - "ToastInfo/Success/Warning" (PanelContainer) — era-agnostic toasts.
 #
 # Usage:
 #   ThemeBuilder.build_era_theme("era_dawn") -> Theme
 #   ... etc for all 7 eras (era_dawn / era_8bit / era_16bit / era_cd /
 #       era_online / era_modern / era_future)
 #
-# On era change (EraThemeManager autoload, Pass 32 Stream B) pushes the
-# resulting theme to the tree root with a ~420ms crossfade.
+# On era change (EraThemeManager autoload) pushes the resulting theme to the
+# tree root with a ~420ms crossfade.
 
 const ERA_DAWN := "era_dawn"
 const ERA_8BIT := "era_8bit"
@@ -442,6 +455,468 @@ static func _padding(sb: StyleBox, h: int, v: int) -> void:
 
 
 # ============================================================================
+# Era control helpers — LineEdit / OptionButton / HSlider / ProgressBar / HUDBar
+# ============================================================================
+# All five control families wear the same era idiom as Button (recessed
+# terminal field, notched cartridge, embossed plastic, glossy pill, aqua
+# lozenge, dark neon, glass). Idiom names follow ERA_SKIN_SPEC.md.
+#
+# Public per-era entry points (called from each `_build_era_*`):
+#   _apply_era_lineedit(theme, era_id, body)
+#   _apply_era_progress_and_slider(theme, era_id)
+#   _apply_era_hudbar(theme, era_id)
+#
+# Stage-locked progress variations (Design/Code/Art/Sound + Hype) are wired
+# inside _apply_era_progress_and_slider so each era keeps the four identity
+# colours regardless of trough chrome.
+
+# Round circle texture for HSlider grabber (fill + 1-px ink ring + soft drop
+# shadow). Used by glossy / aqua / neon / glass eras; dawn and 8-bit override
+# with their own shape (beveled / square notched).
+static func _make_circle_texture(fill: Color, ring: Color, diameter: int) -> ImageTexture:
+	var size: int = diameter + 4
+	var img := Image.create(size, size, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	var c: Vector2i = Vector2i(size / 2, size / 2)
+	var r: int = diameter / 2
+	# Soft 1-px drop shadow.
+	_fill_circle(img, c + Vector2i(0, 1), r, Color(0, 0, 0, 0.40))
+	# Body.
+	_fill_circle(img, c, r, fill)
+	# Ring.
+	_stroke_circle(img, c, r, ring)
+	return ImageTexture.create_from_image(img)
+
+
+# Square pixel grabber (for 8-bit). Notched corners + ink fill.
+static func _make_square_pixel_grabber(fill: Color, border: Color, size_px: int) -> ImageTexture:
+	var img := Image.create(size_px, size_px, false, Image.FORMAT_RGBA8)
+	img.fill(fill)
+	# 1-px notch corners (just paint corners transparent).
+	img.set_pixel(0, 0, Color(0, 0, 0, 0))
+	img.set_pixel(size_px - 1, 0, Color(0, 0, 0, 0))
+	img.set_pixel(0, size_px - 1, Color(0, 0, 0, 0))
+	img.set_pixel(size_px - 1, size_px - 1, Color(0, 0, 0, 0))
+	# 1-px ink border.
+	for i in size_px:
+		if i == 0 or i == size_px - 1:
+			continue
+		img.set_pixel(i, 0, border)
+		img.set_pixel(i, size_px - 1, border)
+		img.set_pixel(0, i, border)
+		img.set_pixel(size_px - 1, i, border)
+	return ImageTexture.create_from_image(img)
+
+
+# --- LineEdit per era -------------------------------------------------------
+
+static func _apply_era_lineedit(theme: Theme, era_id: String, body: Font) -> void:
+	var normal: StyleBox = _make_lineedit_sb(era_id, "normal")
+	var focus: StyleBox  = _make_lineedit_sb(era_id, "focus")
+	var read_only: StyleBox = _make_lineedit_sb(era_id, "read_only")
+	theme.set_stylebox("normal",    "LineEdit", normal)
+	theme.set_stylebox("focus",     "LineEdit", focus)
+	theme.set_stylebox("read_only", "LineEdit", read_only)
+	# Fonts + colours per era.
+	var fg: Color = Colors.ERA_STREAMING_TEXT if era_id == ERA_MODERN else Colors.INK
+	var placeholder: Color = Color(0.95, 0.78, 0.86, 0.55) if era_id == ERA_MODERN else Colors.INK_FAINT
+	theme.set_font("font", "LineEdit", body)
+	theme.set_font_size("font_size", "LineEdit", Spacing.FS_BODY)
+	theme.set_color("font_color",                "LineEdit", fg)
+	theme.set_color("font_placeholder_color",    "LineEdit", placeholder)
+	theme.set_color("font_selected_color",       "LineEdit", Colors.PAPER_2)
+	theme.set_color("selection_color",           "LineEdit", _era_caret_color(era_id))
+	theme.set_color("caret_color",               "LineEdit", _era_caret_color(era_id))
+
+
+# Pick the caret / accent colour the field signals focus with.
+static func _era_caret_color(era_id: String) -> Color:
+	match era_id:
+		ERA_DAWN:   return Colors.ERA_DAWN_AMBER
+		ERA_8BIT:   return Colors.ERA_8BIT_RED
+		ERA_16BIT:  return Colors.ERA_16BIT_ACCENT_1
+		ERA_CD:     return Colors.ERA_CD_CYAN
+		ERA_ONLINE: return Colors.ERA_ONLINE_GREEN_LO
+		ERA_MODERN: return Colors.MAGENTA
+		ERA_FUTURE: return Colors.ERA_FUTURE_TEAL
+		_:          return Colors.MUSTARD
+
+
+# Recipe-driven LineEdit stylebox. Each era picks a recessed/notched/glass
+# variant; focus draws a thicker era-accent border without changing geometry.
+static func _make_lineedit_sb(era_id: String, state: String) -> StyleBox:
+	var sb := StyleBoxFlat.new()
+	var accent: Color = _era_caret_color(era_id)
+	match era_id:
+		ERA_DAWN:
+			# Recessed paper-3 terminal field with brown frame.
+			sb.bg_color = Colors.PAPER_3
+			sb.border_color = Colors.ERA_DAWN_BROWN
+			_borders(sb, Spacing.BORDER_W)
+			_corners(sb, 3)
+		ERA_8BIT:
+			# Notched corners are heavier than StyleBoxFlat — pixel ink frame
+			# stands in until a 9-patch swap (TODO P36).
+			sb.bg_color = Colors.PAPER_2
+			sb.border_color = Colors.INK
+			_borders(sb, Spacing.BORDER_W_MD)
+			_corners(sb, 0)
+		ERA_16BIT:
+			# Soft emboss (lighter bottom edge to fake inverse bevel).
+			sb.bg_color = Colors.PAPER_3
+			sb.border_color = Colors.INK_SOFT
+			sb.border_width_top = Spacing.BORDER_W_SM
+			sb.border_width_bottom = 1
+			sb.border_width_left = Spacing.BORDER_W_SM
+			sb.border_width_right = Spacing.BORDER_W_SM
+			_corners(sb, 3)
+		ERA_CD:
+			# Glossy pill, ink frame, recessed top highlight.
+			sb.bg_color = Colors.PAPER_2
+			sb.border_color = Colors.INK
+			_borders(sb, Spacing.BORDER_W)
+			_corners(sb, Spacing.R_PILL)
+		ERA_ONLINE:
+			# Aqua pill input: paler than the Aqua green button base.
+			sb.bg_color = Color("#F2FBE7")
+			sb.border_color = Colors.INK
+			_borders(sb, Spacing.BORDER_W)
+			_corners(sb, Spacing.R_PILL)
+		ERA_MODERN:
+			# Streaming: dark fill, magenta hairline border.
+			sb.bg_color = Colors.ERA_STREAMING_DARK
+			sb.border_color = Colors.ERA_STREAMING_BORDER
+			_borders(sb, Spacing.BORDER_W_SM)
+			_corners(sb, 11)
+		ERA_FUTURE:
+			# Glass: translucent warm-white over violet tint.
+			sb.bg_color = Color(1.0, 0.96, 0.88, 0.32)
+			sb.border_color = Colors.ERA_FUTURE_BORDER
+			_borders(sb, Spacing.BORDER_W_HAIRLINE)
+			_corners(sb, 12)
+		_:
+			sb.bg_color = Colors.PAPER_2
+			sb.border_color = Colors.INK_FAINT
+			_borders(sb, 1)
+			_corners(sb, Spacing.R_MD)
+	# Padding mirrors button vertical rhythm so a row of LineEdit + Button
+	# aligns without nudging.
+	_padding(sb, Spacing.SPACE_3, Spacing.SPACE_2)
+	# State overlay.
+	match state:
+		"focus":
+			# Replace the border colour with the era accent, keep geometry.
+			sb.border_color = accent
+			# Bump streaming/future glow a touch on focus.
+			if era_id == ERA_MODERN:
+				sb.shadow_color = Colors.ERA_STREAMING_GLOW
+				sb.shadow_size = 8
+			elif era_id == ERA_FUTURE:
+				sb.shadow_color = Colors.ERA_FUTURE_GLOW
+				sb.shadow_size = 8
+		"read_only":
+			sb.bg_color = Colors.PAPER_4 if era_id != ERA_MODERN else Color("#1B121E")
+			sb.border_color = Colors.INK_FAINT if era_id != ERA_MODERN else Color("#7C5F6F")
+		_:
+			pass
+	return sb
+
+
+# --- OptionButton & PopupMenu finish -----------------------------------------
+# Mirroring of Button → OptionButton already happens via
+# _mirror_button_to_optionbutton. Here we also paint PopupMenu hover so the
+# dropdown row reads the era accent on hover.
+static func _apply_era_popup_hover(theme: Theme, era_id: String) -> void:
+	var sb := StyleBoxFlat.new()
+	match era_id:
+		ERA_DAWN:
+			sb.bg_color = Colors.ERA_DAWN_AMBER
+			theme.set_color("font_hover_color", "PopupMenu", Color("#1F1108"))
+		ERA_8BIT:
+			sb.bg_color = Colors.ERA_8BIT_RED
+			theme.set_color("font_hover_color", "PopupMenu", Colors.PAPER_2)
+		ERA_16BIT:
+			sb.bg_color = Colors.ERA_16BIT_ACCENT_1
+			theme.set_color("font_hover_color", "PopupMenu", Colors.PAPER_2)
+		ERA_CD:
+			sb.bg_color = Colors.ERA_CD_CYAN
+			theme.set_color("font_hover_color", "PopupMenu", Colors.ERA_CD_TEAL)
+		ERA_ONLINE:
+			sb.bg_color = Colors.ERA_ONLINE_GREEN_HI
+			theme.set_color("font_hover_color", "PopupMenu", Color("#06301A"))
+		ERA_MODERN:
+			sb.bg_color = Color("#3A1F35")
+			theme.set_color("font_hover_color", "PopupMenu", Colors.ERA_STREAMING_TEXT)
+		ERA_FUTURE:
+			sb.bg_color = Color(0.48, 0.31, 0.90, 0.45)
+			theme.set_color("font_hover_color", "PopupMenu", Color("#FFFFFF"))
+		_:
+			sb.bg_color = Colors.MAGENTA
+			theme.set_color("font_hover_color", "PopupMenu", Colors.PAPER_2)
+	_corners(sb, Spacing.R_SM)
+	theme.set_stylebox("hover", "PopupMenu", sb)
+	# Default font_color follows era surface — streaming/future need light text
+	# so labels stay legible on dark/glass panels.
+	if era_id == ERA_MODERN:
+		theme.set_color("font_color", "PopupMenu", Colors.ERA_STREAMING_TEXT)
+	elif era_id == ERA_FUTURE:
+		theme.set_color("font_color", "PopupMenu", Colors.INK)
+	else:
+		theme.set_color("font_color", "PopupMenu", Colors.INK)
+
+
+# --- HSlider per era ---------------------------------------------------------
+
+static func _apply_era_slider(theme: Theme, era_id: String) -> void:
+	var track: StyleBox = _make_progress_trough_sb(era_id)
+	# Slider trough — same recipe as ProgressBar background.
+	theme.set_stylebox("slider", "HSlider", track)
+	theme.set_stylebox("grabber_area",           "HSlider", _make_grabber_fill_sb(era_id, false))
+	theme.set_stylebox("grabber_area_highlight", "HSlider", _make_grabber_fill_sb(era_id, true))
+	theme.set_icon("grabber",           "HSlider", _make_era_grabber_tex(era_id, false))
+	theme.set_icon("grabber_highlight", "HSlider", _make_era_grabber_tex(era_id, true))
+	# VSlider mirrors HSlider so vertical sliders match (rare but used in HUD).
+	theme.set_stylebox("slider", "VSlider", track)
+	theme.set_stylebox("grabber_area",           "VSlider", _make_grabber_fill_sb(era_id, false))
+	theme.set_stylebox("grabber_area_highlight", "VSlider", _make_grabber_fill_sb(era_id, true))
+	theme.set_icon("grabber",           "VSlider", _make_era_grabber_tex(era_id, false))
+	theme.set_icon("grabber_highlight", "VSlider", _make_era_grabber_tex(era_id, true))
+
+
+# Fill behind grabber (left-of-knob trail). Era accent tint at 70% alpha so the
+# track shape stays visible.
+static func _make_grabber_fill_sb(era_id: String, highlight: bool) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	var base: Color = _era_caret_color(era_id)
+	if highlight:
+		sb.bg_color = base
+	else:
+		sb.bg_color = Color(base.r, base.g, base.b, 0.75)
+	match era_id:
+		ERA_DAWN, ERA_8BIT, ERA_16BIT:
+			_corners(sb, 2)
+		ERA_CD, ERA_ONLINE:
+			_corners(sb, Spacing.R_PILL)
+		_:
+			_corners(sb, Spacing.R_SM)
+	return sb
+
+
+# Era-shaped grabber knob.
+static func _make_era_grabber_tex(era_id: String, highlight: bool) -> Texture2D:
+	match era_id:
+		ERA_DAWN:
+			# Beveled amber knob — round but warm (terminal switch).
+			var fill: Color = Colors.ERA_DAWN_AMBER if not highlight else Color("#F2B45E")
+			return _make_circle_texture(fill, Colors.ERA_DAWN_BROWN, 18)
+		ERA_8BIT:
+			# Square ink knob with paper centre.
+			var paper: Color = Colors.PAPER_2 if not highlight else Color("#FFFFFF")
+			return _make_square_pixel_grabber(paper, Colors.INK, 14)
+		ERA_16BIT:
+			# Emboss-feel knob: paper-2 with brown ring.
+			var fill16: Color = Color("#FFF8EC") if not highlight else Color("#FFFFFF")
+			return _make_circle_texture(fill16, Colors.ERA_16BIT_BROWN, 18)
+		ERA_CD:
+			# Glossy cyan pill knob.
+			var fillcd: Color = Colors.ERA_CD_CYAN if not highlight else Colors.ERA_CD_CYAN_HI
+			return _make_circle_texture(fillcd, Colors.INK, 20)
+		ERA_ONLINE:
+			# Aqua green glass knob.
+			var fillon: Color = Colors.ERA_ONLINE_GREEN_HI if not highlight else Color("#A6F2BD")
+			return _make_circle_texture(fillon, Colors.INK, 20)
+		ERA_MODERN:
+			# Dark knob with magenta ring + neon glow (glow comes from stylebox).
+			var fillst: Color = Color("#3A1F35") if not highlight else Color("#4F2A48")
+			return _make_circle_texture(fillst, Colors.MAGENTA, 20)
+		ERA_FUTURE:
+			# Glass violet knob with teal ring.
+			var fillf: Color = Color(0.48, 0.31, 0.90, 0.85) if not highlight else Color(0.62, 0.45, 1.0, 0.95)
+			return _make_circle_texture(fillf, Colors.ERA_FUTURE_TEAL, 20)
+		_:
+			return _make_circle_texture(Colors.INK, Colors.INK, 18)
+
+
+# --- ProgressBar per era (trough) + stage-locked fill variations -------------
+
+static func _apply_era_progress(theme: Theme, era_id: String) -> void:
+	var trough: StyleBox = _make_progress_trough_sb(era_id)
+	# Base ProgressBar — same trough; default fill stays mustard so legacy
+	# uses (no variation set) keep working.
+	theme.set_stylebox("background", "ProgressBar", trough)
+	theme.set_stylebox("fill", "ProgressBar", _make_progress_fill_sb(Colors.MUSTARD, era_id))
+	# Stage-locked variations — fill colour is identity, trough follows era.
+	_apply_stage_progress_variation(theme, "ProgressDesign", Colors.BLUE,    trough, era_id)
+	_apply_stage_progress_variation(theme, "ProgressCode",   Colors.VIOLET,  trough, era_id)
+	_apply_stage_progress_variation(theme, "ProgressArt",    Colors.ORANGE,  trough, era_id)
+	_apply_stage_progress_variation(theme, "ProgressSound",  Colors.LIME,    trough, era_id)
+	# Hype identity — magenta in every era (HUD identity rule).
+	_apply_stage_progress_variation(theme, "ProgressHype",   Colors.MAGENTA, trough, era_id)
+
+
+static func _apply_stage_progress_variation(
+		theme: Theme, name: String, fill_color: Color, trough: StyleBox, era_id: String) -> void:
+	theme.set_type_variation(name, "ProgressBar")
+	theme.set_stylebox("background", name, trough)
+	theme.set_stylebox("fill", name, _make_progress_fill_sb(fill_color, era_id))
+
+
+# Era-shaped progress trough. Matches LineEdit recess for visual rhyme.
+static func _make_progress_trough_sb(era_id: String) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	match era_id:
+		ERA_DAWN:
+			sb.bg_color = Colors.PAPER_3
+			sb.border_color = Colors.ERA_DAWN_BROWN
+			_borders(sb, Spacing.BORDER_W)
+			_corners(sb, 3)
+		ERA_8BIT:
+			sb.bg_color = Colors.PAPER_2
+			sb.border_color = Colors.INK
+			_borders(sb, Spacing.BORDER_W_MD)
+			_corners(sb, 0)
+		ERA_16BIT:
+			sb.bg_color = Colors.PAPER_3
+			sb.border_color = Colors.INK_SOFT
+			sb.border_width_top = Spacing.BORDER_W_SM
+			sb.border_width_bottom = 1
+			sb.border_width_left = Spacing.BORDER_W_SM
+			sb.border_width_right = Spacing.BORDER_W_SM
+			_corners(sb, 3)
+		ERA_CD:
+			sb.bg_color = Colors.PAPER_3
+			sb.border_color = Colors.INK
+			_borders(sb, Spacing.BORDER_W)
+			_corners(sb, Spacing.R_PILL)
+		ERA_ONLINE:
+			sb.bg_color = Color("#E6F5DC")
+			sb.border_color = Colors.INK
+			_borders(sb, Spacing.BORDER_W)
+			_corners(sb, Spacing.R_PILL)
+		ERA_MODERN:
+			sb.bg_color = Colors.ERA_STREAMING_DARK
+			sb.border_color = Colors.ERA_STREAMING_BORDER
+			_borders(sb, Spacing.BORDER_W_SM)
+			_corners(sb, 8)
+			sb.shadow_color = Colors.ERA_STREAMING_GLOW
+			sb.shadow_size = 4
+			sb.shadow_offset = Vector2.ZERO
+		ERA_FUTURE:
+			sb.bg_color = Color(1.0, 0.96, 0.88, 0.28)
+			sb.border_color = Colors.ERA_FUTURE_BORDER
+			_borders(sb, Spacing.BORDER_W_HAIRLINE)
+			_corners(sb, 10)
+		_:
+			sb.bg_color = Colors.PAPER_3
+			sb.border_color = Colors.INK_FAINT
+			_borders(sb, Spacing.BORDER_W)
+			_corners(sb, Spacing.R_SM)
+	return sb
+
+
+# Era-aware progress fill. Color is identity (stage-locked); shape inherits
+# era trough; modern/future add a neon/holo glow to the fill so it pops.
+static func _make_progress_fill_sb(color: Color, era_id: String) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = color
+	match era_id:
+		ERA_DAWN, ERA_16BIT:
+			_corners(sb, 2)
+		ERA_8BIT:
+			_corners(sb, 0)
+		ERA_CD, ERA_ONLINE:
+			_corners(sb, Spacing.R_PILL)
+		ERA_MODERN:
+			_corners(sb, 6)
+			sb.shadow_color = Color(color.r, color.g, color.b, 0.45)
+			sb.shadow_size = 6
+			sb.shadow_offset = Vector2.ZERO
+		ERA_FUTURE:
+			_corners(sb, 8)
+			sb.shadow_color = Color(color.r, color.g, color.b, 0.40)
+			sb.shadow_size = 5
+			sb.shadow_offset = Vector2.ZERO
+		_:
+			_corners(sb, Spacing.R_SM - 1)
+	return sb
+
+
+# --- HUDBar (top panel) per era ----------------------------------------------
+
+static func _apply_era_hudbar(theme: Theme, era_id: String) -> void:
+	theme.set_type_variation("HUDBar", "PanelContainer")
+	theme.set_stylebox("panel", "HUDBar", _make_hudbar_sb(era_id))
+
+
+static func _make_hudbar_sb(era_id: String) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	match era_id:
+		ERA_DAWN:
+			# CRT-tinted bar — paper-2 base, brown 1px frame, no shadow.
+			# A real horizontal scanline would need a child TextureRect; we
+			# carry the colour identity via the brown frame for now.
+			sb.bg_color = Colors.PAPER_2
+			sb.border_color = Colors.ERA_DAWN_BROWN
+			_borders(sb, 1)
+			_corners(sb, 3)
+		ERA_8BIT:
+			# Notched feel via straight ink frame (chamfer reserved for TODO P36).
+			sb.bg_color = Colors.PAPER_2
+			sb.border_color = Colors.INK
+			_borders(sb, Spacing.BORDER_W_MD)
+			_corners(sb, 0)
+		ERA_16BIT:
+			# Emboss panel — light top, soft radius.
+			sb.bg_color = Colors.ERA_16BIT_HI
+			sb.border_color = Colors.ERA_16BIT_BROWN
+			sb.border_width_top = 1
+			sb.border_width_bottom = Spacing.BORDER_W
+			sb.border_width_left = 1
+			sb.border_width_right = 1
+			_corners(sb, 5)
+		ERA_CD:
+			# Glossy strip — paper-2 with soft pill ends.
+			sb.bg_color = Colors.PAPER_2
+			sb.border_color = Colors.INK
+			_borders(sb, Spacing.BORDER_W)
+			_corners(sb, 18)
+		ERA_ONLINE:
+			# Aqua pill HUD with subtle green glow underneath.
+			sb.bg_color = Colors.ERA_ONLINE_BG_HI
+			sb.border_color = Colors.INK
+			_borders(sb, Spacing.BORDER_W)
+			_corners(sb, 18)
+			sb.shadow_color = Colors.ERA_ONLINE_GLOW
+			sb.shadow_size = 6
+			sb.shadow_offset = Vector2(0, 2)
+		ERA_MODERN:
+			# Dark HUD with neon magenta underline glow.
+			sb.bg_color = Colors.ERA_STREAMING_DARK
+			sb.border_color = Color(0.90, 0.24, 0.49, 0.45)
+			_borders(sb, Spacing.BORDER_W_SM)
+			_corners(sb, 14)
+			sb.shadow_color = Colors.ERA_STREAMING_GLOW
+			sb.shadow_size = 12
+			sb.shadow_offset = Vector2(0, 3)
+		ERA_FUTURE:
+			# Glass HUD with violet tint + holo teal glow.
+			sb.bg_color = Color(1.0, 0.96, 0.88, 0.28)
+			sb.border_color = Color(0.48, 0.31, 0.90, 0.40)
+			_borders(sb, Spacing.BORDER_W_HAIRLINE)
+			_corners(sb, 16)
+			sb.shadow_color = Colors.ERA_FUTURE_GLOW
+			sb.shadow_size = 12
+			sb.shadow_offset = Vector2(0, 3)
+		_:
+			sb.bg_color = Colors.PAPER_2
+			sb.border_color = Colors.INK_FAINT
+			_borders(sb, 1)
+			_corners(sb, Spacing.R_MD)
+	_padding(sb, Spacing.SPACE_4, Spacing.SPACE_2)
+	return sb
+
+
+# ============================================================================
 # ЗАРЯ — beige mainframe terminal keys (dawn)
 # ============================================================================
 # Idiom: beveled plastic terminal key, mono uppercase label, amber accent.
@@ -451,6 +926,7 @@ static func _padding(sb: StyleBox, h: int, v: int) -> void:
 
 static var _dawn_btn_grad: GradientTexture2D = null
 static var _dawn_btn_accent_grad: GradientTexture2D = null
+static var _dawn_btn_primary_grad: GradientTexture2D = null
 static var _dawn_scanline_tex: ImageTexture = null
 
 
@@ -466,6 +942,13 @@ static func _get_dawn_btn_accent_grad() -> GradientTexture2D:
 		_dawn_btn_accent_grad = _make_vertical_gradient(
 			Colors.ERA_DAWN_AMBER, Colors.ERA_DAWN_AMBER_2)
 	return _dawn_btn_accent_grad
+
+
+static func _get_dawn_btn_primary_grad() -> GradientTexture2D:
+	if _dawn_btn_primary_grad == null:
+		_dawn_btn_primary_grad = _make_vertical_gradient(
+			Colors.BLUE, Colors.BLUE_2)
+	return _dawn_btn_primary_grad
 
 
 # Faint amber horizontal scanline texture (4-px row repeating).
@@ -488,24 +971,36 @@ static func _build_era_dawn() -> Theme:
 	var mono_font: Font = _load_mono_font()
 
 	# Button (Normal variant): mono uppercase amber-gradient terminal key.
-	theme.set_stylebox("normal",   "Button", _dawn_button_sb("normal", false))
-	theme.set_stylebox("hover",    "Button", _dawn_button_sb("hover", false))
-	theme.set_stylebox("pressed",  "Button", _dawn_button_sb("pressed", false))
-	theme.set_stylebox("disabled", "Button", _dawn_button_sb("disabled", false))
+	theme.set_stylebox("normal",   "Button", _dawn_button_sb("normal", "default"))
+	theme.set_stylebox("hover",    "Button", _dawn_button_sb("hover",  "default"))
+	theme.set_stylebox("pressed",  "Button", _dawn_button_sb("pressed","default"))
+	theme.set_stylebox("disabled", "Button", _dawn_button_sb("disabled","default"))
 	theme.set_stylebox("focus",    "Button", _make_button_focus_sb_paper())
 	_wire_button_fonts(theme, mono_font, Colors.INK, Colors.INK_FAINT)
 
-	# Accent variant (amber).
+	# Accent variant (amber terminal screen).
 	theme.set_type_variation("Accent", "Button")
-	theme.set_stylebox("normal",   "Accent", _dawn_button_sb("normal", true))
-	theme.set_stylebox("hover",    "Accent", _dawn_button_sb("hover", true))
-	theme.set_stylebox("pressed",  "Accent", _dawn_button_sb("pressed", true))
-	theme.set_stylebox("disabled", "Accent", _dawn_button_sb("disabled", true))
+	theme.set_stylebox("normal",   "Accent", _dawn_button_sb("normal", "accent"))
+	theme.set_stylebox("hover",    "Accent", _dawn_button_sb("hover",  "accent"))
+	theme.set_stylebox("pressed",  "Accent", _dawn_button_sb("pressed","accent"))
+	theme.set_stylebox("disabled", "Accent", _dawn_button_sb("disabled","accent"))
 	theme.set_stylebox("focus",    "Accent", _make_button_focus_sb_paper())
 	theme.set_font("font", "Accent", mono_font)
 	theme.set_font_size("font_size", "Accent", Spacing.FS_BODY)
 	theme.set_color("font_color",       "Accent", Color("#1F1108"))
 	theme.set_color("font_hover_color", "Accent", Color("#1F1108"))
+
+	# Primary variant (blue identity for "Continue") — same key shape, blue key.
+	theme.set_type_variation("Primary", "Button")
+	theme.set_stylebox("normal",   "Primary", _dawn_button_sb("normal", "primary"))
+	theme.set_stylebox("hover",    "Primary", _dawn_button_sb("hover",  "primary"))
+	theme.set_stylebox("pressed",  "Primary", _dawn_button_sb("pressed","primary"))
+	theme.set_stylebox("disabled", "Primary", _dawn_button_sb("disabled","primary"))
+	theme.set_stylebox("focus",    "Primary", _make_button_focus_sb_paper())
+	theme.set_font("font", "Primary", mono_font)
+	theme.set_font_size("font_size", "Primary", Spacing.FS_BODY)
+	theme.set_color("font_color",       "Primary", Colors.PAPER_2)
+	theme.set_color("font_hover_color", "Primary", Colors.PAPER_2)
 
 	# Card.
 	var card_sb := _dawn_card_sb(false)
@@ -520,20 +1015,27 @@ static func _build_era_dawn() -> Theme:
 	theme.set_stylebox("panel", "Chip", _dawn_chip_sb())
 
 	_apply_calm_variation(theme, body_font)
+	_apply_era_lineedit(theme, ERA_DAWN, mono_font)
+	_apply_era_slider(theme, ERA_DAWN)
+	_apply_era_progress(theme, ERA_DAWN)
+	_apply_era_hudbar(theme, ERA_DAWN)
 	_mirror_button_to_optionbutton(theme)
 	_mirror_card_to_popup(theme, card_sb)
+	_apply_era_popup_hover(theme, ERA_DAWN)
 	return theme
 
 
-static func _dawn_button_sb(state: String, accent: bool) -> StyleBox:
+static func _dawn_button_sb(state: String, kind: String) -> StyleBox:
 	# Build a 2-layer StyleBoxTexture so the gradient survives Godot's
-	# StyleBoxFlat solid-fill limitation.
+	# StyleBoxFlat solid-fill limitation. `kind` picks the gradient palette:
+	# "default" = beige terminal key, "accent" = amber screen, "primary" =
+	# blue continue-key.
 	var sb := StyleBoxTexture.new()
 	var tex: GradientTexture2D
-	if accent:
-		tex = _get_dawn_btn_accent_grad()
-	else:
-		tex = _get_dawn_btn_grad()
+	match kind:
+		"accent":  tex = _get_dawn_btn_accent_grad()
+		"primary": tex = _get_dawn_btn_primary_grad()
+		_:         tex = _get_dawn_btn_grad()
 	sb.texture = tex
 	sb.region_rect = Rect2(0, 0, tex.width, tex.height)
 	# Modulate to slightly darken on press; transparent on disabled-overlay later.
@@ -741,8 +1243,13 @@ static func _build_era_8bit() -> Theme:
 	theme.set_stylebox("panel", "Chip", _8bit_chip_sb())
 
 	_apply_calm_variation(theme, body_font)
+	_apply_era_lineedit(theme, ERA_8BIT, mono_font)
+	_apply_era_slider(theme, ERA_8BIT)
+	_apply_era_progress(theme, ERA_8BIT)
+	_apply_era_hudbar(theme, ERA_8BIT)
 	_mirror_button_to_optionbutton(theme)
 	_mirror_card_to_popup(theme, card_sb)
+	_apply_era_popup_hover(theme, ERA_8BIT)
 	return theme
 
 
@@ -802,6 +1309,7 @@ static func _8bit_chip_sb() -> StyleBox:
 
 static var _16bit_btn_grad: GradientTexture2D = null
 static var _16bit_btn_accent_grad: GradientTexture2D = null
+static var _16bit_btn_primary_grad: GradientTexture2D = null
 static var _16bit_card_grad: GradientTexture2D = null
 
 
@@ -818,6 +1326,14 @@ static func _get_16bit_btn_accent_grad() -> GradientTexture2D:
 	return _16bit_btn_accent_grad
 
 
+static func _get_16bit_btn_primary_grad() -> GradientTexture2D:
+	if _16bit_btn_primary_grad == null:
+		# Primary = blue identity, mapped to the 16-bit embossed-gradient palette.
+		_16bit_btn_primary_grad = _make_vertical_gradient(
+			Color("#5C8FF0"), Colors.BLUE_2)
+	return _16bit_btn_primary_grad
+
+
 static func _get_16bit_card_grad() -> GradientTexture2D:
 	if _16bit_card_grad == null:
 		_16bit_card_grad = _make_vertical_gradient(Color("#FFF7E8"), Colors.PAPER_2)
@@ -828,22 +1344,34 @@ static func _build_era_16bit() -> Theme:
 	var theme: Theme = _build_baseline()
 	var body_font: Font = _load_body_font()
 
-	theme.set_stylebox("normal",   "Button", _16bit_button_sb("normal", false))
-	theme.set_stylebox("hover",    "Button", _16bit_button_sb("hover", false))
-	theme.set_stylebox("pressed",  "Button", _16bit_button_sb("pressed", false))
-	theme.set_stylebox("disabled", "Button", _16bit_button_sb("disabled", false))
+	theme.set_stylebox("normal",   "Button", _16bit_button_sb("normal", "default"))
+	theme.set_stylebox("hover",    "Button", _16bit_button_sb("hover",  "default"))
+	theme.set_stylebox("pressed",  "Button", _16bit_button_sb("pressed","default"))
+	theme.set_stylebox("disabled", "Button", _16bit_button_sb("disabled","default"))
 	theme.set_stylebox("focus",    "Button", _make_button_focus_sb_paper())
 	_wire_button_fonts(theme, body_font, Colors.INK, Colors.INK_FAINT)
 
+	# Accent — magenta embossed plastic (SNES era pink).
 	theme.set_type_variation("Accent", "Button")
-	theme.set_stylebox("normal",   "Accent", _16bit_button_sb("normal", true))
-	theme.set_stylebox("hover",    "Accent", _16bit_button_sb("hover", true))
-	theme.set_stylebox("pressed",  "Accent", _16bit_button_sb("pressed", true))
-	theme.set_stylebox("disabled", "Accent", _16bit_button_sb("disabled", true))
+	theme.set_stylebox("normal",   "Accent", _16bit_button_sb("normal", "accent"))
+	theme.set_stylebox("hover",    "Accent", _16bit_button_sb("hover",  "accent"))
+	theme.set_stylebox("pressed",  "Accent", _16bit_button_sb("pressed","accent"))
+	theme.set_stylebox("disabled", "Accent", _16bit_button_sb("disabled","accent"))
 	theme.set_stylebox("focus",    "Accent", _make_button_focus_sb_paper())
 	theme.set_font("font", "Accent", body_font)
 	theme.set_color("font_color", "Accent", Colors.PAPER_2)
 	theme.set_color("font_hover_color", "Accent", Colors.PAPER_2)
+
+	# Primary — blue embossed plastic (Continue button identity).
+	theme.set_type_variation("Primary", "Button")
+	theme.set_stylebox("normal",   "Primary", _16bit_button_sb("normal", "primary"))
+	theme.set_stylebox("hover",    "Primary", _16bit_button_sb("hover",  "primary"))
+	theme.set_stylebox("pressed",  "Primary", _16bit_button_sb("pressed","primary"))
+	theme.set_stylebox("disabled", "Primary", _16bit_button_sb("disabled","primary"))
+	theme.set_stylebox("focus",    "Primary", _make_button_focus_sb_paper())
+	theme.set_font("font", "Primary", body_font)
+	theme.set_color("font_color", "Primary", Colors.PAPER_2)
+	theme.set_color("font_hover_color", "Primary", Colors.PAPER_2)
 
 	var card_sb := _16bit_card_sb()
 	theme.set_stylebox("panel", "PanelContainer", card_sb)
@@ -856,14 +1384,22 @@ static func _build_era_16bit() -> Theme:
 	theme.set_stylebox("panel", "Chip", _16bit_chip_sb())
 
 	_apply_calm_variation(theme, body_font)
+	_apply_era_lineedit(theme, ERA_16BIT, body_font)
+	_apply_era_slider(theme, ERA_16BIT)
+	_apply_era_progress(theme, ERA_16BIT)
+	_apply_era_hudbar(theme, ERA_16BIT)
 	_mirror_button_to_optionbutton(theme)
 	_mirror_card_to_popup(theme, card_sb)
+	_apply_era_popup_hover(theme, ERA_16BIT)
 	return theme
 
 
-static func _16bit_button_sb(state: String, accent: bool) -> StyleBox:
+static func _16bit_button_sb(state: String, kind: String) -> StyleBox:
 	var sb := StyleBoxTexture.new()
-	sb.texture = _get_16bit_btn_accent_grad() if accent else _get_16bit_btn_grad()
+	match kind:
+		"accent":  sb.texture = _get_16bit_btn_accent_grad()
+		"primary": sb.texture = _get_16bit_btn_primary_grad()
+		_:         sb.texture = _get_16bit_btn_grad()
 	sb.texture_margin_left = 0
 	sb.texture_margin_right = 0
 	sb.texture_margin_top = 0
@@ -913,6 +1449,7 @@ static func _16bit_chip_sb() -> StyleBoxFlat:
 
 static var _cd_btn_grad: GradientTexture2D = null
 static var _cd_btn_accent_grad: GradientTexture2D = null
+static var _cd_btn_primary_grad: GradientTexture2D = null
 static var _cd_card_grad: GradientTexture2D = null
 
 
@@ -936,6 +1473,17 @@ static func _get_cd_btn_accent_grad() -> GradientTexture2D:
 	return _cd_btn_accent_grad
 
 
+static func _get_cd_btn_primary_grad() -> GradientTexture2D:
+	# Primary = blue identity, run through the same 4-stop CD gloss recipe.
+	if _cd_btn_primary_grad == null:
+		_cd_btn_primary_grad = _make_4_stop_gradient(
+			Color("#B6C8F7"),
+			Color("#5C8FF0"), 0.47,
+			Colors.BLUE_2, 0.53,
+			Color("#7396E8"))
+	return _cd_btn_primary_grad
+
+
 static func _get_cd_card_grad() -> GradientTexture2D:
 	if _cd_card_grad == null:
 		_cd_card_grad = _make_vertical_gradient(Color("#FFF7E8"), Colors.PAPER_2)
@@ -946,22 +1494,34 @@ static func _build_era_cd() -> Theme:
 	var theme: Theme = _build_baseline()
 	var body_font: Font = _load_body_font()
 
-	theme.set_stylebox("normal",   "Button", _cd_button_sb("normal", false))
-	theme.set_stylebox("hover",    "Button", _cd_button_sb("hover", false))
-	theme.set_stylebox("pressed",  "Button", _cd_button_sb("pressed", false))
-	theme.set_stylebox("disabled", "Button", _cd_button_sb("disabled", false))
+	theme.set_stylebox("normal",   "Button", _cd_button_sb("normal", "default"))
+	theme.set_stylebox("hover",    "Button", _cd_button_sb("hover",  "default"))
+	theme.set_stylebox("pressed",  "Button", _cd_button_sb("pressed","default"))
+	theme.set_stylebox("disabled", "Button", _cd_button_sb("disabled","default"))
 	theme.set_stylebox("focus",    "Button", _make_button_focus_sb_paper())
 	_wire_button_fonts(theme, body_font, Colors.INK, Colors.INK_FAINT)
 
+	# Accent — cyan gloss (saturated CD jewel-case identity).
 	theme.set_type_variation("Accent", "Button")
-	theme.set_stylebox("normal",   "Accent", _cd_button_sb("normal", true))
-	theme.set_stylebox("hover",    "Accent", _cd_button_sb("hover", true))
-	theme.set_stylebox("pressed",  "Accent", _cd_button_sb("pressed", true))
-	theme.set_stylebox("disabled", "Accent", _cd_button_sb("disabled", true))
+	theme.set_stylebox("normal",   "Accent", _cd_button_sb("normal", "accent"))
+	theme.set_stylebox("hover",    "Accent", _cd_button_sb("hover",  "accent"))
+	theme.set_stylebox("pressed",  "Accent", _cd_button_sb("pressed","accent"))
+	theme.set_stylebox("disabled", "Accent", _cd_button_sb("disabled","accent"))
 	theme.set_stylebox("focus",    "Accent", _make_button_focus_sb_paper())
 	theme.set_font("font", "Accent", body_font)
 	theme.set_color("font_color", "Accent", Colors.ERA_CD_TEAL)
 	theme.set_color("font_hover_color", "Accent", Colors.ERA_CD_TEAL)
+
+	# Primary — blue gloss (Continue identity).
+	theme.set_type_variation("Primary", "Button")
+	theme.set_stylebox("normal",   "Primary", _cd_button_sb("normal", "primary"))
+	theme.set_stylebox("hover",    "Primary", _cd_button_sb("hover",  "primary"))
+	theme.set_stylebox("pressed",  "Primary", _cd_button_sb("pressed","primary"))
+	theme.set_stylebox("disabled", "Primary", _cd_button_sb("disabled","primary"))
+	theme.set_stylebox("focus",    "Primary", _make_button_focus_sb_paper())
+	theme.set_font("font", "Primary", body_font)
+	theme.set_color("font_color", "Primary", Colors.PAPER_2)
+	theme.set_color("font_hover_color", "Primary", Colors.PAPER_2)
 
 	var card_sb := _cd_card_sb()
 	theme.set_stylebox("panel", "PanelContainer", card_sb)
@@ -974,14 +1534,22 @@ static func _build_era_cd() -> Theme:
 	theme.set_stylebox("panel", "Chip", _cd_chip_sb())
 
 	_apply_calm_variation(theme, body_font)
+	_apply_era_lineedit(theme, ERA_CD, body_font)
+	_apply_era_slider(theme, ERA_CD)
+	_apply_era_progress(theme, ERA_CD)
+	_apply_era_hudbar(theme, ERA_CD)
 	_mirror_button_to_optionbutton(theme)
 	_mirror_card_to_popup(theme, card_sb)
+	_apply_era_popup_hover(theme, ERA_CD)
 	return theme
 
 
-static func _cd_button_sb(state: String, accent: bool) -> StyleBox:
+static func _cd_button_sb(state: String, kind: String) -> StyleBox:
 	var sb := StyleBoxTexture.new()
-	sb.texture = _get_cd_btn_accent_grad() if accent else _get_cd_btn_grad()
+	match kind:
+		"accent":  sb.texture = _get_cd_btn_accent_grad()
+		"primary": sb.texture = _get_cd_btn_primary_grad()
+		_:         sb.texture = _get_cd_btn_grad()
 	# Pill corners — large radius; StyleBoxTexture doesn't enforce corners but
 	# the 9-patch margins keep the gloss highlight band intact.
 	_padding(sb, Spacing.SPACE_5, 10)
@@ -1020,6 +1588,7 @@ static func _cd_chip_sb() -> StyleBoxFlat:
 
 static var _online_btn_grad: GradientTexture2D = null
 static var _online_btn_accent_grad: GradientTexture2D = null
+static var _online_btn_primary_grad: GradientTexture2D = null
 
 
 static func _get_online_btn_grad() -> GradientTexture2D:
@@ -1036,26 +1605,46 @@ static func _get_online_btn_accent_grad() -> GradientTexture2D:
 	return _online_btn_accent_grad
 
 
+static func _get_online_btn_primary_grad() -> GradientTexture2D:
+	# Primary = blue lozenge (Aqua-Win XP "blue button" identity).
+	if _online_btn_primary_grad == null:
+		_online_btn_primary_grad = _make_vertical_gradient(
+			Color("#92B9F7"), Colors.BLUE_2)
+	return _online_btn_primary_grad
+
+
 static func _build_era_online() -> Theme:
 	var theme: Theme = _build_baseline()
 	var body_font: Font = _load_body_font()
 
-	theme.set_stylebox("normal",   "Button", _online_button_sb("normal", false))
-	theme.set_stylebox("hover",    "Button", _online_button_sb("hover", false))
-	theme.set_stylebox("pressed",  "Button", _online_button_sb("pressed", false))
-	theme.set_stylebox("disabled", "Button", _online_button_sb("disabled", false))
+	theme.set_stylebox("normal",   "Button", _online_button_sb("normal", "default"))
+	theme.set_stylebox("hover",    "Button", _online_button_sb("hover",  "default"))
+	theme.set_stylebox("pressed",  "Button", _online_button_sb("pressed","default"))
+	theme.set_stylebox("disabled", "Button", _online_button_sb("disabled","default"))
 	theme.set_stylebox("focus",    "Button", _make_button_focus_sb_paper())
 	_wire_button_fonts(theme, body_font, Colors.INK, Colors.INK_FAINT)
 
+	# Accent — green Aqua lozenge.
 	theme.set_type_variation("Accent", "Button")
-	theme.set_stylebox("normal",   "Accent", _online_button_sb("normal", true))
-	theme.set_stylebox("hover",    "Accent", _online_button_sb("hover", true))
-	theme.set_stylebox("pressed",  "Accent", _online_button_sb("pressed", true))
-	theme.set_stylebox("disabled", "Accent", _online_button_sb("disabled", true))
+	theme.set_stylebox("normal",   "Accent", _online_button_sb("normal", "accent"))
+	theme.set_stylebox("hover",    "Accent", _online_button_sb("hover",  "accent"))
+	theme.set_stylebox("pressed",  "Accent", _online_button_sb("pressed","accent"))
+	theme.set_stylebox("disabled", "Accent", _online_button_sb("disabled","accent"))
 	theme.set_stylebox("focus",    "Accent", _make_button_focus_sb_paper())
 	theme.set_font("font", "Accent", body_font)
 	theme.set_color("font_color", "Accent", Color("#06301A"))
 	theme.set_color("font_hover_color", "Accent", Color("#06301A"))
+
+	# Primary — blue Aqua lozenge (Continue identity).
+	theme.set_type_variation("Primary", "Button")
+	theme.set_stylebox("normal",   "Primary", _online_button_sb("normal", "primary"))
+	theme.set_stylebox("hover",    "Primary", _online_button_sb("hover",  "primary"))
+	theme.set_stylebox("pressed",  "Primary", _online_button_sb("pressed","primary"))
+	theme.set_stylebox("disabled", "Primary", _online_button_sb("disabled","primary"))
+	theme.set_stylebox("focus",    "Primary", _make_button_focus_sb_paper())
+	theme.set_font("font", "Primary", body_font)
+	theme.set_color("font_color", "Primary", Colors.PAPER_2)
+	theme.set_color("font_hover_color", "Primary", Colors.PAPER_2)
 
 	var card_sb := _online_card_sb()
 	theme.set_stylebox("panel", "PanelContainer", card_sb)
@@ -1068,16 +1657,24 @@ static func _build_era_online() -> Theme:
 	theme.set_stylebox("panel", "Chip", _online_chip_sb())
 
 	_apply_calm_variation(theme, body_font)
+	_apply_era_lineedit(theme, ERA_ONLINE, body_font)
+	_apply_era_slider(theme, ERA_ONLINE)
+	_apply_era_progress(theme, ERA_ONLINE)
+	_apply_era_hudbar(theme, ERA_ONLINE)
 	_mirror_button_to_optionbutton(theme)
 	_mirror_card_to_popup(theme, card_sb)
+	_apply_era_popup_hover(theme, ERA_ONLINE)
 	return theme
 
 
-static func _online_button_sb(state: String, accent: bool) -> StyleBox:
+static func _online_button_sb(state: String, kind: String) -> StyleBox:
 	# Online: gradient + soft glow via StyleBoxTexture base, shadow is the
 	# Aqua green glow (blurred is fine here per ERA_SKIN_SPEC).
 	var sb := StyleBoxTexture.new()
-	sb.texture = _get_online_btn_accent_grad() if accent else _get_online_btn_grad()
+	match kind:
+		"accent":  sb.texture = _get_online_btn_accent_grad()
+		"primary": sb.texture = _get_online_btn_primary_grad()
+		_:         sb.texture = _get_online_btn_grad()
 	_padding(sb, Spacing.SPACE_5, 10)
 	# Glow is rendered separately via a StyleBoxFlat overlay — skip on the
 	# Texture box (Godot doesn't compose glow on StyleBoxTexture). To keep the
@@ -1137,22 +1734,34 @@ static func _build_era_modern() -> Theme:
 	var theme: Theme = _build_baseline()
 	var body_font: Font = _load_body_font()
 
-	theme.set_stylebox("normal",   "Button", _streaming_button_sb("normal", false))
-	theme.set_stylebox("hover",    "Button", _streaming_button_sb("hover", false))
-	theme.set_stylebox("pressed",  "Button", _streaming_button_sb("pressed", false))
-	theme.set_stylebox("disabled", "Button", _streaming_button_sb("disabled", false))
+	theme.set_stylebox("normal",   "Button", _streaming_button_sb("normal", "default"))
+	theme.set_stylebox("hover",    "Button", _streaming_button_sb("hover",  "default"))
+	theme.set_stylebox("pressed",  "Button", _streaming_button_sb("pressed","default"))
+	theme.set_stylebox("disabled", "Button", _streaming_button_sb("disabled","default"))
 	theme.set_stylebox("focus",    "Button", _streaming_focus_sb())
 	_wire_button_fonts(theme, body_font, Colors.ERA_STREAMING_TEXT, Color("#7C5F6F"))
 
+	# Accent — magenta neon.
 	theme.set_type_variation("Accent", "Button")
-	theme.set_stylebox("normal",   "Accent", _streaming_button_sb("normal", true))
-	theme.set_stylebox("hover",    "Accent", _streaming_button_sb("hover", true))
-	theme.set_stylebox("pressed",  "Accent", _streaming_button_sb("pressed", true))
-	theme.set_stylebox("disabled", "Accent", _streaming_button_sb("disabled", true))
+	theme.set_stylebox("normal",   "Accent", _streaming_button_sb("normal", "accent"))
+	theme.set_stylebox("hover",    "Accent", _streaming_button_sb("hover",  "accent"))
+	theme.set_stylebox("pressed",  "Accent", _streaming_button_sb("pressed","accent"))
+	theme.set_stylebox("disabled", "Accent", _streaming_button_sb("disabled","accent"))
 	theme.set_stylebox("focus",    "Accent", _streaming_focus_sb())
 	theme.set_font("font", "Accent", body_font)
 	theme.set_color("font_color", "Accent", Color("#FFFFFF"))
 	theme.set_color("font_hover_color", "Accent", Color("#FFFFFF"))
+
+	# Primary — blue neon (Continue identity).
+	theme.set_type_variation("Primary", "Button")
+	theme.set_stylebox("normal",   "Primary", _streaming_button_sb("normal", "primary"))
+	theme.set_stylebox("hover",    "Primary", _streaming_button_sb("hover",  "primary"))
+	theme.set_stylebox("pressed",  "Primary", _streaming_button_sb("pressed","primary"))
+	theme.set_stylebox("disabled", "Primary", _streaming_button_sb("disabled","primary"))
+	theme.set_stylebox("focus",    "Primary", _streaming_focus_sb())
+	theme.set_font("font", "Primary", body_font)
+	theme.set_color("font_color", "Primary", Color("#FFFFFF"))
+	theme.set_color("font_hover_color", "Primary", Color("#FFFFFF"))
 
 	var card_sb := _streaming_card_sb()
 	theme.set_stylebox("panel", "PanelContainer", card_sb)
@@ -1168,22 +1777,33 @@ static func _build_era_modern() -> Theme:
 	theme.set_color("font_color", "Label", Colors.ERA_STREAMING_TEXT)
 
 	_apply_calm_variation(theme, body_font)
+	_apply_era_lineedit(theme, ERA_MODERN, body_font)
+	_apply_era_slider(theme, ERA_MODERN)
+	_apply_era_progress(theme, ERA_MODERN)
+	_apply_era_hudbar(theme, ERA_MODERN)
 	_mirror_button_to_optionbutton(theme)
 	_mirror_card_to_popup(theme, card_sb)
+	_apply_era_popup_hover(theme, ERA_MODERN)
 	return theme
 
 
-static func _streaming_button_sb(state: String, accent: bool) -> StyleBox:
+static func _streaming_button_sb(state: String, kind: String) -> StyleBox:
 	var sb := StyleBoxFlat.new()
-	if accent:
-		# Accent buttons use a gradient bg via a separate StyleBoxTexture path;
-		# here a saturated magenta flat fill stands in (Godot doesn't compose
-		# gradient + glow + radius natively on one StyleBox).
-		sb.bg_color = Color("#D62D6D")
-		sb.border_color = Color("#FF6FA8")
-	else:
-		sb.bg_color = Colors.ERA_STREAMING_DARK
-		sb.border_color = Colors.ERA_STREAMING_BORDER
+	match kind:
+		"accent":
+			# Accent buttons use a gradient bg via a separate StyleBoxTexture path;
+			# here a saturated magenta flat fill stands in (Godot doesn't compose
+			# gradient + glow + radius natively on one StyleBox).
+			sb.bg_color = Color("#D62D6D")
+			sb.border_color = Color("#FF6FA8")
+		"primary":
+			# Primary — blue neon, same glow recipe as accent.
+			sb.bg_color = Colors.BLUE
+			sb.border_color = Color("#7AA3F0")
+		_:
+			sb.bg_color = Colors.ERA_STREAMING_DARK
+			sb.border_color = Colors.ERA_STREAMING_BORDER
+	var accent := kind == "accent" or kind == "primary"
 	_borders(sb, 2)  # 1.5px → rounded up to 2 since border_width is int.
 	_corners(sb, 11)
 	# Neon glow.
@@ -1197,11 +1817,11 @@ static func _streaming_button_sb(state: String, accent: bool) -> StyleBox:
 		"hover":
 			sb.shadow_size += 4  # stronger glow
 		"pressed":
-			# Inset feel: ink the bg a touch.
-			if accent:
-				sb.bg_color = Color("#B81E5A")
-			else:
-				sb.bg_color = Color("#1B121E")
+			# Inset feel: ink the bg a touch. Each kind picks its own darker tint.
+			match kind:
+				"accent":  sb.bg_color = Color("#B81E5A")
+				"primary": sb.bg_color = Colors.BLUE_2
+				_:         sb.bg_color = Color("#1B121E")
 			sb.shadow_size = max(2, sb.shadow_size - 3)
 		"disabled":
 			sb.bg_color = Color("#1B121E")
@@ -1275,22 +1895,34 @@ static func _build_era_future() -> Theme:
 	var theme: Theme = _build_baseline()
 	var body_font: Font = _load_body_font()
 
-	theme.set_stylebox("normal",   "Button", _future_button_sb("normal", false))
-	theme.set_stylebox("hover",    "Button", _future_button_sb("hover", false))
-	theme.set_stylebox("pressed",  "Button", _future_button_sb("pressed", false))
-	theme.set_stylebox("disabled", "Button", _future_button_sb("disabled", false))
+	theme.set_stylebox("normal",   "Button", _future_button_sb("normal", "default"))
+	theme.set_stylebox("hover",    "Button", _future_button_sb("hover",  "default"))
+	theme.set_stylebox("pressed",  "Button", _future_button_sb("pressed","default"))
+	theme.set_stylebox("disabled", "Button", _future_button_sb("disabled","default"))
 	theme.set_stylebox("focus",    "Button", _future_focus_sb())
 	_wire_button_fonts(theme, body_font, Colors.INK, Colors.INK_FAINT)
 
+	# Accent — violet glass with teal ring.
 	theme.set_type_variation("Accent", "Button")
-	theme.set_stylebox("normal",   "Accent", _future_button_sb("normal", true))
-	theme.set_stylebox("hover",    "Accent", _future_button_sb("hover", true))
-	theme.set_stylebox("pressed",  "Accent", _future_button_sb("pressed", true))
-	theme.set_stylebox("disabled", "Accent", _future_button_sb("disabled", true))
+	theme.set_stylebox("normal",   "Accent", _future_button_sb("normal", "accent"))
+	theme.set_stylebox("hover",    "Accent", _future_button_sb("hover",  "accent"))
+	theme.set_stylebox("pressed",  "Accent", _future_button_sb("pressed","accent"))
+	theme.set_stylebox("disabled", "Accent", _future_button_sb("disabled","accent"))
 	theme.set_stylebox("focus",    "Accent", _future_focus_sb())
 	theme.set_font("font", "Accent", body_font)
 	theme.set_color("font_color", "Accent", Color("#FFFFFF"))
 	theme.set_color("font_hover_color", "Accent", Color("#FFFFFF"))
+
+	# Primary — blue glass (Continue identity).
+	theme.set_type_variation("Primary", "Button")
+	theme.set_stylebox("normal",   "Primary", _future_button_sb("normal", "primary"))
+	theme.set_stylebox("hover",    "Primary", _future_button_sb("hover",  "primary"))
+	theme.set_stylebox("pressed",  "Primary", _future_button_sb("pressed","primary"))
+	theme.set_stylebox("disabled", "Primary", _future_button_sb("disabled","primary"))
+	theme.set_stylebox("focus",    "Primary", _future_focus_sb())
+	theme.set_font("font", "Primary", body_font)
+	theme.set_color("font_color", "Primary", Color("#FFFFFF"))
+	theme.set_color("font_hover_color", "Primary", Color("#FFFFFF"))
 
 	var card_sb := _future_card_sb()
 	theme.set_stylebox("panel", "PanelContainer", card_sb)
@@ -1303,22 +1935,32 @@ static func _build_era_future() -> Theme:
 	theme.set_stylebox("panel", "Chip", _future_chip_sb())
 
 	_apply_calm_variation(theme, body_font)
+	_apply_era_lineedit(theme, ERA_FUTURE, body_font)
+	_apply_era_slider(theme, ERA_FUTURE)
+	_apply_era_progress(theme, ERA_FUTURE)
+	_apply_era_hudbar(theme, ERA_FUTURE)
 	_mirror_button_to_optionbutton(theme)
 	_mirror_card_to_popup(theme, card_sb)
+	_apply_era_popup_hover(theme, ERA_FUTURE)
 	return theme
 
 
-static func _future_button_sb(state: String, accent: bool) -> StyleBox:
-	# Glass effect = semi-transparent gradient. Backdrop blur is not native in
+static func _future_button_sb(state: String, kind: String) -> StyleBox:
+	# Glass effect = semi-transparent fill. Backdrop blur is not native in
 	# Godot StyleBox — TODO P36 to add BackBufferCopy + blur shader layer.
 	var sb := StyleBoxFlat.new()
-	if accent:
-		sb.bg_color = Color(0.48, 0.31, 0.90, 0.85)
-		sb.border_color = Colors.ERA_FUTURE_TEAL
-	else:
-		# Glass: warm-tint white at low alpha.
-		sb.bg_color = Color(1.0, 0.96, 0.88, 0.35)
-		sb.border_color = Colors.ERA_FUTURE_BORDER
+	var accent := kind != "default"
+	match kind:
+		"accent":
+			sb.bg_color = Color(0.48, 0.31, 0.90, 0.85)  # violet glass
+			sb.border_color = Colors.ERA_FUTURE_TEAL
+		"primary":
+			sb.bg_color = Color(0.16, 0.43, 0.86, 0.85)  # blue glass
+			sb.border_color = Colors.ERA_FUTURE_TEAL
+		_:
+			# Glass: warm-tint white at low alpha.
+			sb.bg_color = Color(1.0, 0.96, 0.88, 0.35)
+			sb.border_color = Colors.ERA_FUTURE_BORDER
 	_borders(sb, Spacing.BORDER_W_HAIRLINE)
 	_corners(sb, 12)
 	# Holo glow.

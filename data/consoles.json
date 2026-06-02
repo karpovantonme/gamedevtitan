@@ -3,7 +3,7 @@
   "consoles": [
     {
       "id": "home_pc",
-      "name": "Домашний ПК",
+      "name": "Лесопилка 2600",
       "audience": 300,
       "power": 0.8,
       "era_id": "era_dawn",
@@ -23,7 +23,7 @@
     },
     {
       "id": "arcade_box",
-      "name": "Аркадный автомат",
+      "name": "Маяк ТВ-Спорт",
       "audience": 250,
       "power": 0.6,
       "era_id": "era_dawn",
@@ -33,7 +33,7 @@
     },
     {
       "id": "handheld_a",
-      "name": "Карманная консоль А",
+      "name": "Атар 5200",
       "audience": 400,
       "power": 0.5,
       "era_id": "era_dawn",
@@ -43,7 +43,7 @@
     },
     {
       "id": "home_console_a",
-      "name": "Домашняя консоль А",
+      "name": "РСН — Развлекательная Система Нинтятко",
       "audience": 600,
       "power": 1.0,
       "era_id": "era_8bit",
@@ -63,7 +63,7 @@
     },
     {
       "id": "home_console_b",
-      "name": "Домашняя консоль Б",
+      "name": "Генезис от Сеги",
       "audience": 700,
       "power": 1.2,
       "era_id": "era_16bit",

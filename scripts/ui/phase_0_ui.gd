@@ -2101,8 +2101,8 @@ func _build_hud_bar() -> void:
 	_hud_bar.add_child(hud_inner)
 
 	_era_bar = _make_era_bar()
-	# Era pill tooltip — explains the "development era".
-	_era_bar.tooltip_text = "Текущая эпоха разработки игр.\nЭпохи меняются автоматически с годами.\nКаждая эпоха открывает новые консоли и потолок tech-level."
+	# Era pill tooltip — human prose, no raw mechanics.
+	_era_bar.tooltip_text = "Эпоха, в которой сейчас живёт ваша студия.\nЭпохи сменяют друг друга со временем — каждая приносит свои консоли, свою публику и свой потолок мастерства."
 	hud_inner.add_child(_era_bar)
 
 	# Money chip (mustard mono). Chip wrapper is kept for pulse animation.
@@ -2113,7 +2113,7 @@ func _build_hud_bar() -> void:
 	_hud_money_label.add_theme_font_size_override("font_size", Spacing.FS_H2)
 	_hud_money_label.add_theme_color_override("font_color", Colors.MUSTARD_2)
 	_hud_money_chip = _make_chip(_hud_money_label)
-	_hud_money_chip.tooltip_text = "Деньги в кассе студии.\nСписываются каждую неделю: payroll команде.\nЗарабатываются на релизах игр.\n\nКогда касса упадёт ниже 5 недель работы —\nпоявится chip «До банкротства» рядом с этим."
+	_hud_money_chip.tooltip_text = "Касса студии.\nКаждую неделю с неё уходят зарплаты команде, а возвращается она доходом от изданных игр.\nКогда касса начнёт подходить к опасной черте — рядом проступит метка «До банкротства»."
 	hud_inner.add_child(_hud_money_chip)
 
 	# Runway chip — between Money and Time. Visible only when runway ≤ 4.
@@ -2134,8 +2134,8 @@ func _build_hud_bar() -> void:
 	_hud_runway_label.text = ""
 	runway_box.add_child(_hud_runway_label)
 	_hud_runway_chip.visible = false
-	# Runway chip tooltip.
-	_hud_runway_chip.tooltip_text = "До банкротства — сколько недель кассы хватит при текущем payroll.\nКогда runway 0 — money < 0 — придёт КРИЗИС."
+	# Runway chip tooltip — human prose, no formulas.
+	_hud_runway_chip.tooltip_text = "Тревога: запас прочности студии тает.\nЕсли касса не пополнится — придётся идти на жёсткие меры, чтобы спасти команду."
 	hud_inner.add_child(_hud_runway_chip)
 
 	# Time chip (caps small) — no pulse: silently updates on every tick.
@@ -2143,8 +2143,8 @@ func _build_hud_bar() -> void:
 	_hud_time_label.theme_type_variation = "small"
 	_hud_time_label.text = "нед — · — г."
 	var time_chip: PanelContainer = _make_chip(_hud_time_label)
-	# Time chip tooltip.
-	time_chip.tooltip_text = "Текущая неделя и год.\nВремя идёт автоматически — управляй скоростью ⏸▶▶▶▶ справа.\n1 год = 52 недели."
+	# Time chip tooltip — human prose, no symbols.
+	time_chip.tooltip_text = "Текущая неделя и год в жизни студии.\nВремя идёт само — скоростью можно управлять справа: остановить, замедлить, разогнать."
 	hud_inner.add_child(time_chip)
 
 	# Stats triplet: Rep / Hype / Fan. Chip wrappers kept for pulse animation.
@@ -2152,24 +2152,24 @@ func _build_hud_bar() -> void:
 	_hud_rep_label.theme_type_variation = "h3"
 	_hud_rep_label.text = "Реп 0"
 	_hud_rep_chip = _make_chip(_hud_rep_label)
-	# Reputation chip tooltip.
-	_hud_rep_chip.tooltip_text = "Репутация студии.\nРастёт от хороших релизов и решений в life-событиях.\nПадает от провалов, увольнений и кризисов.\n\nВлияет на: хайп новых проектов,\nкачество приходящих кандидатов."
+	# Reputation chip tooltip — human prose, no formulas.
+	_hud_rep_chip.tooltip_text = "Уважение публики к вашей студии.\nРастёт от удачных релизов и яркой работы в эпохе. Падает от провалов, скандалов и слабых решений.\nК студии с именем охотнее приходят сильные люди, и её следующие игры ждут заранее."
 	hud_inner.add_child(_hud_rep_chip)
 
 	_hud_hype_label = Label.new()
 	_hud_hype_label.theme_type_variation = "h3"
 	_hud_hype_label.text = "Хайп 0"
 	_hud_hype_chip = _make_chip(_hud_hype_label)
-	# Hype chip tooltip.
-	_hud_hype_chip.tooltip_text = "Ожидание игроков от твоего активного проекта.\nРастёт от маркетинговых кампаний и анонсов.\nСбрасывается до 0 после релиза.\n\nПерегретый хайп (выше ожидаемого рейтинга) →\n«хайп-пузырь» при релизе → удар по репутации."
+	# Hype chip tooltip — human prose, no thresholds.
+	_hud_hype_chip.tooltip_text = "Накопившееся ожидание следующей игры.\nКампании и громкие анонсы разогревают публику. После релиза хайп уходит и копится заново.\nТёплый старт продаж — там, где хайпа в меру; раздутый — обернётся разочарованием и ударом по имени."
 	hud_inner.add_child(_hud_hype_chip)
 
 	_hud_fan_label = Label.new()
 	_hud_fan_label.theme_type_variation = "h3"
 	_hud_fan_label.text = "Фан 0"
 	_hud_fan_chip = _make_chip(_hud_fan_label)
-	# Fanbase chip tooltip.
-	_hud_fan_chip.tooltip_text = "Фанбаза студии — лояльные игроки.\nНакапливается от хороших релизов.\nКаждые 1000 фанов = +1000 проданных копий следующей игры.\n\nПостоянная аудитория, которая верит в студию."
+	# Fanbase chip tooltip — human prose, no formulas.
+	_hud_fan_chip.tooltip_text = "Преданная аудитория студии.\nНакапливается от хороших релизов и тёплых отзывов. Эти люди покупают вашу следующую игру быстро и охотно рассказывают о ней друзьям."
 	hud_inner.add_child(_hud_fan_chip)
 
 	# Warning slot (visible only on hype bubble / mass_layoff / critical balance).
@@ -2188,8 +2188,8 @@ func _build_hud_bar() -> void:
 	_hud_endgame_label.text = ""
 	_hud_endgame_chip = _make_chip(_hud_endgame_label)
 	_hud_endgame_chip.visible = false
-	# Endgame chip tooltip.
-	_hud_endgame_chip.tooltip_text = "Эндгейм-режим — пост-кампанийная фаза.\nДавление 0-4 показывает «жёсткость» эндгейма.\nPrestige накапливается от больших успехов.\n\n5 целей — путь к мета-финалу."
+	# Endgame chip tooltip — human prose, no numbers.
+	_hud_endgame_chip.tooltip_text = "Поздняя глава вашей студии.\nИндустрия давит сильнее, ставки выше, ошибки заметнее. Большие победы складываются в наследие — и оно ведёт к собственному финалу."
 	hud_inner.add_child(_hud_endgame_chip)
 
 	# Greed chip — sits between endgame and the spacer. Hidden while
@@ -2211,7 +2211,7 @@ func _build_hud_bar() -> void:
 	_hud_greed_label.theme_type_variation = "small"
 	_hud_greed_label.text = "Жадн 0"
 	greed_box.add_child(_hud_greed_label)
-	_hud_greed_chip.tooltip_text = "Жадность — твой счёт «жёстких» решений.\nНакапливается из выборов в прологе и в основной игре.\n\nПорог негативного финала: 50."
+	_hud_greed_chip.tooltip_text = "След жёстких решений за плечами студии.\nРешения, которые ставили выгоду выше людей, оставляют отпечаток. Чем он плотнее — тем мрачнее тон, в котором будет звучать финал вашей истории."
 	_hud_greed_chip.visible = false
 	hud_inner.add_child(_hud_greed_chip)
 

@@ -74,13 +74,19 @@ const PUB_DERIVED: Dictionary = {
 	},
 }
 
-# Live stream rail — chat lines. Era-agnostic placeholder; can be wired to
-# AntigravityContent.team_replies (category=world) when stream era arrives.
-const STREAM_CHAT_LINES: Array[Dictionary] = [
+# Live stream rail — chat lines fallback. Used only when
+# AntigravityContent.team_replies_by_category["world"] is empty (content pack
+# not loaded yet). The live build resolves the chat in _resolve_stream_chat()
+# below — closes the P34 stream-chat debt.
+const STREAM_CHAT_FALLBACK: Array[Dictionary] = [
 	{"handle": "retro_andy", "color_key": "blue", "text": "это же чистый шедевр"},
 	{"handle": "nova_plays", "color_key": "magenta", "text": "саундтрек 10/10"},
 	{"handle": "kotik", "color_key": "lime", "text": "уже предзаказал коллекционку"},
 ]
+
+# Chat handle colors cycle through these in order — keeps the visual rhythm of
+# blue/magenta/lime stripes of the placeholder.
+const STREAM_CHAT_COLORS: Array[String] = ["blue", "magenta", "lime"]
 
 var _publications: Array = []
 var _scrim: ColorRect
@@ -346,9 +352,13 @@ func _build_pub_card_print(pub: Dictionary) -> Control:
 	masthead.add_child(head_left)
 
 	# Big serif-feel masthead via h1 variation. Caps for newspaper register.
+	# EXPAND_FILL keeps the masthead reaching the right edge of head_left so
+	# the critic roster stays pinned and long names don't leave a dead gap.
 	var name_lbl := Label.new()
 	name_lbl.theme_type_variation = "h2"
 	name_lbl.text = String(pub.get("name", "?")).to_upper()
+	name_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	name_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	head_left.add_child(name_lbl)
 
 	var tagline_lbl := Label.new()
@@ -424,15 +434,19 @@ func _build_pub_card_web(pub: Dictionary) -> Control:
 	name_row.add_theme_constant_override("separation", Spacing.SPACE_3)
 	body.add_child(name_row)
 
+	# EXPAND_FILL pushes the domain pill to the right edge of name_row even
+	# when the publication name is short. Closes the P34 pill-width debt.
 	var name_lbl := Label.new()
 	name_lbl.theme_type_variation = "h3"
 	name_lbl.text = String(pub.get("name", "?"))
+	name_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	name_row.add_child(name_lbl)
 
 	var domain_lbl := Label.new()
 	domain_lbl.theme_type_variation = "mono"
 	domain_lbl.text = String(derived.get("domain", "—"))
 	domain_lbl.add_theme_color_override("font_color", Colors.BLUE_2)
+	domain_lbl.size_flags_horizontal = Control.SIZE_SHRINK_END
 	name_row.add_child(domain_lbl)
 
 	# Visits / tagline strip.
@@ -494,15 +508,19 @@ func _build_pub_card_stream(pub: Dictionary) -> Control:
 	name_row.add_theme_constant_override("separation", Spacing.SPACE_3)
 	body.add_child(name_row)
 
+	# EXPAND_FILL pushes the @handle pill to the right edge of name_row even
+	# when the publication name is short. Closes the P34 pill-width debt.
 	var name_lbl := Label.new()
 	name_lbl.theme_type_variation = "h3"
 	name_lbl.text = String(pub.get("name", "?"))
+	name_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	name_row.add_child(name_lbl)
 
 	var handle_lbl := Label.new()
 	handle_lbl.theme_type_variation = "mono"
 	handle_lbl.text = String(derived.get("handle", "@—"))
 	handle_lbl.add_theme_color_override("font_color", Colors.MAGENTA_2)
+	handle_lbl.size_flags_horizontal = Control.SIZE_SHRINK_END
 	name_row.add_child(handle_lbl)
 
 	# Subs / views strip.
@@ -1069,7 +1087,7 @@ func _build_rail_stream(rail: VBoxContainer) -> void:
 	chat_box.add_theme_constant_override("separation", Spacing.SPACE_1)
 	chat_panel.add_child(chat_box)
 
-	for line in STREAM_CHAT_LINES:
+	for line in _resolve_stream_chat():
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", Spacing.SPACE_1)
 
@@ -1087,6 +1105,63 @@ func _build_rail_stream(rail: VBoxContainer) -> void:
 		row.add_child(text_lbl)
 
 		chat_box.add_child(row)
+
+
+# Pulls a deterministic chat strip from AntigravityContent.team_replies under
+# category=world. Falls back to STREAM_CHAT_FALLBACK when the content pack has
+# no world chatter loaded — keeps the panel from going empty in early loads.
+# Determinism: drawn through GameState.events_rng so a sweep replay produces
+# the same chat strip on every visit.
+func _resolve_stream_chat() -> Array:
+	var pool: Array = []
+	if Engine.has_singleton("AntigravityContent") or true:
+		var by_cat: Dictionary = AntigravityContent.team_replies_by_category
+		if by_cat.has("world"):
+			pool = Array(by_cat["world"])
+	if pool.is_empty():
+		return STREAM_CHAT_FALLBACK
+
+	# How many lines to show — 4 to 8, deterministic via events_rng.
+	var rng: RandomNumberGenerator = GameState.events_rng
+	var count: int = clamp(rng.randi_range(4, 8), 1, pool.size())
+
+	# Sample `count` unique entries with a deterministic Fisher-Yates pass on
+	# index list — preserves rng state across other consumers.
+	var indices: Array = []
+	for i in pool.size():
+		indices.append(i)
+	for i in range(indices.size() - 1, 0, -1):
+		var j: int = rng.randi_range(0, i)
+		var tmp = indices[i]
+		indices[i] = indices[j]
+		indices[j] = tmp
+
+	var lines: Array = []
+	for k in count:
+		var item: Dictionary = pool[indices[k]]
+		var text: String = String(item.get("text", "")).strip_edges()
+		if text.is_empty():
+			continue
+		# Anonymise the speaker — world chatter is a viewer-side voice, not the
+		# studio team. Hash from the entry id so the same reply always lands on
+		# the same handle across reloads.
+		var id_seed: String = String(item.get("id", text))
+		var handle: String = "@viewer_%s" % _handle_hash(id_seed)
+		var color_key: String = STREAM_CHAT_COLORS[k % STREAM_CHAT_COLORS.size()]
+		lines.append({"handle": handle, "color_key": color_key, "text": text})
+
+	if lines.is_empty():
+		return STREAM_CHAT_FALLBACK
+	return lines
+
+
+# Stable 4-char lowercase hex from any seed string — used to anonymise team
+# reply ids into @viewer_xxxx handles for the live chat rail.
+func _handle_hash(seed_value: String) -> String:
+	var h: int = 0
+	for c in seed_value:
+		h = (h * 31 + c.unicode_at(0)) & 0xFFFFFFFF
+	return "%04x" % (h & 0xFFFF)
 
 
 func _chat_color(key: String) -> Color:

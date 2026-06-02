@@ -30,3 +30,8 @@ func play(era_id: String) -> void:
 
 func _emit_midpoint() -> void:
 	wash_midpoint.emit()
+
+
+# Returns the era tint color used by the wash overlay.
+static func tint_for(era_id: String) -> Color:
+	return Colors.for_era(era_id)

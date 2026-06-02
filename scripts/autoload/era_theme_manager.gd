@@ -4,14 +4,9 @@ extends Node
 # whenever the in-game era changes. Setting root.theme in Godot 4 propagates
 # to all Control nodes that do not override their own theme.
 #
-# Era → builder mapping:
-#   era_dawn                              → UIThemeBuilder.build_main()
-#   era_8bit / era_16bit / era_cd_*       → EraThemes4.*
-#   era_online / era_hd / era_modern /
-#   era_future_* / era_future_distributed → EraThemes5.*
-#   era_glitch                            → EraGlitchEffect.*
-#
-# Eras 5-9 are not yet in eras.json; builder stubs are ready for when they land.
+# Theme building is delegated entirely to ThemeBuilder.build_era_theme(era_id).
+# The crossfade overlay (EraThemeCrossfade) runs after each theme swap to hide
+# the visual snap of a Theme replacement.
 
 
 signal theme_changed(era_id: String)
@@ -61,109 +56,28 @@ func _do_apply_theme(era_id: String) -> void:
 		push_warning("EraThemeManager: no theme for era_id='%s', falling back to era_dawn" % era_id)
 		theme = _build_theme("era_dawn")
 	if theme == null:
-		push_error("EraThemeManager: era_dawn fallback also returned null — UIThemeBuilder unavailable?")
+		push_error("EraThemeManager: era_dawn fallback also returned null — ThemeBuilder unavailable?")
 		return
 	if get_tree() != null and get_tree().root != null:
 		get_tree().root.theme = theme
 	_current_era_id = era_id
 	theme_changed.emit(era_id)
+	_play_crossfade()
+
+
+func _play_crossfade() -> void:
+	# Load by path to avoid autoload parse-order dependency on EraThemeCrossfade class_name.
+	var script: GDScript = load("res://scripts/ui/era_theme_crossfade.gd")
+	if script == null:
+		return
+	var tree: SceneTree = get_tree()
+	if tree == null or tree.root == null:
+		return
+	var fade: CanvasLayer = script.new()
+	fade.layer = 1000
+	tree.root.add_child(fade)
+	fade._begin()
 
 
 func _build_theme(era_id: String) -> Theme:
-	match era_id:
-		"era_dawn":
-			return _theme_dawn_fallback()
-
-		"era_8bit", "era_8bit_famicom":
-			return _theme_4_or_fallback("era_8bit")
-		"era_16bit", "era_16bit_bullfrog":
-			return _theme_4_or_fallback("era_16bit")
-		"era_cd", "era_cd_calm", "era_cd_win98":
-			return _theme_4_or_fallback("era_cd_calm")
-		"era_cd_crunch", "era_cd_diablo":
-			return _theme_4_or_fallback("era_cd_crunch")
-
-		"era_online", "era_online_frutiger":
-			return EraThemes5.build_online_frutiger()
-		"era_hd", "era_hd_steam":
-			return EraThemes5.build_hd_steam()
-		"era_modern", "era_modern_glass":
-			return EraThemes5.build_modern_glass()
-		"era_future", "era_future_holo", "era_future1":
-			return EraThemes5.build_future_holo()
-		"era_future_distributed", "era_future2_distributed", "era_future2":
-			return EraThemes5.build_future_distributed()
-
-		_:
-			return _theme_dawn_fallback()
-
-
-# UIThemeBuilder is a static class (not autoload); check via ClassDB.
-# Falls back to a minimal warm-paper theme when it is not available.
-func _theme_dawn_fallback() -> Theme:
-	if ClassDB.class_exists("UIThemeBuilder"):
-		return UIThemeBuilder.build_main()
-	return _minimal_dawn()
-
-
-func _theme_4_or_fallback(era_id: String) -> Theme:
-	if ClassDB.class_exists("EraThemes4"):
-		var et4 := EraThemes4.new()
-		match era_id:
-			"era_8bit":    return et4.build_era_8bit()
-			"era_16bit":   return et4.build_era_16bit()
-			"era_cd_calm": return et4.build_era_cd_calm()
-			"era_cd_crunch": return et4.build_era_cd_crunch()
-		return et4.build_era_8bit()
-	return _theme_dawn_fallback()
-
-
-# Minimal warm-paper theme with no external dependencies — always succeeds.
-func _minimal_dawn() -> Theme:
-	var theme := Theme.new()
-	var f := SystemFont.new()
-	f.font_names = PackedStringArray(["Inter", "Helvetica Neue", "Arial", "sans-serif"])
-	f.antialiasing = TextServer.FONT_ANTIALIASING_GRAY
-	theme.default_font = f
-	theme.default_font_size = 15
-	theme.set_color("font_color", "Label", Color("#1B1410"))
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color("#FFF5E1")
-	sb.border_color = Color("#1B1410")
-	sb.border_width_left = 2
-	sb.border_width_right = 2
-	sb.border_width_top = 2
-	sb.border_width_bottom = 2
-	sb.corner_radius_top_left = 12
-	sb.corner_radius_top_right = 12
-	sb.corner_radius_bottom_left = 12
-	sb.corner_radius_bottom_right = 12
-	sb.shadow_size = 0
-	sb.shadow_offset = Vector2(4, 4)
-	sb.content_margin_left = 20
-	sb.content_margin_right = 20
-	sb.content_margin_top = 20
-	sb.content_margin_bottom = 20
-	theme.set_stylebox("panel", "PanelContainer", sb)
-	var btn := StyleBoxFlat.new()
-	btn.bg_color = Color("#FFF5E1")
-	btn.border_color = Color("#1B1410")
-	btn.border_width_left = 2
-	btn.border_width_right = 2
-	btn.border_width_top = 2
-	btn.border_width_bottom = 2
-	btn.corner_radius_top_left = 8
-	btn.corner_radius_top_right = 8
-	btn.corner_radius_bottom_left = 8
-	btn.corner_radius_bottom_right = 8
-	btn.shadow_size = 0
-	btn.shadow_offset = Vector2(4, 4)
-	btn.content_margin_left = 16
-	btn.content_margin_right = 16
-	btn.content_margin_top = 10
-	btn.content_margin_bottom = 10
-	theme.set_stylebox("normal", "Button", btn)
-	theme.set_color("font_color", "Button", Color("#1B1410"))
-	theme.set_font("font", "Button", f)
-	theme.set_font_size("font_size", "Button", 15)
-	return theme
+	return ThemeBuilder.build_era_theme(era_id)

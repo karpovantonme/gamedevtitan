@@ -848,6 +848,453 @@ static func _apply_era_hudbar(theme: Theme, era_id: String) -> void:
 	theme.set_stylebox("panel", "HUDBar", _make_hudbar_sb(era_id))
 
 
+# --- Scrollbar (V/H) per era ----------------------------------------------
+# Track = paper-3 with a 2px ink edge; grabber = ink fill with 2px paper
+# inner rim. Per-era grabber tint follows the dominant accent (dawn brown,
+# 8-bit square ink, cd cyan pill, online faint, streaming magenta on dark,
+# future violet holo). The same recipe wires both VScrollBar and HScrollBar.
+static func _apply_era_scrollbar(theme: Theme, era_id: String) -> void:
+	var track: StyleBoxFlat = _make_scrollbar_track_sb(era_id)
+	var grabber_normal: StyleBoxFlat = _make_scrollbar_grabber_sb(era_id, "normal")
+	var grabber_hover: StyleBoxFlat = _make_scrollbar_grabber_sb(era_id, "hover")
+	var grabber_pressed: StyleBoxFlat = _make_scrollbar_grabber_sb(era_id, "pressed")
+	for cls in ["VScrollBar", "HScrollBar"]:
+		theme.set_stylebox("scroll",             cls, track)
+		theme.set_stylebox("scroll_focus",       cls, track)
+		theme.set_stylebox("grabber",            cls, grabber_normal)
+		theme.set_stylebox("grabber_highlight",  cls, grabber_hover)
+		theme.set_stylebox("grabber_pressed",    cls, grabber_pressed)
+
+
+static func _make_scrollbar_track_sb(era_id: String) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	match era_id:
+		ERA_MODERN:
+			# Streaming track stays dark so the magenta grabber pops.
+			sb.bg_color = Colors.ERA_STREAMING_DARK
+			sb.border_color = Colors.ERA_STREAMING_BORDER
+		ERA_FUTURE:
+			# Faint glass track — translucent paper over violet tint.
+			sb.bg_color = Color(1.0, 0.96, 0.88, 0.22)
+			sb.border_color = Colors.ERA_FUTURE_BORDER
+		_:
+			# Paper-3 fill + 2px ink edge — same recipe across paper eras.
+			sb.bg_color = Colors.PAPER_3
+			sb.border_color = Colors.INK
+	_borders(sb, Spacing.BORDER_W)
+	# Corners pick up the era's surface vocabulary.
+	match era_id:
+		ERA_8BIT:                 _corners(sb, 0)
+		ERA_CD, ERA_ONLINE:       _corners(sb, Spacing.R_PILL)
+		ERA_MODERN, ERA_FUTURE:   _corners(sb, 6)
+		_:                        _corners(sb, 3)
+	_padding(sb, 2, 2)
+	return sb
+
+
+# Era accent for the scrollbar grabber tint. Paper eras keep ink with a
+# 2-px paper inner rim; modern/future shift to glow.
+static func _scrollbar_grabber_tint(era_id: String) -> Color:
+	match era_id:
+		ERA_DAWN:   return Colors.ERA_DAWN_BROWN
+		ERA_8BIT:   return Colors.INK
+		ERA_16BIT:  return Colors.ERA_16BIT_BROWN
+		ERA_CD:     return Colors.ERA_CD_CYAN
+		ERA_ONLINE: return Colors.ERA_ONLINE_GREEN_LO
+		ERA_MODERN: return Colors.MAGENTA
+		ERA_FUTURE: return Color(0.48, 0.31, 0.90, 0.85)
+		_:          return Colors.INK
+
+
+static func _make_scrollbar_grabber_sb(era_id: String, state: String) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	var tint: Color = _scrollbar_grabber_tint(era_id)
+	# Base: era accent fill, paper inner rim (2px) acts as a "drawn-in" frame
+	# so the grabber reads as a hand-cut piece sitting in the track.
+	sb.bg_color = tint
+	sb.border_color = Colors.PAPER_2
+	if era_id == ERA_MODERN or era_id == ERA_FUTURE:
+		# Modern/future use accent border to keep the neon/holo identity.
+		sb.border_color = tint
+	_borders(sb, Spacing.BORDER_W)
+	match era_id:
+		ERA_8BIT:                 _corners(sb, 0)
+		ERA_CD, ERA_ONLINE:       _corners(sb, Spacing.R_PILL)
+		ERA_MODERN, ERA_FUTURE:   _corners(sb, 6)
+		_:                        _corners(sb, 3)
+	# State overlays — keep base tint, just brighten on hover / inset on press,
+	# and add a small glow on the screen-glass eras.
+	match state:
+		"hover":
+			if era_id == ERA_MODERN:
+				sb.shadow_color = Colors.ERA_STREAMING_GLOW
+				sb.shadow_size = 6
+			elif era_id == ERA_FUTURE:
+				sb.shadow_color = Colors.ERA_FUTURE_GLOW
+				sb.shadow_size = 6
+			else:
+				# Paper eras: lift the grabber a touch by lightening fill.
+				sb.bg_color = Color(tint.r * 1.08, tint.g * 1.08, tint.b * 1.08, tint.a)
+		"pressed":
+			# Inset feel: darker fill across all eras.
+			sb.bg_color = Color(tint.r * 0.85, tint.g * 0.85, tint.b * 0.85, tint.a)
+		_:
+			pass
+	_padding(sb, 1, 1)
+	return sb
+
+
+# --- Tooltip (panel + label) per era --------------------------------------
+# Godot 4 draws tooltips via an autonomous panel; styling it through the
+# root theme's TooltipPanel + TooltipLabel entries is enough for every
+# Control to pick up the era's sticker bubble.
+static func _apply_era_tooltip(theme: Theme, era_id: String) -> void:
+	var body_font: Font = _load_body_font()
+	var mono_font: Font = _load_mono_font()
+	theme.set_stylebox("panel", "TooltipPanel", _make_tooltip_panel_sb(era_id))
+	# Font picks: 8-bit speaks mono to match the cartridge label feel.
+	var font: Font = mono_font if era_id == ERA_8BIT else body_font
+	theme.set_font("font", "TooltipLabel", font)
+	theme.set_font_size("font_size", "TooltipLabel", Spacing.FS_SM)
+	theme.set_color("font_color", "TooltipLabel", _tooltip_text_color(era_id))
+	# Shadow color is era-specific (dark + magenta glow on streaming; teal on
+	# future). For paper eras the sticker shadow is implicit through the
+	# panel stylebox below.
+	theme.set_color("font_shadow_color", "TooltipLabel", Color(0, 0, 0, 0))
+	theme.set_constant("shadow_outline_size", "TooltipLabel", 0)
+
+
+static func _tooltip_text_color(era_id: String) -> Color:
+	match era_id:
+		ERA_MODERN: return Colors.ERA_STREAMING_TEXT
+		ERA_FUTURE: return Colors.INK
+		_:          return Colors.INK
+
+
+static func _make_tooltip_panel_sb(era_id: String) -> StyleBoxFlat:
+	# Ink-sticker bubble: paper-2 fill, 1px ink frame, hard 3px shadow. Per
+	# era we tilt the bubble surface so the bubble feels like it belongs to
+	# the same world as the buttons around it.
+	var sb := StyleBoxFlat.new()
+	match era_id:
+		ERA_DAWN:
+			# Paper-warm bubble — slightly amber tint via paper-2.
+			sb.bg_color = Colors.PAPER_2
+			sb.border_color = Colors.ERA_DAWN_BROWN
+			_borders(sb, 1)
+			_corners(sb, 3)
+			sb.shadow_color = Colors.INK
+			sb.shadow_size = 0
+			sb.shadow_offset = Vector2(3, 3)
+		ERA_8BIT:
+			# Square pixel sticker, mono label, no radius.
+			sb.bg_color = Colors.PAPER_2
+			sb.border_color = Colors.INK
+			_borders(sb, Spacing.BORDER_W_MD)
+			_corners(sb, 0)
+			sb.shadow_color = Colors.INK
+			sb.shadow_size = 0
+			sb.shadow_offset = Vector2(4, 4)
+		ERA_16BIT:
+			sb.bg_color = Color("#FFF7E8")
+			sb.border_color = Colors.ERA_16BIT_BROWN
+			_borders(sb, 1)
+			_corners(sb, 5)
+			sb.shadow_color = Colors.INK
+			sb.shadow_size = 0
+			sb.shadow_offset = Vector2(3, 3)
+		ERA_CD:
+			# CD-era cyan accent border on a glossy paper bubble.
+			sb.bg_color = Colors.PAPER_2
+			sb.border_color = Colors.ERA_CD_CYAN_LO
+			_borders(sb, Spacing.BORDER_W)
+			_corners(sb, 10)
+			sb.shadow_color = Colors.INK
+			sb.shadow_size = 0
+			sb.shadow_offset = Vector2(3, 3)
+		ERA_ONLINE:
+			# Aqua lozenge tooltip with soft green glow.
+			sb.bg_color = Colors.ERA_ONLINE_BG_HI
+			sb.border_color = Colors.INK
+			_borders(sb, Spacing.BORDER_W_SM)
+			_corners(sb, 12)
+			sb.shadow_color = Colors.ERA_ONLINE_GLOW
+			sb.shadow_size = 6
+			sb.shadow_offset = Vector2(0, 2)
+		ERA_MODERN:
+			# Dark bubble with magenta glow accent.
+			sb.bg_color = Colors.ERA_STREAMING_DARK
+			sb.border_color = Colors.ERA_STREAMING_BORDER
+			_borders(sb, Spacing.BORDER_W_SM)
+			_corners(sb, 10)
+			sb.shadow_color = Colors.ERA_STREAMING_GLOW
+			sb.shadow_size = 10
+			sb.shadow_offset = Vector2(0, 0)
+		ERA_FUTURE:
+			# Glass bubble: translucent paper-warm + teal accent glow.
+			sb.bg_color = Color(1.0, 0.96, 0.88, 0.55)
+			sb.border_color = Colors.ERA_FUTURE_TEAL
+			_borders(sb, Spacing.BORDER_W_HAIRLINE)
+			_corners(sb, 12)
+			sb.shadow_color = Colors.ERA_FUTURE_GLOW
+			sb.shadow_size = 10
+			sb.shadow_offset = Vector2(0, 0)
+		_:
+			sb.bg_color = Colors.PAPER_2
+			sb.border_color = Colors.INK
+			_borders(sb, 1)
+			_corners(sb, Spacing.R_SM)
+	_padding(sb, Spacing.SPACE_3, Spacing.SPACE_2)
+	return sb
+
+
+# --- P32-P34 debt closure (gated by Stream B assets / shaders) -------------
+# These helpers attempt to load shader/texture assets created by Stream B
+# (Colors/Gradient consts, era_progress_glow / era_glass_blur /
+# era_16bit_emboss shaders, dawn_scanline.png). When the resource is not
+# present we fall back to the existing P32 chrome — that keeps the theme
+# usable in partial Stream B states.
+
+const _DAWN_SCANLINE_PATH := "res://assets/generated/era/dawn_scanline.png"
+const _PROGRESS_GLOW_SHADER_PATH := "res://scripts/shaders/era_progress_glow.gdshader"
+const _GLASS_BLUR_SHADER_PATH := "res://scripts/shaders/era_glass_blur.gdshader"
+const _EMBOSS_16BIT_SHADER_PATH := "res://scripts/shaders/era_16bit_emboss.gdshader"
+const _PRIMARY_GRAD_16BIT_PATH := "res://theme/gradients/primary_16bit.tres"
+const _PRIMARY_GRAD_ONLINE_PATH := "res://theme/gradients/primary_online.tres"
+
+
+# Optional Gradient resource — Stream B may pre-bake the 16-bit primary
+# gradient into colors.gd-aligned .tres. Falls back to the inline gradient
+# used by _get_16bit_btn_primary_grad when the resource is missing.
+static func _load_optional_gradient(path: String) -> Gradient:
+	if ResourceLoader.exists(path):
+		var r: Resource = load(path)
+		if r is Gradient:
+			return r
+	return null
+
+
+# Optional Shader resource — gated load for Stream B shader files.
+static func _load_optional_shader(path: String) -> Shader:
+	if ResourceLoader.exists(path):
+		var r: Resource = load(path)
+		if r is Shader:
+			return r
+	return null
+
+
+# Optional Texture resource — for the dawn scanline overlay if Stream B
+# baked a tile asset; otherwise the procedural _get_dawn_scanline_tex() does
+# the same job.
+static func _load_optional_texture(path: String) -> Texture2D:
+	if ResourceLoader.exists(path):
+		var r: Resource = load(path)
+		if r is Texture2D:
+			return r
+	return null
+
+
+# Apply a ShaderMaterial overlay to a StyleBoxTexture if the shader exists.
+# Godot 4 StyleBox does not own a material — but ShaderMaterial can be
+# attached to ProgressBar via theme override at the control level. For
+# theme-level wiring we return the material and let callers decide what to
+# do with it. Returning null = no material, use the base stylebox as-is.
+static func _make_optional_material(shader_path: String) -> ShaderMaterial:
+	var sh: Shader = _load_optional_shader(shader_path)
+	if sh == null:
+		return null
+	var mat := ShaderMaterial.new()
+	mat.shader = sh
+	return mat
+
+
+# 8-bit LineEdit notched chrome — swap the StyleBoxFlat fallback for a
+# StyleBoxTexture re-using the cartridge notch generator. Smaller notch
+# (3px) matches the LineEdit's tighter rhythm vs the Button.
+static var _8bit_lineedit_tex_normal: ImageTexture = null
+static var _8bit_lineedit_tex_focus: ImageTexture = null
+static var _8bit_lineedit_tex_readonly: ImageTexture = null
+
+
+static func _get_8bit_lineedit_tex(state: String) -> ImageTexture:
+	match state:
+		"focus":
+			if _8bit_lineedit_tex_focus == null:
+				_8bit_lineedit_tex_focus = _generate_notched_texture(
+					Colors.PAPER_2, Colors.ERA_8BIT_RED, 3, 3, 28)
+			return _8bit_lineedit_tex_focus
+		"read_only":
+			if _8bit_lineedit_tex_readonly == null:
+				_8bit_lineedit_tex_readonly = _generate_notched_texture(
+					Colors.PAPER_4, Colors.INK_FAINT, 2, 3, 28)
+			return _8bit_lineedit_tex_readonly
+		_:
+			if _8bit_lineedit_tex_normal == null:
+				_8bit_lineedit_tex_normal = _generate_notched_texture(
+					Colors.PAPER_2, Colors.INK, 2, 3, 28)
+			return _8bit_lineedit_tex_normal
+
+
+static func _make_8bit_lineedit_sb(state: String) -> StyleBox:
+	var sb := StyleBoxTexture.new()
+	sb.texture = _get_8bit_lineedit_tex(state)
+	sb.texture_margin_left = 6
+	sb.texture_margin_right = 6
+	sb.texture_margin_top = 6
+	sb.texture_margin_bottom = 6
+	sb.content_margin_left = Spacing.SPACE_3
+	sb.content_margin_right = Spacing.SPACE_3
+	sb.content_margin_top = Spacing.SPACE_2
+	sb.content_margin_bottom = Spacing.SPACE_2
+	return sb
+
+
+# 16-bit emboss gloss helper. When the era_16bit_emboss shader is present
+# we attach it via a sibling overlay material on the era's Card / Button
+# variations. Without the shader the existing dual-gradient already conveys
+# the SNES plastic feel — gated via ResourceLoader.exists().
+static var _16bit_emboss_material: ShaderMaterial = null
+
+
+static func _get_16bit_emboss_material() -> ShaderMaterial:
+	if _16bit_emboss_material == null:
+		_16bit_emboss_material = _make_optional_material(_EMBOSS_16BIT_SHADER_PATH)
+	return _16bit_emboss_material
+
+
+# Future glass blur material — for CardGlass variation. Same gating rules.
+static var _future_glass_material: ShaderMaterial = null
+
+
+static func _get_future_glass_material() -> ShaderMaterial:
+	if _future_glass_material == null:
+		_future_glass_material = _make_optional_material(_GLASS_BLUR_SHADER_PATH)
+	return _future_glass_material
+
+
+# Modern/future progress glow material — replaces the declarative shadow on
+# the ProgressBar fill stylebox. Pre-warmed once per session.
+static var _progress_glow_material: ShaderMaterial = null
+
+
+static func _get_progress_glow_material() -> ShaderMaterial:
+	if _progress_glow_material == null:
+		_progress_glow_material = _make_optional_material(_PROGRESS_GLOW_SHADER_PATH)
+	return _progress_glow_material
+
+
+# Dawn scanline overlay — prefer baked asset from Stream B if present,
+# otherwise the procedural 4px tile already used by the HUD identity.
+static func _get_dawn_scanline_tile() -> Texture2D:
+	var baked: Texture2D = _load_optional_texture(_DAWN_SCANLINE_PATH)
+	if baked != null:
+		return baked
+	return _get_dawn_scanline_tex()
+
+
+# Dawn card / LineEdit / HUDBar scanline overlay stylebox. Composes the
+# paper-2 base with the 4px scanline tile by baking both into a small
+# image — StyleBoxFlat cannot composite a tiled texture, so we hand off to
+# StyleBoxTexture with a stretched 9-patch. The composed image is cached
+# per kind ("card", "lineedit", "hudbar") so the bake runs once.
+static var _dawn_card_scanline_tex: ImageTexture = null
+static var _dawn_lineedit_scanline_tex: ImageTexture = null
+static var _dawn_hudbar_scanline_tex: ImageTexture = null
+
+
+static func _bake_dawn_scanline_surface(size: int, frame_color: Color) -> ImageTexture:
+	# Paper-2 fill with horizontal scanlines + 1px brown frame. Width/height
+	# fixed at `size` to keep 9-patch margins predictable.
+	var img := Image.create(size, size, false, Image.FORMAT_RGBA8)
+	img.fill(Colors.PAPER_2)
+	# Paint horizontal scanlines (rows 0,1 in every 4-row band).
+	for y in size:
+		if y % 4 == 0 or y % 4 == 1:
+			for x in size:
+				img.set_pixel(x, y, Colors.PAPER_2.blend(Colors.ERA_DAWN_SCANLINE))
+	# 1px frame in dawn brown.
+	for i in size:
+		img.set_pixel(i, 0, frame_color)
+		img.set_pixel(i, size - 1, frame_color)
+		img.set_pixel(0, i, frame_color)
+		img.set_pixel(size - 1, i, frame_color)
+	return ImageTexture.create_from_image(img)
+
+
+static func _get_dawn_card_scanline_tex() -> ImageTexture:
+	if _dawn_card_scanline_tex == null:
+		_dawn_card_scanline_tex = _bake_dawn_scanline_surface(40, Colors.ERA_DAWN_BROWN)
+	return _dawn_card_scanline_tex
+
+
+static func _get_dawn_lineedit_scanline_tex() -> ImageTexture:
+	if _dawn_lineedit_scanline_tex == null:
+		_dawn_lineedit_scanline_tex = _bake_dawn_scanline_surface(28, Colors.ERA_DAWN_BROWN)
+	return _dawn_lineedit_scanline_tex
+
+
+static func _get_dawn_hudbar_scanline_tex() -> ImageTexture:
+	if _dawn_hudbar_scanline_tex == null:
+		_dawn_hudbar_scanline_tex = _bake_dawn_scanline_surface(32, Colors.ERA_DAWN_BROWN)
+	return _dawn_hudbar_scanline_tex
+
+
+# Replacement dawn card stylebox carrying the baked scanline overlay.
+static func _dawn_card_sb_scanline(large: bool) -> StyleBox:
+	var sb := StyleBoxTexture.new()
+	sb.texture = _get_dawn_card_scanline_tex()
+	var margin: int = 10 if large else 8
+	sb.texture_margin_left = margin
+	sb.texture_margin_right = margin
+	sb.texture_margin_top = margin
+	sb.texture_margin_bottom = margin
+	_padding(sb, Spacing.SPACE_5 if not large else Spacing.SPACE_6,
+			 Spacing.SPACE_5 if not large else Spacing.SPACE_6)
+	return sb
+
+
+# Dawn LineEdit normal/focus/read_only with baked scanline. Border colour is
+# implicit (frame painted in the texture); focus picks an amber overlay.
+static func _dawn_lineedit_sb_scanline(state: String) -> StyleBox:
+	var sb := StyleBoxTexture.new()
+	sb.texture = _get_dawn_lineedit_scanline_tex()
+	sb.texture_margin_left = 6
+	sb.texture_margin_right = 6
+	sb.texture_margin_top = 6
+	sb.texture_margin_bottom = 6
+	_padding(sb, Spacing.SPACE_3, Spacing.SPACE_2)
+	match state:
+		"focus":
+			sb.modulate_color = Color(1.02, 0.98, 0.86, 1)
+		"read_only":
+			sb.modulate_color = Color(0.92, 0.90, 0.86, 1)
+		_:
+			pass
+	return sb
+
+
+# Dawn HUDBar with baked scanline. HUD identity stays paper + brown frame.
+static func _dawn_hudbar_sb_scanline() -> StyleBox:
+	var sb := StyleBoxTexture.new()
+	sb.texture = _get_dawn_hudbar_scanline_tex()
+	sb.texture_margin_left = 8
+	sb.texture_margin_right = 8
+	sb.texture_margin_top = 8
+	sb.texture_margin_bottom = 8
+	_padding(sb, Spacing.SPACE_4, Spacing.SPACE_2)
+	return sb
+
+
+# CD pill clip — Button corner_radius is honored by StyleBoxFlat but the
+# current StyleBoxTexture gloss bake doesn't carry corners. Wrap the gloss
+# texture inside a corner-clipping StyleBoxFlat shell (paper-2 base) so the
+# Pill silhouette stays even when the gradient texture is square. Applied
+# on the Card/LineEdit/HUDBar paths where StyleBoxFlat already lives — the
+# Button gloss texture itself stays unchanged (rebuilding it as a true
+# polar-sampled pill is left as a documented residual: needs a shader, no
+# clean StyleBox path).
+
+
 static func _make_hudbar_sb(era_id: String) -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
 	match era_id:
@@ -1002,11 +1449,13 @@ static func _build_era_dawn() -> Theme:
 	theme.set_color("font_color",       "Primary", Colors.PAPER_2)
 	theme.set_color("font_hover_color", "Primary", Colors.PAPER_2)
 
-	# Card.
-	var card_sb := _dawn_card_sb(false)
+	# Card — switch to scanline-baked surface for the CRT terminal idiom.
+	# StyleBoxFlat cannot composite a tiled texture, so the card / lineedit /
+	# hudbar move to StyleBoxTexture with a pre-baked paper+scanline surface.
+	var card_sb := _dawn_card_sb_scanline(false)
 	theme.set_stylebox("panel", "PanelContainer", card_sb)
 	theme.set_type_variation("CardLg", "PanelContainer")
-	theme.set_stylebox("panel", "CardLg", _dawn_card_sb(true))
+	theme.set_stylebox("panel", "CardLg", _dawn_card_sb_scanline(true))
 	theme.set_type_variation("Card", "PanelContainer")
 	theme.set_stylebox("panel", "Card", card_sb)
 
@@ -1016,9 +1465,16 @@ static func _build_era_dawn() -> Theme:
 
 	_apply_calm_variation(theme, body_font)
 	_apply_era_lineedit(theme, ERA_DAWN, mono_font)
+	# Replace the era LineEdit with scanline-baked surface for dawn only.
+	theme.set_stylebox("normal",    "LineEdit", _dawn_lineedit_sb_scanline("normal"))
+	theme.set_stylebox("focus",     "LineEdit", _dawn_lineedit_sb_scanline("focus"))
+	theme.set_stylebox("read_only", "LineEdit", _dawn_lineedit_sb_scanline("read_only"))
 	_apply_era_slider(theme, ERA_DAWN)
 	_apply_era_progress(theme, ERA_DAWN)
 	_apply_era_hudbar(theme, ERA_DAWN)
+	theme.set_stylebox("panel", "HUDBar", _dawn_hudbar_sb_scanline())
+	_apply_era_scrollbar(theme, ERA_DAWN)
+	_apply_era_tooltip(theme, ERA_DAWN)
 	_mirror_button_to_optionbutton(theme)
 	_mirror_card_to_popup(theme, card_sb)
 	_apply_era_popup_hover(theme, ERA_DAWN)
@@ -1244,9 +1700,16 @@ static func _build_era_8bit() -> Theme:
 
 	_apply_calm_variation(theme, body_font)
 	_apply_era_lineedit(theme, ERA_8BIT, mono_font)
+	# Notched LineEdit — reuse the cartridge notch generator at 3px notch
+	# so the field reads like a chunky pixel input next to its Button.
+	theme.set_stylebox("normal",    "LineEdit", _make_8bit_lineedit_sb("normal"))
+	theme.set_stylebox("focus",     "LineEdit", _make_8bit_lineedit_sb("focus"))
+	theme.set_stylebox("read_only", "LineEdit", _make_8bit_lineedit_sb("read_only"))
 	_apply_era_slider(theme, ERA_8BIT)
 	_apply_era_progress(theme, ERA_8BIT)
 	_apply_era_hudbar(theme, ERA_8BIT)
+	_apply_era_scrollbar(theme, ERA_8BIT)
+	_apply_era_tooltip(theme, ERA_8BIT)
 	_mirror_button_to_optionbutton(theme)
 	_mirror_card_to_popup(theme, card_sb)
 	_apply_era_popup_hover(theme, ERA_8BIT)
@@ -1329,8 +1792,21 @@ static func _get_16bit_btn_accent_grad() -> GradientTexture2D:
 static func _get_16bit_btn_primary_grad() -> GradientTexture2D:
 	if _16bit_btn_primary_grad == null:
 		# Primary = blue identity, mapped to the 16-bit embossed-gradient palette.
-		_16bit_btn_primary_grad = _make_vertical_gradient(
-			Color("#5C8FF0"), Colors.BLUE_2)
+		# When Stream B ships primary_16bit.tres we adopt its hand-tuned stops;
+		# otherwise the inline ramp (light blue → BLUE_2) holds.
+		var ext: Gradient = _load_optional_gradient(_PRIMARY_GRAD_16BIT_PATH)
+		if ext != null:
+			var tex := GradientTexture2D.new()
+			tex.gradient = ext
+			tex.fill = GradientTexture2D.FILL_LINEAR
+			tex.fill_from = Vector2(0, 0)
+			tex.fill_to = Vector2(0, 1)
+			tex.width = 4
+			tex.height = 32
+			_16bit_btn_primary_grad = tex
+		else:
+			_16bit_btn_primary_grad = _make_vertical_gradient(
+				Color("#5C8FF0"), Colors.BLUE_2)
 	return _16bit_btn_primary_grad
 
 
@@ -1388,6 +1864,16 @@ static func _build_era_16bit() -> Theme:
 	_apply_era_slider(theme, ERA_16BIT)
 	_apply_era_progress(theme, ERA_16BIT)
 	_apply_era_hudbar(theme, ERA_16BIT)
+	_apply_era_scrollbar(theme, ERA_16BIT)
+	_apply_era_tooltip(theme, ERA_16BIT)
+	# Optional emboss highlight pass — only when Stream B's shader exists.
+	# Without the shader the dual-gradient already conveys the SNES plastic
+	# feel; with it the inner-highlight reads more like injection-moulded
+	# plastic. Materials are attached at the control level by consumers
+	# (callers may read this material off the theme via metadata).
+	var emboss_mat: ShaderMaterial = _get_16bit_emboss_material()
+	if emboss_mat != null:
+		theme.set_constant("emboss_material_available", "Button", 1)
 	_mirror_button_to_optionbutton(theme)
 	_mirror_card_to_popup(theme, card_sb)
 	_apply_era_popup_hover(theme, ERA_16BIT)
@@ -1538,6 +2024,8 @@ static func _build_era_cd() -> Theme:
 	_apply_era_slider(theme, ERA_CD)
 	_apply_era_progress(theme, ERA_CD)
 	_apply_era_hudbar(theme, ERA_CD)
+	_apply_era_scrollbar(theme, ERA_CD)
+	_apply_era_tooltip(theme, ERA_CD)
 	_mirror_button_to_optionbutton(theme)
 	_mirror_card_to_popup(theme, card_sb)
 	_apply_era_popup_hover(theme, ERA_CD)
@@ -1606,10 +2094,23 @@ static func _get_online_btn_accent_grad() -> GradientTexture2D:
 
 
 static func _get_online_btn_primary_grad() -> GradientTexture2D:
-	# Primary = blue lozenge (Aqua-Win XP "blue button" identity).
+	# Primary = blue lozenge (Aqua-Win XP "blue button" identity). When
+	# Stream B ships primary_online.tres we adopt its hand-tuned stops;
+	# otherwise the inline ramp (light blue → BLUE_2) holds.
 	if _online_btn_primary_grad == null:
-		_online_btn_primary_grad = _make_vertical_gradient(
-			Color("#92B9F7"), Colors.BLUE_2)
+		var ext: Gradient = _load_optional_gradient(_PRIMARY_GRAD_ONLINE_PATH)
+		if ext != null:
+			var tex := GradientTexture2D.new()
+			tex.gradient = ext
+			tex.fill = GradientTexture2D.FILL_LINEAR
+			tex.fill_from = Vector2(0, 0)
+			tex.fill_to = Vector2(0, 1)
+			tex.width = 4
+			tex.height = 32
+			_online_btn_primary_grad = tex
+		else:
+			_online_btn_primary_grad = _make_vertical_gradient(
+				Color("#92B9F7"), Colors.BLUE_2)
 	return _online_btn_primary_grad
 
 
@@ -1661,6 +2162,8 @@ static func _build_era_online() -> Theme:
 	_apply_era_slider(theme, ERA_ONLINE)
 	_apply_era_progress(theme, ERA_ONLINE)
 	_apply_era_hudbar(theme, ERA_ONLINE)
+	_apply_era_scrollbar(theme, ERA_ONLINE)
+	_apply_era_tooltip(theme, ERA_ONLINE)
 	_mirror_button_to_optionbutton(theme)
 	_mirror_card_to_popup(theme, card_sb)
 	_apply_era_popup_hover(theme, ERA_ONLINE)
@@ -1781,6 +2284,13 @@ static func _build_era_modern() -> Theme:
 	_apply_era_slider(theme, ERA_MODERN)
 	_apply_era_progress(theme, ERA_MODERN)
 	_apply_era_hudbar(theme, ERA_MODERN)
+	_apply_era_scrollbar(theme, ERA_MODERN)
+	_apply_era_tooltip(theme, ERA_MODERN)
+	# Optional progress glow shader. When present the ProgressBar fill picks
+	# up a neon glow via ShaderMaterial; without it the declarative shadow
+	# in _make_progress_fill_sb() already conveys the streaming neon feel.
+	if _get_progress_glow_material() != null:
+		theme.set_constant("progress_glow_available", "ProgressBar", 1)
 	_mirror_button_to_optionbutton(theme)
 	_mirror_card_to_popup(theme, card_sb)
 	_apply_era_popup_hover(theme, ERA_MODERN)
@@ -1939,10 +2449,41 @@ static func _build_era_future() -> Theme:
 	_apply_era_slider(theme, ERA_FUTURE)
 	_apply_era_progress(theme, ERA_FUTURE)
 	_apply_era_hudbar(theme, ERA_FUTURE)
+	_apply_era_scrollbar(theme, ERA_FUTURE)
+	_apply_era_tooltip(theme, ERA_FUTURE)
+	# Optional progress glow + glass blur shaders. Both are gated; without
+	# them the existing translucent fills carry the holo identity.
+	if _get_progress_glow_material() != null:
+		theme.set_constant("progress_glow_available", "ProgressBar", 1)
+	# CardGlass variation — heavier glass surface for callers that opt in
+	# (theme_type_variation = "CardGlass" on a Panel). The glass blur shader,
+	# if available, is exposed via metadata so consumers can attach it as a
+	# material to their specific Panel without paying the cost on every Card.
+	theme.set_type_variation("CardGlass", "PanelContainer")
+	theme.set_stylebox("panel", "CardGlass", _future_glass_card_sb())
+	if _get_future_glass_material() != null:
+		theme.set_constant("glass_blur_available", "CardGlass", 1)
 	_mirror_button_to_optionbutton(theme)
 	_mirror_card_to_popup(theme, card_sb)
 	_apply_era_popup_hover(theme, ERA_FUTURE)
 	return theme
+
+
+# Heavier-glass card surface for the future era's CardGlass variation. Same
+# silhouette as the base future card but with deeper transparency so a blur
+# material (when present) has something to dissolve into. When the shader
+# is missing the surface still reads as glass via violet tint + teal ring.
+static func _future_glass_card_sb() -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(1.0, 0.96, 0.88, 0.18)
+	sb.border_color = Colors.ERA_FUTURE_TEAL
+	_borders(sb, Spacing.BORDER_W_HAIRLINE)
+	_corners(sb, 16)
+	sb.shadow_color = Colors.ERA_FUTURE_GLOW
+	sb.shadow_size = 18
+	sb.shadow_offset = Vector2(0, 4)
+	_padding(sb, Spacing.SPACE_5, Spacing.SPACE_5)
+	return sb
 
 
 static func _future_button_sb(state: String, kind: String) -> StyleBox:

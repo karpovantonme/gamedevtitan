@@ -131,6 +131,38 @@ const ERA_FUTURE_TEAL    := Color("#6FE5C8")
 const ERA_FUTURE_GLOW    := Color(0.44, 0.90, 0.78, 0.35)
 
 
+# --- Primary-button gradients (centralised, P36-B) ---
+# These two Gradients used to live inline in theme_builder._get_16bit_btn_primary_grad
+# and _get_online_btn_primary_grad. Pulled out so future palette tweaks land in one
+# place and so other layers (e.g. card backings, modal headers) can reuse them.
+#
+# Stream A reads them via `Colors.PRIMARY_GRAD_16BIT` / `Colors.PRIMARY_GRAD_ONLINE`.
+# Initialised once in `_static_init` — Gradient.new() can't run at constant-eval
+# time, so a static var + _static_init is the cleanest equivalent of `const`.
+
+static var PRIMARY_GRAD_16BIT: Gradient = null
+static var PRIMARY_GRAD_ONLINE: Gradient = null
+
+
+static func _static_init() -> void:
+	# Two-stop SNES-emboss blue: lighter blue top → BLUE_2 bottom. Matches the
+	# Primary button fill used by `_get_16bit_btn_primary_grad` before P36-B.
+	PRIMARY_GRAD_16BIT = Gradient.new()
+	PRIMARY_GRAD_16BIT.set_offset(0, 0.0)
+	PRIMARY_GRAD_16BIT.set_color(0, Color("#5C8FF0"))  # 16-bit emboss blue (HI)
+	PRIMARY_GRAD_16BIT.add_point(1.0, BLUE_2)          # blue identity (LO)
+
+	# Four-stop Web 2.0 Aqua gloss in the blue identity space. The two near-
+	# coincident middle stops (0.46 / 0.52) bake the specular band that gives
+	# the Aqua lozenge its glass-pill look — same trick as ERA_CD_GLOSS_*.
+	PRIMARY_GRAD_ONLINE = Gradient.new()
+	PRIMARY_GRAD_ONLINE.set_offset(0, 0.0)
+	PRIMARY_GRAD_ONLINE.set_color(0, Color("#92B9F7"))     # lightest-top
+	PRIMARY_GRAD_ONLINE.add_point(0.46, Color("#5C8FF0"))  # mid-hi pre-specular
+	PRIMARY_GRAD_ONLINE.add_point(0.52, BLUE)              # mid-lo post-specular
+	PRIMARY_GRAD_ONLINE.add_point(1.0, BLUE_2)             # darkest-bottom
+
+
 # --- Stage colors (lookup dict — mirrors for_stage() method) ---
 # Locked: design=BLUE, code=VIOLET, art=ORANGE, sound=LIME.
 # Use either STAGE_COLOR[id] directly (static contexts) or the for_stage()

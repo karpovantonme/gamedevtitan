@@ -95,89 +95,87 @@ var _dev_panel_card: PanelContainer
 var _genre_pick: OptionButton
 var _theme_pick: OptionButton
 var _console_pick: OptionButton
-# Проход 2 / Этап 3 (Артдир): цветовая маркировка picker'ов через fit-bias.
-# _picker_anchor — последний явно изменённый picker (genre/theme/console).
-# От него красятся два других по комбинации с его выбором.
-# "" до первого выбора игроком, тогда красим всё относительно жанра-default.
+# Picker fit-bias colour marking. _picker_anchor is the last picker the
+# player explicitly changed (genre/theme/console); the other two are then
+# tinted based on how well they match the anchor. Empty string before any
+# explicit choice — then everything is coloured relative to the default genre.
 var _picker_anchor: String = ""
-var _picker_hint_label: Label  # словесная строка под picker'ами
+var _picker_hint_label: Label  # word-form hint under the pickers
 var _ip_choice_button: OptionButton
 var _ip_status_label: Label
-# Проход 6 / Этап 3c: объяснение «почему жанр залочен» под picker'ом жанра.
-# Виден только при выборе «Сиквел», скрыт при «Новый IP».
+# "Why the genre is locked" hint under the genre picker.
+# Visible only when "Sequel" is chosen, hidden for "New IP".
 var _genre_lock_label: Label
-var _focus_sliders: Dictionary = {}      # stage -> HSlider (4 STAGES — backend-state)
+var _focus_sliders: Dictionary = {}      # stage -> HSlider (4 STAGES — backend state)
 var _focus_value_labels: Dictionary = {} # stage -> Label
-# P9 Задача 2: preset-кнопки фокуса (3 пресета) + collapsible «свой выбор».
-# Содержит сами слайдеры — раскрывается по toggle.
+# Focus preset buttons (3 presets) + collapsible "custom" sliders.
 var _focus_preset_buttons: Dictionary = {} # preset_id -> PanelContainer
-var _focus_preset_active: String = "balanced"  # текущий активный пресет; "" = свой выбор
-var _focus_custom_wrap: VBoxContainer    # обёртка-vbox со слайдерами и микро-подсказкой
-var _focus_custom_toggle_btn: Button     # «⌃ свой выбор ▾» / «▴ скрыть»
+var _focus_preset_active: String = "balanced"  # current preset; "" = custom choice
+var _focus_custom_wrap: VBoxContainer    # vbox wrapper for sliders + micro hint
+var _focus_custom_toggle_btn: Button     # toggle button for the custom block
 var _focus_custom_visible: bool = false
-var _focus_preset_internal_change: bool = false  # guard от deselect при programmatic-изменении слайдеров
-# Pass 27 / Section 3 — era-aware focus UI.
-# Заря показывает 3 слайдера (Геймплей/Графика/Звук), 16-bit+ — 5 (+Сюжет/Мир).
-# Сам STAGES const в project.gd НЕ трогаем (это балансовое ядро). Здесь живёт
-# только маппинг UI slot → один или несколько настоящих stages + shadow-weights.
-#   - Заря: "Геймплей" → design+code (50/50), "Графика" → art, "Звук" → sound.
-#   - 16-bit+: добавляются "Сюжет" → shadow boost ×(1 + 0.3*emphasis) к design,
-#     "Мир" → shadow boost ×(1 + 0.3*emphasis) к art. Сами по себе они не дают
-#     новых STAGES — это лёгкий байас, нормируется как часть пресета.
-# Хранится отдельно от _focus_sliders (там HSlider'ы для 4 STAGES), чтобы старый
-# код _collect_focus_weights мог продолжать читать backend-state.
-var _focus_era_root: VBoxContainer        # обёртка era-aware focus-секции (rebuild при смене эпохи)
-var _focus_era_current: String = ""       # последняя отрисованная эпоха
-var _focus_ui_sliders: Dictionary = {}    # slot_id -> HSlider (видимые игроку)
+var _focus_preset_internal_change: bool = false  # guard against deselect on programmatic slider change
+# Era-aware focus UI.
+# Dawn era shows 3 sliders (Gameplay/Graphics/Sound); 16-bit+ shows 5 (+Story/World).
+# The STAGES const in project.gd is left untouched (balance core). The mapping
+# here is purely UI slot → one or more real stages + shadow weights:
+#   - Dawn: "Gameplay" → design+code (50/50), "Graphics" → art, "Sound" → sound.
+#   - 16-bit+: "Story" adds shadow boost ×(1 + 0.3*emphasis) to design,
+#     "World" adds shadow boost ×(1 + 0.3*emphasis) to art. These slots don't
+#     introduce new STAGES — they're a soft bias normalised into the preset.
+# Kept separate from _focus_sliders (HSliders for the 4 STAGES) so existing
+# _collect_focus_weights code keeps reading the backend state directly.
+var _focus_era_root: VBoxContainer        # wrapper for the era-aware focus section (rebuilt on era change)
+var _focus_era_current: String = ""       # last era drawn
+var _focus_ui_sliders: Dictionary = {}    # slot_id -> HSlider (player-facing)
 var _focus_ui_value_labels: Dictionary = {} # slot_id -> Label
-var _focus_ui_internal_change: bool = false  # guard при programmatic-set
-var _focus_meta_story_emphasis: float = 0.0  # 0..1 — UI-shadow вес «Сюжет», влияет на design
-var _focus_meta_world_emphasis: float = 0.0  # 0..1 — UI-shadow вес «Мир», влияет на art
-# Pass 27 / Section «Вехи и наследие» — HUD Legacy Shelf.
-# Кнопка в HUD, открывает modal-letter с летописью студии. Данные читаются
-# из LegacyManager (Agent-3 владеет автолоадом). До его готовности — defensive
-# fallback на «Здесь будут твои хиты».
+var _focus_ui_internal_change: bool = false  # guard for programmatic set
+var _focus_meta_story_emphasis: float = 0.0  # 0..1 — UI-shadow weight for "Story", biases design
+var _focus_meta_world_emphasis: float = 0.0  # 0..1 — UI-shadow weight for "World", biases art
+# HUD Legacy Shelf button — opens a modal letter with the studio chronicle.
+# Data comes from LegacyManager; while it warms up we keep a defensive
+# fallback ("Your hits will live here").
 var _hud_legacy_btn: Button
-# Проход 4 / Этап 2: LineEdit для названия игры. Заполнен автогеном как placeholder.
+# LineEdit for the project title. Pre-filled with an autogenerated placeholder.
 var _title_input: LineEdit
 var _start_button: Button
-# Проход 2 / Этап 5 (Артдир): обёртка hire-section (title + scroll) — для
-# visibility-toggle через tutorial_hiring_open. Скрывается в Tier 0.
+# Hire-section wrapper (title + scroll) — visibility-toggled by
+# tutorial_hiring_open. Hidden in Tier 0.
 var _hire_section_wrap: VBoxContainer
-# Pass 26 / Section 6: тёплый заголовок и динамический счётчик кандидатов.
+# Warm title + dynamic candidate counter for the hire section.
 var _hire_title_label: Label
 var _hire_count_label: Label
 var _hire_list: VBoxContainer
-# P20-A3: стопка-карточек HiringPile поверх flat-списка. Параллельная тактика.
+# HiringPile card stack on top of the flat list (parallel hiring affordance).
 var _hiring_pile: Control  # HiringPile instance (preloaded script)
 var _stage_grid: GridContainer
 var _stage_bars: Dictionary = {}             # stage -> ProgressBar
 var _stage_quality_overlays: Dictionary = {} # stage -> ColorRect (thin quality overlay)
 var _stage_bar_wraps: Dictionary = {}        # stage -> Control wrap (для tooltip + ширина overlay)
 var _project_info_label: Label
-# Проход 2 / Этап 3 (Артдир): фокус отдельной строкой — «Фокус: Сбалансированно»
-# вместо «Фокус: Дизайн=0.25, Код=0.25, ...» в _project_info_label.
+# Focus shown as a word ("Focus: Balanced") on its own line instead of
+# raw weights baked into _project_info_label.
 var _project_focus_label: Label
-# Проход 10 / Этап 1: live-focus block в _dev_panel_card. 4 слайдера + value-label'ы,
-# которые крутятся прямо в project_modal по ходу разработки. Drag → Project.set_focus
-# → DevelopmentSim ловит свежие веса на следующем tick. Виден только когда есть
-# current_project (управляется через _refresh_live_focus_sliders при показе модала
-# и project_progressed). Отдельные имена («_live_*») чтобы не путать со setup-drawer'ом
-# (там _focus_sliders/_focus_value_labels — UI старта проекта).
+# Live focus block inside _dev_panel_card. 4 sliders + value labels that
+# stay editable during development. Drag → Project.set_focus → DevelopmentSim
+# picks up fresh weights on the next tick. Visible only while a current_project
+# exists (managed via _refresh_live_focus_sliders on modal show and on
+# project_progressed). The "_live_*" prefix avoids clashing with the setup-
+# drawer sliders in _focus_sliders/_focus_value_labels (those drive project start).
 var _live_focus_block: VBoxContainer
 var _live_focus_sliders: Dictionary = {}      # stage -> HSlider
 var _live_focus_value_labels: Dictionary = {} # stage -> Label
-# Guard: programmatic-обновление слайдеров (после set_focus pro-rata) не должно
-# триггерить рекурсивный set_focus на «других» стадиях. true во время
-# _sync_live_focus_sliders_from_project — все value_changed игнорируются как
-# user-input.
+# Guard: programmatic slider updates (after pro-rata set_focus) must not
+# trigger recursive set_focus on the other stages. True while
+# _sync_live_focus_sliders_from_project runs; value_changed is then ignored
+# as if it were user input.
 var _live_focus_internal_change: bool = false
-# Проход 4 / Этап 3 (прозрачность): блок «Что влияет на результат» в project_modal.
-# 3 строки — фокус ↔ жанр / навыки команды / тренд платформы. Без сырых чисел.
-# Обновляется в _refresh_project_factors при показе модала и project_progressed.
-# Проход 6 / Этап 2 (Внук): добавлен _factor_progress_label — 4-я строка «По ходу
-# разработки» с динамической пометкой какая стадия тащит, какая буксует. Меняется
-# каждый tick (player чувствует «дыхание проекта», не только «фокус — на старте»).
+# "What influences the outcome" block in project_modal. Four rows —
+# focus vs genre / team skills / platform trend / live progress.
+# Strictly word-form, no raw numbers. Refreshed in _refresh_project_factors
+# on modal show and on project_progressed. _factor_progress_label flips
+# every tick to highlight which stage carries vs which lags, so the player
+# feels the project breathing — not just the initial focus.
 var _factors_title_label: Label
 var _factor_focus_label: Label
 var _factor_team_label: Label
@@ -188,7 +186,7 @@ var _upgrades_panel: VBoxContainer
 var _upgrades_panel_card: PanelContainer
 var _tech_button: Button
 var _tech_label: Label
-# Pass 26 / Section 6: видимая глубина прокачки — лестница точек к потолку эпохи.
+# Visible depth-of-progress: ladder of dots toward the era ceiling.
 var _tech_steps_row: HBoxContainer
 var _tech_subtitle_label: Label
 var _unlocks_list: VBoxContainer
@@ -196,56 +194,55 @@ var _training_list: VBoxContainer
 var _events_panel: VBoxContainer
 var _events_panel_card: PanelContainer
 var _events_list: VBoxContainer
-# Проход 2 / Этап 2 (Артдир): empty-state ленты — caption «Сейчас всё спокойно»
-# над пустым _events_list. Заменяет fallback Label «(нет ожидающих решений)»
-# из Этапа 1, чтобы тишина была «сообщением» (GDT-стиль).
+# Empty-state caption above the events feed ("Quiet for now"). Used instead
+# of a fallback "(no pending decisions)" label so silence reads as a message.
 var _events_caption_label: Label
 var _relationships_label: Label
 var _marketing_button: Button
 var _marketing_status_label: Label
-# Проход 5 / Этап 1: контейнеры для маркетинга и разблокировок в drawer «Студия».
-# В Tier 0 показывают заглушку «откроется после первого релиза» вместо content.
-var _studio_marketing_wrap: VBoxContainer  # обёртка: либо mk_row, либо заглушка
-var _studio_unlocks_wrap: VBoxContainer    # обёртка: либо unlocks list, либо заглушка
+# Marketing and unlocks containers inside the Studio drawer. In Tier 0 they
+# show a "will open after the first release" placeholder instead of content.
+var _studio_marketing_wrap: VBoxContainer  # wrapper: either mk_row or the placeholder
+var _studio_unlocks_wrap: VBoxContainer    # wrapper: either unlocks list or the placeholder
 var _endgame_panel: VBoxContainer
 var _endgame_panel_card: PanelContainer
-# P8 Задача 1 — переделанная endgame-card. Старые labels (status/goals) удалены,
-# вместо них — pressure-pill, prestige-row, greed-row (условная), 5 goal-rows.
-var _endgame_pressure_pill_segments: Array[ColorRect] = []  # 4 сегмента (1..4)
-var _endgame_pressure_value_label: Label                    # «2 / 4» подпись
-var _endgame_prestige_label: Label                          # число престижа
-var _endgame_prestige_icon: ColorRect                       # цветная точка
+# Redesigned endgame card — pressure pill, prestige row, conditional greed row,
+# and 5 goal rows. Old status/goals labels were removed.
+var _endgame_pressure_pill_segments: Array[ColorRect] = []  # 4 segments (1..4)
+var _endgame_pressure_value_label: Label                    # "2 / 4" caption
+var _endgame_prestige_label: Label                          # prestige value
+var _endgame_prestige_icon: ColorRect                       # coloured dot
 var _endgame_prestige_row: HBoxContainer
-var _endgame_greed_row: HBoxContainer                       # visible если greed >= 25
+var _endgame_greed_row: HBoxContainer                       # visible only when greed >= 25
 var _endgame_greed_icon: ColorRect
 var _endgame_greed_label: Label
 var _endgame_goal_rows: Array[Dictionary] = []              # [{row, checkbox, header, sub}, ...]
-# Last drawn pressure — для анимации смены сегмента в pulse.
+# Last drawn pressure — used to animate the segment change on pulse.
 var _endgame_last_drawn_pressure: int = -1
-# Onboarding-toast после dismiss EndgameAnnouncementModal — single-shot.
+# Single-shot onboarding toast after EndgameAnnouncementModal dismiss.
 var _onboarding_endgame_shown: bool = false
 var _prologue_panel: VBoxContainer
 var _prologue_panel_card: PanelContainer
-var _prologue_panel_wrap: CenterContainer  # P6 Задача 5: max-width clamp via CenterContainer
+var _prologue_panel_wrap: CenterContainer  # max-width clamp via CenterContainer
 var _prologue_title_label: Label
 var _prologue_prompt_label: Label
 var _prologue_options_list: VBoxContainer
-# P6: tween-state для пролога. _prologue_busy блокирует повторные клики
-# во время ack-паузы и fade-переходов между сценами.
+# Tween state for the prologue. _prologue_busy blocks repeated clicks during
+# the ack pause and fade transitions between scenes.
 var _prologue_busy: bool = false
 var _prologue_typewriter_tween: Tween
-# P6-ревью P0-1: для skip нужно kill'нуть и tw_buttons (delayed fade-in кнопок),
-# чтобы они появились мгновенно. Раньше tw_buttons была локальной — kill невозможен.
+# Skip must also kill tw_buttons (delayed fade-in of the buttons) so they
+# appear instantly. Held as a member so it can be killed from anywhere.
 var _prologue_buttons_tween: Tween
 var _prologue_in_summary: bool = false
-# P8-S3: pause overlay — открывается по ESC когда нет других активных модалов.
+# Pause overlay — opens on ESC when no other modal is active.
 var _pause_overlay: PauseOverlay = null
-# Проход 14 / Поток B: StudioRoomV3 fullscreen overlay. Открывается через
-# _open_studio_room_v3() — Sonnet-P15-B зовёт от HUD кнопки «🏢 Студия».
+# StudioRoomV3 fullscreen overlay. Opened via _open_studio_room_v3() from the
+# HUD "Studio" button.
 var _studio_room_v3_overlay: StudioRoomV3 = null
 var _finale_panel: VBoxContainer
 var _finale_panel_card: PanelContainer
-var _finale_panel_wrap: CenterContainer    # P6 Задача 5 (попутный fix)
+var _finale_panel_wrap: CenterContainer    # max-width clamp via CenterContainer
 var _finale_title_label: Label
 var _finale_prompt_label: Label
 var _finale_options_list: VBoxContainer
@@ -254,155 +251,152 @@ var _finale_request_button: Button
 var _era_bar: PanelContainer
 var _era_dot: ColorRect
 var _era_label: Label
-# Новая карточка «КОМАНДА» — компакт-список сотрудников (P1, правая колонка).
+# "TEAM" card — compact employee list in the right column.
 var _team_panel: VBoxContainer
 var _team_panel_card: PanelContainer
-var _team_list: VBoxContainer  # VBoxContainer внутри ScrollContainer'а
-# Каркас P1: трёхколоночный лайаут + HUD-бар + speed-bar + drawer журнала.
-var _main_frame: HBoxContainer        # выключается целиком в эксклюзивных режимах
+var _team_list: VBoxContainer  # VBoxContainer inside a ScrollContainer
+# Frame: three-column layout + HUD bar + speed bar + log drawer.
+var _main_frame: HBoxContainer        # toggled off entirely in exclusive modes
 var _hud_bar: PanelContainer
 var _hud_money_label: Label
 var _hud_time_label: Label
 var _hud_rep_label: Label
 var _hud_hype_label: Label
 var _hud_fan_label: Label
-var _hud_warning_label: Label         # скрывается, когда пусто
-var _hud_warning_chip: PanelContainer # обёртка warning — скрываем целиком когда пусто
-var _hud_endgame_label: Label         # скрывается вне эндгейма
-var _hud_endgame_chip: PanelContainer # обёртка endgame — скрываем целиком вне эндгейма
-# P6: greed-chip — скрыт пока greed_score == 0; точка цвета по диапазону.
-# Между endgame chip и spacer'ом в HUD. Pulse + warning-toast только при
-# пересечении порогов 25 и 50 (флаги ниже).
+var _hud_warning_label: Label         # hidden when empty
+var _hud_warning_chip: PanelContainer # wrapper — hidden entirely when empty
+var _hud_endgame_label: Label         # hidden outside the endgame
+var _hud_endgame_chip: PanelContainer # wrapper — hidden entirely outside the endgame
+# Greed chip — hidden while greed_score == 0; dot colour follows the band.
+# Sits between the endgame chip and the spacer in the HUD. Pulse + warning
+# toast fire only on crossing the 25 / 50 thresholds (flags below).
 var _hud_greed_chip: PanelContainer
 var _hud_greed_dot: ColorRect
 var _hud_greed_label: Label
 var _greed_warned_25: bool = false
 var _greed_warned_50: bool = false
-# P4: Runway chip — отдельный chip между Money и Time, скрыт когда runway > 4.
+# Runway chip between Money and Time, hidden when runway > 4.
 var _hud_runway_label: Label
 var _hud_runway_chip: PanelContainer
-var _hud_runway_dot: ColorRect        # цветная точка слева
-# Toast пороги: дебаунс «прошёл порог X» — N недель.
-var _last_runway_threshold_crossed: int = 99      # последний triggered threshold
+var _hud_runway_dot: ColorRect        # coloured dot on the left
+# Toast threshold debounce — "crossed threshold X" cooldown in weeks.
+var _last_runway_threshold_crossed: int = 99      # last triggered threshold
 var _last_runway_toast_week: int = -999
-# P4: budget card (БЮДЖЕТ) — отдельная карточка в левой колонке, под СТАРТ ПРОЕКТА.
+# Budget card under "START PROJECT" in the left column.
 var _budget_panel: VBoxContainer
 var _budget_panel_card: PanelContainer
 var _budget_payroll_label: Label
 var _budget_cash_label: Label
 var _budget_forecast_label: Label
-var _budget_revenue_label: Label  # P9 Задача 5a: «Ожидаемый доход ~$ low – high»
+var _budget_revenue_label: Label  # "Expected revenue ~$low – high"
 var _budget_start_cost_label: Label
 var _budget_status_label: Label
 var _budget_hint_label: Label
-# Debounce пересчёта прогноза при ползунках — 200ms.
-# P10-C4: `_budget_dirty` удалён — set без read, debounce обеспечивает timer.
+# 200ms debounce timer for the forecast recompute on slider drag.
 var _budget_refresh_timer: Timer
-# P4: money chip state — для restore base stylebox + остановки breathing.
+# Money chip state — used to restore the base stylebox and stop breathing.
 var _money_chip_state: String = "normal"  # "normal" / "low_runway" / "zero"
-var _money_chip_breathing_tween: Tween    # бесконечный slow breathing при zero
-# P20-B3: crisis pulse tween (modulate.r мигалка при money<0 или runway<4).
+var _money_chip_breathing_tween: Tween    # endless slow breathing at zero
+# Crisis pulse tween (modulate.r flicker when money < 0 or runway < 4).
 var _money_chip_crisis_tween: Tween
 var _money_chip_in_crisis: bool = false
-# P9 Этап 4 — UX-вылизывание: tween'ы для плавного fade-in/out drawer'ов (0.22с EASE_OUT).
+# Smooth fade-in/out tweens for the drawers (0.22s EASE_OUT).
 var _setup_drawer_tween: Tween
 var _team_drawer_tween: Tween
 var _upgrades_drawer_tween: Tween
 var _log_drawer_tween: Tween
 var _shelf_modal_tween: Tween
-# Проход 2 / Этап 2 — _speed_bar удалена. Speed-control живёт в HUD-cluster.
+# Speed bar was removed; speed control lives in the HUD cluster now.
 var _speed_buttons: Array[Button] = []
 var _speed_status_label: Label
-var _speed_hint_label: Label          # под тосты P2
-# Проход 2 / Этап 1 (Артдир): подпись словом текущей скорости в speed-cluster.
+var _speed_hint_label: Label          # toast slot under the speed cluster
+# Word-form caption of the current speed under the speed cluster.
 var _speed_caption_label: Label
 var _right_column_scroll: ScrollContainer
 var _right_column_vbox: VBoxContainer
 var _center_column: VBoxContainer
-# Проход 2 / Этап 2: невидимый Container держит cards (ПРОЕКТ, СТАРТ, БЮДЖЕТ),
-# которые в Этапе 1 жили в _left_column_vbox. Теперь они вызываются из drawer'ов
-# / popup'ов / project-modal'ов — но _flash_card / morale-update / refresh-функции
-# должны находить их в дереве. _hidden_storage решает обе задачи.
+# Invisible container that holds cards (PROJECT, START, BUDGET) which used to
+# live in _left_column_vbox. They are now invoked from drawers / popups /
+# project_modal, but _flash_card / morale-update / refresh-functions still
+# need to find them in the tree. _hidden_storage solves both.
 var _hidden_storage: Control
-var _studio_caption_label: Label      # «Студия · неделя N · YYYY г.» под комнатой
-var _log_drawer: PanelContainer       # выдвижная панель журнала
+var _studio_caption_label: Label      # "Studio · week N · YYYY" under the room
+var _log_drawer: PanelContainer       # slide-out log panel
 var _log_drawer_visible: bool = false
-# Проход 2 / Этап 2: drawer'ы (Артдир правило 3). Каждый — left- или right-anchored,
-# visible=false по умолчанию, переключается через HUD-кнопку.
+# Drawers — each one is left- or right-anchored, visible = false by default,
+# toggled from a HUD button.
 var _setup_drawer: PanelContainer
 var _setup_drawer_visible: bool = false
-var _team_drawer: PanelContainer           # Проход 5 / Этап 1: drawer «Команда»
+var _team_drawer: PanelContainer           # Team drawer
 var _team_drawer_visible: bool = false
 var _upgrades_drawer: PanelContainer
 var _upgrades_drawer_visible: bool = false
-# Проход 2 / Этап 2: budget-popup (Артдир правило 4) — открывается кликом по
-# HUD-chip'у бюджета. Кликабельный chip + popup-window-like Control.
+# Budget popup — opens on click of the HUD budget chip. Clickable chip +
+# popup-window-like Control.
 var _budget_chip: Button
 var _budget_chip_label: Label
 var _budget_popup: PanelContainer
 var _budget_popup_visible: bool = false
-# Проход 5 / Этап 1: три HUD-кнопки сущностей вместо двух загадок-иконок.
-var _hud_new_project_btn: Button   # «📋 Новый проект» — только старт проекта
-var _hud_team_btn: Button          # «👥 Команда» — штат + найм
-var _hud_upgrades_btn: Button      # «🏢 Студия» — tech/маркетинг/разблокировки
-# _hud_release_btn удалена (Проход 5 / Этап 2): кнопка «Выпустить игру» перенесена
-# исключительно в project_modal — один путь к релизу.
-var _hud_log_btn: Button           # «📜 журнал»
-# P15-B: кнопка «📰 Пресса» — открывает Press Room экран.
+# Three HUD entity buttons instead of the old two riddle icons.
+var _hud_new_project_btn: Button   # "New project" — project start only
+var _hud_team_btn: Button          # "Team" — roster + hire
+var _hud_upgrades_btn: Button      # "Studio" — tech / marketing / unlocks
+# _hud_release_btn was removed: "Release game" lives only inside project_modal —
+# one path to a release.
+var _hud_log_btn: Button           # "Log"
+# "Press" button — opens the Press Room screen.
 var _hud_press_btn: Button
-# P17-B: кнопка «Индустрия» — открывает Games Browser (каталог всех игр).
+# "Industry" button — opens the Games Browser (catalogue of all games).
 var _hud_industry_btn: Button
-# Проход 18 / A: кнопка «Hardware Lab» — открывает конструктор консолей (Tier 5).
-# Скрыта пока tier5_unlocked = false.
+# "Hardware Lab" button — opens the console constructor (Tier 5).
+# Hidden until tier5_unlocked is true.
 var _hud_hardware_btn: Button
-# Проход 2 / Этап 2: project-modal (Артдир правило 8) — открывается кликом по плакату.
+# Project modal — opens on click of the project poster.
 var _project_modal: Control
 var _project_modal_visible: bool = false
-# Проход 5 / Этап 4: модал «Все выпущенные игры» — клик по миниатюре полки.
-# Inline Control по паттерну project_modal (scrim + card).
+# "All released games" modal — opens on click of a shelf thumbnail.
+# Inline Control following the project_modal pattern (scrim + card).
 var _shelf_modal: Control
 var _shelf_modal_visible: bool = false
-# Проход 4 / Этап 1: auto-pop project_modal когда проект достиг 100%.
-# Сбрасывается на _on_project_started — single-shot per project. Без флага
-# модал бы поднимался каждый tick после готовности.
+# Auto-pop project_modal when the project hits 100%. Reset in
+# _on_project_started — single-shot per project. Without the flag the modal
+# would pop every tick after readiness.
 var _project_finished_modal_shown: bool = false
-var _root_vbox: VBoxContainer         # видимость гасится в эксклюзивных режимах
-# P2: видимая обратная связь — переменные слоёв.
-var _toast_stack: VBoxContainer       # overlay-контейнер top-center для toast'ов (Слой 2)
-var _toasts: Array[PanelContainer] = []  # активные toast'ы (FIFO, до TOAST_MAX_STACK)
-var _last_toast_text: String = ""     # для debounce 0.5с одинаковых toast'ов
-var _last_toast_time_ms: int = 0      # timestamp последнего toast'а (debounce)
-var _last_bubble_warning_time_ms: int = -10000  # debounce 5с warning'а пузыря
-var _hud_money_chip: PanelContainer   # обёртки chip'ов — для pulse
+var _root_vbox: VBoxContainer         # visibility is killed in exclusive modes
+# Visible feedback layer variables.
+var _toast_stack: VBoxContainer       # top-center overlay container for toasts (Layer 2)
+var _toasts: Array[PanelContainer] = []  # active toasts (FIFO, up to TOAST_MAX_STACK)
+var _last_toast_text: String = ""     # for 0.5s debounce of identical toasts
+var _last_toast_time_ms: int = 0      # timestamp of the last toast (debounce)
+var _last_bubble_warning_time_ms: int = -10000  # 5s debounce for bubble warnings
+var _hud_money_chip: PanelContainer   # chip wrappers — used for pulse
 var _hud_rep_chip: PanelContainer
 var _hud_hype_chip: PanelContainer
 var _hud_fan_chip: PanelContainer
-var _team_morale_chips: Dictionary = {}  # emp_id -> PanelContainer (morale chip в строке)
-# P10-C1: declared-but-unused `_hud_overlay` удалён. Floating delta использует
-# `_hud_bar` как parent (`_pulse_chip`), не `_hud_overlay`. Поле было мёртвым.
-# Журнальный badge непрочитанного.
-var _log_button: Button               # кнопка журнала — для wobble + badge
-var _log_button_wrap: HBoxContainer   # обёртка под badge сбоку
-var _log_badge: Label                 # цифра непрочитанных
+var _team_morale_chips: Dictionary = {}  # emp_id -> PanelContainer (morale chip in the row)
+# Log unread badge.
+var _log_button: Button               # log button — used for wobble + badge
+var _log_button_wrap: HBoxContainer   # wrapper holding the badge on the side
+var _log_badge: Label                 # unread count digit
 var _log_unread_count: int = 0
 var _log_wobble_timer: Timer
-# Кэш для chip pulse — paper-2 (или ChipHUD bg) дефолт цвет.
-const CHIP_BASE_BG_COLOR: Color = Color("#FFF5E1")  # = Colors.PAPER_2; зеркало для tween reset
-# Toast константы.
+# Chip-pulse cache — paper-2 (or ChipHUD bg) default colour. Mirror for tween reset.
+const CHIP_BASE_BG_COLOR: Color = Color("#FFF5E1")  # = Colors.PAPER_2
+# Toast constants.
 const TOAST_MAX_STACK: int = 3
 const TOAST_DWELL_INFO: float = 3.0
 const TOAST_DWELL_SUCCESS: float = 3.0
 const TOAST_DWELL_WARNING: float = 4.5
 const TOAST_DEBOUNCE_S: float = 0.5
 const BUBBLE_WARNING_DEBOUNCE_S: float = 5.0
-# Pulse параметры.
+# Pulse parameters.
 const PULSE_SCALE_PEAK: float = 1.08
 const FLOATING_DELTA_RISE: float = 60.0
 const FLOATING_DELTA_LIFETIME: float = 0.8
-# Старые контейнеры списков найма / тренировок / unlocks / событий теперь живут
-# внутри ScrollContainer'ов (P1 §«ScrollContainer policy»). Сами VBoxContainer'ы
-# (_hire_list, _training_list, _unlocks_list, _events_list) — не меняются,
-# меняется только их родитель.
+# The hire / training / unlocks / events list containers now live inside
+# ScrollContainers (see ScrollContainer policy). The VBoxContainers
+# (_hire_list, _training_list, _unlocks_list, _events_list) are unchanged —
+# only their parent does.
 
 
 func _ready() -> void:
@@ -432,39 +426,39 @@ func _ready() -> void:
 	GameState.dev_skip_to_main_ui.connect(_on_dev_skip_to_main_ui)
 	GameState.finale_triggered.connect(_on_finale_triggered)
 	GameState.finale_completed.connect(_on_finale_completed)
-	# Проход 21 / A1 — концовка выбрана: загружаем сцену концовки из scenes/finale/endings/.
+	# Finale ending chosen: load the matching scene from scenes/finale/endings/.
 	if GameState.has_signal("finale_ending_chosen"):
 		GameState.finale_ending_chosen.connect(_p21_on_finale_ending_chosen)
-	# Включаем _process для idle accumulator финала (Слой TRANQUILITY ending).
+	# Enable _process for the finale idle accumulator (TRANQUILITY ending layer).
 	set_process(true)
-	# P6: greed-chip обновляется реактивно из MoralityTracker.record.
+	# Greed chip is reactive — bumped from MoralityTracker.record.
 	GameState.greed_changed.connect(_on_greed_changed)
-	# P16-D: эпохальный glitch — подключаем EraGlitchEffect к сигналу релиза.
+	# Era glitch effect on release.
 	_init_era_glitch_effect()
-	# P20-A2 / Слой 2: slide-in уведомление при релизе конкурента.
+	# Slide-in notification when a competitor releases a game.
 	if CompetitorReleasesJournal != null and CompetitorReleasesJournal.has_signal("competitor_released"):
 		CompetitorReleasesJournal.competitor_released.connect(_p20a2_on_competitor_released)
-	# P20-A5: полноэкранный газетный разворот топ-3 рецензий.
+	# Fullscreen newspaper spread of the top 3 reviews.
 	GameState.fullscreen_review_requested.connect(_on_fullscreen_review_requested)
-	# P20-A6: экран выбора дистрибуции после релиза.
+	# Distribution choice screen after a release.
 	GameState.post_release_choice_required.connect(_on_post_release_choice_required)
 	TimeManager.tick.connect(_on_week_tick)
-	# Pass 27 / Section 3: пересобирать era-aware focus UI при смене года —
-	# era_bump может произойти в фоне, пока setup-drawer закрыт. Если он открыт
-	# в момент перехода — игрок увидит 3↔5 ползунков без перезахода.
+	# Rebuild the era-aware focus UI on year change — an era_bump can happen
+	# in the background while the setup drawer is closed. If it is open during
+	# the transition the player sees the 3↔5 slider switch without reopening.
 	if TimeManager.has_signal("year_changed"):
 		TimeManager.year_changed.connect(_on_year_changed_for_focus)
-	# P20-A3: регистрируем себя в группе «hiring_modals» чтобы HiringDropZone
-	# мог уведомить об успешном DnD-найме через call_group.
+	# Register in the "hiring_modals" group so HiringDropZone can notify
+	# successful DnD hires via call_group.
 	add_to_group("hiring_modals")
 
 	_start_button.pressed.connect(_on_start_pressed)
 	_release_button.pressed.connect(_on_release_pressed)
-	# P5 Задача 3: подключаем speed-control кнопки.
+	# Wire up the speed-control buttons.
 	for i in _speed_buttons.size():
 		var btn: Button = _speed_buttons[i]
 		btn.pressed.connect(_on_speed_pressed.bind(i))
-	# Стартовое состояние — pause (idx 0).
+	# Initial state — pause (idx 0).
 	TimeManager.set_speed(SPEED_VALUES[_saved_speed_idx])
 	_refresh_speed_buttons_state()
 
@@ -474,25 +468,25 @@ func _ready() -> void:
 	_rebuild_team_panel()
 	_refresh_modes()
 	_update_status()
-	# P2: инициализация трекинга money и team-кэша для delta-вычислений.
+	# Seed money tracker and team-id cache for delta calculations.
 	_last_money = GameState.money
 	_last_team_ids.clear()
 	for emp in GameState.team:
 		_last_team_ids.append(emp.id)
 	_update_studio_caption()
 	_log("Старт. Команда: %s. Недельный payroll: %.0f$" % [_team_names(), TeamManager.weekly_payroll(GameState.team)])
-	# P20-A2 / Слой 4 — hover/click feedback на всех Button в дереве (HUD + панели).
-	# call_deferred — даём layout закончиться, чтобы pivot_offset считался от
-	# финального size. Idempotent — повторный вызов skip'ит уже привязанные.
+	# Hover/click feedback on all Buttons in the tree (HUD + panels).
+	# call_deferred lets layout settle so pivot_offset is taken from the final
+	# size. Idempotent — a second call skips already-attached buttons.
 	call_deferred("_p20a2_attach_button_animators")
 
 
-# P20-A2 / Слой 4 helper. Прикрепляет ButtonAnimator ко всем Button в дереве.
+# Attaches ButtonAnimator to all Buttons in the tree.
 func _p20a2_attach_button_animators() -> void:
 	ButtonAnimator.attach_to_buttons_in(self, true)
 
 
-# Эксклюзивные панели «ПРОЛОГ» / «ФИНАЛ» — пока in_progress, основная игра скрыта.
+# Exclusive panels PROLOGUE / FINALE — while in_progress, the main game is hidden.
 func _refresh_modes() -> void:
 	if GameState.prologue_state == "in_progress":
 		_show_prologue_mode()
@@ -508,52 +502,51 @@ func _show_prologue_mode() -> void:
 	# Prologue theme + dark background (HANDOFF §7).
 	theme = _theme_prologue
 	_bg_rect.color = Colors.PRO_BG
-	# Гасим весь основной каркас (HUD / колонки / speed-bar) — пролог это сцена.
+	# Hide the whole main frame (HUD / columns / speed bar) — the prologue is a scene.
 	_root_vbox.visible = false
 	_finale_panel_wrap.visible = false
 	_log_drawer.visible = false
-	# Проход 2 / Этап 1 (Антон F5 фидбек): время идёт пока игрок читает пролог —
-	# на фоне капает payroll, неделя тает, может прилететь КРИЗИС. Жёстко.
-	# Паузим время через modal-pause counter (тот же механизм что у event_modal).
-	# Pop'нется в `_finalize_prologue_to_main` / `_on_dev_skip_to_main_ui`.
+	# Time keeps ticking while the player reads the prologue — payroll drains,
+	# weeks pass, a crisis could fire. We must pause it explicitly via the
+	# modal-pause counter (same mechanism as event_modal). It is popped from
+	# _finalize_prologue_to_main / _on_dev_skip_to_main_ui.
 	if not _prologue_pause_pushed:
 		TimeManager.push_modal_pause()
 		_prologue_pause_pushed = true
-	# P6: гарантируем чистый state при входе в пролог (флаги от прошлой партии).
+	# Guarantee a clean state on prologue entry (flags from a previous run).
 	_prologue_busy = false
 	_prologue_in_summary = false
-	# P6: greed-chip warn-флаги — сбрасываем на старте партии. Иначе после
-	# restart'а партия с пройденным порогом 50 не дёрнет повторный warning-toast.
+	# Reset greed-chip warn flags on run start — otherwise after a restart a run
+	# that already crossed threshold 50 would not retrigger the warning toast.
 	_greed_warned_25 = false
 	_greed_warned_50 = false
-	# Greed-chip уже скрыт через visible=false, но gut-check при reset.
+	# Greed chip is already hidden via visible=false, but gut-check on reset.
 	if _hud_greed_chip != null:
 		_hud_greed_chip.visible = false
 	_prologue_panel_wrap.visible = true
-	# P6-ревью P1-3 sequel: после прошлой партии card.modulate.a = 0 (был выфейжен в
-	# _on_prologue_summary_close_pressed). Возвращаем 1 чтобы новая партия видела card.
+	# After a previous run, card.modulate.a was faded to 0 in
+	# _on_prologue_summary_close_pressed. Reset to 1 so the new run sees the card.
 	_prologue_panel_card.modulate.a = 1.0
-	# P6-ревью P0-3 sequel: если после прошлой партии _show_prologue_summary обнулил
-	# три member-refs (title/prompt/options_list) — пересоздаём их сейчас. Без этого
-	# _rebuild_prologue_options упадёт на null.text = ...
+	# If a previous run's _show_prologue_summary cleared the three member refs
+	# (title/prompt/options_list), recreate them now — otherwise
+	# _rebuild_prologue_options would crash on null.text = ...
 	if _prologue_title_label == null or _prologue_prompt_label == null or _prologue_options_list == null:
 		_recreate_prologue_panel_children()
-	# Проход 2 / Этап 5 (Артдир): splash «ЭТО ПРОЛОГ» — отдельная paper-card перед
-	# первой сценой. Закрывает P6 ревью P0-2 («игрок не понимает что сидит в прологе»).
-	# Single-shot за СЕССИЮ (не за партию): локальный флаг `_prologue_splash_shown`.
-	# Skip-prologue dev flag — splash пропускается (он сам по себе скип, обработка в
-	# _on_dev_skip_to_main_ui).
+	# "THIS IS THE PROLOGUE" splash — a separate paper card before the first
+	# scene. Single-shot per SESSION (not per run) via _prologue_splash_shown.
+	# The dev skip flag bypasses the splash (it is its own skip path, handled
+	# in _on_dev_skip_to_main_ui).
 	if not _prologue_splash_shown:
 		_show_prologue_splash()
 		return
 	_animate_prologue_scene(false)
 
 
-# Проход 2 / Этап 5 (Артдир): splash «ЭТО ПРОЛОГ» — одна paper-card с заголовком
-# + body + кнопкой «Начать →». При клике — card удаляется, _prologue_splash_shown
-# выставляется true, далее обычный поток _animate_prologue_scene.
+# "THIS IS THE PROLOGUE" splash — a single paper card with title + body +
+# "Begin →" button. On click the card is removed, _prologue_splash_shown is
+# set to true, and the regular _animate_prologue_scene flow continues.
 func _show_prologue_splash() -> void:
-	# Скрываем основной prologue-card и показываем splash в той же обёртке-CenterContainer.
+	# Hide the main prologue card and show the splash in the same CenterContainer wrapper.
 	_prologue_panel_card.visible = false
 	var splash := PanelContainer.new()
 	splash.custom_minimum_size = Vector2(480, 280)
@@ -575,7 +568,7 @@ func _show_prologue_splash() -> void:
 	body.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	body.custom_minimum_size = Vector2(400, 0)
 	vb.add_child(body)
-	# Кнопка «Начать» в центре снизу.
+	# "Begin" button centred at the bottom.
 	var btn_row := HBoxContainer.new()
 	btn_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	vb.add_child(btn_row)
@@ -585,7 +578,7 @@ func _show_prologue_splash() -> void:
 	begin_btn.focus_mode = Control.FOCUS_NONE
 	begin_btn.pressed.connect(_on_prologue_splash_begin.bind(splash))
 	btn_row.add_child(begin_btn)
-	# Fade-in splash (был alpha=1 по умолчанию, но делаем эффектно).
+	# Fade-in splash (alpha was 1 by default, but we do it deliberately).
 	splash.modulate.a = 0.0
 	var tw: Tween = create_tween()
 	tw.tween_property(splash, "modulate:a", 1.0, Spacing.MOTION_SLOW)
@@ -593,7 +586,7 @@ func _show_prologue_splash() -> void:
 
 func _on_prologue_splash_begin(splash: PanelContainer) -> void:
 	_prologue_splash_shown = true
-	# Фейдим splash и показываем основной prologue-card.
+	# Fade the splash out and show the main prologue card.
 	var tw: Tween = create_tween()
 	tw.tween_property(splash, "modulate:a", 0.0, Spacing.MOTION_BASE)
 	tw.tween_callback(func():
@@ -603,12 +596,12 @@ func _on_prologue_splash_begin(splash: PanelContainer) -> void:
 		_animate_prologue_scene(false))
 
 
-# P6-ревью P0-3 sequel: пересоздаёт три член-Label/VBox внутри _prologue_panel
-# после того как _show_prologue_summary очистил panel и обнулил refs. Также чистит
-# panel от summary-children (recap/divider/start_btn), которые могли остаться.
+# Recreate the three member Label/VBox children inside _prologue_panel after
+# _show_prologue_summary cleared the panel and nulled the refs. Also clears
+# any leftover summary children (recap/divider/start_btn).
 func _recreate_prologue_panel_children() -> void:
-	# Чистим panel от summary-content (recap/divider/etc.) — он был добавлен через
-	# _show_prologue_summary и больше не нужен.
+	# Clear out summary content (recap/divider/etc.) added by
+	# _show_prologue_summary and no longer needed.
 	for child in _prologue_panel.get_children():
 		child.queue_free()
 	_prologue_title_label = Label.new()
@@ -624,31 +617,32 @@ func _recreate_prologue_panel_children() -> void:
 
 
 func _show_finale_mode() -> void:
-	# P8 Задача 2 — финал как театр. Темы переключаются мгновенно, bg-rect
-	# tween от текущего (PAPER в основной игре) к FIN_BG/FIN_NEG_BG за 1.2с.
-	# Card-stylebox уже в финал-палитре через theme; bg плавно смыкается с card.
+	# Finale as theatre. Themes switch instantly; bg_rect tweens from the
+	# current (PAPER in main game) to FIN_BG/FIN_NEG_BG over 1.2s. The card
+	# stylebox is already in the finale palette via theme; the bg closes in
+	# smoothly under the card.
 	var branch: String = GameState.finale_branch
 	theme = UIThemeBuilder.build_finale(branch)
 	var target_bg: Color = Colors.FIN_NEG_BG if branch == "negative" else Colors.FIN_BG
-	# Bg-tween — «занавес поднимается». 1.2с — Spacing.MOTION_ERA, special-case.
+	# Bg tween — "curtain rises". 1.2s = Spacing.MOTION_ERA, used here as a special case.
 	var tw_bg: Tween = create_tween()
 	tw_bg.tween_property(_bg_rect, "color", target_bg, Spacing.MOTION_ERA).set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_IN_OUT)
 	_root_vbox.visible = false
 	_prologue_panel_wrap.visible = false
 	_log_drawer.visible = false
 	_finale_panel_wrap.visible = true
-	# Сама card финала fade-in после bg-tween — но не блокирующе.
-	# Sequenced reveal на level 0 (stats screen) — внутри _render_finale_level_0.
+	# The finale card itself fades in after the bg tween starts — non-blocking.
+	# Sequenced reveal at level 0 (stats screen) — see _render_finale_level_0.
 	_finale_panel_card.modulate.a = 0.0
 	var tw_card: Tween = create_tween()
-	tw_card.tween_interval(Spacing.MOTION_BASE)  # стартуем после bg начала движения
+	tw_card.tween_interval(Spacing.MOTION_BASE)  # start after the bg starts moving
 	tw_card.tween_property(_finale_panel_card, "modulate:a", 1.0, Spacing.MOTION_SLOW)
 	_rebuild_finale_options()
 
 
-# P6: оставлено для совместимости — старый «мгновенный rebuild» теперь зовётся
-# из _animate_prologue_scene (после fade-out), но без визуальных анимаций.
-# Реализует только swap содержимого (title/prompt/options) — анимации поверх.
+# Compatibility shim — the old "instant rebuild" is now called from
+# _animate_prologue_scene (after the fade-out) without its own animations.
+# Only swaps content (title/prompt/options); animations live above it.
 func _rebuild_prologue_options() -> void:
 	var scene: Dictionary = PrologueManager.current_scene()
 	if scene.is_empty():
@@ -659,67 +653,68 @@ func _rebuild_prologue_options() -> void:
 		child.queue_free()
 	for opt in scene.get("options", []):
 		var btn := Button.new()
-		# P6-ревью P1-2: focus_mode=NONE — после трансформации в ack-карточку
-		# disabled Button оставлял focus_rect-индикатор, ломая paper-эстетику.
+		# focus_mode = NONE — after the ack-card transform a disabled Button
+		# would otherwise keep a focus_rect indicator and break the paper look.
 		btn.focus_mode = Control.FOCUS_NONE
 		btn.text = String(opt.get("label", opt.get("key", "?")))
 		btn.pressed.connect(_on_prologue_choice_pressed.bind(btn, String(opt.get("key", ""))))
 		_prologue_options_list.add_child(btn)
 
 
-# P6 Задача 3: атмосферный темп. Показывает текущую сцену с typewriter'ом prompt'а
-# и delayed-appearance кнопок. Если `with_fade=true` — content уезжает в alpha=0
-# в начале и плавно проявляется (fade-in transition между сценами). Если false —
-# мгновенный показ (старт пролога, после _show_prologue_mode).
+# Atmospheric pacing: render the current scene with a prompt typewriter and
+# delayed button appearance. If `with_fade` is true, content starts at alpha=0
+# and smoothly appears (fade-in transition between scenes). If false — instant
+# show (prologue start, right after _show_prologue_mode).
 #
-# Структура времени:
+# Timeline:
 #   0.00s        — content visible (modulate.a=1), prompt visible_chars=0
 #   0..t_text    — typewriter 0 → length × 0.035s/char
-#   t_text+0.40s — кнопки fade-in (modulate.a 0→1)
-# Где t_text зависит от длины prompt'а.
+#   t_text+0.40s — buttons fade-in (modulate.a 0→1)
+# t_text scales with the prompt length.
 func _animate_prologue_scene(with_fade: bool) -> void:
 	var scene: Dictionary = PrologueManager.current_scene()
 	if scene.is_empty():
 		return
-	# Killим прежний typewriter, если был.
+	# Kill any previous typewriter.
 	if _prologue_typewriter_tween != null and _prologue_typewriter_tween.is_valid():
 		_prologue_typewriter_tween.kill()
 	_prologue_typewriter_tween = null
-	# P6-ревью P0-1: и прежний buttons tween — иначе при rapid скипе/перезапуске
-	# старый delayed-callback мог enable'нуть кнопки уже после нового rebuild'а.
+	# Kill the previous buttons tween too — otherwise on a rapid skip/restart
+	# a stale delayed callback could re-enable buttons after a new rebuild.
 	if _prologue_buttons_tween != null and _prologue_buttons_tween.is_valid():
 		_prologue_buttons_tween.kill()
 	_prologue_buttons_tween = null
-	# Сначала ставим содержимое (используем старый rebuild — он чистый и проверенный).
+	# Swap content first (reusing the proven rebuild path).
 	_rebuild_prologue_options()
-	# При with_fade panel.modulate.a уже выставлен в 0 caller'ом (см. _on_prologue_scene_progressed).
-	# Иначе — гарантируем что panel виден сразу (старт пролога из _show_prologue_mode).
+	# With with_fade, panel.modulate.a was already set to 0 by the caller
+	# (see _on_prologue_scene_progressed). Without — guarantee visible
+	# immediately (prologue start from _show_prologue_mode).
 	if not with_fade:
 		_prologue_panel.modulate.a = 1.0
-	# Prompt — visible_characters=0 на старте; tween типографики.
+	# Prompt — visible_characters=0 at start; typography tween follows.
 	var prompt_text: String = _prologue_prompt_label.text
 	_prologue_prompt_label.visible_characters = 0
-	# Кнопки появятся через delay — стартуем со скрытым modulate.a = 0.
+	# Buttons appear after a delay — start hidden at modulate.a = 0.
 	_prologue_options_list.modulate.a = 0.0
-	# Дизейблим кнопки пока typewriter не закончен — нельзя кликнуть невидимое.
+	# Disable buttons until the typewriter completes — can't click what isn't visible.
 	for child in _prologue_options_list.get_children():
 		if child is Button:
 			(child as Button).disabled = true
-	# Typewriter: linear, ~35ms/char. Минимум 0.5с для очень коротких текстов.
+	# Typewriter: linear, ~35ms/char. Minimum 0.5s for very short texts.
 	var char_count: int = prompt_text.length()
 	var typewriter_duration: float = max(0.5, float(char_count) * 0.035)
 	_prologue_typewriter_tween = create_tween()
 	_prologue_typewriter_tween.tween_property(_prologue_prompt_label, "visible_characters", char_count, typewriter_duration).set_trans(Tween.TRANS_LINEAR)
-	# После typewriter — задержка 0.4с, потом fade-in кнопок (+ enable).
-	# P6-ревью P0-1: сохраняем в member-переменную для kill при skip.
+	# After the typewriter: 0.4s pause, then buttons fade-in (+ enable).
+	# Stored in a member so skip can kill it.
 	_prologue_buttons_tween = create_tween()
 	_prologue_buttons_tween.tween_interval(typewriter_duration + 0.4)
 	_prologue_buttons_tween.tween_callback(_enable_prologue_buttons)
 	_prologue_buttons_tween.tween_property(_prologue_options_list, "modulate:a", 1.0, Spacing.MOTION_BASE).set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_OUT)
 
 
-# Включает кнопки выбора (после конца typewriter + 0.4с задержки).
-# Отдельной функцией, чтобы tween_callback мог её вызвать без замыкания.
+# Enable the choice buttons (after the typewriter + 0.4s delay).
+# Kept as a free function so tween_callback can invoke it without a closure.
 func _enable_prologue_buttons() -> void:
 	if _prologue_options_list == null:
 		return
@@ -728,11 +723,10 @@ func _enable_prologue_buttons() -> void:
 			(child as Button).disabled = false
 
 
-# P6-ревью P0-1: skip-typewriter — ESC или клик ЛКМ во время typewriter.
-# Допускается ТОЛЬКО когда:
-#   - мы в prologue mode (panel_wrap.visible) и НЕ в summary,
-#   - typewriter tween всё ещё активен (is_valid).
-# После skip — content мгновенно показан полностью, buttons enabled.
+# Skip-typewriter — ESC or LMB while the typewriter is running. Allowed only when:
+#   - we are in prologue mode (panel_wrap.visible) and NOT in summary,
+#   - the typewriter tween is still active (is_valid).
+# After skip — content is instantly shown in full, buttons enabled.
 func _can_skip_prologue_typewriter() -> bool:
 	if _prologue_panel_wrap == null or not _prologue_panel_wrap.visible:
 		return false
@@ -746,13 +740,13 @@ func _can_skip_prologue_typewriter() -> bool:
 func _skip_prologue_typewriter() -> void:
 	if not _can_skip_prologue_typewriter():
 		return
-	# Kill typewriter — иначе он продолжит инкрементить visible_characters до целевого.
+	# Kill the typewriter — otherwise it keeps incrementing visible_characters.
 	_prologue_typewriter_tween.kill()
 	_prologue_typewriter_tween = null
-	# Мгновенно — полный текст.
+	# Show full text instantly.
 	if _prologue_prompt_label != null:
 		_prologue_prompt_label.visible_characters = _prologue_prompt_label.text.length()
-	# Kill buttons tween (delayed fade-in + enable callback) — заменяем мгновенным.
+	# Kill the buttons tween (delayed fade-in + enable callback) — replace with instant.
 	if _prologue_buttons_tween != null and _prologue_buttons_tween.is_valid():
 		_prologue_buttons_tween.kill()
 	_prologue_buttons_tween = null
@@ -762,39 +756,38 @@ func _skip_prologue_typewriter() -> void:
 
 
 func _process(delta: float) -> void:
-	# Проход 21 / A1 — idle accumulator финала. Только когда финал активен;
-	# обычная игра процессор не тратит. Сброс — в _unhandled_input ниже при
-	# любом действии игрока.
+	# Finale idle accumulator. Only ticks while the finale is active; outside
+	# the finale we don't burn CPU. Reset happens in _unhandled_input below
+	# on any player action.
 	if FinaleManager.is_finale_active():
 		GameState.finale_idle_seconds += delta
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	# Проход 21 / A1 — сброс idle accumulator финала при любом действии игрока.
-	# Используется FinaleManager.choose_ending для скрытой концовки TRANQUILITY
-	# (триггер — 30 минут idle в финале). Любой keypress / mouse_button / touch
-	# обнуляет накопленное время.
+	# Reset finale idle accumulator on any player action. Used by
+	# FinaleManager.choose_ending for the hidden TRANQUILITY ending (trigger:
+	# 30 minutes idle in finale). Any keypress / mouse_button / touch resets it.
 	if FinaleManager.is_finale_active():
 		if event is InputEventKey or event is InputEventMouseButton or event is InputEventScreenTouch:
 			GameState.finale_idle_seconds = 0.0
 
-	# Проход 4 / Этап 1: правило ESC для project_modal. ESC закрывает project_modal
-	# если он видим. Project_modal — Control inline в phase_0_ui (не отдельный
-	# класс), поэтому ESC ловим на уровне корневого UI. ModalBase-наследники
-	# (employee/event/release/endgame/finale) сами обрабатывают ESC через свой
-	# _unhandled_input — событие до сюда не доходит когда они активны.
+	# ESC rule for project_modal. ESC closes project_modal when visible.
+	# project_modal is an inline Control in phase_0_ui (not a separate class),
+	# so ESC is caught at the root UI level. ModalBase descendants
+	# (employee/event/release/endgame/finale) handle ESC in their own
+	# _unhandled_input — the event never reaches here when they are active.
 	if event is InputEventKey and event.pressed and not event.echo:
 		var key: InputEventKey = event
 		if key.keycode == KEY_ESCAPE and _project_modal_visible:
 			_close_project_modal()
 			get_viewport().set_input_as_handled()
 			return
-		# Проход 5 / Этап 4: ESC закрывает shelf_modal.
+		# ESC closes the shelf modal.
 		if key.keycode == KEY_ESCAPE and _shelf_modal_visible:
 			_close_shelf_modal()
 			get_viewport().set_input_as_handled()
 			return
-		# P9 Этап 4: ESC закрывает открытый drawer (любой один за раз).
+		# ESC closes whichever drawer is open (at most one at a time).
 		if key.keycode == KEY_ESCAPE and (_setup_drawer_visible or _team_drawer_visible or _upgrades_drawer_visible):
 			if _setup_drawer_visible:
 				_on_setup_drawer_toggle()
@@ -804,15 +797,15 @@ func _unhandled_input(event: InputEvent) -> void:
 				_on_upgrades_drawer_toggle()
 			get_viewport().set_input_as_handled()
 			return
-		# P8-S3: ESC открывает pause-overlay когда нет других модалов и
-		# игра уже запущена (пролог завершён). Если overlay уже открыт —
-		# PauseOverlay.handle_escape сам его закроет; до нас не дойдёт.
+		# ESC opens the pause overlay when no other modals are active and the
+		# game has actually started (prologue completed). If the overlay is
+		# already open, PauseOverlay.handle_escape closes it — never reaches here.
 		if key.keycode == KEY_ESCAPE and GameState.prologue_state == "completed":
 			if _pause_overlay == null and not TimeManager.is_paused_by_modal():
 				_open_pause_overlay()
 				get_viewport().set_input_as_handled()
 				return
-	# Skip typewriter on ESC/Space/Enter or LMB-click. Только в prologue + typewriter активен.
+	# Skip typewriter on ESC/Space/Enter or LMB click — only while in prologue with an active typewriter.
 	if not _can_skip_prologue_typewriter():
 		return
 	var should_skip: bool = false
@@ -829,11 +822,11 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 
 
-# P6-ревью P0-1: click по panel-card во время typewriter — skip. Disabled-buttons
-# consume'ят клик и до _unhandled_input он не доходит; gui_input на самой card
-# срабатывает раньше (event-propagation Godot 4: gui_input от target вверх к
-# parent'ам, потом _unhandled_input на корневом Control).
-# P8-S3: создаём и показываем pause-overlay.
+# A click on the panel-card during the typewriter triggers a skip. Disabled
+# buttons consume the click so it doesn't reach _unhandled_input; gui_input on
+# the card fires earlier (Godot 4 event propagation: gui_input from target up
+# to parents, then _unhandled_input on the root Control).
+# Create and show the pause overlay.
 func _open_pause_overlay() -> void:
 	if _pause_overlay != null:
 		return
@@ -841,7 +834,7 @@ func _open_pause_overlay() -> void:
 	_pause_overlay = PauseOverlay.new()
 	add_child(_pause_overlay)
 	_pause_overlay.appear()
-	# «В главное меню» — перезапускаем через перезагрузку сцены (main.gd делает меню).
+	# "Back to main menu" — restart via scene reload (main.gd shows the menu again).
 	_pause_overlay.to_main_menu.connect(_on_pause_to_main_menu)
 	_pause_overlay.tree_exited.connect(_on_pause_overlay_closed)
 
@@ -851,16 +844,15 @@ func _on_pause_overlay_closed() -> void:
 
 
 func _on_pause_to_main_menu() -> void:
-	# Перезагружаем главную сцену — main.gd снова запустит _start_main_menu().
+	# Reload the main scene — main.gd re-enters _start_main_menu().
 	get_tree().reload_current_scene()
 
 
-# Проход 14 / Поток B: открыть StudioRoomV3 fullscreen overlay.
-# Вызывается из HUD кнопки «🏢 Студия» (Sonnet-P15-B координирует).
-# Idempotent: повторный вызов закроет overlay (toggle-семантика).
+# Open the StudioRoomV3 fullscreen overlay. Invoked from the HUD "Studio"
+# button. Idempotent: a repeat call closes the overlay (toggle semantics).
 func _open_studio_room_v3() -> void:
 	if _studio_room_v3_overlay != null and is_instance_valid(_studio_room_v3_overlay):
-		# Toggle: уже открыт → закрыть.
+		# Toggle: already open → close.
 		_close_studio_room_v3()
 		return
 	_studio_room_v3_overlay = StudioRoomV3.new()
@@ -893,15 +885,15 @@ func _rebuild_finale_options() -> void:
 	var level: Dictionary = FinaleManager.current_level()
 	if level.is_empty():
 		return
-	# P8 Задача 2 — layout зависит от finale_level.
-	#   level 0 — stats screen «биография студии» (расширенный)
-	#   level 1-2 — простой театральный (vertical-stacked options)
-	#   level 3 — развязка (одна опция «Закрыть игру»)
-	# Полностью пересоздаём содержимое _finale_panel под нужный layout.
-	# Title и prompt label'ы из _build_layout УДАЛЯЮТСЯ (queue_free всего panel).
+	# Layout depends on finale_level:
+	#   level 0   — stats screen "studio biography" (extended)
+	#   level 1-2 — simple theatrical (vertical-stacked options)
+	#   level 3   — denouement (single "Close game" option)
+	# Fully rebuild _finale_panel content for the chosen layout. The title and
+	# prompt labels from _build_layout are removed (queue_free of the whole panel).
 	for child in _finale_panel.get_children():
 		child.queue_free()
-	# refs на старые labels больше не валидны — пересоздаём.
+	# Stale label refs are no longer valid — recreated below.
 	_finale_title_label = null
 	_finale_prompt_label = null
 	for child in _finale_options_list.get_children():
@@ -914,8 +906,8 @@ func _rebuild_finale_options() -> void:
 		_: _render_finale_simple_layout(level)
 
 
-# Общий helper — кнопка опции (vertical-stacked для финала).
-# Серифный шрифт берётся из theme автоматически (build_finale).
+# Shared helper — option button (vertical-stacked for the finale).
+# Serif font is inherited from the theme automatically (build_finale).
 func _make_finale_option_button(opt: Dictionary) -> Button:
 	var btn := Button.new()
 	btn.text = String(opt.get("label", opt.get("key", "?")))
@@ -925,7 +917,7 @@ func _make_finale_option_button(opt: Dictionary) -> Button:
 	return btn
 
 
-# Divider для финал-card. 1px FIN_BG_3 / FIN_NEG_BG_3 — авто-выбор по branch.
+# Divider for the finale card. 1px FIN_BG_3 / FIN_NEG_BG_3, selected by branch.
 func _make_finale_divider() -> Control:
 	var branch: String = GameState.finale_branch
 	var line_color: Color = Colors.FIN_NEG_BG_3 if branch == "negative" else Colors.FIN_BG_3
@@ -941,16 +933,16 @@ func _make_finale_divider() -> Control:
 	return wrap
 
 
-# Level 0 — stats screen «биография студии». P8 Задача 2.
-#   КОНЕЦ (title display)
-#   prompt-параграф из P7
+# Level 0 — "studio biography" stats screen.
+#   END (title display)
+#   prompt paragraph
 #   ──────
-#   СТУДИЯ В ЦИФРАХ — 6 строк биографии
+#   STUDIO IN NUMBERS — 6 biography rows
 #   ──────
-#   ДОСТИЖЕНИЯ — 5 целей с ✓ / ·
+#   ACHIEVEMENTS — 5 goals with ✓ / ·
 #   ──────
 #   outro prompt
-#   [Выйти] [Остаться] (vertical stacked)
+#   [Exit] [Stay] (vertical stacked)
 func _render_finale_level_0_stats(level: Dictionary) -> void:
 	var branch: String = GameState.finale_branch
 	# 1. Title.
@@ -959,7 +951,7 @@ func _render_finale_level_0_stats(level: Dictionary) -> void:
 	title.theme_type_variation = "h1"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_finale_panel.add_child(title)
-	# 2. Prompt (P7 наполнил level_data).
+	# 2. Prompt (level_data carries it).
 	var prompt := Label.new()
 	prompt.text = String(level.get("prompt", ""))
 	prompt.theme_type_variation = "body"
@@ -968,7 +960,7 @@ func _render_finale_level_0_stats(level: Dictionary) -> void:
 	_finale_panel.add_child(prompt)
 	# 3. Divider.
 	_finale_panel.add_child(_make_finale_divider())
-	# 4. «СТУДИЯ В ЦИФРАХ» — биография.
+	# 4. "STUDIO IN NUMBERS" — biography.
 	var stats_header := Label.new()
 	stats_header.text = "СТУДИЯ В ЦИФРАХ"
 	stats_header.theme_type_variation = "caps"
@@ -979,7 +971,7 @@ func _render_finale_level_0_stats(level: Dictionary) -> void:
 	_finale_panel.add_child(stats_grid)
 	# 5. Divider.
 	_finale_panel.add_child(_make_finale_divider())
-	# 6. «ДОСТИЖЕНИЯ» — 5 целей с ✓/·.
+	# 6. "ACHIEVEMENTS" — 5 goals with ✓ / ·.
 	var ach_header := Label.new()
 	ach_header.text = "ДОСТИЖЕНИЯ"
 	ach_header.theme_type_variation = "caps"
@@ -988,10 +980,10 @@ func _render_finale_level_0_stats(level: Dictionary) -> void:
 	var ach_rows: Array[Control] = []
 	for goal_id in EndgameManager.GOAL_IDS:
 		var ach_row: Control = _make_finale_achievement_row(goal_id, branch)
-		ach_row.modulate.a = 0.0  # sequenced reveal ниже
+		ach_row.modulate.a = 0.0  # sequenced reveal below
 		_finale_panel.add_child(ach_row)
 		ach_rows.append(ach_row)
-	# Greed line — итог морального счёта на финал.
+	# Greed line — moral score summary at finale.
 	var greed_lbl := Label.new()
 	greed_lbl.theme_type_variation = "body"
 	greed_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -1018,14 +1010,14 @@ func _render_finale_level_0_stats(level: Dictionary) -> void:
 		btn_row.alignment = BoxContainer.ALIGNMENT_CENTER
 		btn_row.add_child(_make_finale_option_button(opt))
 		options_box.add_child(btn_row)
-	# Sequenced reveal — фейдим достижения по одному.
-	# Negative ветка: stagger 0.5 (медленнее) + мигание у greed-line.
-	# Default: 0.3 на row.
+	# Sequenced reveal — fade achievements in one by one.
+	# Negative branch: 0.5s stagger + flicker on the greed line.
+	# Default: 0.3s per row.
 	_animate_finale_level_0_reveal(ach_rows, greed_lbl, branch)
 
 
-# Sequenced reveal для level 0 stats screen.
-# Default: 0.3с/row. Negative: 0.5с/row + greed_lbl мигает (0→1→0.7→1).
+# Sequenced reveal for the level 0 stats screen.
+# Default: 0.3s/row. Negative: 0.5s/row + greed_lbl flicker (0→1→0.7→1).
 func _animate_finale_level_0_reveal(ach_rows: Array[Control], greed_lbl: Label, branch: String) -> void:
 	var step: float = 0.5 if branch == "negative" else 0.3
 	var start_offset: float = Spacing.MOTION_SLOW
@@ -1035,12 +1027,12 @@ func _animate_finale_level_0_reveal(ach_rows: Array[Control], greed_lbl: Label, 
 		var tw := create_tween()
 		tw.tween_interval(delay)
 		tw.tween_property(row, "modulate:a", 1.0, Spacing.MOTION_BASE)
-	# Greed-line — после последнего ach-row.
+	# Greed line — after the last achievement row.
 	var greed_delay: float = start_offset + float(ach_rows.size()) * step
 	var tw_greed := create_tween()
 	tw_greed.tween_interval(greed_delay)
 	if branch == "negative":
-		# Negative: мигание 0 → 1 → 0.7 → 1.
+		# Negative: flicker 0 → 1 → 0.7 → 1.
 		tw_greed.tween_property(greed_lbl, "modulate:a", 1.0, Spacing.MOTION_BASE)
 		tw_greed.tween_property(greed_lbl, "modulate:a", 0.7, Spacing.MOTION_BASE * 0.4)
 		tw_greed.tween_property(greed_lbl, "modulate:a", 1.0, Spacing.MOTION_BASE * 0.4)
@@ -1048,23 +1040,23 @@ func _animate_finale_level_0_reveal(ach_rows: Array[Control], greed_lbl: Label, 
 		tw_greed.tween_property(greed_lbl, "modulate:a", 1.0, Spacing.MOTION_BASE)
 
 
-# Biography stats — Dictionary с 6 полями.
+# Biography stats — Dictionary with 6 fields.
 func _collect_studio_biography() -> Dictionary:
 	var years_active: int = max(0, int((TimeManager.current_week - 1) / TimeManager.WEEKS_PER_YEAR))
 	var releases: int = GameState.released_games.size()
-	# Сотрудников «через» — текущая команда + employee_left записи.
+	# "Ever employed" = current team + every recorded employee_left.
 	var ever_employed: int = GameState.team.size()
 	for entry in GameState.event_log:
 		if String(entry.get("type", "")) == "employee_left":
 			ever_employed += 1
-	# Лучший рейтинг.
+	# Best rating across all releases.
 	var best_rating: int = 0
 	var total_revenue: float = 0.0
 	for rg in GameState.released_games:
 		if rg.rating > best_rating:
 			best_rating = rg.rating
 		total_revenue += rg.revenue
-	# Главная франшиза — макс по weight + parts.
+	# Flagship franchise — highest weight (with parts as tiebreaker).
 	var top_franchise_name: String = ""
 	var top_franchise_parts: int = 0
 	var top_weight: float = -1.0
@@ -1245,91 +1237,90 @@ func _render_finale_level_3_outro(level: Dictionary) -> void:
 		options_box.add_child(btn_row)
 
 
-# P6 Задача 1: ack-карточка вместо кнопки + пауза 1.6с до следующей сцены.
-# Сигнатура обновлена — кнопка передаёт себя через bind. Без этого мы бы не
-# знали, какую именно Button трансформировать в ack.
+# Ack-card replaces the clicked button + 1.6s pause before the next scene.
+# Signature passes the Button via bind so we know which one to transform.
 func _on_prologue_choice_pressed(btn: Button, option_key: String) -> void:
-	# Guard: повторные клики во время ack-паузы или summary не должны влиять.
+	# Guard: re-clicks during the ack pause or summary must be ignored.
 	if _prologue_busy or _prologue_in_summary:
 		return
 	if btn == null or not is_instance_valid(btn):
 		return
-	# Капчуруем scene_id ДО PrologueManager.choose — он инкрементит индекс.
+	# Capture scene_id BEFORE PrologueManager.choose — it advances the index.
 	var scene: Dictionary = PrologueManager.current_scene()
 	if scene.is_empty():
 		return
 	var scene_id: String = String(scene.get("id", ""))
 	_prologue_busy = true
-	# Дизейблим все кнопки сразу (нельзя выбрать второй вариант).
+	# Disable all buttons immediately (no second pick).
 	for child in _prologue_options_list.get_children():
 		if child is Button:
 			(child as Button).disabled = true
-	# Транформируем нажатую кнопку в ack-карточку, скрываем остальные.
+	# Transform the clicked button into the ack card; hide the others.
 	_transform_button_to_ack(btn, scene_id, option_key)
-	# Через 1.6с — вызываем choose(). Эмиссия prologue_scene_progressed /
-	# prologue_completed подключена к _on_prologue_scene_progressed /
-	# _on_prologue_completed, они и сделают переход.
+	# After 1.6s — call choose(). Emissions of prologue_scene_progressed /
+	# prologue_completed are wired to _on_prologue_scene_progressed /
+	# _on_prologue_completed, which drive the transition.
 	get_tree().create_timer(1.6).timeout.connect(func():
 		PrologueManager.choose(option_key))
 
 
-# Двусторонняя анимация:
-#  1) Другие кнопки — fade-out modulate.a 1→0 и схлопывание custom_minimum_size.y → 0.
-#  2) Нажатая — fade-out содержимого (текста) → swap content на ack → fade-in.
-# По спеке Артдира: «без queue_free, чтобы layout не прыгал» — используем
-# fade modulate + custom_minimum_size=0 (Godot 4 при VBox `mouse_filter=IGNORE`
-# не выкидывает invisible child из layout, поэтому занимает 0 высоты).
+# Two-sided animation:
+#  1) Other buttons — fade-out modulate.a 1→0 and collapse custom_minimum_size.y → 0.
+#  2) The clicked one — fade out the text content, swap to ack, fade back in.
+# We deliberately avoid queue_free so the layout doesn't jump — fade modulate
+# + custom_minimum_size = 0 (Godot 4 VBox with mouse_filter=IGNORE keeps invisible
+# children in layout but at 0 height).
 func _transform_button_to_ack(clicked_btn: Button, scene_id: String, option_key: String) -> void:
-	# Шаг 1: схлопываем не-выбранные кнопки.
+	# Step 1: collapse the non-selected buttons.
 	for child in _prologue_options_list.get_children():
 		if child == clicked_btn:
 			continue
 		if child is Button:
 			var other_btn: Button = child as Button
-			# Сохраняем текущую высоту → потом анимируем до 0.
+			# Save current height → animate to 0.
 			var initial_h: float = other_btn.size.y
 			var tw_other: Tween = create_tween().set_parallel(true).set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_OUT)
 			tw_other.tween_property(other_btn, "modulate:a", 0.0, Spacing.MOTION_BASE)
 			tw_other.tween_property(other_btn, "custom_minimum_size:y", 0.0, Spacing.MOTION_BASE)
-			# По завершении — hide, чтобы освободить мыши.
+			# When done — hide to release mouse capture.
 			tw_other.chain().tween_callback(func():
 				if is_instance_valid(other_btn):
 					other_btn.visible = false)
-			# Сохраняем для отладки.
+			# Kept for debugging.
 			other_btn.set_meta("p6_initial_h", initial_h)
-	# Шаг 2: нажатую кнопку трансформируем в ack-карточку.
-	# Тeкст fade-out → swap content (Label кнопки → VBox с ack) → fade-in.
+	# Step 2: transform the clicked button into the ack card.
+	# Text fades out → swap content (Button label → VBox with ack) → fade in.
 	var ack_data: Dictionary = _prologue_ack_data(scene_id, option_key)
-	# Фаза А — текст кнопки исчезает.
+	# Phase A — button text disappears.
 	var tw_fade_out: Tween = create_tween()
 	tw_fade_out.tween_property(clicked_btn, "modulate:a", 0.0, Spacing.MOTION_BASE * 0.5)
 	tw_fade_out.tween_callback(func():
 		_swap_button_to_ack_content(clicked_btn, ack_data))
-	# Фаза Б — карточка ack возвращается из alpha=0 в 1.
+	# Phase B — ack card fades back from alpha=0 to 1.
 	tw_fade_out.tween_property(clicked_btn, "modulate:a", 1.0, Spacing.MOTION_BASE * 0.5)
 
 
-# Меняет содержимое Button на ack-VBox + переключает её stylebox на «карточный».
-# Button удобен тем, что у него ровно тот же layout-rect, нет глюка с пере-добавлением.
+# Replaces Button content with an ack VBox and switches its stylebox to "card".
+# Button is convenient — exactly the same layout rect, no glitch on re-add.
 func _swap_button_to_ack_content(btn: Button, ack_data: Dictionary) -> void:
 	if not is_instance_valid(btn):
 		return
-	# Очищаем текст кнопки — она перестаёт быть кнопкой визуально.
+	# Clear button text — visually it stops being a button.
 	btn.text = ""
 	btn.disabled = true
-	# Минимальная высота — чтобы ack не «схлопнулась» под content на первом кадре.
-	# Реальная высота вырастет под VBox с echo+main+sub строк.
+	# Minimum height so the ack doesn't collapse under its content on the
+	# first frame; real height grows once the VBox lays out echo+main+sub rows.
 	btn.custom_minimum_size = Vector2(0, 72)
-	# Прицепляем ack-карточный stylebox (paper-3/PRO_BG_3 bg + 2px border).
+	# Attach the ack-card stylebox (paper-3/PRO_BG_3 bg + 2px border).
 	var ack_sb: StyleBoxFlat = _make_prologue_ack_stylebox()
 	btn.add_theme_stylebox_override("normal", ack_sb)
 	btn.add_theme_stylebox_override("hover", ack_sb)
 	btn.add_theme_stylebox_override("pressed", ack_sb)
 	btn.add_theme_stylebox_override("disabled", ack_sb)
 	btn.add_theme_stylebox_override("focus", ack_sb)
-	# Добавляем VBox-content как child кнопки. У Button есть icon_alignment и
-	# expand, но удобнее воткнуть отдельный Control. Используем MarginContainer
-	# чтобы дать padding, и VBox внутри.
+	# Add the VBox content as a child of the button. Button has icon_alignment
+	# and expand, but a separate Control is cleaner. A MarginContainer gives
+	# us padding, with the VBox inside.
 	var pad := MarginContainer.new()
 	pad.add_theme_constant_override("margin_left", Spacing.SPACE_4)
 	pad.add_theme_constant_override("margin_right", Spacing.SPACE_4)
@@ -1342,13 +1333,13 @@ func _swap_button_to_ack_content(btn: Button, ack_data: Dictionary) -> void:
 	vbox.add_theme_constant_override("separation", Spacing.SPACE_2)
 	vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	pad.add_child(vbox)
-	# Эхо-заголовок.
+	# Echo caption.
 	var echo_label := Label.new()
 	echo_label.theme_type_variation = "small"
 	echo_label.text = "ЭХО"
 	echo_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	vbox.add_child(echo_label)
-	# Главная строка (с иконкой-точкой).
+	# Main row (dot icon + text).
 	var main_row := HBoxContainer.new()
 	main_row.add_theme_constant_override("separation", Spacing.SPACE_3)
 	main_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1365,7 +1356,7 @@ func _swap_button_to_ack_content(btn: Button, ack_data: Dictionary) -> void:
 	main_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	main_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	main_row.add_child(main_label)
-	# Под-строка (если есть).
+	# Sub-line (if any).
 	var sub_text: String = String(ack_data.get("sub", ""))
 	if sub_text != "":
 		var sub_label := Label.new()
@@ -1376,9 +1367,9 @@ func _swap_button_to_ack_content(btn: Button, ack_data: Dictionary) -> void:
 		vbox.add_child(sub_label)
 
 
-# Stylebox для ack-карточки внутри Button (заменяет button stylebox).
-# Параметры — как у paper-card в prologue-теме, но без shadow_size=0 (это уже
-# inline в кнопке, не отдельный card).
+# Stylebox for the ack card inside a Button (replaces the button stylebox).
+# Same parameters as the paper-card in the prologue theme, but with a small
+# sticker shadow — this is inline in the button, not a standalone card.
 func _make_prologue_ack_stylebox() -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = Colors.PRO_BG_2
@@ -1391,8 +1382,7 @@ func _make_prologue_ack_stylebox() -> StyleBoxFlat:
 	sb.corner_radius_top_right = Spacing.R_LG
 	sb.corner_radius_bottom_left = Spacing.R_LG
 	sb.corner_radius_bottom_right = Spacing.R_LG
-	# Лёгкий sticker-shadow — карточка «лежит на странице».
-	# P6-ревью P1-1: shadow_size возвращён к 2 (sticker-эстетика спеки Артдира).
+	# Light sticker shadow — the card "lies on the page".
 	sb.shadow_color = Colors.PRO_BG
 	sb.shadow_size = 2
 	sb.shadow_offset = Spacing.SHADOW_OFFSET_SM
@@ -1403,9 +1393,9 @@ func _make_prologue_ack_stylebox() -> StyleBoxFlat:
 	return sb
 
 
-# Жёсткая таблица 12 строк ack-карточек (Артдир P6 §Задача 1, таблица).
-# Возвращает {main, sub, dot_color}. Если match не находит — fallback на
-# нейтральный «выбор сделан» (защита от P7 если опции изменятся).
+# Hardcoded 12-row table of ack cards. Returns {main, sub, dot_color}.
+# Falls back to a neutral "choice made" if a match isn't found — defensive
+# against any future option-key changes.
 func _prologue_ack_data(scene_id: String, option_key: String) -> Dictionary:
 	var key: String = "%s/%s" % [scene_id, option_key]
 	match key:
@@ -1424,8 +1414,8 @@ func _prologue_ack_data(scene_id: String, option_key: String) -> Dictionary:
 	return {"main": "Выбор сделан.", "sub": "", "dot_color": Colors.PRO_INK_2}
 
 
-# Заголовок сцены для recap-сводки. Зеркалит prologue_manager._scene_data,
-# но без обращения к private static. Если P7 переименует сцены — поправить тут.
+# Scene title for the recap summary. Mirrors prologue_manager._scene_data
+# without touching the private static. If scene ids are renamed, update here.
 func _prologue_scene_title(scene_id: String) -> String:
 	match scene_id:
 		"morning": return "Утро у Ловчего"
@@ -1436,45 +1426,45 @@ func _prologue_scene_title(scene_id: String) -> String:
 
 
 func _on_finale_choice_pressed(option_key: String) -> void:
-	# Запоминаем уровень ДО choose — он инкрементнётся.
+	# Capture the level BEFORE choose — it will increment.
 	var level_before: int = GameState.finale_level
 	if FinaleManager.choose(option_key):
 		_refresh_modes()
-		# P8 рекомендация Артдира: на level 3 «Закрыть игру» — реальный exit.
-		# Headless-compat: тесты дёргают FinaleManager.choose напрямую, минуя UI.
-		# Здесь — только UI-обработка.
+		# At level 3 "Close game" really exits the process.
+		# Headless tests call FinaleManager.choose directly and skip the UI;
+		# this branch is purely UI-side.
 		if level_before == FinaleManager.FINALE_LEVELS - 1 and option_key == "close":
-			# Небольшая пауза чтобы _finale_completed signal обработался.
+			# Small pause so the _finale_completed signal can finish processing.
 			get_tree().create_timer(0.4).timeout.connect(func():
 				get_tree().quit())
 
 
-# P6 Задача 3: fade-out + swap + fade-in между сценами.
-# В этот момент _prologue_busy=true (был выставлен в _on_prologue_choice_pressed),
-# ack-карточка уже стояла 1.6с, PrologueManager.choose() инкрементнул индекс.
-# Текущий content (title/prompt/ack-кнопки) уезжает в alpha=0, потом swap, потом
-# новая сцена fade-in + typewriter (через _animate_prologue_scene(true)).
+# Fade-out + swap + fade-in between prologue scenes.
+# _prologue_busy=true was set by _on_prologue_choice_pressed; the ack card
+# has stood for 1.6s; PrologueManager.choose() has advanced the index.
+# Current content (title/prompt/ack buttons) goes to alpha=0, then swap, then
+# the new scene fades in + typewriter (via _animate_prologue_scene(true)).
 func _on_prologue_scene_progressed(_scene: Dictionary) -> void:
-	# Fade-out текущего содержимого panel'а (заголовок/prompt/options),
-	# НЕ всей _prologue_panel_card — card-обёртка остаётся видимой.
+	# Fade out the panel content (title/prompt/options), NOT the whole
+	# _prologue_panel_card — the card wrapper stays visible.
 	var tw_out: Tween = create_tween()
 	tw_out.tween_property(_prologue_panel, "modulate:a", 0.0, Spacing.MOTION_SLOW).set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_IN)
 	tw_out.tween_callback(func():
-		# Swap: новый content + reset modulate.a панели = 0 (visible_characters=0 уже внутри _animate_prologue_scene).
+		# Swap: new content + reset panel modulate.a = 0 (visible_characters=0 set inside _animate_prologue_scene).
 		_prologue_panel.modulate.a = 0.0
 		_animate_prologue_scene(true))
 	tw_out.tween_property(_prologue_panel, "modulate:a", 1.0, Spacing.MOTION_SLOW).set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_OUT)
 	tw_out.tween_callback(func():
-		_prologue_busy = false)  # снимаем guard когда новая сцена видима
+		_prologue_busy = false)  # drop the guard once the new scene is visible
 
 
-# P6 Задача 2: вместо мгновенного `_refresh_modes()` показываем сцену-сводку
-# (recap 4 выборов + greed-total + кнопка «Начать →»). Card-обёртка та же,
-# меняется содержимое _prologue_panel.
+# Instead of an instant `_refresh_modes()` we show a summary scene: recap of
+# all 4 choices + greed total + "Begin →" button. Same card wrapper —
+# _prologue_panel content swaps.
 func _on_prologue_completed(choices: Dictionary) -> void:
 	_log("=== ПРОЛОГ ЗАВЕРШЁН ===")
 	_log("Выборы: %s" % str(choices))
-	# Fade-out текущей сцены (4-й ack-карточки), потом показ summary.
+	# Fade out the current scene (the 4th ack card), then show the summary.
 	_prologue_in_summary = true
 	var tw_out: Tween = create_tween()
 	tw_out.tween_property(_prologue_panel, "modulate:a", 0.0, Spacing.MOTION_SLOW).set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_IN)
@@ -1484,33 +1474,33 @@ func _on_prologue_completed(choices: Dictionary) -> void:
 	tw_out.tween_property(_prologue_panel, "modulate:a", 1.0, Spacing.MOTION_SLOW).set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_OUT)
 
 
-# Рендерит recap-сводку внутри _prologue_panel. Использует тот же контейнер.
-# Структура:
-#   ПРОЛОГ ЗАВЕРШЁН (caps)
-#   Четыре решения позади. (body)
+# Renders the recap inside _prologue_panel using the same container.
+# Layout:
+#   PROLOGUE COMPLETED (caps)
+#   Four decisions behind you. (body)
 #   ──────
-#   ● Утро у Ловчего      (recap-строка 1 — main ack)
-#   ● Идея                (recap-строка 2)
-#   ● Свидетель           (recap-строка 3)
-#   ● Уход                (recap-строка 4)
+#   ● Morning at the boss's    (recap row 1 — main ack)
+#   ● Idea                     (recap row 2)
+#   ● Witness                  (recap row 3)
+#   ● Departure                (recap row 4)
 #   ──────
-#   Эхо в основную игру:
-#     Жадность N / 50
-#     Стартовая репутация: ... (если был departure choice ≠ argue)
-#     Мораль команды: ... (если был idea choice ≠ silent)
-#                                          [ Начать → ]
+#   Echo into the main game:
+#     Greed N / 50
+#     Starting reputation: ... (if departure choice ≠ argue)
+#     Team morale: ... (if idea choice ≠ silent)
+#                                          [ Begin → ]
 func _show_prologue_summary(choices: Dictionary) -> void:
-	# Чистим panel.
+	# Clear panel.
 	for child in _prologue_panel.get_children():
 		child.queue_free()
-	# P6-ревью P0-3: после queue_free всех children — три member-Label'а становятся
-	# zombie references (title/prompt/options_list жили внутри panel'а). Обнуляем
-	# refs — если в будущем кто-то попробует их прочесть, упадёт на чистый null-check,
-	# а не на freed-pointer use-after-free.
+	# After queue_free of all children the three member Labels become zombie
+	# references (title/prompt/options_list lived inside panel). Null them out
+	# so any future read hits a clean null check rather than a freed-pointer
+	# use-after-free.
 	_prologue_title_label = null
 	_prologue_prompt_label = null
 	_prologue_options_list = null
-	# Заголовок «ПРОЛОГ ЗАВЕРШЁН» (caps).
+	# Header "PROLOGUE COMPLETED" (caps).
 	var title := Label.new()
 	title.theme_type_variation = "caps"
 	title.text = "ПРОЛОГ ЗАВЕРШЁН"
@@ -1522,7 +1512,7 @@ func _show_prologue_summary(choices: Dictionary) -> void:
 	_prologue_panel.add_child(intro)
 	# Divider 1.
 	_prologue_panel.add_child(_make_prologue_divider())
-	# Recap 4 сцен.
+	# Recap of 4 scenes.
 	var recap_vbox := VBoxContainer.new()
 	recap_vbox.add_theme_constant_override("separation", Spacing.SPACE_3)
 	_prologue_panel.add_child(recap_vbox)
@@ -1560,7 +1550,7 @@ func _show_prologue_summary(choices: Dictionary) -> void:
 	greed_line.text = "  Жадность %d / %d%s" % [greed_score, MoralityTracker.TOTAL_NEGATIVE_THRESHOLD, greed_hint]
 	greed_line.add_theme_color_override("font_color", greed_color)
 	summary_vbox.add_child(greed_line)
-	# Reputation line — если был выбор departure ≠ argue.
+	# Reputation line — only when departure choice ≠ argue.
 	var dep_choice: String = String(choices.get("departure", ""))
 	if dep_choice == "clean":
 		var rep_line := Label.new()
@@ -1572,7 +1562,7 @@ func _show_prologue_summary(choices: Dictionary) -> void:
 		rep_line.theme_type_variation = "body"
 		rep_line.text = "  Стартовая репутация: %.0f (%.0f за уход)" % [GameState.reputation, PrologueManager.ECHO_REPUTATION_DELTA_PROTOTYPE]
 		summary_vbox.add_child(rep_line)
-	# Morale line — если был выбор idea ≠ silent.
+	# Morale line — only when idea choice ≠ silent.
 	var idea_choice: String = String(choices.get("idea", ""))
 	if idea_choice == "push":
 		var morale_line := Label.new()
@@ -1584,7 +1574,7 @@ func _show_prologue_summary(choices: Dictionary) -> void:
 		morale_line.theme_type_variation = "body"
 		morale_line.text = "  Мораль команды: +%d (эффект на старте)" % PrologueManager.ECHO_MORALE_DELTA_SOFT
 		summary_vbox.add_child(morale_line)
-	# Close button — выровнен по правому-нижнему углу.
+	# Close button — aligned to the bottom-right.
 	var btn_row := HBoxContainer.new()
 	btn_row.add_theme_constant_override("separation", Spacing.SPACE_2)
 	_prologue_panel.add_child(btn_row)
@@ -1598,7 +1588,7 @@ func _show_prologue_summary(choices: Dictionary) -> void:
 	btn_row.add_child(start_btn)
 
 
-# Divider helper — горизонтальная линия PRO_INK_2 высотой 1px с padding.
+# Divider helper — horizontal PRO_INK_2 line, 1px tall, with padding.
 func _make_prologue_divider() -> Control:
 	var wrap := Control.new()
 	wrap.custom_minimum_size = Vector2(0, Spacing.SPACE_3)
@@ -1613,7 +1603,7 @@ func _make_prologue_divider() -> Control:
 	return wrap
 
 
-# Один recap-row — точка + scene title + main ack-string.
+# A single recap row — dot + scene title + main ack string.
 func _make_prologue_recap_row(scene_title: String, ack_main: String, dot_color: Color) -> HBoxContainer:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", Spacing.SPACE_3)
@@ -1637,100 +1627,101 @@ func _make_prologue_recap_row(scene_title: String, ack_main: String, dot_color: 
 	return row
 
 
-# Кнопка «Начать →» — fade-out summary + tween _bg_rect.color PRO_BG → PAPER,
-# потом _refresh_modes(). Длительность fade'а bg — 0.8с (занавес поднимается),
-# по спеке Артдира.
+# "Begin →" button — fade out the summary, tween _bg_rect.color PRO_BG →
+# PAPER, then _refresh_modes(). Bg fade lasts 0.8s (curtain rising).
 func _on_prologue_summary_close_pressed() -> void:
-	# Tween содержимого пролога — alpha 1→0 за MOTION_SLOW.
+	# Tween the prologue content — alpha 1→0 over MOTION_SLOW.
 	var tw_content: Tween = create_tween()
 	tw_content.tween_property(_prologue_panel, "modulate:a", 0.0, Spacing.MOTION_SLOW).set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_IN)
-	# P6-ревью P1-3: card-обёртку фейдим синхронно с bg за 0.8с — иначе игрок
-	# видит ~0.4с пустую card на полу-светлеющем фоне (bg-tween 0.8с > MOTION_SLOW).
+	# Fade the card wrapper in sync with the bg over 0.8s — otherwise the
+	# player sees ~0.4s of an empty card over a partially lit background
+	# (bg tween 0.8s > MOTION_SLOW).
 	var tw_card: Tween = create_tween()
 	tw_card.tween_property(_prologue_panel_card, "modulate:a", 0.0, 0.8).set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_IN_OUT)
-	# Параллельно — bg фейдится из PRO_BG в PAPER за 0.8с (занавес).
+	# In parallel — bg fades from PRO_BG to PAPER over 0.8s (the curtain).
 	var tw_bg: Tween = create_tween()
 	tw_bg.tween_property(_bg_rect, "color", Colors.PAPER, 0.8).set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_IN_OUT)
-	# По завершении — refresh modes (переключение theme + main UI).
+	# On completion — refresh modes (theme + main UI swap).
 	tw_bg.tween_callback(_finalize_prologue_to_main)
 
 
-# Проход 2 / Этап 1 — handler для GameState.dev_skip_to_main_ui сигнала
-# (--skip-prologue dev flag). Минует recap-сцену + bg fade-tween,
-# сразу финализирует в main UI.
+# Handler for the GameState.dev_skip_to_main_ui signal (--skip-prologue dev
+# flag). Skips the recap scene + bg fade tween, jumping straight into the
+# main UI.
 func _on_dev_skip_to_main_ui() -> void:
 	_prologue_in_summary = false
 	_prologue_busy = false
 	_bg_rect.color = Colors.PAPER
-	# Проход 2 / Этап 5 (Артдир): skip-prologue это сам по себе скип — splash
-	# тоже считается «показанным» (для повторного входа в prologue mode).
+	# Dev skip implies the splash is "shown" too (so any re-entry into
+	# prologue mode doesn't show it again).
 	_prologue_splash_shown = true
-	# Проход 2 / Этап 1 (Артдир): после `--skip-prologue` стартуем со скоростью x0.5.
-	# Игрок видит что время идёт сразу, без отдельного клика по ▶.
+	# After --skip-prologue we start at speed x0.5 — the player should see
+	# time flowing immediately without having to press ▶.
 	_saved_speed_idx = 1
 	TimeManager.set_speed(SPEED_VALUES[1])
 	_refresh_speed_buttons_state()
 	_finalize_prologue_to_main()
 
 
-# Финализация после fade-summary'а. Здесь вызываем `_refresh_modes()` и
-# показываем onboarding-toast (если ещё не показан). Логика взята из старого
-# `_on_prologue_completed` без изменения.
+# Finalisation after the summary fade. Calls `_refresh_modes()` and shows the
+# onboarding toast (if not shown yet). Logic carried over from the original
+# `_on_prologue_completed` without changes.
 func _finalize_prologue_to_main() -> void:
 	_prologue_in_summary = false
 	_prologue_busy = false
-	# Проход 2 / Этап 1 (Антон F5): pop pause которую поставил _show_prologue_mode.
-	# Без этого main UI запустится в паузе.
+	# Pop the modal pause pushed by _show_prologue_mode — otherwise the
+	# main UI would start in pause.
 	if _prologue_pause_pushed:
 		TimeManager.pop_modal_pause()
 		_prologue_pause_pushed = false
 	_refresh_modes()
-	# Проход 2 / Этап 1 (Артдир): после пролога время идёт со спокойной скоростью
-	# x0.5 (после фидбека Антона - вдвое медленнее чем было).
-	# Pause — не дефолт основной игры. Игрок видит ход времени с первого кадра.
+	# After the prologue, time runs at calm speed x0.5. Pause is never the
+	# default for the main game — the player must see time moving on the
+	# first frame.
 	if TimeManager.weeks_per_second <= 0.0:
 		_saved_speed_idx = 1
 		TimeManager.set_speed(SPEED_VALUES[1])
 		_refresh_speed_buttons_state()
-	# P6-ревью P0-4: deferred pop-in greed-chip. Во время пролога _on_greed_changed
-	# ранний return'ил при _root_vbox.visible == false — теперь, когда HUD виден,
-	# дёргаем pop-in вручную чтобы игрок увидел момент появления.
+	# Deferred pop-in of the greed chip. During the prologue _on_greed_changed
+	# early-returned while _root_vbox.visible == false — now that the HUD is
+	# visible, we drive the pop-in manually so the player sees the moment.
 	if GameState.greed_score > 0:
 		_on_greed_changed(GameState.greed_score, GameState.greed_score, "deferred_first_appearance")
-	# Проход 2 / Этап 5 (Артдир): «Нажми ▶ — время пойдёт» убран — время УЖЕ идёт
-	# на дефолтной скорости ×0.5 после пролога (см. блок выше). Прежний toast
-	# обманывал игрока. Заменён на честную инструкцию про паузу.
+	# "Press ▶ — time will start" was removed — time is already running at the
+	# default ×0.5 speed (see block above). The old toast was a lie. Replaced
+	# with an honest hint about the pause button.
 	if not _onboarding_speed_shown:
 		_onboarding_speed_shown = true
 		get_tree().create_timer(0.6).timeout.connect(func():
 			_show_toast("Время идёт ×0.5. ⏸ — пауза, если хочешь подумать.", "info"))
 
 
-# P6 Задача 2: реактивное обновление greed-chip в HUD.
-# Скрыт когда greed_score == 0. Цвет точки по диапазону.
-# Pulse + warning-toast — только при пересечении порогов 25 и 50 (флаги
-# `_greed_warned_25` / `_greed_warned_50`). Между порогами — обновляется молча.
+# Reactive HUD greed-chip update. Hidden while greed_score == 0; dot colour
+# follows the band. Pulse + warning toast fire only on crossing the 25/50
+# thresholds (`_greed_warned_25` / `_greed_warned_50`); between them the chip
+# updates silently.
 func _on_greed_changed(new_value: int, delta: int, _reason: String) -> void:
 	if _hud_greed_chip == null or _hud_greed_label == null or _hud_greed_dot == null:
 		return
 	if new_value <= 0:
 		_hud_greed_chip.visible = false
 		return
-	# Цвет точки по диапазону (спека Артдира).
+	# Dot colour by band.
 	var dot_color: Color = Colors.INK_FAINT  # 1-24
 	if new_value >= MoralityTracker.TOTAL_NEGATIVE_THRESHOLD:
 		dot_color = Colors.MAGENTA
 	elif new_value >= 25:
-		dot_color = Colors.MUSTARD  # 25-49 — yellow-warning в main theme
+		dot_color = Colors.MUSTARD  # 25-49 — yellow warning in main theme
 	_hud_greed_dot.color = dot_color
 	_hud_greed_label.text = "Жадн %d" % new_value
-	# P6-ревью P0-4: guard pop-in во время пролога. _root_vbox скрыт когда мы в
-	# prologue-режиме — HUD-chip не виден, pop-in/pulse визуально теряются.
-	# Данные уже обновлены (label + dot color), а сам visual deferred до
-	# _finalize_prologue_to_main, который дёрнет _on_greed_changed повторно.
+	# Guard the pop-in during the prologue. _root_vbox is hidden while in
+	# prologue mode — the HUD chip is not visible, so the pop-in/pulse
+	# would be lost. Data is already updated (label + dot colour); the
+	# visual is deferred to _finalize_prologue_to_main, which retriggers
+	# _on_greed_changed.
 	if not _root_vbox.visible:
 		return
-	# Первое появление (0 → 1+) — pop-in.
+	# First appearance (0 → 1+) — pop-in.
 	var first_appearance: bool = not _hud_greed_chip.visible
 	_hud_greed_chip.visible = true
 	if first_appearance:
@@ -1740,12 +1731,12 @@ func _on_greed_changed(new_value: int, delta: int, _reason: String) -> void:
 		var tw_in: Tween = create_tween().set_parallel(true).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 		tw_in.tween_property(_hud_greed_chip, "modulate:a", 1.0, Spacing.MOTION_BASE)
 		tw_in.tween_property(_hud_greed_chip, "scale", Vector2.ONE, Spacing.MOTION_BASE)
-	# Порог 25 — предупреждение «скользкая дорожка».
+	# Threshold 25 — "slippery slope" warning.
 	if delta > 0 and new_value >= 25 and not _greed_warned_25:
 		_greed_warned_25 = true
 		_pulse_chip(_hud_greed_chip, _hud_greed_label, float(delta), false)
 		_show_toast("Жадность %d/%d — скользкая дорожка" % [new_value, MoralityTracker.TOTAL_NEGATIVE_THRESHOLD], "warning")
-	# Порог 50 — negative branch достигнут.
+	# Threshold 50 — negative branch reached.
 	if delta > 0 and new_value >= MoralityTracker.TOTAL_NEGATIVE_THRESHOLD and not _greed_warned_50:
 		_greed_warned_50 = true
 		_pulse_chip(_hud_greed_chip, _hud_greed_label, float(delta), false)
@@ -1763,24 +1754,23 @@ func _on_finale_completed(branch: String) -> void:
 	_refresh_modes()
 
 
-# Проход 21 / A1 — концовка выбрана: подгружаем сцену из scenes/finale/endings/<name>.tscn
-# (создают A6 и A7). Имена в FinaleStateConst.ENDING_NAMES.
-# Если файл сцены не существует — логируем и оставляем UI как есть. Это
-# нормально пока A6/A7 не закоммитили свои сцены; integration check
-# доложит как known issue.
+# Ending chosen: load the matching scene from scenes/finale/endings/<name>.tscn.
+# Names come from FinaleStateConst.ENDING_NAMES. If the scene file does not
+# exist, we log and leave the UI as is — this is fine while ending scenes
+# are still in flight.
 func _p21_on_finale_ending_chosen(ending: int) -> void:
 	if ending < 0 or ending >= FinaleStateConst.ENDING_NAMES.size():
-		push_warning("[P21/A1] _p21_on_finale_ending_chosen invalid ending=%d" % ending)
+		push_warning("[finale] _p21_on_finale_ending_chosen invalid ending=%d" % ending)
 		return
 	var name: String = FinaleStateConst.ENDING_NAMES[ending]
 	var scene_path: String = "res://scenes/finale/endings/%s.tscn" % name
 	_log("=== КОНЦОВКА: %s ===" % name)
 	if not ResourceLoader.exists(scene_path):
-		push_warning("[P21/A1] scene not found: %s (A6/A7 ещё не закоммитили)" % scene_path)
+		push_warning("[finale] scene not found: %s" % scene_path)
 		return
 	var scene: PackedScene = load(scene_path)
 	if scene == null:
-		push_warning("[P21/A1] failed to load %s" % scene_path)
+		push_warning("[finale] failed to load %s" % scene_path)
 		return
 	var node: Node = scene.instantiate()
 	add_child(node)
@@ -1802,18 +1792,18 @@ var _studio_room: StudioRoom
 
 
 func _build_layout() -> void:
-	# P1: трёхколоночный каркас по Артдира (Вариант A).
+	# Three-column frame:
 	#   self
 	#   ├── _bg_rect (PAPER, PRESET_FULL_RECT)
-	#   ├── root_vbox (PRESET_FULL_RECT с paddings SPACE_4) -> HUD / _main_frame / speed_bar
-	#   ├── _prologue_panel_card  (PRESET_CENTER, ~640px, скрыт)
-	#   ├── _finale_panel_card    (PRESET_CENTER, ~640px, скрыт)
-	#   └── _log_drawer           (PRESET_BOTTOM_WIDE overlay, 280px, скрыт)
+	#   ├── root_vbox (PRESET_FULL_RECT with SPACE_4 paddings) → HUD / _main_frame / speed bar
+	#   ├── _prologue_panel_card  (PRESET_CENTER, ~640px, hidden by default)
+	#   ├── _finale_panel_card    (PRESET_CENTER, ~640px, hidden by default)
+	#   └── _log_drawer           (PRESET_BOTTOM_WIDE overlay, 280px, hidden)
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	_theme_main = UIThemeBuilder.build_main()
 	_theme_prologue = UIThemeBuilder.build_prologue()
 	theme = _theme_main
-	# Paper-background — заполняет весь экран.
+	# Paper background — fills the entire screen.
 	_bg_rect = ColorRect.new()
 	_bg_rect.color = Colors.PAPER
 	_bg_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -1830,32 +1820,32 @@ func _build_layout() -> void:
 	add_child(root_vbox)
 	_root_vbox = root_vbox
 
-	# === HUD-бар (56px, SHRINK_BEGIN) ============================================
+	# === HUD bar (56px, SHRINK_BEGIN) ============================================
 	_build_hud_bar()
 	root_vbox.add_child(_hud_bar)
 
-	# === Главный каркас — две зоны: ЦЕНТР (67%) + ПРАВАЯ ЛЕНТА (280px) ===========
-	# Проход 2 / Этап 2 (Артдир): композиция 33/33/33 → 67/0/15. Левая колонка
-	# целиком убрана из постоянного layout — СТАРТ/НАЙМ/БЮДЖЕТ/РАЗВИТИЕ перешли
-	# в drawer'ы и HUD-chip. Центральная колонка занимает всё свободное место.
-	# Правая лента — фиксированные 280px под СОБЫТИЯ + ЭНДГЕЙМ (выше). При
-	# 1920px viewport — центр получает ~1612px (~67%), при 1280px — ~968px.
+	# === Main frame — two zones: CENTRE (67%) + RIGHT RAIL (280px) ===============
+	# Composition is 67/0/15: the left column was pulled out of the permanent
+	# layout — START/HIRE/BUDGET/STUDIO live in drawers and the HUD chip. The
+	# centre column takes the rest. The right rail is a fixed 280px holding
+	# EVENTS + ENDGAME (above). At 1920px viewport the centre is ~1612px
+	# (~67%); at 1280px — ~968px.
 	_main_frame = HBoxContainer.new()
 	_main_frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_main_frame.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_main_frame.add_theme_constant_override("separation", Spacing.SPACE_3)
 	root_vbox.add_child(_main_frame)
 
-	# Центральная колонка — EXPAND_FILL без stretch_ratio (одна растущая зона).
+	# Centre column — EXPAND_FILL without stretch_ratio (single growing zone).
 	_center_column = VBoxContainer.new()
 	_center_column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_center_column.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_center_column.add_theme_constant_override("separation", Spacing.SPACE_2)
 	_main_frame.add_child(_center_column)
 
-	# Правая лента — фиксированные 280px (clamp min 240 на 1280-окне).
-	# SHRINK_END чтобы не растягивалась. ScrollContainer чтобы СОБЫТИЯ могли
-	# вертикально scroll'иться при > 5 карточек.
+	# Right rail — fixed 280px (clamp min 240 on a 1280 window). SHRINK_END so
+	# it doesn't stretch. ScrollContainer so EVENTS can scroll vertically
+	# when there are more than 5 cards.
 	_right_column_scroll = ScrollContainer.new()
 	_right_column_scroll.custom_minimum_size = Vector2(280, 0)
 	_right_column_scroll.size_flags_horizontal = Control.SIZE_SHRINK_END
@@ -1869,52 +1859,52 @@ func _build_layout() -> void:
 	_right_column_vbox.add_theme_constant_override("separation", Spacing.SPACE_3)
 	_right_column_scroll.add_child(_right_column_vbox)
 
-	# === Скрытые карточки — ПРОЕКТ / НОВЫЙ ПРОЕКТ / БЮДЖЕТ =======================
-	# Проход 2 / Этап 2: эти карточки НЕ в видимом layout. Их contents
-	# вызываются из drawer'ов / popup'ов / project-modal'а через _build_*_panel().
-	# Hidden_storage — невидимый Container, держит cards живыми в дереве.
+	# === Hidden cards — PROJECT / NEW PROJECT / BUDGET ===========================
+	# These cards are NOT in the visible layout. Their contents are summoned
+	# from drawers / popups / project_modal via _build_*_panel().
+	# hidden_storage — invisible Container that keeps cards alive in the tree.
 	_hidden_storage = Control.new()
 	_hidden_storage.visible = false
 	_hidden_storage.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_hidden_storage)
 
-	# ПРОЕКТ — переезжает в project-modal (клик по плакату).
+	# PROJECT — relocated into project_modal (opened by poster click).
 	_dev_panel = _make_panel("ПРОЕКТ")
 	_dev_panel_card = _card_of(_dev_panel)
 	_dev_panel_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_hidden_storage.add_child(_dev_panel_card)
 	_build_dev_panel(_dev_panel)
 
-	# НОВЫЙ ПРОЕКТ — переезжает в setup-drawer «Новый проект» (слева). Найм убран.
+	# NEW PROJECT — relocated into the "New project" setup drawer (left). Hiring removed.
 	_setup_panel = _make_panel("НОВЫЙ ПРОЕКТ")
 	_setup_panel_card = _card_of(_setup_panel)
 	_setup_panel_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_hidden_storage.add_child(_setup_panel_card)
 	_build_setup_panel(_setup_panel)
 
-	# БЮДЖЕТ — переезжает в HUD-chip + popup.
+	# BUDGET — relocated to HUD chip + popup.
 	_budget_panel = _make_panel("БЮДЖЕТ")
 	_budget_panel_card = _card_of(_budget_panel)
 	_budget_panel_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_hidden_storage.add_child(_budget_panel_card)
 	_build_budget_panel(_budget_panel)
-	# Debounce timer для пересчёта при движении слайдеров.
+	# Debounce timer for the recompute on slider drag.
 	_budget_refresh_timer = Timer.new()
 	_budget_refresh_timer.wait_time = 0.2
 	_budget_refresh_timer.one_shot = true
 	_budget_refresh_timer.timeout.connect(_refresh_budget_panel)
 	add_child(_budget_refresh_timer)
 
-	# === Центр — СТУДИЯ (StudioRoom) + caption ===================================
+	# === Centre — STUDIO (StudioRoom) + caption ==================================
 	_studio_panel = _make_panel("СТУДИЯ")
 	_studio_panel_card = _card_of(_studio_panel)
 	_studio_panel_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_studio_panel_card.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_studio_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	# Проход 2 / Этап 1 ревью (P0-1): аватары торчали за границы карточки на
-	# 1280-окне. StudioRoom уже clip_contents=true, но PanelContainer-обёртка
-	# (card) и VBox-content (panel) — нет. Двойной clip на родителях = аватар
-	# никогда не вылезет за визуальную границу карточки «СТУДИЯ».
+	# Avatars used to clip outside the card on a 1280 window. StudioRoom has
+	# clip_contents=true, but the PanelContainer wrapper (card) and VBox-
+	# content (panel) do not. Double clip on the parents = avatars never
+	# escape the STUDIO card boundary.
 	_studio_panel_card.clip_contents = true
 	_studio_panel.clip_contents = true
 	_center_column.add_child(_studio_panel_card)
@@ -1922,44 +1912,43 @@ func _build_layout() -> void:
 	_studio_room.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_studio_room.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_studio_room.employee_clicked.connect(_on_studio_employee_clicked)
-	# Проход 2 / Этап 2 (Артдир правило 8): клик по плакату → project-modal.
+	# Click on the poster → project_modal.
 	_studio_room.project_poster_clicked.connect(_on_project_poster_clicked)
 	_studio_panel.add_child(_studio_room)
-	# P5 Задача 2: полка выпущенных под StudioRoom (над caption).
-	# ScrollContainer auto-горизонтальный для случая 15+ релизов.
+	# Released-games shelf under the StudioRoom (above the caption). Auto
+	# horizontal ScrollContainer handles 15+ releases.
 	_studio_shelf_scroll = ScrollContainer.new()
-	# Проход 7 / Этап 1: подняли высоту полки с 44 до 60 — миниатюры стали обложками
-	# 36×48 + 4px стрип-зазор + 8px на padding/тень.
+	# Shelf height = 60: 36×48 thumbnails + 4px strip gap + 8px padding/shadow.
 	_studio_shelf_scroll.custom_minimum_size = Vector2(0, 60)
 	_studio_shelf_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
 	_studio_shelf_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_studio_shelf_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_studio_shelf_scroll.visible = false  # появится после первого релиза
+	_studio_shelf_scroll.visible = false  # appears after the first release
 	_center_column.add_child(_studio_shelf_scroll)
 	_studio_shelf = HBoxContainer.new()
 	_studio_shelf.add_theme_constant_override("separation", Spacing.SPACE_2)
 	_studio_shelf.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_studio_shelf_scroll.add_child(_studio_shelf)
-	# Caption под комнатой — «Студия · неделя N · YYYY г.»
+	# Caption under the room — "Studio · week N · YYYY".
 	_studio_caption_label = Label.new()
 	_studio_caption_label.theme_type_variation = "small"
 	_studio_caption_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_studio_caption_label.text = ""
 	_center_column.add_child(_studio_caption_label)
 
-	# === Правая лента — ЭНДГЕЙМ (выше) + СОБЫТИЯ (главный контент) ===============
-	# Проход 2 / Этап 2 (Артдир): КОМАНДА удалена из правой колонки —
-	# читается в комнате через аватары + клик. РАЗВИТИЕ переехала в drawer.
-	# Эндгейм остаётся выше событий, видимый только во время эндгейма.
+	# === Right rail — ENDGAME (top) + EVENTS (main content) ======================
+	# TEAM was removed from the right column — read it in the room via
+	# avatars + click. STUDIO moved into a drawer. ENDGAME stays above
+	# EVENTS, visible only during the endgame.
 	_endgame_panel = _make_panel("ЭНДГЕЙМ")
 	_endgame_panel_card = _card_of(_endgame_panel)
 	_endgame_panel_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_right_column_vbox.add_child(_endgame_panel_card)
 	_build_endgame_panel_contents(_endgame_panel)
-	_endgame_panel_card.visible = false  # видна только в эндгейме
+	_endgame_panel_card.visible = false  # visible only during the endgame
 
-	# Caption «Сейчас всё спокойно» — empty state ленты событий.
-	# P9 Этап 4: добавлен tooltip, em-dash для «тишина — сообщение» GDT-стиль.
+	# "Quiet for now" caption — empty state for the events feed.
+	# Tooltip + em-dashes treat silence as a message (GDT style).
 	_events_caption_label = Label.new()
 	_events_caption_label.theme_type_variation = "small"
 	_events_caption_label.text = "— Сейчас всё спокойно —"
@@ -1967,28 +1956,28 @@ func _build_layout() -> void:
 	_events_caption_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_events_caption_label.tooltip_text = "Нет активных событий. Работа идёт без помех."
 	_events_caption_label.mouse_filter = Control.MOUSE_FILTER_STOP
-	_events_caption_label.visible = false  # включается из _rebuild_events_panel когда лента пуста
+	_events_caption_label.visible = false  # toggled on by _rebuild_events_panel when the feed is empty
 	_right_column_vbox.add_child(_events_caption_label)
 
-	# Лента событий — главный контент правой колонки.
-	# Высота тянется на всё свободное место правой ленты.
+	# Events feed — main content of the right column.
+	# Height stretches to fill the rest of the right rail.
 	_events_panel = _make_panel("СОБЫТИЯ")
 	_events_panel_card = _card_of(_events_panel)
 	_events_panel_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_events_panel_card.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_events_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_right_column_vbox.add_child(_events_panel_card)
-	# Список карточек (без внешнего scroll — внешний ScrollContainer правой ленты
-	# уже умеет scroll, не дублируем).
+	# Cards list (no inner scroll — the outer right-rail ScrollContainer
+	# already scrolls; don't duplicate).
 	_events_list = VBoxContainer.new()
 	_events_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_events_list.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_events_list.add_theme_constant_override("separation", Spacing.SPACE_2)
 	_events_panel.add_child(_events_list)
 
-	# КОМАНДА — невидимая card в hidden_storage (см. блок _hidden_storage выше).
-	# Поля _team_panel / _team_panel_card / _team_list нужны для _rebuild_team_panel,
-	# _flash_card, _update_team_panel_morale (incremental обновления).
+	# TEAM — invisible card in hidden_storage (see _hidden_storage block above).
+	# _team_panel / _team_panel_card / _team_list are needed by
+	# _rebuild_team_panel, _flash_card, _update_team_panel_morale.
 	_team_panel = _make_panel("КОМАНДА")
 	_team_panel_card = _card_of(_team_panel)
 	_team_panel_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -2003,48 +1992,46 @@ func _build_layout() -> void:
 	_team_list.add_theme_constant_override("separation", Spacing.SPACE_2)
 	team_scroll.add_child(_team_list)
 
-	# РАЗВИТИЕ — в drawer (см. _build_upgrades_drawer). _upgrades_panel создаётся
-	# и собирается через _build_upgrades_panel — а парент задаёт drawer.
+	# STUDIO — lives in a drawer (see _build_upgrades_drawer). _upgrades_panel
+	# is created and populated by _build_upgrades_panel; the drawer is its parent.
 	_upgrades_panel = _make_panel("РАЗВИТИЕ СТУДИИ")
 	_upgrades_panel_card = _card_of(_upgrades_panel)
 	_upgrades_panel_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_hidden_storage.add_child(_upgrades_panel_card)
 	_build_upgrades_panel(_upgrades_panel)
 
-	# === Speed-bar 48px удалён в Этапе 2 (Артдир) ================================
-	# Содержимое переехало:
-	#   - speed-control: уже в HUD (Этап 1, speed-cluster)
-	#   - «нед — · — г.»: уже в HUD time-chip + caption под комнатой
-	#   - «📜 журнал»: переехала в HUD-bar (см. _build_hud_bar)
-	#   - toast slot: overlay top-center (_toast_stack)
-	#   - «Выпустить игру»: переедет в project-modal (Блок 6)
-	# Заглушки на _speed_status_label / _speed_hint_label / _release_button —
-	# создаются «free-floating» (не в layout) чтобы старый код не упал на null.
+	# === Speed bar 48px removed; contents migrated ===============================
+	#   - speed control: now in the HUD (speed cluster)
+	#   - "week — · — yr": HUD time chip + caption under the room
+	#   - "Log": HUD bar (see _build_hud_bar)
+	#   - toast slot: top-center overlay (_toast_stack)
+	#   - "Release game": project_modal
+	# Stubs for _speed_status_label / _speed_hint_label / _release_button are
+	# created free-floating (not in layout) so older code doesn't crash on null.
 	_build_speed_bar_offscreen()
 
-	# === Эксклюзивные сцены — поверх root_vbox =================================
-	# P6 Задача 5: panel'и пролога/финала живут внутри CenterContainer-обёртки,
-	# которая занимает PRESET_FULL_RECT и центрирует child'а на доступной площади.
-	# Без обёртки custom_minimum_size=(640,0) — это **минимум**, не максимум, и
-	# panel уплывала на широких окнах. С CenterContainer + SHRINK_CENTER — panel
-	# держит ~640px и центрирована и горизонтально, и вертикально.
-	# mouse_filter=IGNORE у обёртки — клики «промахом» проходят сквозь неё.
+	# === Exclusive scenes — on top of root_vbox ==================================
+	# Prologue/finale panels live inside a CenterContainer wrapper that takes
+	# PRESET_FULL_RECT and centres the child on the available area. Without
+	# the wrapper, custom_minimum_size=(640,0) is a MINIMUM not a max, and
+	# the panel drifted on wide windows. With CenterContainer + SHRINK_CENTER
+	# the panel holds at ~640px and stays centred horizontally and vertically.
+	# mouse_filter=IGNORE on the wrapper lets miss-clicks fall through.
 
-	# Пролог.
+	# Prologue.
 	_prologue_panel_wrap = CenterContainer.new()
 	_prologue_panel_wrap.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_prologue_panel_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_prologue_panel_wrap.visible = false  # gate на уровне обёртки (вместо card)
+	_prologue_panel_wrap.visible = false  # gating at the wrapper level (instead of the card)
 	add_child(_prologue_panel_wrap)
 	_prologue_panel = _make_panel("ПРОЛОГ")
 	_prologue_panel_card = _card_of(_prologue_panel)
 	_prologue_panel_card.custom_minimum_size = Vector2(640, 400)
 	_prologue_panel_card.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_prologue_panel_card.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	# P6-ревью P0-1: click по card во время typewriter — skip. Disabled-buttons
-	# consume'ят клик, но клик мимо них или по самой card-обёртке поднимется через
-	# gui_input. Альтернатива (только _unhandled_input через ESC/Space) — тоже
-	# работает, но UX-хуже: «как мне скипнуть мышью?» — теперь любым кликом.
+	# Click on the card during the typewriter triggers a skip. Disabled buttons
+	# consume the click, but a click outside them or on the card wrapper bubbles
+	# through gui_input. ESC/Space alone would work, but mouse skip is better UX.
 	_prologue_panel_card.gui_input.connect(_on_prologue_panel_gui_input)
 	_prologue_panel_wrap.add_child(_prologue_panel_card)
 	_prologue_title_label = Label.new()
@@ -2058,7 +2045,7 @@ func _build_layout() -> void:
 	_prologue_options_list.add_theme_constant_override("separation", Spacing.SPACE_2)
 	_prologue_panel.add_child(_prologue_options_list)
 
-	# Мета-финал.
+	# Meta-finale.
 	_finale_panel_wrap = CenterContainer.new()
 	_finale_panel_wrap.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_finale_panel_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -2081,11 +2068,11 @@ func _build_layout() -> void:
 	_finale_options_list.add_theme_constant_override("separation", Spacing.SPACE_2)
 	_finale_panel.add_child(_finale_options_list)
 
-	# === Drawer журнала — overlay снизу (PRESET_BOTTOM_WIDE) ====================
+	# === Log drawer — bottom overlay (PRESET_BOTTOM_WIDE) ========================
 	_build_log_drawer()
 	add_child(_log_drawer)
 
-	# === Проход 5 / Этап 1: drawer'ы «Новый проект» / «Команда» / «Студия» + БЮДЖЕТ
+	# === "New project" / "Team" / "Studio" drawers + BUDGET ======================
 	_build_setup_drawer()
 	add_child(_setup_drawer)
 	_build_team_drawer()
@@ -2094,20 +2081,16 @@ func _build_layout() -> void:
 	add_child(_upgrades_drawer)
 	_build_budget_popup()
 	add_child(_budget_popup)
-	# Перемещаем hire-секцию из _setup_panel в team-drawer (после обоих build'ов).
+	# Move the hire section from _setup_panel into the team drawer (after both builds).
 	_relocate_hire_section()
 
-	# === P2: Toast stack — overlay top-center, поверх HUD ========================
+	# === Toast stack — top-center overlay over the HUD ===========================
 	_build_toast_stack()
 	add_child(_toast_stack)
 
-	# P10-C2: declared-but-unused `_status_label` удалён.
-	# Был оставлен для совместимости с Phase 0 — но _update_status его не читает,
-	# числа идут только в HUD chip'ы. Поле было мёртвым.
 
-
-# Внутренняя — собирает HUD-бар (56px) с era-pill, chip'ами money/time/rep/hype/fan,
-# warning/endgame slot'ами и speed-control (4 кнопки + статус) справа.
+# Builds the HUD bar (56px) with the era pill, money/time/rep/hype/fan chips,
+# warning/endgame slots and the speed control cluster on the right.
 func _build_hud_bar() -> void:
 	_hud_bar = PanelContainer.new()
 	_hud_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -2118,13 +2101,12 @@ func _build_hud_bar() -> void:
 	_hud_bar.add_child(hud_inner)
 
 	_era_bar = _make_era_bar()
-	# P9 Задача 7: tooltip для era-pill — расшифровка «эпоха разработки».
+	# Era pill tooltip — explains the "development era".
 	_era_bar.tooltip_text = "Текущая эпоха разработки игр.\nЭпохи меняются автоматически с годами.\nКаждая эпоха открывает новые консоли и потолок tech-level."
 	hud_inner.add_child(_era_bar)
 
-	# Money chip (mustard mono). P2: сохраняем chip-обёртку для pulse.
-	# Pass 26 / HUD hygiene: кошелёк крупнее (FS_H2 вместо темового),
-	# Antoну в плейтесте «деньги мелкие, не считываются с одного взгляда».
+	# Money chip (mustard mono). Chip wrapper is kept for pulse animation.
+	# Money font is enlarged (FS_H2) so it is readable at a glance.
 	_hud_money_label = Label.new()
 	_hud_money_label.theme_type_variation = "money"
 	_hud_money_label.text = "$ 0"
@@ -2134,8 +2116,8 @@ func _build_hud_bar() -> void:
 	_hud_money_chip.tooltip_text = "Деньги в кассе студии.\nСписываются каждую неделю: payroll команде.\nЗарабатываются на релизах игр.\n\nКогда касса упадёт ниже 5 недель работы —\nпоявится chip «До банкротства» рядом с этим."
 	hud_inner.add_child(_hud_money_chip)
 
-	# P4: Runway chip — между Money и Time. Видим только когда runway ≤ 4.
-	# Точка слева + Label «До банкротства: N нед» (или «БАНКРОТСТВО» при 0).
+	# Runway chip — between Money and Time. Visible only when runway ≤ 4.
+	# Dot on the left + Label "До банкротства: N нед" (or "БАНКРОТСТВО" at 0).
 	_hud_runway_chip = PanelContainer.new()
 	_hud_runway_chip.theme_type_variation = "ChipHUD"
 	_hud_runway_chip.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
@@ -2152,25 +2134,25 @@ func _build_hud_bar() -> void:
 	_hud_runway_label.text = ""
 	runway_box.add_child(_hud_runway_label)
 	_hud_runway_chip.visible = false
-	# P9 Задача 7: tooltip на runway chip.
+	# Runway chip tooltip.
 	_hud_runway_chip.tooltip_text = "До банкротства — сколько недель кассы хватит при текущем payroll.\nКогда runway 0 — money < 0 — придёт КРИЗИС."
 	hud_inner.add_child(_hud_runway_chip)
 
-	# Time chip (caps small) — БЕЗ pulse: молчаливо обновляется по tick'у.
+	# Time chip (caps small) — no pulse: silently updates on every tick.
 	_hud_time_label = Label.new()
 	_hud_time_label.theme_type_variation = "small"
 	_hud_time_label.text = "нед — · — г."
 	var time_chip: PanelContainer = _make_chip(_hud_time_label)
-	# P9 Задача 7: tooltip на time chip.
+	# Time chip tooltip.
 	time_chip.tooltip_text = "Текущая неделя и год.\nВремя идёт автоматически — управляй скоростью ⏸▶▶▶▶ справа.\n1 год = 52 недели."
 	hud_inner.add_child(time_chip)
 
-	# Stats triplet: Реп / Хайп / Фан. P2: сохраняем chip-обёртки для pulse.
+	# Stats triplet: Rep / Hype / Fan. Chip wrappers kept for pulse animation.
 	_hud_rep_label = Label.new()
 	_hud_rep_label.theme_type_variation = "h3"
 	_hud_rep_label.text = "Реп 0"
 	_hud_rep_chip = _make_chip(_hud_rep_label)
-	# P9 Задача 7: tooltip на Реп chip.
+	# Reputation chip tooltip.
 	_hud_rep_chip.tooltip_text = "Репутация студии.\nРастёт от хороших релизов и решений в life-событиях.\nПадает от провалов, увольнений и кризисов.\n\nВлияет на: хайп новых проектов,\nкачество приходящих кандидатов."
 	hud_inner.add_child(_hud_rep_chip)
 
@@ -2178,7 +2160,7 @@ func _build_hud_bar() -> void:
 	_hud_hype_label.theme_type_variation = "h3"
 	_hud_hype_label.text = "Хайп 0"
 	_hud_hype_chip = _make_chip(_hud_hype_label)
-	# P9 Задача 7: tooltip на Хайп chip.
+	# Hype chip tooltip.
 	_hud_hype_chip.tooltip_text = "Ожидание игроков от твоего активного проекта.\nРастёт от маркетинговых кампаний и анонсов.\nСбрасывается до 0 после релиза.\n\nПерегретый хайп (выше ожидаемого рейтинга) →\n«хайп-пузырь» при релизе → удар по репутации."
 	hud_inner.add_child(_hud_hype_chip)
 
@@ -2186,11 +2168,11 @@ func _build_hud_bar() -> void:
 	_hud_fan_label.theme_type_variation = "h3"
 	_hud_fan_label.text = "Фан 0"
 	_hud_fan_chip = _make_chip(_hud_fan_label)
-	# P9 Задача 7: tooltip на Фан chip.
+	# Fanbase chip tooltip.
 	_hud_fan_chip.tooltip_text = "Фанбаза студии — лояльные игроки.\nНакапливается от хороших релизов.\nКаждые 1000 фанов = +1000 проданных копий следующей игры.\n\nПостоянная аудитория, которая верит в студию."
 	hud_inner.add_child(_hud_fan_chip)
 
-	# Warning slot (видим только при пузыре / mass_layoff / критическом балансе).
+	# Warning slot (visible only on hype bubble / mass_layoff / critical balance).
 	_hud_warning_label = Label.new()
 	_hud_warning_label.theme_type_variation = "h3"
 	_hud_warning_label.add_theme_color_override("font_color", Colors.MAGENTA)
@@ -2199,21 +2181,21 @@ func _build_hud_bar() -> void:
 	_hud_warning_chip.visible = false
 	hud_inner.add_child(_hud_warning_chip)
 
-	# Endgame slot (видим только в эндгейме).
+	# Endgame slot (visible only during the endgame).
 	_hud_endgame_label = Label.new()
 	_hud_endgame_label.theme_type_variation = "h3"
 	_hud_endgame_label.add_theme_color_override("font_color", Colors.ORANGE)
 	_hud_endgame_label.text = ""
 	_hud_endgame_chip = _make_chip(_hud_endgame_label)
 	_hud_endgame_chip.visible = false
-	# P9 Задача 7: tooltip на endgame chip.
+	# Endgame chip tooltip.
 	_hud_endgame_chip.tooltip_text = "Эндгейм-режим — пост-кампанийная фаза.\nДавление 0-4 показывает «жёсткость» эндгейма.\nPrestige накапливается от больших успехов.\n\n5 целей — путь к мета-финалу."
 	hud_inner.add_child(_hud_endgame_chip)
 
-	# P6 Задача 2: greed-chip — между endgame и spacer'ом. Скрыт пока greed == 0,
-	# точка слева цвета по диапазону. Tooltip объясняет «прозрачную связь» с
-	# мета-финалом. Pulse + warning-toast — только при пересечении порогов
-	# 25 и 50 (флаги _greed_warned_*).
+	# Greed chip — sits between endgame and the spacer. Hidden while
+	# greed == 0; dot colour follows the band. Tooltip surfaces the
+	# "transparent link" to the meta-finale. Pulse + warning toast fire only
+	# on threshold crossings at 25 and 50 (flags _greed_warned_*).
 	_hud_greed_chip = PanelContainer.new()
 	_hud_greed_chip.theme_type_variation = "ChipHUD"
 	_hud_greed_chip.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
@@ -2223,7 +2205,7 @@ func _build_hud_bar() -> void:
 	_hud_greed_chip.add_child(greed_box)
 	_hud_greed_dot = ColorRect.new()
 	_hud_greed_dot.custom_minimum_size = Vector2(8, 8)
-	_hud_greed_dot.color = Colors.INK_FAINT  # placeholder; обновляется в _on_greed_changed
+	_hud_greed_dot.color = Colors.INK_FAINT  # placeholder; updated in _on_greed_changed
 	greed_box.add_child(_hud_greed_dot)
 	_hud_greed_label = Label.new()
 	_hud_greed_label.theme_type_variation = "small"
@@ -2233,27 +2215,26 @@ func _build_hud_bar() -> void:
 	_hud_greed_chip.visible = false
 	hud_inner.add_child(_hud_greed_chip)
 
-	# Spacer — отталкивает все правые элементы (budget-chip, drawer-кнопки,
-	# release-кнопку, журнал, speed-cluster) к правому краю HUD.
+	# Spacer pushes all right-side elements (budget chip, drawer buttons,
+	# release button, log, speed cluster) to the right edge of the HUD.
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hud_inner.add_child(spacer)
 
-	# Проход 2 / Этап 2 (Артдир правило 4): budget-chip — кликабельный, показывает
-	# «💼 −N/нед» (текущий payroll). Клик → popup с полным расширением.
+	# Clickable budget chip showing "💼 −N/wk" (current payroll). Click →
+	# expanded popup.
 	_build_budget_chip(hud_inner)
 
-	# Проход 5 / Этап 1: три кнопки сущностей вместо двух иконок-загадок.
-	# «Новый проект» / «Команда» / «Студия» — ясные слова, не emoji-загадки.
-	# Pass 26 / HUD hygiene: tone down — пастельная paper-подложка + spacing,
-	# чтобы кнопки не «кричали» поверх живой комнаты.
+	# Three entity buttons in place of the old two riddle icons.
+	# "New project" / "Team" / "Studio" — explicit words, not emoji puzzles.
+	# Toned down via the "Calm" theme variation so they don't shout over the room.
 	_hud_new_project_btn = Button.new()
 	_hud_new_project_btn.text = "📋 Новый проект"
 	_hud_new_project_btn.tooltip_text = "Начать новую игру: тип, жанр, тема, консоль, фокус, название.\nАктивна только когда нет активного проекта.\n\nEsc — закрыть."
 	_hud_new_project_btn.focus_mode = Control.FOCUS_NONE
 	_hud_new_project_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	_hud_new_project_btn.pressed.connect(_on_setup_drawer_toggle)
-	_apply_calm_hud_button_style(_hud_new_project_btn)
+	_hud_new_project_btn.theme_type_variation = "Calm"
 	hud_inner.add_child(_hud_new_project_btn)
 
 	_hud_team_btn = Button.new()
@@ -2262,7 +2243,7 @@ func _build_hud_bar() -> void:
 	_hud_team_btn.focus_mode = Control.FOCUS_NONE
 	_hud_team_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	_hud_team_btn.pressed.connect(_on_team_drawer_toggle)
-	_apply_calm_hud_button_style(_hud_team_btn)
+	_hud_team_btn.theme_type_variation = "Calm"
 	hud_inner.add_child(_hud_team_btn)
 
 	_hud_upgrades_btn = Button.new()
@@ -2271,33 +2252,33 @@ func _build_hud_bar() -> void:
 	_hud_upgrades_btn.focus_mode = Control.FOCUS_NONE
 	_hud_upgrades_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	_hud_upgrades_btn.pressed.connect(_on_upgrades_drawer_toggle)
-	_apply_calm_hud_button_style(_hud_upgrades_btn)
+	_hud_upgrades_btn.theme_type_variation = "Calm"
 	hud_inner.add_child(_hud_upgrades_btn)
 
-	# Кнопка «Выпустить игру» удалена из HUD (Проход 5 / Этап 2 — один путь к релизу).
-	# Релиз доступен только через project_modal (клик по плакату или авто-всплытие).
+	# "Release game" was removed from the HUD — release lives only inside
+	# project_modal (poster click or auto-pop).
 
-	# P15-B: кнопка «Пресса» — открывает Press Room экран.
+	# "Press" button — opens the Press Room screen.
 	_hud_press_btn = Button.new()
 	_hud_press_btn.text = "📰 Пресса"
 	_hud_press_btn.tooltip_text = "Пресс-комната: все издания, критики и их обзоры твоих игр.\n\nEsc — закрыть."
 	_hud_press_btn.focus_mode = Control.FOCUS_NONE
 	_hud_press_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	_hud_press_btn.pressed.connect(_on_press_room_toggle)
-	_apply_calm_hud_button_style(_hud_press_btn)
+	_hud_press_btn.theme_type_variation = "Calm"
 	hud_inner.add_child(_hud_press_btn)
 
-	# P17-B: кнопка «Индустрия» — Games Browser (каталог всех игр индустрии).
+	# "Industry" button — Games Browser (catalogue of all industry games).
 	_hud_industry_btn = Button.new()
 	_hud_industry_btn.text = "📊 Индустрия"
 	_hud_industry_btn.tooltip_text = "Каталог всех игр индустрии: конкуренты + твои релизы.\nФильтры по жанру, эпохе, году. Сортировка по оценке/году/тиражу.\n\nEsc — закрыть."
 	_hud_industry_btn.focus_mode = Control.FOCUS_NONE
 	_hud_industry_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	_hud_industry_btn.pressed.connect(_on_industry_browser_toggle)
-	_apply_calm_hud_button_style(_hud_industry_btn)
+	_hud_industry_btn.theme_type_variation = "Calm"
 	hud_inner.add_child(_hud_industry_btn)
 
-	# Проход 18 / A — Hardware Lab (Tier 5). Скрыта до tier5_unlocked.
+	# Hardware Lab button (Tier 5). Hidden until tier5_unlocked.
 	_hud_hardware_btn = Button.new()
 	_hud_hardware_btn.text = "⚙ Железо"
 	_hud_hardware_btn.tooltip_text = "Лаборатория железа: собери собственную консоль TIGER PRO.\nДоступно после достижения Tier 5.\n\nEsc — закрыть."
@@ -2305,25 +2286,24 @@ func _build_hud_bar() -> void:
 	_hud_hardware_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	_hud_hardware_btn.pressed.connect(_on_hardware_lab_toggle)
 	_hud_hardware_btn.visible = GameState.tier5_unlocked
-	_apply_calm_hud_button_style(_hud_hardware_btn)
+	_hud_hardware_btn.theme_type_variation = "Calm"
 	hud_inner.add_child(_hud_hardware_btn)
-	# Подписываемся на сигнал разблокировки.
+	# Subscribe to the unlock signal.
 	GameState.tier5_unlocked_signal.connect(_on_tier5_unlocked)
 
-	# Pass 27 / «Вехи и наследие» — кнопка «Наследие» открывает летопись студии.
-	# Defensive: даже если LegacyManager autoload пока не подключён, кнопка видна,
-	# а modal-letter показывает заглушку «Здесь будут твои хиты». При первом
-	# релизе игроку доступно ощущение «студия копит наследие».
+	# "Legacy" button — opens the studio chronicle modal-letter. Defensive:
+	# even before LegacyManager autoload warms up the button is visible and
+	# the modal letter shows "Your hits will live here".
 	_hud_legacy_btn = Button.new()
 	_hud_legacy_btn.text = "🏆 Наследие"
 	_hud_legacy_btn.tooltip_text = "Летопись студии: пройденные вехи, топ-хиты, легенды.\n\nEsc — закрыть."
 	_hud_legacy_btn.focus_mode = Control.FOCUS_NONE
 	_hud_legacy_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	_hud_legacy_btn.pressed.connect(_on_legacy_shelf_toggle)
-	_apply_calm_hud_button_style(_hud_legacy_btn)
+	_hud_legacy_btn.theme_type_variation = "Calm"
 	hud_inner.add_child(_hud_legacy_btn)
 
-	# Журнал-кнопка — переехала из speed-bar. Со старой логикой badge + wobble.
+	# Log button — moved here from the speed bar. Same badge + wobble logic.
 	_log_button_wrap = HBoxContainer.new()
 	_log_button_wrap.add_theme_constant_override("separation", Spacing.SPACE_1)
 	hud_inner.add_child(_log_button_wrap)
@@ -2333,7 +2313,7 @@ func _build_hud_bar() -> void:
 	_log_button.focus_mode = Control.FOCUS_NONE
 	_log_button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	_log_button.pressed.connect(_on_log_drawer_toggle)
-	_apply_calm_hud_button_style(_log_button)
+	_log_button.theme_type_variation = "Calm"
 	_log_button_wrap.add_child(_log_button)
 	_log_badge = Label.new()
 	_log_badge.theme_type_variation = "xs"
@@ -2343,15 +2323,15 @@ func _build_hud_bar() -> void:
 	_log_button_wrap.add_child(_log_badge)
 	_hud_log_btn = _log_button  # alias
 
-	# Проход 2 / Этап 1 (Артдир): speed-control вынесен в отдельный pill-кластер
-	# с SHRINK_END. Даже когда spacer.EXPAND_FILL ужмётся в 0, кластер останется
-	# в правой части HUD и **не обрежется** ни при каком 1280-минимуме.
+	# Speed control lives in its own pill-cluster with SHRINK_END. Even when
+	# spacer.EXPAND_FILL collapses to 0 the cluster stays on the right of the
+	# HUD and never clips at the 1280 minimum.
 	_build_speed_cluster(hud_inner)
 
 
-# Проход 2 / Этап 1 (Артдир): speed-cluster — pill-карточка с 4 кнопками + Label
-# «×N» под ними. PAPER_2 bg, INK border 2px, R_PILL corner.
-# SHRINK_END — всегда в правом конце HUD.
+# Speed cluster — pill card with 4 buttons + an "×N" label below.
+# PAPER_2 bg, INK border 2px, R_PILL corner. SHRINK_END pins it to the
+# right end of the HUD.
 func _build_speed_cluster(parent: Container) -> void:
 	var cluster := PanelContainer.new()
 	cluster.size_flags_horizontal = Control.SIZE_SHRINK_END
@@ -2388,7 +2368,7 @@ func _build_speed_cluster(parent: Container) -> void:
 		btn.tooltip_text = SPEED_TOOLTIPS[i]
 		_speed_buttons.append(btn)
 		btn_row.add_child(btn)
-	# Caption «×1» / «×2» / «×3» / «пауза» — словесная подпись под глифами.
+	# "×1" / "×2" / "×3" / "pause" word caption under the glyphs.
 	_speed_caption_label = Label.new()
 	_speed_caption_label.theme_type_variation = "xs"
 	_speed_caption_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -2396,13 +2376,12 @@ func _build_speed_cluster(parent: Container) -> void:
 	_speed_caption_label.add_theme_color_override("font_color", Colors.INK_SOFT)
 	inner_vbox.add_child(_speed_caption_label)
 	parent.add_child(cluster)
-	# P2 #7: сразу подсвечиваем активную кнопку — не ждём _ready.
-	# Без этого первый кадр рендерится без MUSTARD-рамки (все кнопки flat).
+	# Highlight the active button immediately — don't wait for _ready.
+	# Without this the first frame renders without the MUSTARD ring.
 	_refresh_speed_buttons_state()
 
 
-# Проход 2 / Этап 2 (Артдир правило 4): budget-chip — кликабельный chip
-# в HUD, показывает компактно «💼 −N/нед». Клик → popup с расширенной инфой.
+# Budget chip — clickable HUD chip showing "💼 −N/wk". Click → expanded popup.
 func _build_budget_chip(parent: Container) -> void:
 	_budget_chip = Button.new()
 	_budget_chip.theme_type_variation = "ChipHUD"
@@ -2417,16 +2396,16 @@ func _build_budget_chip(parent: Container) -> void:
 	_budget_chip_label.text = "💼 $ —/нед"
 	_budget_chip_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_budget_chip.add_child(_budget_chip_label)
-	# Button — не PanelContainer; чтобы chip выглядел как chip, нет необходимости
-	# делать дополнительный stylebox: theme_type_variation "ChipHUD" применяется
-	# к Button-стилю в UIThemeBuilder (если переменная определена). Если нет —
-	# fallback на нормальный Button-стиль, тоже читаемо.
+	# Button (not PanelContainer). To look like a chip we rely on the
+	# "ChipHUD" theme_type_variation applied to Button in UIThemeBuilder
+	# (if the variation is defined). If not, the regular Button style is a
+	# readable fallback.
 	parent.add_child(_budget_chip)
 
 
-# Проход 5 / Этап 1: «Новый проект» — drawer только со стартом проекта.
-# Найм убран — переехал в drawer «Команда» (_build_team_drawer).
-# Активна только когда нет активного проекта (disabled + tooltip при наличии).
+# "New project" drawer — project start only. Hiring moved into the team
+# drawer (_build_team_drawer). The HUD entry button is disabled when an
+# active project exists (with explanatory tooltip).
 func _build_setup_drawer() -> void:
 	_setup_drawer = PanelContainer.new()
 	# LEFT_WIDE: top/bottom anchored, width fixed by offset_right.
@@ -2436,7 +2415,7 @@ func _build_setup_drawer() -> void:
 	_setup_drawer.anchor_bottom = 1.0
 	_setup_drawer.offset_left = float(Spacing.SPACE_4)
 	_setup_drawer.offset_right = float(Spacing.SPACE_4) + 480.0
-	_setup_drawer.offset_top = 56.0 + float(Spacing.SPACE_4) * 2  # под HUD
+	_setup_drawer.offset_top = 56.0 + float(Spacing.SPACE_4) * 2  # below the HUD
 	_setup_drawer.offset_bottom = -float(Spacing.SPACE_4)
 	_setup_drawer.visible = false
 	# Inner — header + scroll(setup-card).
@@ -2457,10 +2436,10 @@ func _build_setup_drawer() -> void:
 	close_btn.tooltip_text = "Закрыть (Esc)"
 	close_btn.pressed.connect(_on_setup_drawer_toggle)
 	header.add_child(close_btn)
-	# Перемещаем _setup_panel_card из hidden_storage в drawer.
+	# Move _setup_panel_card from hidden_storage into the drawer.
 	if _setup_panel_card != null and _setup_panel_card.get_parent() != null:
 		_setup_panel_card.get_parent().remove_child(_setup_panel_card)
-	# Scroll вокруг setup-card — форма длинная (тип/жанр/тема/консоль/фокус/название/старт).
+	# Scroll around the setup card — the form is tall (type/genre/theme/console/focus/title/start).
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -2472,9 +2451,10 @@ func _build_setup_drawer() -> void:
 	_setup_panel_card.visible = true
 
 
-# Проход 5 / Этап 1: «Студия» — drawer развития справа, 480px.
-# Видна с самого начала (Tier 0). Недоступные разделы (маркетинг, разблокировки)
-# показывают заглушку «откроется после первого релиза» внутри _build_upgrades_panel.
+# "Studio" drawer — development panel on the right, 480px wide.
+# Visible from the start (Tier 0). Sections that are not yet available
+# (marketing, unlocks) show a "opens after the first release" placeholder
+# from _build_upgrades_panel.
 func _build_upgrades_drawer() -> void:
 	_upgrades_drawer = PanelContainer.new()
 	_upgrades_drawer.anchor_left = 1.0
@@ -2503,7 +2483,7 @@ func _build_upgrades_drawer() -> void:
 	close_btn.tooltip_text = "Закрыть (Esc)"
 	close_btn.pressed.connect(_on_upgrades_drawer_toggle)
 	header.add_child(close_btn)
-	# Перемещаем _upgrades_panel_card в drawer.
+	# Move _upgrades_panel_card into the drawer.
 	if _upgrades_panel_card != null and _upgrades_panel_card.get_parent() != null:
 		_upgrades_panel_card.get_parent().remove_child(_upgrades_panel_card)
 	var scroll := ScrollContainer.new()
@@ -2517,10 +2497,10 @@ func _build_upgrades_drawer() -> void:
 	_upgrades_panel_card.visible = true
 
 
-# Проход 5 / Этап 1: «Команда» — drawer слева (под «Новый проект»), 480px.
-# Сверху — список всех сотрудников (оживлённый _team_panel_card).
-# Снизу — секция найма кандидатов (_hire_section_wrap, переехала из _setup_panel).
-# Активна всегда. Клик по строке → EmployeeModal (через _on_studio_employee_clicked).
+# "Team" drawer — left side (under "New project"), 480px wide.
+# Top: full employee list (the resurrected _team_panel_card).
+# Bottom: hire candidates section (_hire_section_wrap, moved from _setup_panel).
+# Always available. Row click → EmployeeModal (via _on_studio_employee_clicked).
 func _build_team_drawer() -> void:
 	_team_drawer = PanelContainer.new()
 	_team_drawer.anchor_left = 0.0
@@ -2549,7 +2529,7 @@ func _build_team_drawer() -> void:
 	close_btn.tooltip_text = "Закрыть (Esc)"
 	close_btn.pressed.connect(_on_team_drawer_toggle)
 	header.add_child(close_btn)
-	# Scroll общий — оба блока (команда + найм) внутри одного скролла.
+	# Single scroll — both blocks (team + hire) share one scroll viewport.
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -2560,24 +2540,24 @@ func _build_team_drawer() -> void:
 	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	content.add_theme_constant_override("separation", Spacing.SPACE_3)
 	scroll.add_child(content)
-	# Блок «Сотрудники» — оживлённый _team_panel_card из hidden_storage.
+	# "Employees" block — the resurrected _team_panel_card from hidden_storage.
 	if _team_panel_card != null and _team_panel_card.get_parent() != null:
 		_team_panel_card.get_parent().remove_child(_team_panel_card)
 	_team_panel_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	content.add_child(_team_panel_card)
 	_team_panel_card.visible = true
-	# Блок «Найм» — _hire_section_wrap переехал из _setup_panel.
-	# Если секция ещё не построена — она будет добавлена в _build_setup_panel
-	# и потом перемещена сюда через _relocate_hire_section().
-	# Перемещение происходит в _relocate_hire_section (вызов после обоих build'ов).
+	# "Hiring" block — _hire_section_wrap moved from _setup_panel. If the
+	# section isn't built yet, it's added in _build_setup_panel and relocated
+	# here via _relocate_hire_section() (called after both builds).
 
 
-# Проход 2 / Этап 2: budget-popup — компактный popup-окно справа сверху, рядом с HUD.
-# Открывается кликом на budget-chip. Внутри — полный _budget_panel.
+# Budget popup — compact popup window in the top-right, next to the HUD.
+# Opens via the budget chip click. Contains the full _budget_panel.
 func _build_budget_popup() -> void:
 	_budget_popup = PanelContainer.new()
-	# Anchored к правому верхнему углу под HUD, слева от правой ленты событий (280px).
-	# Ширина 320px, отступ 16px справа + 280px правой ленты = 596px от правого края.
+	# Anchored to the top-right corner under the HUD, to the left of the
+	# 280px right events rail. Width 320px, 16px right gap + 280px right
+	# rail = 596px from the right edge.
 	_budget_popup.anchor_left = 1.0
 	_budget_popup.anchor_right = 1.0
 	_budget_popup.anchor_top = 0.0
@@ -2602,9 +2582,9 @@ func _build_budget_popup() -> void:
 	close_btn.focus_mode = Control.FOCUS_NONE
 	close_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	close_btn.tooltip_text = "Закрыть (Esc)"
-	close_btn.pressed.connect(_on_budget_chip_pressed)  # тот же toggle
+	close_btn.pressed.connect(_on_budget_chip_pressed)  # same toggle
 	header.add_child(close_btn)
-	# Перемещаем _budget_panel_card в popup.
+	# Move _budget_panel_card into the popup.
 	if _budget_panel_card != null and _budget_panel_card.get_parent() != null:
 		_budget_panel_card.get_parent().remove_child(_budget_panel_card)
 	_budget_panel_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -2612,13 +2592,13 @@ func _build_budget_popup() -> void:
 	_budget_panel_card.visible = true
 
 
-# P9 Этап 4 — UX-вылизывание: fade in/out для drawer/popup.
-# show=true → visible+α0→1 (0.22с EASE_OUT); show=false → α1→0 (0.18с) → hidden.
+# Fade in/out for drawer/popup.
+# show=true → visible+α0→1 (0.22s EASE_OUT); show=false → α1→0 (0.18s) → hidden.
 func _drawer_fade(node: CanvasItem, show: bool, tween_ref: Tween) -> Tween:
 	if node == null:
 		return tween_ref
-	const FADE_IN: float = Spacing.MOTION_BASE      # 0.22с
-	const FADE_OUT: float = Spacing.MOTION_FAST + 0.06  # 0.18с — быстрее убирается
+	const FADE_IN: float = Spacing.MOTION_BASE      # 0.22s
+	const FADE_OUT: float = Spacing.MOTION_FAST + 0.06  # 0.18s — faster on dismiss
 	if tween_ref != null and tween_ref.is_valid():
 		tween_ref.kill()
 	var tw: Tween = create_tween()
@@ -2636,17 +2616,17 @@ func _drawer_fade(node: CanvasItem, show: bool, tween_ref: Tween) -> Tween:
 
 
 func _on_setup_drawer_toggle() -> void:
-	# Проход 5 / Этап 1: disabled когда есть активный проект.
+	# Disabled while an active project exists.
 	if not _setup_drawer_visible and GameState.has_active_project():
 		_show_toast("Активный проект уже есть. Завершите его перед стартом нового.", "info")
 		return
 	_setup_drawer_visible = not _setup_drawer_visible
 	if _setup_drawer != null:
 		_setup_drawer_tween = _drawer_fade(_setup_drawer, _setup_drawer_visible, _setup_drawer_tween)
-	# При открытии — закрываем другие drawer'ы (single-drawer-at-a-time policy).
+	# On open — close the other drawers (single-drawer-at-a-time policy).
 	if _setup_drawer_visible:
 		_close_other_drawers("setup")
-	# Обновляем disabled-состояние HUD-кнопки.
+	# Refresh the HUD button's disabled state.
 	_refresh_new_project_btn_state()
 
 
@@ -2668,11 +2648,11 @@ func _on_upgrades_drawer_toggle() -> void:
 		_close_other_drawers("upgrades")
 
 
-# Pass 27 / «Вехи и наследие» — открывает modal-letter «Наследие студии».
-# Читает LegacyManager.studio_legacy_summary() (Agent-3 владеет). Если
-# autoload не готов — показывает «Здесь будут твои хиты» (defensive).
+# Opens the "Studio Legacy" modal-letter. Reads
+# LegacyManager.studio_legacy_summary() defensively — if the autoload isn't
+# ready, shows the "Your hits will live here" placeholder.
 func _on_legacy_shelf_toggle() -> void:
-	# Не открываем второй раз если уже видим.
+	# Don't open twice if already visible.
 	for child in get_children():
 		if child is Control and child.has_meta("legacy_shelf_modal"):
 			return
@@ -2681,12 +2661,12 @@ func _on_legacy_shelf_toggle() -> void:
 
 
 func _build_legacy_shelf_modal() -> Control:
-	# Фон-блокер.
+	# Background blocker.
 	var blocker := Control.new()
 	blocker.set_meta("legacy_shelf_modal", true)
 	blocker.set_anchors_preset(Control.PRESET_FULL_RECT)
 	blocker.mouse_filter = Control.MOUSE_FILTER_STOP
-	# Полупрозрачная подложка.
+	# Semi-transparent dim layer.
 	var dim := ColorRect.new()
 	dim.color = Color(0.0, 0.0, 0.0, 0.45)
 	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -2715,7 +2695,7 @@ func _build_legacy_shelf_modal() -> Control:
 	var content := VBoxContainer.new()
 	content.add_theme_constant_override("separation", Spacing.SPACE_3)
 	card.add_child(content)
-	# Заголовок и close.
+	# Title and close button.
 	var header := HBoxContainer.new()
 	header.add_theme_constant_override("separation", Spacing.SPACE_3)
 	content.add_child(header)
@@ -2733,9 +2713,9 @@ func _build_legacy_shelf_modal() -> Control:
 		if is_instance_valid(blocker):
 			blocker.queue_free())
 	header.add_child(close_btn)
-	# Контент летописи.
+	# Chronicle content.
 	_legacy_shelf_fill_content(content)
-	# Esc / клик по dim — закрытие.
+	# Esc / click on dim — close.
 	blocker.gui_input.connect(func(ev: InputEvent):
 		if ev is InputEventKey and ev.pressed and (ev as InputEventKey).keycode == KEY_ESCAPE:
 			if is_instance_valid(blocker):
@@ -2747,14 +2727,14 @@ func _build_legacy_shelf_modal() -> Control:
 	return blocker
 
 
-# Pass 27 / «Вехи и наследие» — заполняет letter content. Использует
-# LegacyManager defensively. Если данных нет — «Здесь будут твои хиты».
+# Fills the letter content. Uses LegacyManager defensively — empty data shows
+# the "Your hits will live here" placeholder.
 func _legacy_shelf_fill_content(parent: VBoxContainer) -> void:
 	var summary: Dictionary = _legacy_fetch_summary()
 	var total: int = int(summary.get("total_milestones", 0))
 	var legendary: int = int(summary.get("legendary_count", 0))
 	var top_hits: Array = summary.get("top_hits", [])
-	# Заголовок прозой.
+	# Prose header.
 	var summary_lbl := Label.new()
 	if total == 0 and top_hits.is_empty():
 		summary_lbl.text = "Здесь будут твои хиты — пока студия только начинает путь.\nПервый релиз положит первый камень в летопись."
@@ -2767,10 +2747,10 @@ func _legacy_shelf_fill_content(parent: VBoxContainer) -> void:
 	summary_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	summary_lbl.add_theme_color_override("font_color", Colors.INK)
 	parent.add_child(summary_lbl)
-	# Разделитель.
+	# Separator.
 	var sep := HSeparator.new()
 	parent.add_child(sep)
-	# Топ-3 хитов.
+	# Top 3 hits.
 	if top_hits.is_empty():
 		var empty_note := Label.new()
 		empty_note.text = "После релиза твои самые сильные игры появятся здесь."
@@ -2789,22 +2769,22 @@ func _legacy_shelf_fill_content(parent: VBoxContainer) -> void:
 			parent.add_child(_make_legacy_hit_row(top_hits[i]))
 
 
-# Строка топ-хита: кружок-mustard + название + строка «N тысяч копий · веха».
-# LegacyManager.studio_legacy_summary возвращает hits как
+# Top-hit row: mustard dot + title + meta string "N thousand copies · milestone".
+# LegacyManager.studio_legacy_summary returns hits as
 #   {"title": String, "sales_units": int, "milestone": int}
-# milestone idx ≥ 3 — это «легендарный» (5M+ продаж).
+# milestone idx ≥ 3 is "legendary" (5M+ sales).
 func _make_legacy_hit_row(hit: Variant) -> HBoxContainer:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", Spacing.SPACE_3)
 	var data: Dictionary = {}
 	if hit is Dictionary:
 		data = hit
-	# Кружок — mustard (по умолчанию, genre tint мы сейчас не подсасываем).
+	# Dot — mustard by default (we don't pull genre tint here yet).
 	var dot := ColorRect.new()
 	dot.custom_minimum_size = Vector2(16, 16)
 	dot.color = Colors.MUSTARD
 	row.add_child(dot)
-	# Название + метa-строка.
+	# Title + meta line.
 	var info := VBoxContainer.new()
 	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(info)
@@ -2818,7 +2798,7 @@ func _make_legacy_hit_row(hit: Variant) -> HBoxContainer:
 	var milestone_label: String = ""
 	if milestone_idx >= 0 and ClassDB.class_has_method("LegacyManager", "label_for"):
 		milestone_label = String(LegacyManager.label_for(milestone_idx))
-	# Формируем словесную строку: «3 млн копий · феномен эпохи».
+	# Compose the word-form line "3M copies · phenomenon of the era".
 	var sales_phrase: String = _format_sales_phrase(sales_units)
 	if sales_phrase != "" and milestone_label != "":
 		meta_lbl.text = "%s · %s" % [sales_phrase, milestone_label]
@@ -2831,7 +2811,7 @@ func _make_legacy_hit_row(hit: Variant) -> HBoxContainer:
 	meta_lbl.theme_type_variation = "small"
 	meta_lbl.add_theme_color_override("font_color", Colors.INK_SOFT)
 	info.add_child(meta_lbl)
-	# Ярлык «легенда» — milestone idx >= 3 (5M+).
+	# "Legend" badge — milestone idx >= 3 (5M+).
 	if milestone_idx >= 3:
 		var legend_lbl := Label.new()
 		legend_lbl.text = "★ ЛЕГЕНДА"
@@ -2841,8 +2821,8 @@ func _make_legacy_hit_row(hit: Variant) -> HBoxContainer:
 	return row
 
 
-# Pass 27 / «Вехи и наследие» — словесная фраза о тираже без сырых чисел.
-# 1.2M → «1,2 млн копий»; 350k → «350 тыс. копий».
+# Word-form sales phrase without raw numbers.
+# 1.2M → "1.2 млн копий"; 350k → "350 тыс. копий".
 func _format_sales_phrase(sales_units: int) -> String:
 	if sales_units <= 0:
 		return ""
@@ -2855,10 +2835,10 @@ func _format_sales_phrase(sales_units: int) -> String:
 	return "%d копий" % sales_units
 
 
-# Defensive fetch — LegacyManager — это static class из scripts/managers,
-# не autoload (Engine.has_singleton не сработает). Доступ напрямую через
-# class_name, ClassDB позволяет проверить наличие.
-# Fallback: пустой summary, виджет показывает «Здесь будут твои хиты».
+# Defensive fetch — LegacyManager is a static class from scripts/managers,
+# not an autoload (Engine.has_singleton won't work). Access goes through
+# class_name; ClassDB.class_has_method gates the call.
+# Fallback: empty summary so the widget shows "Your hits will live here".
 func _legacy_fetch_summary() -> Dictionary:
 	if ClassDB.class_has_method("LegacyManager", "studio_legacy_summary"):
 		var result: Variant = LegacyManager.studio_legacy_summary()
@@ -2867,9 +2847,9 @@ func _legacy_fetch_summary() -> Dictionary:
 	return {"total_milestones": 0, "legendary_count": 0, "top_hits": []}
 
 
-# P15-B: Press Room — открывается как fullscreen overlay поверх игры.
+# Press Room — opens as a fullscreen overlay over the game.
 func _on_press_room_toggle() -> void:
-	# Если уже открыт — не открываем второй раз.
+	# Don't open twice if already visible.
 	for child in get_children():
 		if child is PressRoom:
 			return
@@ -2882,18 +2862,18 @@ func _on_press_room_toggle() -> void:
 	press_room.appear()
 
 
-# P17-B: Games Browser — открывается как fullscreen overlay поверх игры.
-# Используем load() вместо прямого class_name из-за позднего парсинга GDScript.
+# Games Browser — opens as a fullscreen overlay over the game.
+# Loaded via load() rather than class_name because GDScript parses it lazily.
 const _BROWSER_SCRIPT: String = "res://scripts/ui/games_browser.gd"
 func _on_industry_browser_toggle() -> void:
-	# Если уже открыт — не открываем второй раз.
+	# Don't open twice if already visible.
 	for child in get_children():
 		if child.get_script() != null and child.get_script().resource_path == _BROWSER_SCRIPT:
 			return
 	var browser_script: GDScript = load(_BROWSER_SCRIPT)
 	var browser: Control = browser_script.new() as Control
 	if browser == null:
-		push_warning("GamesBrowser: не удалось создать из %s" % _BROWSER_SCRIPT)
+		push_warning("GamesBrowser: failed to instantiate from %s" % _BROWSER_SCRIPT)
 		return
 	add_child(browser)
 	browser.connect("dismissed", func():
@@ -2903,19 +2883,19 @@ func _on_industry_browser_toggle() -> void:
 	browser.call("appear")
 
 
-# Проход 18 / A — Hardware Lab toggle.
+# Hardware Lab toggle.
 const _HARDWARE_LAB_SCRIPT: String = "res://scripts/ui/hardware_lab.gd"
 func _on_hardware_lab_toggle() -> void:
 	if not GameState.tier5_unlocked:
 		return
-	# Если уже открыт — не открываем второй раз.
+	# Don't open twice if already visible.
 	for child in get_children():
 		if child.get_script() != null and child.get_script().resource_path == _HARDWARE_LAB_SCRIPT:
 			return
 	var lab_script: GDScript = load(_HARDWARE_LAB_SCRIPT)
 	var lab: Control = lab_script.new() as Control
 	if lab == null:
-		push_warning("HardwareLab: не удалось создать из %s" % _HARDWARE_LAB_SCRIPT)
+		push_warning("HardwareLab: failed to instantiate from %s" % _HARDWARE_LAB_SCRIPT)
 		return
 	add_child(lab)
 	lab.connect("dismissed", func():
@@ -2924,7 +2904,7 @@ func _on_hardware_lab_toggle() -> void:
 	)
 
 
-# Tier 5 разблокирован — показываем кнопку и toast.
+# Tier 5 unlocked — reveal the button and show a toast.
 func _on_tier5_unlocked() -> void:
 	if _hud_hardware_btn != null:
 		_hud_hardware_btn.visible = true
@@ -2936,18 +2916,18 @@ func _on_budget_chip_pressed() -> void:
 	if _budget_popup != null:
 		_budget_popup.visible = _budget_popup_visible
 	if _budget_popup_visible:
-		# Обновляем content перед показом.
+		# Refresh content before showing.
 		_refresh_budget_panel()
 
 
-# Проход 5 / Этап 1: обновляет disabled-состояние кнопки «Новый проект» в HUD.
-# Disabled + tooltip когда есть активный проект.
+# Updates the disabled state of the HUD "New project" button.
+# Disabled + tooltip when an active project exists.
 func _refresh_new_project_btn_state() -> void:
 	if _hud_new_project_btn == null:
 		return
 	var has_project: bool = GameState.has_active_project()
 	_hud_new_project_btn.disabled = has_project
-	# P9 Этап 4: явный визуальный disabled — снижаем opacity до 0.45 для disabled.
+	# Explicit visual disabled — drop opacity to 0.45 when disabled.
 	_hud_new_project_btn.modulate.a = 0.45 if has_project else 1.0
 	if has_project:
 		_hud_new_project_btn.tooltip_text = "Активный проект уже есть.\nЗавершите его перед стартом нового."
@@ -2955,28 +2935,26 @@ func _refresh_new_project_btn_state() -> void:
 		_hud_new_project_btn.tooltip_text = "Начать новую игру: тип, жанр, тема, консоль, фокус, название.\n\nEsc — закрыть."
 
 
-# Проход 8 / Этап 4: обновляет disabled-состояние кнопки «Команда» в HUD.
-# Disabled в Tier 0 (до первого релиза), когда найм ещё не открыт и штат пуст.
-# После первого релиза tutorial_hiring_open = true → кнопка всегда активна.
+# Updates the disabled state of the HUD "Team" button.
+# Always enabled — the drawer contains both the current roster and the
+# candidate list, so the player can see "the studio is alive" from day one
+# and hire a second person right after the start.
 func _refresh_team_btn_state() -> void:
 	if _hud_team_btn == null:
 		return
-	# Pass 26 / Section 6: кнопка «Команда» enabled с первого дня. Внутри —
-	# и текущий штат, и доступные кандидаты. Игрок видит «моя студия живая»,
-	# может нанять второго сразу после старта.
 	_hud_team_btn.disabled = false
 	_hud_team_btn.modulate.a = 1.0
 	_hud_team_btn.tooltip_text = "Команда студии: кто сейчас работает + доступные кандидаты.\nНанять можно в любой момент — если есть деньги.\n\nEsc — закрыть."
 
 
-# Проход 5 / Этап 1: перемещает _hire_section_wrap из _setup_panel в team-drawer.
-# Вызывается после _build_setup_drawer + _build_team_drawer.
-# _hire_section_wrap создаётся в _build_setup_panel → добавляется как child в _setup_panel
-# → здесь мы его забираем и кладём в content-vbox team_drawer.
+# Move _hire_section_wrap from _setup_panel into the team drawer.
+# Called after _build_setup_drawer + _build_team_drawer.
+# _hire_section_wrap is created in _build_setup_panel and parented to
+# _setup_panel; here we lift it into the team drawer's content VBox.
 func _relocate_hire_section() -> void:
 	if _hire_section_wrap == null or _team_drawer == null:
 		return
-	# Находим content VBoxContainer в team_drawer (3-й child: VBoxContainer → ScrollContainer → VBoxContainer).
+	# Find the content VBoxContainer in team_drawer (3rd child: VBoxContainer → ScrollContainer → VBoxContainer).
 	var scroll: ScrollContainer = null
 	for child in _team_drawer.get_children():
 		if child is VBoxContainer:
@@ -2993,17 +2971,17 @@ func _relocate_hire_section() -> void:
 			break
 	if content == null:
 		return
-	# Разделитель между командой и наймом.
+	# Separator between the roster and the hire section.
 	var sep := HSeparator.new()
 	content.add_child(sep)
-	# Переносим _hire_section_wrap.
+	# Re-parent _hire_section_wrap.
 	if _hire_section_wrap.get_parent() != null:
 		_hire_section_wrap.get_parent().remove_child(_hire_section_wrap)
 	_hire_section_wrap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	content.add_child(_hire_section_wrap)
 
 
-# Закрывает все drawer'ы кроме указанного (по name).
+# Closes every drawer except the named one.
 func _close_other_drawers(except_name: String) -> void:
 	if except_name != "setup" and _setup_drawer_visible:
 		_setup_drawer_visible = false
@@ -3020,11 +2998,11 @@ func _close_other_drawers(except_name: String) -> void:
 			_budget_popup.visible = false
 
 
-# Проход 2 / Этап 2: speed-bar удалён, _release_button / _speed_status_label /
-# _speed_hint_label создаются как free-floating (не в visible layout). Существующий
-# код обращается к ним по member-name — null-checks не везде, поэтому держим
-# инстансы живыми. _release_button добавим в project-modal в Блоке 6.
-# Wobble timer + log_button_wrap создаются для будущего HUD-журнал-кнопки.
+# Speed bar was removed; _release_button / _speed_status_label /
+# _speed_hint_label are created free-floating (not in the visible layout).
+# Existing code accesses them by member name without uniform null checks,
+# so we keep instances alive. _release_button is later added to project_modal.
+# The wobble timer is set up for the HUD log button.
 func _build_speed_bar_offscreen() -> void:
 	_speed_status_label = Label.new()
 	_speed_status_label.theme_type_variation = "small"
@@ -3036,7 +3014,7 @@ func _build_speed_bar_offscreen() -> void:
 	_speed_hint_label.text = ""
 	_hidden_storage.add_child(_speed_hint_label)
 
-	# Wobble timer для будущей HUD-журнал-кнопки.
+	# Wobble timer for the HUD log button.
 	_log_wobble_timer = Timer.new()
 	_log_wobble_timer.wait_time = 4.0
 	_log_wobble_timer.one_shot = false
@@ -3044,23 +3022,23 @@ func _build_speed_bar_offscreen() -> void:
 	_log_wobble_timer.timeout.connect(_on_log_wobble_tick)
 	add_child(_log_wobble_timer)
 
-	# _release_button создаётся, но не добавляется — добавит project-modal в Блоке 6.
-	# Сейчас storage'им в _hidden_storage чтобы _release_button.pressed.connect
-	# в _ready не упал.
+	# _release_button is created but not parented here — project_modal adds it
+	# later. We store it in _hidden_storage so _release_button.pressed.connect
+	# in _ready doesn't blow up on null.
 	_release_button = Button.new()
 	_release_button.text = "Выпустить игру"
 	_release_button.disabled = true
 	_hidden_storage.add_child(_release_button)
 
 
-# Drawer журнала — overlay снизу, PRESET_BOTTOM_WIDE, по умолчанию скрыт.
-# При toggle — выезжает поверх speed-bar / основной зоны, не раздвигая каркас.
+# Log drawer — bottom overlay, PRESET_BOTTOM_WIDE, hidden by default.
+# Toggle slides it over the main zone without resizing the frame.
 func _build_log_drawer() -> void:
 	_log_drawer = PanelContainer.new()
 	_log_drawer.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
 	_log_drawer.offset_top = -300.0
-	# Проход 2 / Этап 2: speed-bar 48px удалена, drawer может выезжать до самого
-	# низа экрана с минимальным padding.
+	# The speed bar is gone, so the drawer can extend almost to the bottom
+	# of the screen with minimal padding.
 	_log_drawer.offset_bottom = -float(Spacing.SPACE_4)
 	_log_drawer.offset_left = float(Spacing.SPACE_4)
 	_log_drawer.offset_right = -float(Spacing.SPACE_4)
@@ -3068,9 +3046,9 @@ func _build_log_drawer() -> void:
 	var inner := VBoxContainer.new()
 	inner.add_theme_constant_override("separation", Spacing.SPACE_2)
 	_log_drawer.add_child(inner)
-	# Pass 26 / Section 6 + HUD hygiene: журнал был «нечитаем — тёмный текст на
-	# тёмном». Header стал row'ом «ЖУРНАЛ … ✕», TextEdit получил явный paper bg +
-	# ink текст + ink selection. Дизайн-система paper+ink.
+	# The log used to be unreadable (dark text on dark background). Header is
+	# now a row "LOG … ✕", and TextEdit has an explicit paper bg + ink text +
+	# ink selection. Paper+ink design system enforced.
 	var header_row := HBoxContainer.new()
 	header_row.add_theme_constant_override("separation", Spacing.SPACE_3)
 	inner.add_child(header_row)
@@ -3091,8 +3069,8 @@ func _build_log_drawer() -> void:
 	_log_text.scroll_fit_content_height = false
 	_log_text.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_log_text.custom_minimum_size = Vector2(0, 220)
-	# Контраст: светлая бумага + тёмные чернила. Без override TextEdit берёт
-	# системный тёмный фон, и текст становится нечитаемым.
+	# Contrast: pale paper + dark ink. Without overrides TextEdit inherits the
+	# system dark background and text becomes unreadable.
 	var log_bg := StyleBoxFlat.new()
 	log_bg.bg_color = Colors.PAPER_2
 	log_bg.set_border_width_all(1)
@@ -3117,40 +3095,17 @@ func _build_log_drawer() -> void:
 	inner.add_child(_log_text)
 
 
-# Pass 26 / HUD hygiene: «спокойная» подложка для HUD-кнопок. Антон сказал
-# «кнопки яркие, перегружают». Кнопки в HUD должны быть «тенью комнаты» —
-# заметные, но не агрессивные. Paper_3 fill + ink_soft border (тонкий) +
-# hover/pressed чуть теплее (paper_2 fill, mustard border). Без заливки-крика.
+# Calm HUD button style migrated to the "Calm" theme variation. The wrapper
+# stays as a thin shim so any leftover call sites keep working — they simply
+# set the variation. If the theme has no "Calm" variation defined, Godot
+# silently falls back to the base Button style.
 func _apply_calm_hud_button_style(btn: Button) -> void:
-	var make_sb := func(bg: Color, border: Color, border_w: int = 1) -> StyleBoxFlat:
-		var sb := StyleBoxFlat.new()
-		sb.bg_color = bg
-		sb.border_color = border
-		sb.set_border_width_all(border_w)
-		sb.corner_radius_top_left = Spacing.R_MD
-		sb.corner_radius_top_right = Spacing.R_MD
-		sb.corner_radius_bottom_left = Spacing.R_MD
-		sb.corner_radius_bottom_right = Spacing.R_MD
-		sb.content_margin_left = Spacing.SPACE_3
-		sb.content_margin_right = Spacing.SPACE_3
-		sb.content_margin_top = Spacing.SPACE_1
-		sb.content_margin_bottom = Spacing.SPACE_1
-		return sb
-	btn.add_theme_stylebox_override("normal", make_sb.call(Colors.PAPER_3, Colors.INK_FAINT, 1))
-	btn.add_theme_stylebox_override("hover", make_sb.call(Colors.PAPER_2, Colors.MUSTARD_2, 1))
-	btn.add_theme_stylebox_override("pressed", make_sb.call(Colors.PAPER_4, Colors.INK_SOFT, 2))
-	btn.add_theme_stylebox_override("focus", make_sb.call(Colors.PAPER_2, Colors.MUSTARD_2, 2))
-	btn.add_theme_stylebox_override("disabled", make_sb.call(Colors.PAPER_4, Colors.PAPER_4, 1))
-	btn.add_theme_color_override("font_color", Colors.INK)
-	btn.add_theme_color_override("font_hover_color", Colors.INK)
-	btn.add_theme_color_override("font_pressed_color", Colors.INK_PRESS)
-	btn.add_theme_color_override("font_disabled_color", Colors.INK_FAINT)
-	btn.add_theme_font_size_override("font_size", Spacing.FS_BODY)
+	btn.theme_type_variation = "Calm"
 
 
-# Создаёт chip — PanelContainer-обёртку с Label внутри.
-# P2: chip теперь использует "ChipHUD" theme_type_variation — тонкий stylebox
-# без sticker-shadow и с R_SM corner. См. UIThemeBuilder._make_chip_stylebox.
+# Builds a chip — PanelContainer wrapper around a Label.
+# Uses the "ChipHUD" theme_type_variation — thin stylebox without sticker
+# shadow and with R_SM corners. See UIThemeBuilder._make_chip_stylebox.
 func _make_chip(content: Control) -> PanelContainer:
 	var chip := PanelContainer.new()
 	chip.theme_type_variation = "ChipHUD"
@@ -3160,9 +3115,9 @@ func _make_chip(content: Control) -> PanelContainer:
 	return chip
 
 
-# P5 Задача 3: speed-control. При нажатии — set_speed + обновление подсветки.
-# _saved_speed_idx — игрок мог выбрать ⏸ и держится — после закрытия модалов
-# время не пойдёт само, нужно нажать ▶.
+# Speed control button handler. Sets speed + refreshes the highlighted state.
+# _saved_speed_idx remembers the chosen index — if the player picked ⏸ and
+# kept it, time will not resume on its own after modals close.
 func _on_speed_pressed(idx: int) -> void:
 	if idx < 0 or idx >= SPEED_VALUES.size():
 		return
@@ -3171,8 +3126,9 @@ func _on_speed_pressed(idx: int) -> void:
 	_refresh_speed_buttons_state()
 
 
-# Подсветка активной кнопки скорости (MUSTARD_TINT bg + MUSTARD_2 border 2px).
-# Неактивные — flat default. Override через stylebox для всех состояний.
+# Highlight the active speed button (MUSTARD_TINT bg + MUSTARD_2 border 2px).
+# Inactive buttons fall back to the flat default. Stylebox override applies
+# to all visual states.
 func _refresh_speed_buttons_state() -> void:
 	for i in _speed_buttons.size():
 		var btn: Button = _speed_buttons[i]
@@ -3190,7 +3146,7 @@ func _refresh_speed_buttons_state() -> void:
 			btn.remove_theme_stylebox_override("pressed")
 			btn.remove_theme_stylebox_override("focus")
 			btn.remove_theme_color_override("font_color")
-	# Проход 2 / Этап 1 (Артдир): caption «×N» / «пауза» под кнопками.
+	# Caption "×N" / "pause" below the speed buttons.
 	if _speed_caption_label != null and _saved_speed_idx >= 0 and _saved_speed_idx < SPEED_CAPTIONS.size():
 		_speed_caption_label.text = SPEED_CAPTIONS[_saved_speed_idx]
 
@@ -3214,19 +3170,19 @@ func _make_speed_active_stylebox() -> StyleBoxFlat:
 	return sb
 
 
-# Toggle для drawer'а журнала.
+# Toggle the log drawer.
 func _on_log_drawer_toggle() -> void:
 	_log_drawer_visible = not _log_drawer_visible
 	_log_drawer_tween = _drawer_fade(_log_drawer, _log_drawer_visible, _log_drawer_tween)
-	# P2: открытие drawer'а сбрасывает счётчик непрочитанных + badge скрыт.
+	# Opening the drawer resets the unread counter and hides the badge.
 	if _log_drawer_visible:
 		_log_unread_count = 0
 		_refresh_log_badge()
 
 
-# Создаёт panel-card по дизайн-системе и возвращает VBoxContainer (контент).
-# PanelContainer-обёртка доступна через `.get_meta("card")`. Заголовок —
-# `theme_type_variation = "caps"` (ALL-CAPS, Unbounded-стиль).
+# Builds a design-system panel card and returns the inner VBoxContainer.
+# The PanelContainer wrapper is reachable via `.get_meta("card")`. The
+# title uses `theme_type_variation = "caps"` (ALL-CAPS, Unbounded style).
 func _make_panel(title: String) -> VBoxContainer:
 	var card := PanelContainer.new()
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -3241,13 +3197,13 @@ func _make_panel(title: String) -> VBoxContainer:
 	return inner
 
 
-# Получить card-обёртку для visible/positioning.
+# Returns the card wrapper for visibility/positioning.
 func _card_of(content_panel: VBoxContainer) -> PanelContainer:
 	return content_panel.get_meta("card")
 
 
-# Аватар сотрудника: круглый портрет (TextureRect с PortraitSvg) + stage-точка.
-# Если SVG нет — fallback на цветной круг с первой буквой имени.
+# Employee avatar: round portrait (TextureRect with PortraitSvg) + stage dot.
+# If the SVG is missing — fallback to a coloured circle with the first letter of the name.
 const AVATAR_SVGS: Array[String] = [
 	"res://assets/characters/alisa.svg",
 	"res://assets/characters/anya.svg",
@@ -3256,7 +3212,7 @@ const AVATAR_SVGS: Array[String] = [
 ]
 
 func _avatar_svg_for(employee_id: String) -> String:
-	# Стабильный выбор аватара по hash от id.
+	# Stable avatar choice via id hash.
 	var h: int = 0
 	for c in employee_id:
 		h = (h * 31 + c.unicode_at(0)) % 0x7FFFFFFF
@@ -3266,13 +3222,13 @@ func _avatar_svg_for(employee_id: String) -> String:
 func _make_avatar(employee_id: String, employee_name: String, size: int = 48, stage_dot: String = "") -> Control:
 	var wrap := Control.new()
 	wrap.custom_minimum_size = Vector2(size, size)
-	# Подложка — paper-3 круг под аватаром.
+	# Background — paper-3 disc behind the avatar.
 	var bg := ColorRect.new()
 	bg.color = Colors.PAPER_3
 	bg.size = Vector2(size, size)
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	wrap.add_child(bg)
-	# SVG-портрет (если есть). Иначе — буква имени.
+	# SVG portrait if available; otherwise — first letter of the name.
 	var svg_path: String = _avatar_svg_for(employee_id)
 	if ResourceLoader.exists(svg_path):
 		var tex := TextureRect.new()
@@ -3290,10 +3246,10 @@ func _make_avatar(employee_id: String, employee_name: String, size: int = 48, st
 		lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		lbl.set_anchors_preset(Control.PRESET_FULL_RECT)
 		wrap.add_child(lbl)
-	# Ink border — обычный border через ColorRect не сделаешь, используем _draw в Control.
-	# Простой подход: PanelContainer с круглым стайлбоксом-обводкой.
-	# Для D4 достаточно SVG + paper подложка; обводку добавим в D8 как часть карточки.
-	# Stage-точка (правый нижний угол).
+	# Ink border isn't easily done through ColorRect; would need a custom _draw
+	# on the Control or a PanelContainer with a round stylebox border. For
+	# now SVG + paper background is enough; the border lives on the card.
+	# Stage dot (bottom-right corner).
 	if stage_dot != "":
 		var dot_size: int = max(10, int(float(size) / 4.0))
 		var dot := ColorRect.new()
@@ -3304,12 +3260,12 @@ func _make_avatar(employee_id: String, employee_name: String, size: int = 48, st
 	return wrap
 
 
-# Era-bar (HUD): pill с цветной точкой + название эпохи.
+# Era bar (HUD): pill with a coloured dot + era name.
 func _make_era_bar() -> PanelContainer:
 	var pill := PanelContainer.new()
 	var pill_box := HBoxContainer.new()
 	pill_box.add_theme_constant_override("separation", Spacing.SPACE_2)
-	# Цветная точка — ColorRect 10×10 с border'ом ink.
+	# Coloured dot — ColorRect 10×10 with an ink border.
 	_era_dot = ColorRect.new()
 	_era_dot.custom_minimum_size = Vector2(10, 10)
 	_era_dot.color = Colors.MUSTARD
@@ -3319,7 +3275,7 @@ func _make_era_bar() -> PanelContainer:
 	_era_label.text = "—"
 	pill_box.add_child(_era_label)
 	pill.add_child(pill_box)
-	# Pill stylebox — отдельный для era-bar (паpper + pill радиус).
+	# Pill stylebox — specific to the era bar (paper + pill radius).
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = Colors.PAPER_2
 	sb.border_color = Colors.INK
@@ -3343,9 +3299,9 @@ func _make_era_bar() -> PanelContainer:
 
 
 func _build_setup_panel(panel: VBoxContainer) -> void:
-	# Выбор «Новый IP / Сиквел» — рубеж 4.
-	# Pass 26 / Section 2: «Что задумываешь?» вместо «Тип проекта:» — это вопрос
-	# к автору, не строка анкеты. Игрок отвечает на вопрос, а не заполняет форму.
+	# "New IP / Sequel" choice.
+	# Phrased as a question ("What are you cooking up?") rather than a form
+	# label ("Project type"). The player answers, doesn't fill a form.
 	var ip_row := HBoxContainer.new()
 	panel.add_child(ip_row)
 	var ip_label := Label.new()
@@ -3355,8 +3311,8 @@ func _build_setup_panel(panel: VBoxContainer) -> void:
 	ip_row.add_child(_ip_choice_button)
 	_ip_status_label = Label.new()
 	_ip_status_label.text = ""
-	# Проход 2 / Этап 1 (Артдир): min 400 → 200 + autowrap. Иначе label жёстко
-	# тянет _left_column min до 400+ и перебивает stretch_ratio 3:5:3.
+	# Min 200 + autowrap. Without this the label drags _left_column min to
+	# 400+ and overrides the 3:5:3 stretch_ratio.
 	_ip_status_label.custom_minimum_size = Vector2(200, 0)
 	_ip_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_ip_status_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -3368,23 +3324,23 @@ func _build_setup_panel(panel: VBoxContainer) -> void:
 	_genre_pick = _add_labeled_picker(choices, "Жанр:")
 	_theme_pick = _add_labeled_picker(choices, "Тема:")
 	_console_pick = _add_labeled_picker(choices, "Консоль:")
-	# Проход 2 / Этап 3 (Артдир): item_selected → пересчёт цветовой маркировки
-	# двух других picker'ов от выбранного как anchor'а.
+	# item_selected → recompute colour marks on the two other pickers
+	# treating the just-changed picker as the anchor.
 	_genre_pick.item_selected.connect(_on_picker_item_selected.bind("genre"))
 	_theme_pick.item_selected.connect(_on_picker_item_selected.bind("theme"))
 	_console_pick.item_selected.connect(_on_picker_item_selected.bind("console"))
 
-	# Проход 2 / Этап 3 (Артдир): hint-label под picker'ами — словесная оценка
-	# сочетания (без процентов и чисел). Серый INK_SOFT, мелким шрифтом.
+	# Hint label below the pickers — word-form fit (no percentages or numbers).
+	# Grey INK_SOFT, small font.
 	_picker_hint_label = Label.new()
 	_picker_hint_label.theme_type_variation = "small"
 	_picker_hint_label.add_theme_color_override("font_color", Colors.INK_SOFT)
 	_picker_hint_label.text = ""
 	_picker_hint_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	panel.add_child(_picker_hint_label)
-	# Проход 6 / Этап 3c: label-объяснение «почему жанр залочен» под picker-блоком.
-	# При «Новый IP» — скрыт. При «Сиквел» — показывает имя франшизы и жанр.
-	# Даёт ответ на «почему я не могу поменять жанр».
+	# "Why the genre is locked" hint label below the picker block.
+	# Hidden for "New IP"; for "Sequel" shows the franchise name and genre.
+	# Answers the player's question "why can't I change the genre".
 	_genre_lock_label = Label.new()
 	_genre_lock_label.theme_type_variation = "small"
 	_genre_lock_label.add_theme_color_override("font_color", Colors.INK_SOFT)
@@ -3392,13 +3348,13 @@ func _build_setup_panel(panel: VBoxContainer) -> void:
 	_genre_lock_label.visible = false
 	panel.add_child(_genre_lock_label)
 
-	# Pass 27 / Section 3: era-aware focus UI. Заря показывает 3 ползунка
-	# (Геймплей/Графика/Звук), 16-бит+ — 5 (+ Сюжет/Мир). Пресеты тоже эпохо-
-	# зависимые: 3 в Заре («Аркадный экшн / Мирный паззл / Минимализм»), 5+
-	# в 16-бит+ («Аккуратное равновесие / Сильная механика / Богатая презентация
-	# / Сюжетная RPG / Большой мир»). Backend-state — старые 4 HSlider'а в
-	# _focus_sliders[stage] — создаются в hidden_storage и пишутся
-	# программно из era-aware UI через _push_focus_to_backend.
+	# Era-aware focus UI. The Dawn era shows 3 sliders (Gameplay/Graphics/Sound);
+	# 16-bit+ shows 5 (+Story/World). Presets are also era-dependent: 3 in
+	# Dawn ("Arcade action / Calm puzzle / Minimalism"), 5+ in 16-bit+
+	# ("Careful balance / Strong mechanic / Rich presentation / Story-driven
+	# RPG / Big world"). Backend state — the original 4 HSliders in
+	# _focus_sliders[stage] — lives in hidden_storage and is written
+	# programmatically from the era-aware UI via _push_focus_to_backend.
 	var focus_title := Label.new()
 	focus_title.text = "Куда положим силы команды?"
 	focus_title.theme_type_variation = "caps"
@@ -3406,9 +3362,10 @@ func _build_setup_panel(panel: VBoxContainer) -> void:
 	_focus_era_root = VBoxContainer.new()
 	_focus_era_root.add_theme_constant_override("separation", Spacing.SPACE_2)
 	panel.add_child(_focus_era_root)
-	# Backend-state: 4 HSlider'а, не видимые игроку. Хранятся в hidden_storage
-	# и используются как single source of truth для _collect_focus_weights и
-	# _apply_focus_preset (programmatic-запись из era-aware UI).
+	# Backend state: 4 HSliders, not shown to the player. Lives in
+	# hidden_storage and serves as the single source of truth for
+	# _collect_focus_weights and _apply_focus_preset (programmatic writes
+	# from the era-aware UI).
 	_focus_custom_wrap = VBoxContainer.new()
 	_focus_custom_wrap.visible = false
 	panel.add_child(_focus_custom_wrap)
@@ -3434,12 +3391,13 @@ func _build_setup_panel(panel: VBoxContainer) -> void:
 		focus_grid.add_child(value_label)
 		_focus_value_labels[stage] = value_label
 		slider.value_changed.connect(_on_focus_changed.bind(stage))
-	# Первая отрисовка era-aware блока — пресеты + слайдеры под текущую эпоху.
+	# Initial era-aware render — presets + sliders for the current era.
 	_rebuild_focus_section_for_era()
 
-	# Проход 4 / Этап 2: поле названия игры. Дефолт — автоген «Проект #N» как
-	# placeholder_text. Если игрок не вводил ничего — text == "" → берём автоген.
-	# max_length = MAX_TITLE_LENGTH (32) чтобы не рвало kicker-strip.
+	# Project title input. Default — autogenerated "Project #N" as
+	# placeholder_text. If the player typed nothing — text == "" → fall back
+	# to the autogen. max_length = MAX_TITLE_LENGTH (32) to keep the kicker
+	# strip from tearing.
 	var title_row := HBoxContainer.new()
 	title_row.add_theme_constant_override("separation", Spacing.SPACE_2)
 	var title_lbl := Label.new()
@@ -3452,9 +3410,9 @@ func _build_setup_panel(panel: VBoxContainer) -> void:
 	_title_input.placeholder_text = "Проект #%d" % (GameState.released_games.size() + 1)
 	_title_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_title_input.tooltip_text = "Название вашей игры. Оставьте пустым — подставится автоматически."
-	# Проход 4 / Этап 4: стилизация LineEdit под design-систему (paper+ink).
-	# Дефолтный системный вид LineEdit не вписывается в warm-paper фон drawer'а.
-	# PAPER_2 фон + INK_FAINT border 1px + R_MD corner — согласован с card-стилем panel.
+	# LineEdit styled to the paper+ink design system. The default system
+	# LineEdit doesn't blend into the warm-paper drawer background.
+	# PAPER_2 bg + INK_FAINT border 1px + R_MD corner matches the panel card.
 	var le_normal := StyleBoxFlat.new()
 	le_normal.bg_color = Colors.PAPER_2
 	le_normal.border_color = Colors.INK_FAINT
@@ -3476,9 +3434,9 @@ func _build_setup_panel(panel: VBoxContainer) -> void:
 	le_focus.content_margin_bottom = float(Spacing.SPACE_1)
 	_title_input.add_theme_stylebox_override("focus", le_focus)
 	_title_input.add_theme_color_override("font_placeholder_color", Colors.INK_SOFT)
-	# Проход 6 / Этап 3b: введённый текст — полный INK (было INK_FAINT/default — не читалось).
-	# Плейтест Антона: «шрифт не видно нифига». Размер 18px (FS_H3) — ввод должен
-	# читаться крупнее hint-текстов.
+	# Typed text uses full INK (defaults were INK_FAINT — unreadable on
+	# the paper background). Size 18px (FS_H3) so input reads bigger than
+	# the hint texts.
 	_title_input.add_theme_color_override("font_color", Colors.INK)
 	_title_input.add_theme_font_size_override("font_size", Spacing.FS_H3)
 	title_row.add_child(_title_input)
@@ -3486,20 +3444,20 @@ func _build_setup_panel(panel: VBoxContainer) -> void:
 
 	_start_button = Button.new()
 	_start_button.text = "Начать проект ($ %d)" % int(ProjectManager.PROJECT_START_COST)
-	# P4: tooltip объясняет что это за деньги.
+	# Tooltip explains what the up-front fee covers.
 	_start_button.tooltip_text = "Стартовый взнос покрывает первичные расходы:\nдизайн-концепт, прототип, пейпер-работы.\n\nОсновная стоимость проекта — payroll команды\nза время разработки (см. карточку БЮДЖЕТ)."
 	panel.add_child(_start_button)
 
-	# Проход 2 / Этап 5 (Артдир): НАЙМ-секция в отдельной обёртке.
-	# Tier 0 — visibility=false (только TYPE/GENRE/THEME/CONSOLE/FOCUS/START_BTN).
-	# Tier 1 (после 1-го релиза) — открывается через `_refresh_tutorial_unlocks`.
+	# Hire section in its own wrapper. In Tier 0 — visibility=false (only
+	# TYPE/GENRE/THEME/CONSOLE/FOCUS/START_BTN are shown). After the first
+	# release `_refresh_tutorial_unlocks` reveals it.
 	_hire_section_wrap = VBoxContainer.new()
 	_hire_section_wrap.add_theme_constant_override("separation", Spacing.SPACE_2)
 	_hire_section_wrap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	panel.add_child(_hire_section_wrap)
-	# Pass 26 / Section 6: hire-title — тёплый заголовок «Кандидаты ждут»,
-	# с динамическим counter'ом «N желающих». Игрок видит «свободных слотов
-	# не один — много», и не думает что найм залочен.
+	# Hire title — warm "Кандидаты ждут" + dynamic "N желающих" counter.
+	# The player sees there are many open slots and doesn't assume hiring
+	# is locked.
 	_hire_title_label = Label.new()
 	_hire_title_label.text = "Кандидаты ждут"
 	_hire_title_label.theme_type_variation = "caps"
@@ -3509,22 +3467,22 @@ func _build_setup_panel(panel: VBoxContainer) -> void:
 	_hire_count_label.add_theme_color_override("font_color", Colors.INK_SOFT)
 	_hire_count_label.text = ""
 	_hire_section_wrap.add_child(_hire_count_label)
-	# P20-A3: HiringPile — тактильная стопка карточек поверх flat-списка.
-	# Карточки можно перетаскивать в студию И нажимать «Нанять».
+	# HiringPile — tactile card stack on top of the flat list. Cards are
+	# draggable into the studio AND have a "Hire" button.
 	_hiring_pile = HiringPileScript.new()
 	_hiring_pile.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_hiring_pile.candidate_hired.connect(_on_pile_candidate_hired)
 	_hire_section_wrap.add_child(_hiring_pile)
-	# Разделитель между pile и flat-списком.
+	# Separator between pile and the flat list.
 	var sep_lbl := Label.new()
 	sep_lbl.text = "— или из списка ниже —"
 	sep_lbl.add_theme_font_size_override("font_size", 9)
 	sep_lbl.add_theme_color_override("font_color", Color(0.55, 0.50, 0.40))
 	sep_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_hire_section_wrap.add_child(sep_lbl)
-	# Внутренний скролл — листает только список (P1 §«ScrollContainer policy»).
-	# P12 #3: увеличен min_height 240→360 и добавлен SIZE_EXPAND_FILL vertical
-	# чтобы кандидаты в нижней части списка были кликабельны (скролл докручивался).
+	# Inner scroll — paginates only the list (ScrollContainer policy).
+	# min_height = 360 + SIZE_EXPAND_FILL vertical so candidates at the
+	# bottom remain clickable (the scroll can reach them).
 	var hire_scroll := ScrollContainer.new()
 	hire_scroll.custom_minimum_size = Vector2(0, 260)
 	hire_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -3548,11 +3506,11 @@ func _add_labeled_picker(parent: Container, text: String) -> OptionButton:
 
 
 # =============================================================================
-# P9 Задача 2: preset-карточки фокуса (балансированно/геймплей-фокус/картинка и звук)
-# + collapsible «свой выбор» для тонкого контроля через слайдеры.
+# Focus preset cards (balanced / gameplay-focus / art-and-sound)
+# + a collapsible "custom" block with sliders for fine control.
 # =============================================================================
 
-# Точные веса пресетов (нормированы — сумма 1.0).
+# Exact preset weights (normalised to 1.0).
 const _FOCUS_PRESETS: Dictionary = {
 	"balanced": {"design": 0.25, "code": 0.25, "art": 0.25, "sound": 0.25},
 	"gameplay": {"design": 0.40, "code": 0.40, "art": 0.10, "sound": 0.10},
@@ -3560,14 +3518,14 @@ const _FOCUS_PRESETS: Dictionary = {
 }
 
 
-# PanelContainer-карточка пресета: title (caps) + subtitle (xs, INK_SOFT).
-# Активный = MUSTARD_TINT bg + MUSTARD_2 2px border (стиль speed-active).
+# Preset card — PanelContainer with title (caps) + subtitle (xs, INK_SOFT).
+# Active card = MUSTARD_TINT bg + MUSTARD_2 2px border (speed-active style).
 func _make_focus_preset_card(preset_id: String, title: String, subtitle: String) -> PanelContainer:
 	var card := PanelContainer.new()
-	# Проход 2 / Этап 1 (Артдир): min ширина 160 → 80. Три карточки в HBox с
-	# separation давали фиксированный пол ~500 для левой колонки и ломали
-	# stretch_ratio. 80px позволяет колонке сжаться, а EXPAND_FILL — расти на
-	# широком окне. Текст autowrap — читаемо даже при 100-120px ширины.
+	# Min width 80, not 160. Three cards in an HBox with separation forced
+	# a hard ~500 floor on the left column and broke stretch_ratio. 80px
+	# lets the column compress; EXPAND_FILL lets it grow on wide windows.
+	# Text autowraps — readable even at 100-120px width.
 	card.custom_minimum_size = Vector2(80, 60)
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	card.add_theme_stylebox_override("panel", _make_focus_preset_normal_stylebox())
@@ -3588,7 +3546,7 @@ func _make_focus_preset_card(preset_id: String, title: String, subtitle: String)
 	sub_lbl.add_theme_color_override("font_color", Colors.INK_SOFT)
 	sub_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	vbox.add_child(sub_lbl)
-	# Сам PanelContainer не ловит pressed; ставим прозрачную кнопку поверх.
+	# PanelContainer doesn't fire pressed; lay a transparent button over it.
 	var click_btn := Button.new()
 	click_btn.flat = true
 	click_btn.focus_mode = Control.FOCUS_NONE
@@ -3639,8 +3597,8 @@ func _make_focus_preset_active_stylebox() -> StyleBoxFlat:
 	return sb
 
 
-# Обновляет стайлбоксы 3-х preset-карточек. Активный — mustard, остальные — paper.
-# `_focus_preset_active == ""` означает «свой выбор» — все 3 в paper.
+# Refreshes styleboxes for the 3 preset cards. Active — mustard; others — paper.
+# `_focus_preset_active == ""` means "custom choice" — all 3 stay paper.
 func _refresh_focus_preset_styles() -> void:
 	for preset_id in _focus_preset_buttons.keys():
 		var card: PanelContainer = _focus_preset_buttons[preset_id]
@@ -3654,10 +3612,9 @@ func _refresh_focus_preset_styles() -> void:
 		card.add_theme_stylebox_override("panel", sb)
 
 
-# Клик preset-карточки: применяет веса к слайдерам, помечает активным.
-# Pass 27 / Section 3: руководствуемся era-aware `_FOCUS_PRESETS_RUNTIME`,
-# чтобы новые эпохи-зависимые пресеты («Сюжетная RPG», «Большой мир»)
-# применяли и meta-поля (story/world emphasis).
+# Preset card click — apply weights to sliders, mark active.
+# Reads from the era-aware `_FOCUS_PRESETS_RUNTIME` so era-specific presets
+# ("Story RPG", "Big World") also apply the meta fields (story/world emphasis).
 func _on_focus_preset_pressed(preset_id: String) -> void:
 	if not _FOCUS_PRESETS_RUNTIME.has(preset_id) and not _FOCUS_PRESETS.has(preset_id):
 		return
@@ -3666,10 +3623,10 @@ func _on_focus_preset_pressed(preset_id: String) -> void:
 	_refresh_focus_preset_styles()
 
 
-# Programmatic-применение весов к слайдерам. Использует guard
-# `_focus_preset_internal_change`, чтобы `_on_focus_changed` не сбросил подсветку.
-# Pass 27 / Section 3: для era-aware пресетов читаем из _FOCUS_PRESETS_RUNTIME
-# (включает meta — story/world emphasis для нарратив-эпох).
+# Programmatically applies preset weights to the sliders. Uses the
+# `_focus_preset_internal_change` guard so `_on_focus_changed` doesn't reset
+# the highlight. Era-aware presets are read from _FOCUS_PRESETS_RUNTIME
+# (which includes the story/world emphasis meta for narrative eras).
 func _apply_focus_preset(preset_id: String) -> void:
 	var weights: Dictionary = {}
 	var meta: Dictionary = {}
@@ -3678,7 +3635,7 @@ func _apply_focus_preset(preset_id: String) -> void:
 		weights = Dictionary(rt.get("weights", {}))
 		meta = Dictionary(rt.get("meta", {}))
 	elif _FOCUS_PRESETS.has(preset_id):
-		# Fallback на legacy const (если когда-то вызовут pre-rebuild).
+		# Fallback to the legacy const (in case this is invoked pre-rebuild).
 		weights = Dictionary(_FOCUS_PRESETS.get(preset_id, {}))
 	_focus_preset_internal_change = true
 	for stage in STAGES:
@@ -3688,19 +3645,19 @@ func _apply_focus_preset(preset_id: String) -> void:
 		var lbl: Label = _focus_value_labels.get(stage)
 		if lbl != null:
 			lbl.text = "%.2f" % float(weights.get(stage, 0.25))
-	# Применяем meta — story/world emphasis (для нарратив-эпох).
+	# Apply meta — story/world emphasis (for narrative eras).
 	_focus_meta_story_emphasis = float(meta.get("story", 0.0))
 	_focus_meta_world_emphasis = float(meta.get("world", 0.0))
 	_focus_preset_internal_change = false
-	# Подгоняем era-aware UI-слайдеры под новые backend-значения.
+	# Sync the era-aware UI sliders to the new backend values.
 	_sync_focus_ui_from_backend()
-	# Бюджет-карточка должна пересчитать прогноз.
+	# Budget card needs to recompute the forecast.
 	_mark_budget_dirty()
 
 
-# Toggle: показать/скрыть «свой выбор» (era-aware sliders block).
-# Pass 27 / Section 3: блок слайдеров теперь рисуется внутри era-aware root —
-# toggle переключает visibility внутреннего VBox `_focus_era_sliders_wrap`.
+# Toggle: show/hide the "custom" block (era-aware sliders).
+# The slider block now lives inside the era-aware root — toggle flips
+# the visibility of the inner VBox `_focus_era_sliders_wrap`.
 func _on_focus_custom_toggle_pressed() -> void:
 	_focus_custom_visible = not _focus_custom_visible
 	var wrap_node: Node = _focus_era_root.find_child("EraSlidersWrap", false, false) if _focus_era_root != null else null
@@ -3710,39 +3667,39 @@ func _on_focus_custom_toggle_pressed() -> void:
 		_focus_custom_toggle_btn.text = "▴ скрыть" if _focus_custom_visible else "⌃ свой выбор ▾"
 
 
-# Pass 27 / Section 3 — era-aware focus slots.
-# Возвращает список UI-слотов для текущей эпохи. Каждый slot:
-#   id: уникальный идентификатор слота (для _focus_ui_sliders dict)
-#   label: подпись игроку
-#   stage: настоящий STAGE из project.gd (для слотов-маршрутов)
-#   meta: имя UI-shadow поля ("story" / "world") для слотов «Сюжет» / «Мир»
-#   share: доля от объединённого слота (для «Геймплей»: design = 0.5, code = 0.5)
-# Заря: 3 видимых ползунка. «Геймплей» — объединение design+code 50/50.
-# 16-bit+: 5 видимых. Добавляются «Сюжет» (shadow ×design) и «Мир» (shadow ×art).
+# Era-aware focus slots.
+# Returns the list of UI slots for the current era. Each slot:
+#   id: unique slot identifier (key into _focus_ui_sliders)
+#   label: caption shown to the player
+#   stage: the real STAGE from project.gd (for direct-route slots)
+#   meta: UI-shadow field name ("story" / "world") for the "Story" / "World" slots
+#   share: fraction of the merged slot (for "Gameplay": design = 0.5, code = 0.5)
+# Dawn: 3 visible sliders. "Gameplay" merges design+code 50/50.
+# 16-bit+: 5 visible. "Story" (shadow ×design) and "World" (shadow ×art) are added.
 func _focus_slots_for_era(era_id: String) -> Array:
 	var slots: Array = []
-	# Слот «Геймплей» (design + code равно 50/50).
+	# "Gameplay" slot (design + code at 50/50).
 	slots.append({"id": "gameplay", "label": "Геймплей", "stage": "design", "share": 0.5, "co_stage": "code", "co_share": 0.5})
-	# Слот «Графика».
+	# "Graphics" slot.
 	slots.append({"id": "graphics", "label": "Графика", "stage": "art", "share": 1.0})
-	# Слот «Звук».
+	# "Sound" slot.
 	slots.append({"id": "sound", "label": "Звук", "stage": "sound", "share": 1.0})
 	if era_id != "era_dawn" and era_id != "era_8bit":
-		# С 16-бит — добавляются нарратив-слоты (UI-shadow weights, не настоящие STAGES).
+		# From 16-bit on — narrative slots are added (UI-shadow weights, not real STAGES).
 		slots.append({"id": "story", "label": "Сюжет", "meta": "story"})
 		slots.append({"id": "world", "label": "Мир", "meta": "world"})
 	return slots
 
 
-# Pass 27 / Section 3 — пресеты по эпохам.
-# Заря: 3 пресета с тонами эпохи (аркадный экшн, мирный паззл, минимализм).
-# 8-бит: те же 3 что в Заре — переход.
-# 16-бит+: 5 пресетов — стандартные 3 + Сюжетная RPG + Большой мир.
-# Каждый preset → {"weights": {stage:val for 4 STAGES}, "meta": {story:?, world:?}}
+# Era-specific presets.
+# Dawn: 3 presets tinted to the era (arcade action, calm puzzle, minimalism).
+# 8-bit: same 3 as Dawn — transition era.
+# 16-bit+: 5 presets — the standard 3 plus Story RPG and Big World.
+# Each preset → {"weights": {stage:val for 4 STAGES}, "meta": {story:?, world:?}}
 func _focus_presets_for_era(era_id: String) -> Array:
 	var presets: Array = []
 	if era_id == "era_dawn":
-		# Заря — аркадные имена эпохи.
+		# Dawn — arcade names.
 		presets.append({
 			"id": "arcade",
 			"title": "Аркадный экшн",
@@ -3762,7 +3719,7 @@ func _focus_presets_for_era(era_id: String) -> Array:
 			"weights": {"design": 0.25, "code": 0.25, "art": 0.25, "sound": 0.25},
 		})
 	elif era_id == "era_8bit":
-		# 8-бит — переходный сет (те же три, но другие имена).
+		# 8-bit — transition set (same three, different names).
 		presets.append({
 			"id": "arcade",
 			"title": "Аркадный экшн",
@@ -3782,7 +3739,7 @@ func _focus_presets_for_era(era_id: String) -> Array:
 			"weights": {"design": 0.25, "code": 0.25, "art": 0.25, "sound": 0.25},
 		})
 	else:
-		# 16-бит и далее — пять пресетов (с нарративом).
+		# 16-bit and beyond — five presets (with narrative).
 		presets.append({
 			"id": "balanced",
 			"title": "Аккуратное равновесие",
@@ -3821,10 +3778,10 @@ func _focus_presets_for_era(era_id: String) -> Array:
 	return presets
 
 
-# Пересоздаёт содержимое _focus_era_root для текущей эпохи. Вызывается:
-#   • один раз из _build_setup_panel (первый рендер)
-#   • из _show_setup_panel при открытии drawer'а (если эпоха сменилась)
-#   • из _on_year_changed_for_focus (era_bump в фоне)
+# Rebuilds _focus_era_root contents for the current era. Called:
+#   * once from _build_setup_panel (initial render)
+#   * from _show_setup_panel on drawer open (if the era changed)
+#   * from _on_year_changed_for_focus (era_bump in the background)
 func _rebuild_focus_section_for_era() -> void:
 	if _focus_era_root == null:
 		return
@@ -3832,13 +3789,13 @@ func _rebuild_focus_section_for_era() -> void:
 	if era_id == _focus_era_current and _focus_era_root.get_child_count() > 0:
 		return
 	_focus_era_current = era_id
-	# Очищаем предыдущий рендер.
+	# Clear previous render.
 	for child in _focus_era_root.get_children():
 		child.queue_free()
 	_focus_preset_buttons.clear()
 	_focus_ui_sliders.clear()
 	_focus_ui_value_labels.clear()
-	# 1. Preset row — era-зависимый набор карточек.
+	# 1. Preset row — era-specific card set.
 	var preset_row := HBoxContainer.new()
 	preset_row.add_theme_constant_override("separation", Spacing.SPACE_2)
 	_focus_era_root.add_child(preset_row)
@@ -3850,14 +3807,14 @@ func _rebuild_focus_section_for_era() -> void:
 			String(p.get("subtitle", "")),
 		))
 	_FOCUS_PRESETS_RUNTIME = _build_runtime_preset_map(presets)
-	# 2. Toggle «свой выбор».
+	# 2. "Custom choice" toggle.
 	_focus_custom_toggle_btn = Button.new()
 	_focus_custom_toggle_btn.text = "⌃ свой выбор ▾" if not _focus_custom_visible else "▴ скрыть"
 	_focus_custom_toggle_btn.flat = true
 	_focus_custom_toggle_btn.focus_mode = Control.FOCUS_NONE
 	_focus_custom_toggle_btn.pressed.connect(_on_focus_custom_toggle_pressed)
 	_focus_era_root.add_child(_focus_custom_toggle_btn)
-	# 3. Era-aware слайдеры (3 в Заре, 5 в 16-бит+).
+	# 3. Era-aware sliders (3 in Dawn, 5 in 16-bit+).
 	var sliders_wrap := VBoxContainer.new()
 	sliders_wrap.name = "EraSlidersWrap"
 	sliders_wrap.add_theme_constant_override("separation", Spacing.SPACE_2)
@@ -3890,7 +3847,7 @@ func _rebuild_focus_section_for_era() -> void:
 		era_grid.add_child(val_lbl)
 		_focus_ui_value_labels[slot_id] = val_lbl
 		slider.value_changed.connect(_on_focus_ui_slider_changed.bind(slot_id))
-	# Заметка для 16-бит+ — нарративные ползунки объясняем словами.
+	# Note for 16-bit+ — explain narrative sliders in words.
 	if era_id != "era_dawn" and era_id != "era_8bit":
 		var note := Label.new()
 		note.text = "«Сюжет» и «Мир» — нарративный акцент: добавляют веса дизайну и арту, но не отбирают у Звука и Графики."
@@ -3898,14 +3855,14 @@ func _rebuild_focus_section_for_era() -> void:
 		note.add_theme_color_override("font_color", Colors.INK_SOFT)
 		note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		sliders_wrap.add_child(note)
-	# Подсветка активного пресета.
+	# Highlight the active preset.
 	if _focus_preset_active != "" and not _focus_preset_buttons.has(_focus_preset_active):
-		# Активный пресет из предыдущей эпохи отсутствует — сбросим на первый.
+		# The active preset from the previous era is missing — fall back to the first one.
 		if presets.size() > 0:
 			_focus_preset_active = String(presets[0].get("id", ""))
 		else:
 			_focus_preset_active = ""
-	# Применяем активный пресет если он есть — для сохранения консистентности.
+	# Re-apply the active preset (if any) to keep things consistent.
 	if _focus_preset_active != "" and _FOCUS_PRESETS_RUNTIME.has(_focus_preset_active):
 		_apply_focus_preset(_focus_preset_active)
 	else:
@@ -3913,9 +3870,9 @@ func _rebuild_focus_section_for_era() -> void:
 	_refresh_focus_preset_styles()
 
 
-# Дефолтное значение UI-слайдера для слота. Для backend-stage'ей берём из
-# `_focus_sliders[stage]`. Для meta-слотов («story», «world») — из локального
-# поля `_focus_meta_*`.
+# Default UI-slider value for a slot. Backend-stage slots pull from
+# `_focus_sliders[stage]`. Meta slots ("story", "world") pull from the
+# local `_focus_meta_*` fields.
 func _focus_ui_default_for_slot(slot: Dictionary) -> float:
 	if slot.has("meta"):
 		var meta: String = String(slot.get("meta", ""))
@@ -3924,12 +3881,12 @@ func _focus_ui_default_for_slot(slot: Dictionary) -> float:
 		if meta == "world":
 			return _focus_meta_world_emphasis
 		return 0.0
-	# Объединённый слот «Геймплей» — берём design (он лидирующий).
+	# Merged slot "Gameplay" — start from the design-stage value.
 	var stage: String = String(slot.get("stage", ""))
 	var slider: HSlider = _focus_sliders.get(stage)
 	if slider == null:
 		return 0.25
-	# Если есть co_stage (для геймплей-слота — code), складываем.
+	# If there's a co_stage (for the gameplay slot — code), add it.
 	if slot.has("co_stage"):
 		var co: String = String(slot.get("co_stage", ""))
 		var co_sl: HSlider = _focus_sliders.get(co)
@@ -3938,9 +3895,9 @@ func _focus_ui_default_for_slot(slot: Dictionary) -> float:
 	return slider.value
 
 
-# Pass 27 / Section 3 — pushes preset weights → 4-stage backend slot + meta.
-# Сохраняем активный preset в runtime-map, чтобы при ребилде эпохи мы могли
-# восстановить актуальные веса.
+# Pushes preset weights → 4-stage backend slot + meta.
+# We save the active preset in a runtime map so era rebuilds can restore
+# the right weights.
 var _FOCUS_PRESETS_RUNTIME: Dictionary = {}
 
 
@@ -3957,9 +3914,9 @@ func _build_runtime_preset_map(presets: Array) -> Dictionary:
 	return out
 
 
-# Pass 27 / Section 3 — реакция на пользовательский drag era-aware слайдера.
-# Для stage-слотов — пишем в backend HSlider'ы (с нормализацией среди других).
-# Для meta-слотов — обновляем _focus_meta_story_emphasis / _world.
+# Reaction to a player drag on the era-aware slider.
+# Stage slots write into the backend HSliders (normalising across the others).
+# Meta slots update _focus_meta_story_emphasis / _world.
 func _on_focus_ui_slider_changed(value: float, slot_id: String) -> void:
 	if _focus_ui_internal_change:
 		return
@@ -3972,11 +3929,11 @@ func _on_focus_ui_slider_changed(value: float, slot_id: String) -> void:
 			break
 	if slot.is_empty():
 		return
-	# Обновляем подпись.
+	# Update the caption.
 	var val_lbl: Label = _focus_ui_value_labels.get(slot_id)
 	if val_lbl != null:
 		val_lbl.text = "%.0f%%" % (value * 100.0)
-	# Meta-слоты («Сюжет»/«Мир») — записываются как UI-shadow weights.
+	# Meta slots ("Story"/"World") write into UI-shadow weights.
 	if slot.has("meta"):
 		var meta: String = String(slot.get("meta", ""))
 		if meta == "story":
@@ -3986,8 +3943,8 @@ func _on_focus_ui_slider_changed(value: float, slot_id: String) -> void:
 		_focus_preset_active = ""
 		_refresh_focus_preset_styles()
 		return
-	# Stage-слоты — пишем в backend через _focus_sliders.value напрямую.
-	# Для «Геймплей»: значение делим 50/50 между design и code.
+	# Stage slots — write into the backend via _focus_sliders.value.
+	# For "Gameplay" the value is split 50/50 between design and code.
 	_focus_preset_internal_change = true
 	if slot.has("co_stage"):
 		var primary: String = String(slot.get("stage", "design"))
@@ -4005,18 +3962,18 @@ func _on_focus_ui_slider_changed(value: float, slot_id: String) -> void:
 		var sl: HSlider = _focus_sliders.get(stage)
 		if sl != null:
 			sl.value = value
-	# Нормализация суммой 1.0 — изменения нормируются по всем 4 STAGES.
+	# Normalise to sum 1.0 across all 4 STAGES.
 	_normalize_backend_focus_sliders()
 	_focus_preset_internal_change = false
-	# Сброс активного пресета — игрок ушёл в «свой расклад».
+	# Reset the active preset — the player went into "custom layout".
 	_focus_preset_active = ""
 	_refresh_focus_preset_styles()
-	# Подгоняем все UI-слайдеры под новые backend-значения (без рекурсии).
+	# Resync all UI sliders to the new backend values (without recursion).
 	_sync_focus_ui_from_backend()
 	_mark_budget_dirty()
 
 
-# Нормализует _focus_sliders к сумме 1.0. Простая равномерная нормализация.
+# Normalises _focus_sliders to sum 1.0. Plain uniform normalisation.
 func _normalize_backend_focus_sliders() -> void:
 	var total: float = 0.0
 	for stage in STAGES:
@@ -4024,7 +3981,7 @@ func _normalize_backend_focus_sliders() -> void:
 		if sl != null:
 			total += sl.value
 	if total <= 0.001:
-		# Деление на ноль — расставим всё поровну.
+		# Division by zero — distribute evenly.
 		for stage in STAGES:
 			var sl: HSlider = _focus_sliders.get(stage)
 			if sl != null:
@@ -4039,7 +3996,7 @@ func _normalize_backend_focus_sliders() -> void:
 			lbl.text = "%.2f" % sl.value
 
 
-# Синхронизирует era-aware UI-слайдеры из backend-state _focus_sliders.
+# Syncs the era-aware UI sliders from the backend state in _focus_sliders.
 func _sync_focus_ui_from_backend() -> void:
 	if _focus_ui_sliders.is_empty():
 		return
@@ -4060,10 +4017,11 @@ func _sync_focus_ui_from_backend() -> void:
 
 
 func _build_upgrades_panel(panel: VBoxContainer) -> void:
-	# Tech level — «Технологии студии» с видимой глубиной.
-	# Pass 26 / Section 6: прокачка перестаёт быть «безликие $10k без эффекта».
-	# Игрок видит сколько шагов сделано, сколько до потолка эпохи (паттерн
-	# из лестницы), и каждый шаг вызывает glow + toast в _on_tech_upgrade_pressed.
+	# Tech level — "Studio technology" with visible depth-of-progress.
+	# Upgrading stopped being "anonymous $10k with no effect": the player
+	# sees how many steps are done and how many are left to the era ceiling
+	# (ladder pattern), and each step triggers a glow + toast inside
+	# _on_tech_upgrade_pressed.
 	var tech_block := VBoxContainer.new()
 	tech_block.add_theme_constant_override("separation", Spacing.SPACE_2)
 	panel.add_child(tech_block)
@@ -4080,12 +4038,12 @@ func _build_upgrades_panel(panel: VBoxContainer) -> void:
 	_tech_button.tooltip_text = "Один шаг вверх по технологиям.\nУскоряет разработку всех стадий.\nПотолок зависит от эпохи."
 	_tech_button.pressed.connect(_on_tech_upgrade_pressed)
 	tech_row.add_child(_tech_button)
-	# Лестница шагов до потолка эпохи — точки/звёзды вместо чисел.
+	# Ladder of steps to the era ceiling — dots/stars instead of numbers.
 	_tech_steps_row = HBoxContainer.new()
 	_tech_steps_row.add_theme_constant_override("separation", Spacing.SPACE_1)
 	_tech_steps_row.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	tech_block.add_child(_tech_steps_row)
-	# Подсказка прозой под лестницей.
+	# Prose hint under the ladder.
 	_tech_subtitle_label = Label.new()
 	_tech_subtitle_label.theme_type_variation = "small"
 	_tech_subtitle_label.add_theme_color_override("font_color", Colors.INK_SOFT)
@@ -4094,7 +4052,7 @@ func _build_upgrades_panel(panel: VBoxContainer) -> void:
 	tech_block.add_child(_tech_subtitle_label)
 	_refresh_tech_steps()
 
-	# Маркетинговая кампания — обёртка-wrap; в Tier 0 заглушка, после релиза — content.
+	# Marketing campaign — wrapper VBox; placeholder in Tier 0, real content after release.
 	_studio_marketing_wrap = VBoxContainer.new()
 	_studio_marketing_wrap.add_theme_constant_override("separation", Spacing.SPACE_2)
 	panel.add_child(_studio_marketing_wrap)
@@ -4114,7 +4072,7 @@ func _build_upgrades_panel(panel: VBoxContainer) -> void:
 	_marketing_button.text = "Маркетинг (+%.0f хайпа за %.0f$)" % [HypeManager.MARKETING_HYPE_BOOST, HypeManager.MARKETING_COST]
 	_marketing_button.pressed.connect(_on_marketing_pressed)
 	mk_row.add_child(_marketing_button)
-	# Заглушка Tier 0 для маркетинга — Label с пометкой. Видна когда upgrades не открыты.
+	# Tier 0 placeholder for marketing — note label. Visible while upgrades aren't unlocked.
 	var mk_notice := Label.new()
 	mk_notice.text = "Маркетинговые кампании откроются после первого релиза."
 	mk_notice.theme_type_variation = "small"
@@ -4123,7 +4081,7 @@ func _build_upgrades_panel(panel: VBoxContainer) -> void:
 	mk_notice.name = "Tier0Notice"
 	_studio_marketing_wrap.add_child(mk_notice)
 
-	# Разблокировки — обёртка-wrap; в Tier 0 заглушка.
+	# Unlocks — wrapper VBox; Tier 0 placeholder.
 	_studio_unlocks_wrap = VBoxContainer.new()
 	_studio_unlocks_wrap.add_theme_constant_override("separation", Spacing.SPACE_2)
 	panel.add_child(_studio_unlocks_wrap)
@@ -4140,7 +4098,7 @@ func _build_upgrades_panel(panel: VBoxContainer) -> void:
 	_unlocks_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_unlocks_list.add_theme_constant_override("separation", Spacing.SPACE_2)
 	unlocks_scroll.add_child(_unlocks_list)
-	# Заглушка Tier 0 для разблокировок.
+	# Tier 0 placeholder for unlocks.
 	var unlocks_notice := Label.new()
 	unlocks_notice.text = "Разблокировки откроются после первого релиза."
 	unlocks_notice.theme_type_variation = "small"
@@ -4149,42 +4107,42 @@ func _build_upgrades_panel(panel: VBoxContainer) -> void:
 	unlocks_notice.name = "Tier0Notice"
 	_studio_unlocks_wrap.add_child(unlocks_notice)
 
-	# Проход 5 / Этап 3: тренировочная секция убрана — дубль.
-	# Тренировка живёт только в EmployeeModal (клик по человечку в комнате).
-	# _training_list остаётся null; refresh-функции защищены null-guard'ом.
+	# Training section removed — it duplicated EmployeeModal. Training lives
+	# only in EmployeeModal (click on a person in the room). _training_list
+	# stays null; refresh helpers are guarded against it.
 
-	# Отношения (компактно)
+	# Relationships (compact).
 	_relationships_label = Label.new()
 	_relationships_label.text = ""
 	_relationships_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	panel.add_child(_relationships_label)
 
 
-# P4: карточка БЮДЖЕТ. 5 строк фактов + статус + подсказка. Артдир P4/P9 §«Задача 1/5».
+# Budget card. 5 fact rows + status + hint.
 func _build_budget_panel(panel: VBoxContainer) -> void:
-	# Строка «Payroll».
+	# "Payroll" row.
 	_budget_payroll_label = _make_budget_row(panel, Colors.MAGENTA_2, "Payroll", "$ 0/нед")
-	# Строка «Сейчас в кассе».
+	# "Cash on hand" row.
 	_budget_cash_label = _make_budget_row(panel, Colors.MUSTARD, "Сейчас в кассе", "$ 0")
-	# Строка «Прогноз стоимости».
+	# "Cost forecast" row.
 	_budget_forecast_label = _make_budget_row(panel, Colors.INK_SOFT, "Прогноз стоимости", "~ $ 0")
-	# P9 Задача 5a: строка «Ожидаемый доход» — позитивный баланс к расходам.
+	# "Expected revenue" — positive offset against costs.
 	_budget_revenue_label = _make_budget_row(panel, Colors.LIME_2, "Ожидаемый доход", "—")
-	# Строка «Стартовый взнос».
+	# "Up-front fee" row.
 	_budget_start_cost_label = _make_budget_row(panel, Colors.INK_SOFT, "Стартовый взнос", "$ %d" % int(ProjectManager.PROJECT_START_COST))
 	# Divider.
 	panel.add_child(HSeparator.new())
-	# Статус-строка — главное по cash_ratio.
+	# Status row — driven by cash_ratio.
 	_budget_status_label = Label.new()
 	_budget_status_label.theme_type_variation = "body"
 	_budget_status_label.text = ""
 	_budget_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	# P9 Задача 5b: tooltip-объяснение точности прогноза. Hover-only, не визибл.
+	# Hover-only tooltip explaining the forecast precision.
 	_budget_status_label.tooltip_text = "Прогноз грубый — ±20%.\nУчтены: payroll, скиллы команды, фокус, tech-level.\nНе учтены: мораль команды, life-события, маркетинг.\n\nФактическая стоимость может вырасти,\nесли кто-то выгорит или потребует прибавки."
-	# Mouse filter — иначе Label не ловит hover для tooltip (Godot 4 default).
+	# Mouse filter — otherwise Label doesn't fire hover for the tooltip.
 	_budget_status_label.mouse_filter = Control.MOUSE_FILTER_STOP
 	panel.add_child(_budget_status_label)
-	# Подсказка — мелким.
+	# Hint — small font.
 	_budget_hint_label = Label.new()
 	_budget_hint_label.theme_type_variation = "small"
 	_budget_hint_label.add_theme_color_override("font_color", Colors.INK_SOFT)
@@ -4193,7 +4151,7 @@ func _build_budget_panel(panel: VBoxContainer) -> void:
 	panel.add_child(_budget_hint_label)
 
 
-# Хелпер для строки БЮДЖЕТ-карточки: цветная точка слева + label + value-mono справа.
+# Helper for a BUDGET card row: coloured dot on the left + label + value-mono on the right.
 func _make_budget_row(parent: Container, dot_color: Color, label_text: String, initial_value: String) -> Label:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", Spacing.SPACE_2)
@@ -4221,20 +4179,20 @@ func _build_dev_panel(panel: VBoxContainer) -> void:
 	_project_info_label.text = ""
 	_project_info_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	panel.add_child(_project_info_label)
-	# Проход 2 / Этап 3 (Артдир): фокус — отдельной строкой, без сырых чисел.
+	# Focus shown on its own line, without raw numbers.
 	_project_focus_label = Label.new()
 	_project_focus_label.theme_type_variation = "small"
 	_project_focus_label.add_theme_color_override("font_color", Colors.INK_SOFT)
 	_project_focus_label.text = ""
 	panel.add_child(_project_focus_label)
 
-	# Проход 10 / Этап 1 (вовлечённость разработки, 2026-05-25):
-	# Live-focus block — 4 слайдера прямо в project_modal. Игрок крутит фокус
-	# ПО ХОДУ, DevelopmentSim читает свежие веса каждый тик. До этого фокус
-	# задавался один раз в setup-drawer и не менялся — теперь это череда решений.
+	# Live-focus block — 4 sliders right inside project_modal. The player
+	# can shift focus mid-development; DevelopmentSim picks up fresh weights
+	# every tick. Originally focus was fixed at setup-drawer time and never
+	# changed — now it's an ongoing series of decisions.
 	_live_focus_block = VBoxContainer.new()
 	_live_focus_block.add_theme_constant_override("separation", Spacing.SPACE_1)
-	_live_focus_block.visible = false  # видим только когда есть active project
+	_live_focus_block.visible = false  # visible only while an active project exists
 	panel.add_child(_live_focus_block)
 	var live_focus_title := Label.new()
 	live_focus_title.text = "ФОКУС РАЗРАБОТКИ (можно менять по ходу):"
@@ -4279,9 +4237,9 @@ func _build_dev_panel(panel: VBoxContainer) -> void:
 	stage_title.text = "Прогресс по стадиям (параллельно):"
 	panel.add_child(stage_title)
 	_stage_grid = GridContainer.new()
-	# Проход 2 / Этап 3 (Артдир): columns 4 → 2 (name | bar_wrap).
-	# Quality показывается как тонкая полоса под основным баром в bar_wrap.
-	# Focus_share колонку удалили — игроку bесполезна (share=1.60 ни о чём).
+	# columns 4 → 2 (name | bar_wrap). Quality shows as a thin strip below
+	# the main bar inside bar_wrap. The focus_share column was removed —
+	# raw shares are meaningless to the player.
 	_stage_grid.columns = 2
 	panel.add_child(_stage_grid)
 	for stage in STAGES:
@@ -4289,13 +4247,13 @@ func _build_dev_panel(panel: VBoxContainer) -> void:
 		name_label.text = STAGE_LABEL.get(stage, stage)
 		name_label.custom_minimum_size = Vector2(100, 0)
 		_stage_grid.add_child(name_label)
-		# bar_wrap — Control 280×20, внутри:
-		#   - основной ProgressBar 280×14 в верхней части
-		#   - тонкая полоса quality 0..N × 3 (на opacity 0.4) под progress'ом
+		# bar_wrap — Control 280×20, contains:
+		#   - main ProgressBar 280×14 at the top
+		#   - thin quality strip 0..N × 3 (opacity 0.4) under the main bar
 		var bar_wrap := Control.new()
 		bar_wrap.custom_minimum_size = Vector2(280, 20)
 		bar_wrap.mouse_filter = Control.MOUSE_FILTER_STOP
-		bar_wrap.tooltip_text = ""  # обновляется в _refresh_stage_bars
+		bar_wrap.tooltip_text = ""  # updated in _refresh_stage_bars
 		_stage_grid.add_child(bar_wrap)
 		_stage_bar_wraps[stage] = bar_wrap
 		var bar := ProgressBar.new()
@@ -4306,13 +4264,13 @@ func _build_dev_panel(panel: VBoxContainer) -> void:
 		bar.size = Vector2(280, 14)
 		bar.position = Vector2.ZERO
 		bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		# Per-stage fill — цветной stylebox по дизайн-системе (HANDOFF §3.3).
+		# Per-stage fill — coloured stylebox from the design system (HANDOFF §3.3).
 		bar.add_theme_stylebox_override("fill", UIThemeBuilder.stage_fill(stage))
 		bar_wrap.add_child(bar)
 		_stage_bars[stage] = bar
-		# Quality overlay — ColorRect 0..280 × 3, под основным баром.
-		# Тот же per-stage цвет (Colors.for_stage), opacity 0.4 — мягкий вторичный.
-		# Ширина выставляется в _refresh_stage_bars пропорционально quality/100.
+		# Quality overlay — ColorRect 0..280 × 3, under the main bar.
+		# Same per-stage colour (Colors.for_stage), opacity 0.4 — soft secondary.
+		# Width is set in _refresh_stage_bars proportional to quality/100.
 		var stage_color: Color = Colors.for_stage(stage)
 		var quality_rect := ColorRect.new()
 		quality_rect.color = Color(stage_color.r, stage_color.g, stage_color.b, 0.4)
@@ -4322,14 +4280,14 @@ func _build_dev_panel(panel: VBoxContainer) -> void:
 		bar_wrap.add_child(quality_rect)
 		_stage_quality_overlays[stage] = quality_rect
 
-	# Проход 4 / Этап 3 (прозрачность): блок «Что влияет на результат» — 3 строки
-	# словесных подсказок под прогресс-барами стадий. Видимый только когда есть
-	# активный проект — управляется через _refresh_project_factors (text=""). Без
-	# сырых чисел: фокус ↔ жанр / сильные-слабые стадии команды / тренд платформы.
-	# Источник истины: focus_weights vs genre.stage_weights (LIME если согласованы),
-	# TeamManager.team_skill_sum по 4 стадиям (сильные / слабые относительно среднего),
-	# ContentLoader.get_console.genre_bias (1.10 — «в моде», 0.95 — «редок»).
-	# Сам блок — отдельный VBox под stage_grid, появляется в project-modal вместе с _dev_panel.
+	# "What influences the outcome" block — three word-form hint lines under
+	# the stage progress bars. Visible only while an active project exists,
+	# driven by _refresh_project_factors (text=""). No raw numbers: focus ↔
+	# genre / team strengths / platform trend.
+	# Sources of truth: focus_weights vs genre.stage_weights (LIME when aligned),
+	# TeamManager.team_skill_sum across the 4 stages (strong / weak vs average),
+	# ContentLoader.get_console.genre_bias (1.10 — in vogue, 0.95 — rare).
+	# Lives as its own VBox under stage_grid, appears together with _dev_panel.
 	var factors_separator := HSeparator.new()
 	factors_separator.add_theme_constant_override("separation", 1)
 	panel.add_child(factors_separator)
@@ -4353,30 +4311,30 @@ func _build_dev_panel(panel: VBoxContainer) -> void:
 	_factor_market_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_factor_market_label.text = ""
 	panel.add_child(_factor_market_label)
-	# Проход 6 / Этап 2 (Внук): «По ходу разработки» — единственный реактивный фактор.
-	# Остальные три меняются от состава/фокуса; этот пульсирует на каждом tick от
-	# текущего effective × stage_weight × morale_mult — игрок видит «куда несёт».
+	# "Live progress" — the only reactive factor of the four. The others
+	# change with team composition / focus; this one pulses every tick
+	# from current effective × stage_weight × morale_mult — the player
+	# sees which way the project is drifting.
 	_factor_progress_label = Label.new()
 	_factor_progress_label.theme_type_variation = "small"
 	_factor_progress_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_factor_progress_label.text = ""
 	panel.add_child(_factor_progress_label)
 
-	# Кнопки «Следующая неделя» / «Выпустить игру» переехали в speed-bar.
+	# "Next week" / "Release game" buttons moved out into the HUD-cluster.
 
 
 var _last_era_id: String = ""
 
 
 func _fill_choices() -> void:
-	# Проход 2 / Этап 5 (Артдир): TIER 0 фильтр — до 1-го релиза показываем только
-	# 3 жанра и 3 темы. После 1-го релиза `tutorial_*_open == true` и фильтр
-	# снимается (все 10 жанров/тем). Источник истины — TIER0_GENRES / TIER0_THEMES.
+	# Visible genres/themes follow the current era; the Tier 0 filter that
+	# used to cap them was lifted (see _visible_genre_ids / _visible_theme_ids).
 	var genre_ids: Array = _visible_genre_ids()
 	var theme_ids: Array = _visible_theme_ids()
-	# Pass 30.1 — IconAtlas paints genre icons next to the labels so the picker
-	# is read by silhouette as well as by name. Theme has no atlas slot yet,
-	# so it stays text-only; the helper accepts a missing icon_fn cleanly.
+	# IconAtlas paints genre icons next to the labels so the picker is read
+	# by silhouette as well as by name. Theme has no atlas slot yet, so it
+	# stays text-only; the helper accepts a missing icon_fn cleanly.
 	var icon_style: int = IconAtlas.style_for_era(String(EraManager.current_era().get("id", "")))
 	_fill_option_button(_genre_pick, genre_ids,
 		func(id): return ContentLoader.get_genre(id).get("name", id),
@@ -4384,15 +4342,15 @@ func _fill_choices() -> void:
 	_fill_option_button(_theme_pick, theme_ids, func(id): return ContentLoader.get_theme(id).get("name", id))
 	_refill_consoles()
 	_refill_ip_choices()
-	# Проход 2 / Этап 3 (Артдир): после заполнения picker'ов — раскрасить items
-	# fit-bias точками и обновить hint-label.
+	# After populating the pickers, colour the items with fit-bias dots
+	# and refresh the hint label.
 	_refresh_picker_colors()
 
 
-# Pass 26 / Section 2 (Замысел игры): Tier 0 фильтр снят с UI слоя — игрок
-# с первого проекта чувствует творческий выбор. Жанры/темы/консоли доступны
-# сразу (соответствующие эре через EraManager). Флаги tutorial_*_open
-# остаются как save-state контракт, но больше не глушат выбор.
+# Tier 0 filter was lifted from the UI layer — from the very first project
+# the player feels a creative choice. Genres/themes/consoles are gated only
+# by the current era (via EraManager). The tutorial_*_open flags stay as a
+# save-state contract but no longer suppress choices.
 func _visible_genre_ids() -> Array:
 	return ContentLoader.genre_ids()
 
@@ -4401,7 +4359,7 @@ func _visible_theme_ids() -> Array:
 	return ContentLoader.theme_ids()
 
 
-# Все консоли, доступные в текущей эре. EraManager уже фильтрует по году.
+# All consoles available in the current era. EraManager already filters by year.
 func _visible_console_ids() -> Array[String]:
 	return EraManager.available_console_ids(TimeManager.get_year())
 
@@ -4410,21 +4368,22 @@ func _refill_ip_choices() -> void:
 	_ip_choice_button.clear()
 	_ip_choice_button.add_item("Новый IP", -1)
 	var summaries: Array = FranchiseManager.owned_franchises_summary()
-	# Стабильный порядок: по id (counter монотонный).
+	# Stable order: by id (counter is monotonic).
 	summaries.sort_custom(func(a, b): return String(a.get("id", "")) < String(b.get("id", "")))
 	for i in summaries.size():
 		var s: Dictionary = summaries[i]
-		# Pass 26 / Section 2: dropdown — тёплая формулировка «Продолжение» вместо
-		# «Сиквел: ... вес N». Игрок выбирает «дать имя серии», а не строку матрицы.
+		# Warm wording "Продолжение" instead of "Сиквел: … вес N" — the
+		# player chooses "name the series", not a matrix row.
 		var label: String = "Продолжение: %s (часть %s)" % [
 			s.get("name", "?"),
 			_roman_numeral(int(s.get("release_count", 0)) + 1),
 		]
 		_ip_choice_button.add_item(label, i)
-	# P12 #10: явно выставляем «Новый IP» (index 0) как дефолт при каждом rebuild.
-	# До этого после релиза OptionButton мог удерживать выбор index 1 (первая
-	# франшиза) → _on_ip_choice_changed получал id=0 (франшиза) → жанр залочен
-	# даже если игрок хотел Новый IP. select(0) гарантирует чистый старт.
+	# Force "Новый IP" (index 0) as the default on every rebuild. Otherwise
+	# the OptionButton might keep its previous index 1 (the first franchise)
+	# after a release → _on_ip_choice_changed gets id=0 (franchise) and the
+	# genre stays locked even if the player wanted a new IP. select(0)
+	# guarantees a clean start.
 	_ip_choice_button.select(0)
 	_on_ip_choice_changed(_ip_choice_button.get_selected_id())
 
@@ -4435,12 +4394,12 @@ func _on_ip_choice_changed(_id: int) -> void:
 	var idx: int = _ip_choice_button.get_selected_id()
 	if idx < 0:
 		_genre_pick.disabled = false
-		# Pass 26 / Section 2: тёплый статус для «Новый IP» — это творческий
-		# замысел, а не строка таблицы. Подчёркиваем «моё детище».
+		# Warm status for "New IP" — a creative concept, not a table row.
+		# We underline "my creation".
 		_ip_status_label.text = "Новый IP — твой замысел с чистого листа."
 		if _genre_lock_label != null:
 			_genre_lock_label.visible = false
-		# Title placeholder: для нового IP подсказываем «дай имя своему проекту».
+		# Title placeholder: for a new IP, suggest "name your project".
 		if _title_input != null and _title_input.text.strip_edges() == "":
 			_title_input.placeholder_text = "Название проекта (твоё или оставь как есть)"
 		return
@@ -4452,7 +4411,7 @@ func _on_ip_choice_changed(_id: int) -> void:
 		return
 	var s: Dictionary = summaries[idx]
 	_genre_pick.disabled = true
-	# Подсветим жанр серии в picker'е, чтобы было видно.
+	# Highlight the series genre in the picker so it's visible.
 	var ids: Array = ContentLoader.genre_ids()
 	var genre_name: String = ""
 	for i in ids.size():
@@ -4462,17 +4421,18 @@ func _on_ip_choice_changed(_id: int) -> void:
 			break
 	var weight: float = float(s.get("weight", 0.0))
 	var bonus: float = clampf((weight - 50.0) * 0.5, 0.0, 100.0)
-	# Pass 26 / Section 2: тёплая фраза вместо «жанр зафиксирован. Бонус хайпа +N».
+	# Warm phrasing in place of "Жанр зафиксирован. Бонус хайпа +N".
 	_ip_status_label.text = "Продолжение «%s» — жанр серии. Фанаты уже ждут (+%.0f к хайпу)." % [s.get("name", "?"), bonus]
-	# Title placeholder: для сиквела показываем будущее название серии.
+	# Title placeholder: for a sequel, show the next series title.
 	if _title_input != null and _title_input.text.strip_edges() == "":
 		var franchise_id: String = String(s.get("id", ""))
 		if franchise_id != "":
 			_title_input.placeholder_text = FranchiseManager.next_sequel_title(franchise_id)
 		else:
 			_title_input.placeholder_text = "%s %s" % [s.get("name", "?"), _roman_numeral(int(s.get("release_count", 0)) + 1)]
-	# Проход 6 / Этап 3c: показать объяснение блокировки под picker'ом жанра.
-	# Игрок должен понять: (а) жанр залочен, (б) почему, (в) как разлочить.
+	# Show the "why is the genre locked" hint under the genre picker.
+	# The player must understand: (a) the genre is locked, (b) why,
+	# (c) how to unlock it.
 	if _genre_lock_label != null:
 		var franchise_name: String = s.get("name", "?")
 		var display_genre: String = genre_name if genre_name != "" else String(s.get("genre_id", "?"))
@@ -4489,33 +4449,32 @@ func _roman_numeral(n: int) -> String:
 
 
 func _refill_consoles() -> void:
-	# Проход 2 / Этап 5 (Артдир): Tier 0 — только home_pc.
 	var available: Array[String] = _visible_console_ids()
-	# Pass 30.1 — paint a console icon (platform form factor) next to the name.
+	# Paint a console icon (platform form factor) next to the name.
 	var console_icon_style: int = IconAtlas.style_for_era(String(EraManager.current_era().get("id", "")))
 	_fill_option_button(_console_pick, available,
 		func(id): return ContentLoader.get_console(id).get("name", id),
 		func(id): return IconAtlas.icon_for_console(String(id), console_icon_style))
-	# Проход 2 / Этап 3 (Артдир): после era-wash refill console — переcчитать color-dots.
+	# After an era-wash refill of the console list — recompute the colour dots.
 	if _picker_hint_label != null:
 		_refresh_picker_colors()
 
 
 # =============================================================================
-# Проход 2 / Этап 3 (Артдир): цветовая маркировка комбинаций genre × theme × console.
-# Источник bias'ов: themes.json (genre_fit), consoles.json (genre_bias).
-# Хелпер Colors.for_fit маппит multiplier → LIME_2 / INK_FAINT / MUSTARD_2.
+# Colour marking of genre × theme × console combinations.
+# Bias sources: themes.json (genre_fit), consoles.json (genre_bias).
+# Helper Colors.for_fit maps multiplier → LIME_2 / INK_FAINT / MUSTARD_2.
 # =============================================================================
 
-# Фабрика мини-иконки для item'а OptionButton — ColorRect 10×10 → ImageTexture.
+# Mini-icon factory for an OptionButton item — ColorRect 10×10 → ImageTexture.
 func _make_fit_icon(color: Color) -> ImageTexture:
 	var img: Image = Image.create(10, 10, false, Image.FORMAT_RGBA8)
 	img.fill(color)
 	return ImageTexture.create_from_image(img)
 
 
-# Bias для жанра в комбинации с темой / консолью.
-# Если bias не определён в данных — возвращаем 1.0 (нейтрально).
+# Bias for the genre × theme / console combination.
+# If the bias is not defined in data — returns 1.0 (neutral).
 func _theme_genre_bias(theme_id: String, genre_id: String) -> float:
 	if theme_id == "" or genre_id == "":
 		return 1.0
@@ -4532,7 +4491,7 @@ func _console_genre_bias(console_id: String, genre_id: String) -> float:
 	return float(bias.get(genre_id, 1.0))
 
 
-# Текущий выбор каждого picker'а — id, либо "" если не выбран / out of range.
+# Current selection from each picker — id, or "" if unselected / out of range.
 func _current_genre_id() -> String:
 	return _selected_id(_genre_pick, _visible_genre_ids())
 
@@ -4545,18 +4504,18 @@ func _current_console_id() -> String:
 	return _selected_id(_console_pick, _visible_console_ids())
 
 
-# Callback из OptionButton.item_selected — обновляет anchor и пересчитывает
-# color-dots двух других picker'ов.
+# OptionButton.item_selected callback — updates the anchor and recomputes
+# colour dots on the two other pickers.
 func _on_picker_item_selected(_idx: int, picker_kind: String) -> void:
 	_picker_anchor = picker_kind
 	_refresh_picker_colors()
-	# Перетекание в БЮДЖЕТ — выбор повлияет на прогноз.
+	# Budget will be affected by the choice — mark dirty.
 	_mark_budget_dirty()
 
 
-# Главный пересчёт color-dots всех 3 picker'ов по anchor'у. Anchor = тот,
-# который игрок изменил последним. Если anchor пуст — anchor = genre по
-# дефолту (item 0 picker'а уже выбран после _fill_option_button).
+# Main recompute of the colour dots across all 3 pickers driven by the
+# anchor. Anchor = the picker the player changed last. If empty — anchor
+# defaults to genre (item 0 is already selected after _fill_option_button).
 func _refresh_picker_colors() -> void:
 	if _genre_pick == null or _theme_pick == null or _console_pick == null:
 		return
@@ -4564,15 +4523,15 @@ func _refresh_picker_colors() -> void:
 	var theme_id: String = _current_theme_id()
 	var console_id: String = _current_console_id()
 	# Anchor decision tree:
-	# - genre — красим themes (по theme×genre) и consoles (по console×genre).
-	# - theme — красим genres (по theme×genre) и consoles (по console×genre, тема не повлияет).
-	# - console — красим genres (по console×genre); темы оставляем серыми.
-	# - "" (старт) — anchor = genre по дефолту.
+	# - genre   — colour themes (theme × genre) and consoles (console × genre).
+	# - theme   — colour genres (theme × genre) and consoles (console × genre, theme has no effect).
+	# - console — colour genres (console × genre); leave themes neutral.
+	# - "" (start) — anchor defaults to genre.
 	var anchor: String = _picker_anchor if _picker_anchor != "" else "genre"
 	# --- Genres ---
-	# Проход 2 / Этап 5 (Артдир): item-индексы в OptionButton — это отфильтрованный
-	# Tier 0 список. Iterate по той же выборке что и в _fill_choices, иначе
-	# set_item_icon уйдёт за границы и упадёт.
+	# OptionButton item indices follow the visible-id list. Iterate over the
+	# same selection used by _fill_choices, otherwise set_item_icon would go
+	# out of bounds and crash.
 	var genre_ids: Array = _visible_genre_ids()
 	for i in genre_ids.size():
 		var gid: String = String(genre_ids[i])
@@ -4582,7 +4541,7 @@ func _refresh_picker_colors() -> void:
 				bias = _theme_genre_bias(theme_id, gid)
 			"console":
 				bias = _console_genre_bias(console_id, gid)
-			_: # genre — сам себя не красим, нейтрально
+			_: # genre — don't colour itself, keep neutral
 				bias = 1.0
 		_genre_pick.set_item_icon(i, _make_fit_icon(Colors.for_fit(bias)))
 	# --- Themes ---
@@ -4593,7 +4552,7 @@ func _refresh_picker_colors() -> void:
 		match anchor:
 			"genre", "console":
 				bias = _theme_genre_bias(tid, genre_id)
-			_: # theme — нейтрально
+			_: # theme — neutral
 				bias = 1.0
 		_theme_pick.set_item_icon(i, _make_fit_icon(Colors.for_fit(bias)))
 	# --- Consoles ---
@@ -4607,13 +4566,14 @@ func _refresh_picker_colors() -> void:
 			_:
 				bias = 1.0
 		_console_pick.set_item_icon(i, _make_fit_icon(Colors.for_fit(bias)))
-	# Hint-label обновляется после раскраски.
+	# Hint label is refreshed after colouring.
 	_update_picker_hint()
 
 
-# Словесная подсказка под picker'ами — без чисел и процентов.
-# Тон — инструкция, не упрёк («Выберите …»), и без слова «плохо» — в данных
-# отрицательных bias'ов нет, серый = нейтрально, не «плохо».
+# Word-form hint under the pickers — no numbers, no percentages.
+# Tone: instruction, not judgement ("Выберите …"), and never the word
+# "плохо" — there are no negative biases in the data, so grey = neutral,
+# not "bad".
 func _update_picker_hint() -> void:
 	if _picker_hint_label == null:
 		return
@@ -4643,50 +4603,50 @@ func _seed_team_if_empty() -> void:
 			GameState.add_employee(emp)
 
 
-# Проход 5 / Этап 1: применяет tutorial-флаги к visibility'и UI-узлов.
-# «Студия» (кнопка) — видна всегда с Tier 0; внутри drawer'а недоступные разделы
-# показывают заглушку «откроется после первого релиза».
-# Найм в «Команде» открывается через tutorial_hiring_open — секция visible/hidden.
-# Вызывается из _show_setup_panel и после release-unlock каскада.
+# Applies tutorial flags to UI node visibility.
+# "Studio" button is visible from Tier 0; sections inside the drawer that
+# are not yet available show a "will open after the first release" placeholder.
+# Hiring inside "Team" is gated by tutorial_hiring_open. Called from
+# _show_setup_panel and the release-unlock cascade.
 func _refresh_tutorial_unlocks() -> void:
-	# Pass 26 / Section 6: найм видим с первого дня — Антон в плейтесте увидел
-	# регресс «нанять не дают, команда=1». Идея «моя студия растёт» требует
-	# видимого канала найма с самого начала, не после первого релиза.
+	# Hiring is visible from day one — playtest exposed the regression
+	# "no hiring, team=1". "My studio grows" requires a visible hiring
+	# channel from the start, not after the first release.
 	if _hire_section_wrap != null:
 		_hire_section_wrap.visible = true
-	# 2. HUD-кнопка «Студия» — видна всегда (Проход 5 Этап 1: не прячем, недоступные
-	#    разделы показываем с пометкой внутри drawer'а).
+	# HUD "Studio" button is always visible (unavailable sections inside
+	# the drawer carry an explanatory placeholder).
 	if _hud_upgrades_btn != null:
 		_hud_upgrades_btn.visible = true
-	# 3. Кнопка «Новый проект» — disabled/enabled по наличию активного проекта.
+	# "New project" button — disabled/enabled by active-project presence.
 	_refresh_new_project_btn_state()
-	# 3b. Кнопка «Команда» — disabled в Tier 0, enabled после первого релиза.
+	# "Team" button — disabled in Tier 0, enabled after the first release.
 	_refresh_team_btn_state()
-	# Pass 26 / Section 2: все пресеты фокуса видны с первого проекта —
-	# игрок чувствует выбор, не форму. Custom toggle тоже открыт сразу,
-	# даёт тонкий контроль для тех, кто хочет.
-	# Pass 27 / Section 3: пресеты теперь era-aware (3 в Заре / 5 с 16-бит).
-	# Раньше unconditionally показывали "gameplay" / "art_sound" — в Заре их
-	# нет, проверяем по факту наличия в _focus_preset_buttons.
+	# All focus presets are visible from the first project — the player
+	# feels a choice, not a form. The custom toggle is open immediately too,
+	# offering fine control to those who want it.
+	# Presets are era-aware (3 in Dawn / 5 from 16-bit). Earlier this code
+	# unconditionally showed "gameplay" / "art_sound" — those don't exist in
+	# Dawn, so we iterate by actual presence in _focus_preset_buttons.
 	for preset_id in _focus_preset_buttons.keys():
 		var card: PanelContainer = _focus_preset_buttons[preset_id]
 		if card != null:
 			card.visible = true
 	if _focus_custom_toggle_btn != null:
 		_focus_custom_toggle_btn.visible = true
-	# 6. Студия: заглушки Tier 0 для маркетинга и разблокировок.
+	# Studio: Tier 0 placeholders for marketing and unlocks.
 	_refresh_studio_tier0_notices()
 
 
-# Проход 5 / Этап 1: показывает/скрывает заглушки «откроется после первого релиза»
-# в drawer «Студия» для маркетинга и разблокировок.
+# Shows/hides the "opens after the first release" placeholder inside the
+# "Studio" drawer for marketing and unlocks.
 func _refresh_studio_tier0_notices() -> void:
 	var upgrades_open: bool = GameState.tutorial_upgrades_open
 	if _studio_marketing_wrap != null:
 		var notice: Node = _studio_marketing_wrap.find_child("Tier0Notice", false, false)
 		if notice != null:
 			notice.visible = not upgrades_open
-		# mk_row — 2-й child (index 1); показываем только когда upgrades открыты.
+		# mk_row — 2nd child (index 1); shown only when upgrades are open.
 		if _studio_marketing_wrap.get_child_count() > 1:
 			var mk_row: Node = _studio_marketing_wrap.get_child(1)
 			if mk_row != null:
@@ -4695,53 +4655,50 @@ func _refresh_studio_tier0_notices() -> void:
 		var notice: Node = _studio_unlocks_wrap.find_child("Tier0Notice", false, false)
 		if notice != null:
 			notice.visible = not upgrades_open
-		# unlocks_scroll — 2-й child (index 1).
+		# unlocks_scroll — 2nd child (index 1).
 		if _studio_unlocks_wrap.get_child_count() > 1:
 			var unlocks_scroll: Node = _studio_unlocks_wrap.get_child(1)
 			if unlocks_scroll != null:
 				unlocks_scroll.visible = upgrades_open
 
 
-# --- панели ---
+# --- panels ---
 
 func _show_setup_panel() -> void:
-	# Возврат на главную тему (если приходим из пролога/финала).
+	# Return to the main theme (if coming from prologue/finale).
 	theme = _theme_main
 	_bg_rect.color = Colors.PAPER
 	_root_vbox.visible = true
 	if _prologue_panel_wrap != null: _prologue_panel_wrap.visible = false
 	if _finale_panel_wrap != null: _finale_panel_wrap.visible = false
-	# P2-ревью Редактора: сбрасываем счётчик непрочитанных в журнале при первом
-	# показе основного UI. Иначе игрок видит badge `5+` от системных _log() и
-	# логов пролога ещё до того как сделал хоть одно действие.
+	# Reset the unread counter for the log on the first show of the main UI.
+	# Otherwise the player sees a `5+` badge from system _log() and prologue
+	# logs before doing anything.
 	_log_unread_count = 0
 	_refresh_log_badge()
-	# Проход 2 / Этап 2: cards в hidden_storage / drawer'ах — visibility
-	# контролируется через drawer.visible, а не card.visible. Карточки остаются
-	# visible=true для refresh-функций. Events-card — в правой ленте.
+	# Cards in hidden_storage / drawers — visibility is controlled by
+	# drawer.visible, not card.visible. The cards stay visible=true for
+	# refresh helpers. Events-card lives in the right rail.
 	_setup_panel_card.visible = true
-	_dev_panel_card.visible = true   # внутри project-modal
+	_dev_panel_card.visible = true   # inside project_modal
 	_events_panel_card.visible = true
 	_team_panel_card.visible = true
 	_upgrades_panel_card.visible = true
 	if _studio_panel_card != null: _studio_panel_card.visible = true
-	# Проход 2 / Этап 5 (Артдир): полный rebuild picker'ов через _fill_choices,
-	# а не только _refill_consoles. _fill_choices учитывает все 3 фильтра (genres,
-	# themes, console) — после релиза снимет TIER 0 целиком одним вызовом.
+	# Full picker rebuild via _fill_choices (not just _refill_consoles). It
+	# accounts for all three lists (genres, themes, consoles) — and lifting
+	# Tier 0 happens in one call.
 	_fill_choices()
 	_refill_ip_choices()
 	_rebuild_hire_list()
 	_rebuild_upgrades()
 	_rebuild_team_panel()
-	# Pass 27 / Section 3: проверяем что era-aware focus UI соответствует текущей
-	# эпохе. При первом релизе или auto-bump эры — пересоберём блок (3↔5 слайдеров).
+	# Make sure the era-aware focus UI matches the current era. On the first
+	# release or an auto-bump, rebuild the block (3↔5 sliders).
 	_rebuild_focus_section_for_era()
-	# Проход 2 / Этап 5 (Артдир): применить tutorial-visibility ко всем секциям.
+	# Apply tutorial-visibility across all sections.
 	_refresh_tutorial_unlocks()
-	# P9 Задача 4 этап 2: первое касание setup-формы после пролога — onboarding hint.
-	# Задержка 5с — после этапа 1 (`Нажми ▶ — время пойдёт`) даём пройти.
-	# Single-shot. Не показывается если игрок дошёл сюда не через пролог (но тогда
-	# и сам setup редко первый).
+	# First-touch onboarding hint after the prologue. Single-shot.
 	if not _onboarding_setup_shown and _root_vbox.visible:
 		_onboarding_setup_shown = true
 		get_tree().create_timer(5.0).timeout.connect(func():
@@ -4750,8 +4707,8 @@ func _show_setup_panel() -> void:
 
 func _show_dev_panel() -> void:
 	_root_vbox.visible = true
-	# Проход 2 / Этап 2: setup и dev cards живут в drawer / modal, не в layout.
-	# Visible=true чтобы refresh-функции работали. Открытие — через HUD-кнопку.
+	# Setup and dev cards live in a drawer / modal, not in layout.
+	# visible=true so refresh helpers work; open via the HUD button.
 	_setup_panel_card.visible = true
 	_dev_panel_card.visible = true
 	_events_panel_card.visible = true
@@ -4759,16 +4716,17 @@ func _show_dev_panel() -> void:
 	_upgrades_panel_card.visible = true
 	if _studio_panel_card != null: _studio_panel_card.visible = true
 	_refresh_stage_bars()
-	# Проход 4 / Этап 3: обновляем факторы влияния «за что» — фокус ↔ жанр,
-	# навыки команды, тренд платформы. Видно в project_modal вместе со стадиями.
+	# Update the "what influences the result" factors — focus ↔ genre,
+	# team skills, platform trend. Shown inside project_modal alongside stages.
 	_refresh_project_factors()
-	# Проход 10 / Этап 1: подтягиваем live-focus слайдеры под текущий проект и
-	# показываем сам блок. При повторных открытиях project_modal — слайдеры
-	# отражают актуальные focus_weights (включая последние правки игрока).
+	# Pull live-focus sliders to match the current project and show the block.
+	# Repeated project_modal opens reflect the latest focus_weights (including
+	# the player's recent edits).
 	_refresh_live_focus_sliders()
-	# P12 #14: кнопка адаптируется под состояние проекта.
-	# Готов → «Выпустить игру», enabled. Не готов → «Применить и закрыть», enabled.
-	# Убираем disabled-состояние — крестик единственный exit воспринимался как «отмена».
+	# Button label adapts to the project state:
+	#   ready → "Release game", enabled.
+	#   not ready → "Apply and close", enabled.
+	# We avoid the disabled state — players read the lone "✕" as "Cancel".
 	var _proj: Project = GameState.current_project
 	if _proj != null and _proj.is_finished() and not _proj.is_released:
 		_release_button.text = "Выпустить игру"
@@ -4778,30 +4736,30 @@ func _show_dev_panel() -> void:
 		_release_button.disabled = false
 
 
-# --- старт проекта ---
+# --- project start ---
 
 func _on_focus_changed(_value: float, stage: String) -> void:
-	# P12 #13: нормализация — сумма 4 слайдеров = 1.0.
-	# При ручном изменении пересчитываем остальные 3 пропорционально их текущим значениям.
-	# Guard _focus_preset_internal_change исключает рекурсию при programmatic-записи.
+	# Normalise — sum of 4 sliders = 1.0. On a manual change, redistribute the
+	# other three proportionally to their current values. The guard
+	# _focus_preset_internal_change prevents recursion on programmatic writes.
 	if not _focus_preset_internal_change:
 		_normalize_focus_sliders(stage)
 	var label: Label = _focus_value_labels.get(stage)
 	if label != null:
 		label.text = "%.2f" % _focus_sliders[stage].value
-	# P9 Задача 2: ручное двигание слайдера → deselect активного пресета.
-	# Programmatic-изменения (через _apply_focus_preset) исключаем guard'ом.
+	# Manual slider drag deselects the active preset. Programmatic writes
+	# (_apply_focus_preset) are filtered by the guard.
 	if not _focus_preset_internal_change and _focus_preset_active != "":
 		_focus_preset_active = ""
 		_refresh_focus_preset_styles()
-	# P4: пересчёт прогноза БЮДЖЕТ — через debounce 200ms.
+	# Recompute the BUDGET forecast — debounced 200ms.
 	_mark_budget_dirty()
 
 
-# P12 #13: нормализация setup-drawer фокус-слайдеров — сумма = 1.0.
-# changed_stage — стадия которую тащил игрок; её значение не меняем.
-# Остальные 3 пересчитываем пропорционально их текущим значениям.
-# Если sum_others == 0 — делим оставшееся поровну.
+# Normalises setup-drawer focus sliders so they sum to 1.0.
+# changed_stage — the slider the player dragged; its value is preserved.
+# The other three are redistributed proportional to their current values.
+# If sum_others == 0 — split the remainder evenly.
 func _normalize_focus_sliders(changed_stage: String) -> void:
 	var changed_slider: HSlider = _focus_sliders.get(changed_stage)
 	if changed_slider == null:
@@ -4834,19 +4792,19 @@ func _normalize_focus_sliders(changed_stage: String) -> void:
 	_focus_preset_internal_change = false
 
 
-# Проход 10 / Этап 1 (вовлечённость разработки, 2026-05-25):
-# Live-focus слайдер в project_modal — игрок тянет долю стадии по ходу разработки.
-# Не путать со setup-drawer'овским _on_focus_changed (тот для старта проекта).
+# Live-focus slider inside project_modal — the player pulls a stage share
+# during development. Not to be confused with the setup-drawer
+# _on_focus_changed handler (which is for project start).
 #
-# Поток:
-#   user drag → value_changed → этот метод → Project.set_focus(stage, value)
-#   → set_focus pro-rata пересчитывает остальные 3 веса → emit focus_changed
-#   → _on_project_focus_changed синхронизирует слайдеры остальных стадий + labels
-#   + обновляет _project_focus_label и _refresh_project_factors.
+# Flow:
+#   user drag → value_changed → this method → Project.set_focus(stage, value)
+#   → set_focus pro-rata reweights the other 3 → emit focus_changed
+#   → _on_project_focus_changed syncs the other sliders + labels
+#   + updates _project_focus_label and _refresh_project_factors.
 #
-# Guard _live_focus_internal_change: когда set_focus pro-rata перетягивает
-# «другие» слайдеры через _sync_live_focus_sliders_from_project, их value_changed
-# не должен снова вызвать set_focus (это сломало бы pro-rata математику).
+# Guard _live_focus_internal_change: when set_focus pro-rata reweights
+# the "other" sliders via _sync_live_focus_sliders_from_project, their
+# value_changed must not re-call set_focus (that would break the pro-rata math).
 func _on_live_focus_changed(value: float, stage: String) -> void:
 	if _live_focus_internal_change:
 		return
@@ -4856,15 +4814,15 @@ func _on_live_focus_changed(value: float, stage: String) -> void:
 	project.set_focus(stage, value)
 
 
-# Проход 10 / Этап 1: подтягиваем UI-слайдеры под актуальные focus_weights проекта.
-# Вызывается:
-#   • при показе _dev_panel (через _refresh_live_focus_sliders)
-#   • из _on_project_focus_changed (когда set_focus pro-rata изменил остальные веса)
-#   • при старте нового проекта (_on_project_started — _show_dev_panel зовёт)
+# Pulls UI sliders into sync with the project's current focus_weights.
+# Called:
+#   * when _dev_panel is shown (via _refresh_live_focus_sliders)
+#   * from _on_project_focus_changed (when set_focus pro-rata changed weights)
+#   * on a new project start (_on_project_started → _show_dev_panel)
 #
-# Guard _live_focus_internal_change блокирует _on_live_focus_changed на время
-# programmatic-обновления — иначе set_focus(art, 0.166) → pro-rata пересчёт →
-# set_focus(design, ...) и цепочка ломается.
+# Guard _live_focus_internal_change blocks _on_live_focus_changed during a
+# programmatic update — otherwise set_focus(art, 0.166) → pro-rata recompute
+# → set_focus(design, …) would form a recursive chain.
 func _sync_live_focus_sliders_from_project() -> void:
 	var project: Project = GameState.current_project
 	if project == null:
@@ -4905,7 +4863,7 @@ func _refresh_live_focus_sliders() -> void:
 	var should_show: bool = project != null and not project.is_released
 	_live_focus_block.visible = should_show
 	if should_show:
-		# Подписка идемпотентна — повторное открытие модала не плодит коннект.
+		# Subscription is idempotent — reopening the modal doesn't double-connect.
 		if not project.focus_changed.is_connected(_on_project_focus_changed):
 			project.focus_changed.connect(_on_project_focus_changed)
 		_sync_live_focus_sliders_from_project()
@@ -4915,11 +4873,11 @@ func _collect_focus_weights() -> Dictionary:
 	var out: Dictionary = {}
 	for stage in STAGES:
 		out[stage] = _focus_sliders[stage].value
-	# Pass 27 / Section 3 — UI-shadow weights от слотов «Сюжет» и «Мир»
-	# (доступны только с 16-бит). Лёгкий байас, нормируется внутри
-	# Project._normalize_focus → не ломает балансовое ядро.
-	#   Сюжет → design ×(1 + 0.3 × emphasis)
-	#   Мир   → art    ×(1 + 0.3 × emphasis)
+	# UI-shadow weights from the "Story" and "World" slots (only available
+	# from 16-bit on). A light bias, normalised inside Project._normalize_focus
+	# so it doesn't break the balance core.
+	#   Story → design ×(1 + 0.3 × emphasis)
+	#   World → art    ×(1 + 0.3 × emphasis)
 	if _focus_meta_story_emphasis > 0.0:
 		out["design"] = float(out.get("design", 0.0)) * (1.0 + 0.3 * _focus_meta_story_emphasis)
 	if _focus_meta_world_emphasis > 0.0:
@@ -4928,13 +4886,13 @@ func _collect_focus_weights() -> Dictionary:
 
 
 func _on_start_pressed() -> void:
-	# Проход 2 / Этап 5 (Артдир): index'ы _genre_pick/_theme_pick/_console_pick
-	# соотносятся с _visible_* списками (Tier 0 фильтр), не с полным ContentLoader.
+	# OptionButton indices map to the visible lists (era filter), not the
+	# full ContentLoader catalogue.
 	var genre_id: String = _selected_id(_genre_pick, _visible_genre_ids())
 	var theme_id: String = _selected_id(_theme_pick, _visible_theme_ids())
 	var available_consoles: Array[String] = _visible_console_ids()
 	var console_id: String = _selected_id(_console_pick, available_consoles)
-	# Определяем тип проекта: новый IP или сиквел.
+	# Determine project type: new IP vs sequel.
 	var summaries: Array = FranchiseManager.owned_franchises_summary()
 	summaries.sort_custom(func(a, b): return String(a.get("id", "")) < String(b.get("id", "")))
 	var ip_idx: int = _ip_choice_button.get_selected_id()
@@ -4948,9 +4906,9 @@ func _on_start_pressed() -> void:
 		_log("Выбор не полный")
 		return
 	var focus: Dictionary = _collect_focus_weights()
-	# Проход 4 / Этап 2: читаем название из поля ввода; fallback на автоген если пусто.
-	# Сиквелы именуются через FranchiseManager.next_sequel_title — title здесь
-	# передаётся как «base», но start_project его заменяет через effective_title.
+	# Read the title from the input; fallback to the autogen if empty.
+	# Sequels are named via FranchiseManager.next_sequel_title — title here
+	# is passed as the "base", and start_project replaces it via effective_title.
 	var autogen_title: String = "Проект #%d" % (GameState.released_games.size() + 1)
 	var title: String = autogen_title
 	if _title_input != null:
@@ -4978,28 +4936,28 @@ func _on_start_pressed() -> void:
 	_log("Фокус: %s" % _format_focus(project.focus_weights))
 
 
-# --- разработка ---
+# --- development ---
 
-# P15-B: трекер проектов, для которых промо уже распределено.
+# Tracker of projects whose press promo has already been distributed.
 var _promo_distributed_projects: Array[String] = []
 
 func _on_release_pressed() -> void:
 	var project: Project = GameState.current_project
-	# P12 #14: кнопка в режиме «Применить и закрыть» когда проект не готов.
+	# Button is in "Apply and close" mode when the project isn't ready.
 	if project == null or not project.is_finished() or project.is_released:
 		_close_project_modal()
 		return
 	if not ReleaseManager.can_release(project):
 		return
-	# P15-B: если промо ещё не распределено для этого проекта — показываем модал.
+	# If promo hasn't been distributed for this project yet — show the modal.
 	var proj_key: String = project.title
 	if not _promo_distributed_projects.has(proj_key):
-		# Не показываем дубль.
+		# Don't show duplicate.
 		for child in get_children():
 			if child is PressDistributionModal:
 				return
 		var era_id: String = String(EraManager.current_era().get("id", "era_dawn"))
-		# P19-B Разрыв 2: передаём franchise_id для goodwill при confirm.
+		# Pass the franchise_id for goodwill at confirm time.
 		var promo_franchise_id: String = ""
 		if project.is_sequel():
 			promo_franchise_id = String(project.parent_franchise_id)
@@ -5011,29 +4969,29 @@ func _on_release_pressed() -> void:
 		dist_modal.appear()
 		dist_modal.confirmed.connect(func(recipients: Array):
 			_promo_distributed_projects.append(proj_key)
-			# Сохраняем recipients в GameState (поле promo_recipients на project или глобально).
+			# Save recipients into GameState (promo_recipients on project or global).
 			if GameState.has_method("set_promo_recipients"):
 				GameState.set_promo_recipients(recipients)
 			else:
-				# Просто записываем в project metadata.
+				# Otherwise store on project metadata.
 				if GameState.current_project != null:
 					GameState.current_project.set_meta("promo_recipients", recipients)
-			# P17-C: после distribution → editions modal.
+			# After distribution → editions modal.
 			_open_editions_modal(project)
 		)
 		return
-	# P17-C: прямо к editions modal (promo уже распределено).
+	# Straight to the editions modal (promo already distributed).
 	_open_editions_modal(project)
 
 
-# P17-C: трекер проектов, для которых editions уже выбраны.
+# Tracker of projects whose editions have already been chosen.
 var _editions_selected_projects: Array[String] = []
-# P17-C: preload чтобы EditionsModal был доступен без editor-scan кеша.
+# Preload so EditionsModal is available without the editor scan cache.
 const _EditionsModalScript = preload("res://scripts/ui/editions_modal.gd")
 
 
-# P17-C: открыть EditionsModal между distribution и release.
-# Если editions уже выбраны для этого проекта — сразу релиз.
+# Open the EditionsModal between distribution and release.
+# If editions have already been chosen for this project — go straight to release.
 func _open_editions_modal(project: Project) -> void:
 	if project == null or project.is_released:
 		return
@@ -5041,13 +4999,13 @@ func _open_editions_modal(project: Project) -> void:
 	if _editions_selected_projects.has(proj_key):
 		_do_release(project)
 		return
-	# Не показываем дубль.
+	# Don't show duplicate.
 	for child in get_children():
 		if child.get_script() == _EditionsModalScript:
 			return
 	var era_id: String = String(EraManager.current_era().get("id", "era_dawn"))
-	# Проверяем активный контракт издателя (P17-A — publisher_trolls).
-	# Если поле не существует ещё — graceful fallback.
+	# Check the active publisher contract. If the field doesn't exist yet —
+	# graceful fallback.
 	var has_contract: bool = false
 	if GameState.has_method("has_active_publisher_contract"):
 		has_contract = GameState.has_active_publisher_contract()
@@ -5059,7 +5017,7 @@ func _open_editions_modal(project: Project) -> void:
 	(ed_modal as Object).call("appear")
 	(ed_modal as Object).connect("confirmed", func(editions: Array):
 		_editions_selected_projects.append(proj_key)
-		# Записываем выбор в project.editions.
+		# Save the choice into project.editions.
 		if GameState.current_project != null:
 			GameState.current_project.editions = editions.duplicate()
 		elif project != null:
@@ -5068,15 +5026,17 @@ func _open_editions_modal(project: Project) -> void:
 	)
 
 
-# Фактический релиз — вынесен из _on_release_pressed для вызова после distribution modal.
+# Actual release — extracted from _on_release_pressed so it can be called
+# after the distribution modal.
 func _do_release(project: Project) -> void:
 	if project == null or project.is_released:
 		return
 	var rating_breakdown: Dictionary = PressRating.breakdown(project)
-	# P18-C: собираем breakdown критиков ДО вызова ReleaseManager.release(),
-	# т.к. release() вызывает CriticsManager.clear_promo_for() и промо-данные исчезнут.
+	# Collect the critics breakdown BEFORE ReleaseManager.release() runs,
+	# because release() calls CriticsManager.clear_promo_for() and the
+	# promo data will be gone after that.
 	var cinematic_critics: Array = CriticsManager.evaluate_with_breakdown(project)
-	# P5: snapshot статов ДО релиза — потом считаем delta для модала.
+	# Snapshot stats BEFORE the release — used to compute deltas for the modal.
 	var hype_at_release: float = GameState.hype
 	var rep_before: float = GameState.reputation
 	var fan_before: float = GameState.fanbase
@@ -5120,21 +5080,20 @@ func _do_release(project: Project) -> void:
 		sales.get("fanbase_revenue", 0.0),
 		sales.get("weeks_in_dev", 0),
 	])
-	# Проход 4 / Этап 1: правило auto-close-after-action. После нажатия «Выпустить
-	# игру» закрываем project_modal перед тем как открыть release_modal. Раньше
-	# project_modal оставался поверх release_modal'а (жалоба Антона — «окно не
-	# закрылось, только крестик»).
+	# Auto-close-after-action rule: after "Release game" is pressed, close
+	# project_modal before opening release_modal. Earlier, project_modal
+	# stayed on top of release_modal and players had to dismiss it manually.
 	if _project_modal_visible:
 		_close_project_modal()
-	# P5 Задача 1: открываем release-modal с собранными эффектами.
+	# Open the release modal with collected effects.
 	var effects: Dictionary = {
 		"rep_delta": GameState.reputation - rep_before,
 		"fan_delta": GameState.fanbase - fan_before,
 		"hype_at_release": hype_at_release,
 		"prestige_delta": GameState.prestige_points - prestige_before,
 	}
-	# P18-C: cinematic press review — показываем если есть критики с промо-копией.
-	# Фильтруем: только had_promo == true. Settings проверяет порог score.
+	# Cinematic press review — shown when there are critics with a promo copy.
+	# Filter to had_promo == true. Settings checks the score threshold.
 	var promo_critics: Array = []
 	for entry in cinematic_critics:
 		if bool(entry.get("had_promo", false)):
@@ -5146,15 +5105,15 @@ func _do_release(project: Project) -> void:
 	_show_setup_panel()
 
 
-# P18-C: последовательный показ cinematic-рецензий (один критик за раз).
-# После всех — открывает release_modal.
+# Sequential display of cinematic reviews (one critic at a time).
+# After the queue drains — open release_modal.
 func _show_cinematic_sequence(critics_queue: Array, project: Project, released: ReleasedGame, effects: Dictionary) -> void:
 	if critics_queue.is_empty():
 		_show_release_modal(released, project, effects)
 		return
 	var entry: Dictionary = critics_queue[0]
 	var remaining: Array = critics_queue.slice(1)
-	# Не показываем дубль.
+	# Don't show duplicate.
 	for child in get_children():
 		if child is CinematicReview:
 			return
@@ -5162,20 +5121,20 @@ func _show_cinematic_sequence(critics_queue: Array, project: Project, released: 
 	add_child(cin)
 	cin.populate(entry, project)
 	cin.appear()
-	# finished → следующий критик через короткую паузу.
+	# finished → next critic after a short pause.
 	cin.finished.connect(func():
 		get_tree().create_timer(0.3).timeout.connect(func():
 			_show_cinematic_sequence(remaining, project, released, effects)))
-	# skipped → пропустить всю очередь, сразу к release_modal.
+	# skipped → bypass the rest of the queue, go straight to release_modal.
 	cin.skipped.connect(func():
 		_show_release_modal(released, project, effects))
 
 
-# P20-A5: обработчик сигнала fullscreen_review_requested.
-# Показывает полноэкранный газетный разворот для топ-3 рецензий релиза.
-# Запускается из CriticsManager после накопления 3 рецензий (или по fallback-таймеру).
+# Handler for the fullscreen_review_requested signal.
+# Shows the newspaper spread for the release's top-3 reviews. Fires from
+# CriticsManager after 3 reviews accumulate (or by a fallback timer).
 func _on_fullscreen_review_requested(critic_id: String, project: Project, score: int, full_text: String) -> void:
-	# Ограничение: не открываем более 3 разворотов одновременно.
+	# Cap: don't open more than 3 spreads at once.
 	var active_count: int = 0
 	for child in get_children():
 		if child is FullscreenReview:
@@ -5184,26 +5143,26 @@ func _on_fullscreen_review_requested(critic_id: String, project: Project, score:
 		return
 	var scene: PackedScene = load("res://scenes/ui/press/fullscreen_review.tscn")
 	if scene == null:
-		push_error("P20-A5: не удалось загрузить fullscreen_review.tscn")
+		push_error("[fullscreen review] failed to load fullscreen_review.tscn")
 		return
 	var instance: FullscreenReview = scene.instantiate() as FullscreenReview
 	if instance == null:
 		return
 	add_child(instance)
-	# Получаем данные критика.
+	# Look up critic data.
 	var critic_data: Dictionary = {}
 	for c in GameState.critics:
 		if String(c.get("id", "")) == critic_id:
 			critic_data = c.duplicate()
 			break
-	# Добавляем publication_name.
+	# Add publication_name.
 	var pub_id: String = CriticsManager.get_publication_id(critic_id)
 	critic_data["publication_name"] = _pub_display_name_for_fullscreen(pub_id)
 	instance.populate(critic_data, project, score, full_text)
 	instance.appear()
 
 
-# Читаемое имя публикации (helper для fullscreen handler).
+# Readable publication name (helper for the fullscreen handler).
 func _pub_display_name_for_fullscreen(pub_id: String) -> String:
 	if pub_id == "" or pub_id == "unknown":
 		return "Редакция"
@@ -5215,11 +5174,11 @@ func _pub_display_name_for_fullscreen(pub_id: String) -> String:
 	return pub_id.replace("pub_", "").capitalize()
 
 
-# --- найм ---
+# --- hiring ---
 
 func _on_hire_pressed(candidate_id: String) -> void:
-	# P9 Задача 4 этап 3 fallback: если игрок кликнул «Нанять» не наводя курсор,
-	# onboarding hint всё равно должен сработать — иначе он пропустится навсегда.
+	# Fallback: if the player clicked "Hire" without hovering, the onboarding
+	# hint must still trigger — otherwise it would skip forever.
 	if not _onboarding_hire_hover_shown:
 		_on_hire_row_first_hover()
 	var hired: Employee = HiringManager.hire(candidate_id)
@@ -5230,16 +5189,16 @@ func _on_hire_pressed(candidate_id: String) -> void:
 	_rebuild_hire_list()
 
 
-# P20-A3: callback из HiringPile.candidate_hired — кнопка «Нанять» в карточке.
-# HiringPile уже вызвал HiringManager.hire() внутри себя.
+# Callback from HiringPile.candidate_hired — "Hire" button on a card.
+# HiringPile has already called HiringManager.hire() internally.
 func _on_pile_candidate_hired(candidate_id: String) -> void:
 	_log("Нанят через карточку-стопку: %s" % candidate_id)
-	# Пересобрать плоский список — кандидат исчез из пула.
+	# Rebuild the flat list — the candidate is gone from the pool.
 	_rebuild_hire_list()
 
 
-# P20-A3: callback из HiringDropZone через group «hiring_modals».
-# Вызывается когда drag-and-drop нанял кандидата — обновить UI.
+# Callback from HiringDropZone via the "hiring_modals" group. Invoked when a
+# drag-and-drop hire succeeds — refresh the UI.
 func on_candidate_hired_dnd(candidate_id: String) -> void:
 	_log("Нанят через drag-and-drop: %s" % candidate_id)
 	_rebuild_hire_list()
@@ -5248,13 +5207,13 @@ func on_candidate_hired_dnd(candidate_id: String) -> void:
 func _rebuild_hire_list() -> void:
 	if _hire_list == null:
 		return
-	# P20-A3: синхронизировать стопку-карточек с актуальным состоянием пула.
+	# Sync the card stack to the current pool state.
 	if _hiring_pile != null and is_instance_valid(_hiring_pile):
 		_hiring_pile.refresh()
 	for child in _hire_list.get_children():
 		child.queue_free()
-	# Pass 26 / Section 6: счётчик «кандидаты ждут» — видимо, что вакансий
-	# не «одна закрытая», а живой поток людей.
+	# "Candidates waiting" counter — surfaces that openings aren't "one
+	# closed slot" but a live stream of people.
 	var available_count: int = 0
 	for cand in HiringManager.candidates():
 		if not HiringManager.is_already_hired(String(cand.get("id", ""))):
@@ -5273,10 +5232,10 @@ func _rebuild_hire_list() -> void:
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", Spacing.SPACE_3)
 		row.custom_minimum_size = Vector2(0, 56)
-		# Аватар-портрет.
+		# Portrait avatar.
 		var avatar := _make_avatar(id_value, String(candidate.get("name", "?")), 48, "")
 		row.add_child(avatar)
-		# P9 Задача 1: вместо сырой формулы — VBox с именем+ролью и 4 полосками D/К/А/З.
+		# Instead of a raw formula — VBox with name+role and 4 D/K/A/S bars.
 		var skills: Dictionary = candidate.get("skills", {})
 		var role_text: String = _role_hint_for_skills(skills)
 		var info_col := VBoxContainer.new()
@@ -5288,8 +5247,8 @@ func _rebuild_hire_list() -> void:
 		name_lbl.text = "%s · %s" % [String(candidate.get("name", "?")), role_text]
 		name_lbl.theme_type_variation = "body"
 		name_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		# Проход 2 / Этап 1 (Артдир): autowrap, иначе name_lbl + button диктовали
-		# row min ширину ~430 → левая колонка распухала до 700+.
+		# Autowrap — otherwise name_lbl + button would set the row min width
+		# to ~430 and inflate the left column to 700+.
 		name_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		name_lbl.custom_minimum_size = Vector2(120, 0)
 		name_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -5300,8 +5259,7 @@ func _rebuild_hire_list() -> void:
 		btn.text = "Нанять (%.0f$)" % HiringManager.hire_cost(candidate)
 		btn.disabled = not HiringManager.can_hire(candidate)
 		btn.pressed.connect(_on_hire_pressed.bind(id_value))
-		# P4/P9: tooltip — 3-абзацный (стоимость + payroll-эффект + skills/доминанта).
-		# Артдир P4 Задача 2 + P9 Задача 1 §«полный tooltip».
+		# Tooltip — 3 paragraphs (cost + payroll effect + skills/dominant).
 		var effect: Dictionary = EconomyForecast.predict_hire_effect(candidate, GameState.team)
 		var dominant_stage: String = _dominant_stage_for_skills(skills)
 		var dominant_label: String = String(STAGE_LABEL.get(dominant_stage, dominant_stage))
@@ -5319,21 +5277,21 @@ func _rebuild_hire_list() -> void:
 			dominant_label,
 			strength,
 		]
-		# P9 Задача 4 (этап 3): первый hover на любую row → onboarding-toast.
+		# First hover on any row → onboarding toast.
 		if not _onboarding_hire_hover_shown:
 			row.mouse_entered.connect(_on_hire_row_first_hover)
-		# Метим row meta candidate_id чтобы потом обновлять кнопку без перестройки.
+		# Tag row meta with candidate_id so we can update the button without rebuilding.
 		row.set_meta("candidate_id", id_value)
 		row.set_meta("hire_button", btn)
 		_hire_list.add_child(row)
-	# P3-долг: фиксируем data-hash чтобы избежать пересоздания при следующем
-	# _on_money_changed если набор кандидатов не изменился.
+	# Cache the data hash so the next _on_money_changed doesn't rebuild the
+	# list when the candidate set hasn't changed.
 	_hire_last_data_hash = _compute_hire_data_hash()
 
 
-# P3-долг: лёгкий обход списка кандидатов для расчёта hash. Учитываем только
-# id+salary (то, что определяет content row). cost зависит от salary константно
-# в HiringManager.hire_cost — если salary не меняется, и cost тот же.
+# Lightweight pass over candidates to compute the hash. Considers only
+# id + salary (the bits that determine the row content). hire_cost depends
+# on salary constantly, so identical salary means identical cost.
 func _compute_hire_data_hash() -> int:
 	var sig: String = ""
 	for candidate in HiringManager.candidates():
@@ -5344,10 +5302,10 @@ func _compute_hire_data_hash() -> int:
 	return hash(sig)
 
 
-# P9 Задача 4 этап 3: первый hover на любую row кандидата → onboarding-toast.
-# Single-shot: после показа _onboarding_hire_hover_shown=true и больше не дёргается.
-# Также вызывается при первом клике «Нанять» (через _on_hire_pressed), чтобы
-# fallback на игрока, который не hover'ил, а сразу кликнул.
+# First hover on any candidate row → onboarding toast.
+# Single-shot: after _onboarding_hire_hover_shown=true it never fires again.
+# Also called from the first "Hire" click (via _on_hire_pressed) so the
+# fallback works for players who clicked without hovering.
 func _on_hire_row_first_hover() -> void:
 	if _onboarding_hire_hover_shown:
 		return
@@ -5355,9 +5313,9 @@ func _on_hire_row_first_hover() -> void:
 	_show_toast("4 кандидата — твоя стартовая команда. Полоски Д/К/А/З — навыки по стадиям.", "info")
 
 
-# P3-долг: лёгкий refresh кнопок «Нанять» — disabled-state по текущим деньгам,
-# без пересоздания строк (сохраняет hover/focus/анимации, тяжёлые avatar
-# textures не дёргаются).
+# Lightweight refresh of "Hire" buttons — disabled state by current money,
+# no row recreation (preserves hover/focus/animation and avoids re-uploading
+# heavy avatar textures).
 func _refresh_hire_button_states() -> void:
 	if _hire_list == null:
 		return
@@ -5372,7 +5330,7 @@ func _refresh_hire_button_states() -> void:
 		if btn_v == null or not (btn_v is Button):
 			continue
 		var btn := btn_v as Button
-		# Достаём актуального кандидата (могло измениться, хотя hash совпал).
+		# Fetch the current candidate (could have changed even with matching hash).
 		var candidate: Dictionary = {}
 		for c in HiringManager.candidates():
 			if String(c.get("id", "")) == cid:
@@ -5383,15 +5341,15 @@ func _refresh_hire_button_states() -> void:
 		btn.disabled = not HiringManager.can_hire(candidate)
 
 
-# --- обновление прогресса ---
+# --- progress updates ---
 
 func _refresh_stage_bars() -> void:
 	var project: Project = GameState.current_project
 	if project == null:
 		return
-	# Проход 2 / Этап 3 (Артдир): _project_info_label — только название и сочетание,
-	# без сырого фокуса. Фокус — в _project_focus_label отдельной строкой как
-	# имя пресета («Сбалансированно», «Геймплей-фокус», «свой расклад»).
+	# _project_info_label — title and combination only, no raw focus values.
+	# Focus is shown on its own line in _project_focus_label by preset name
+	# ("Сбалансированно", "Геймплей-фокус", "свой расклад").
 	_project_info_label.text = "«%s» · %s / %s / %s" % [
 		project.title,
 		ContentLoader.get_genre(project.genre_id).get("name", project.genre_id),
@@ -5400,19 +5358,19 @@ func _refresh_stage_bars() -> void:
 	]
 	if _project_focus_label != null:
 		_project_focus_label.text = "Фокус: %s" % _format_focus_preset_label(project.focus_weights)
-	# Stage rows — основной progress + тонкий quality overlay.
+	# Stage rows — main progress + thin quality overlay.
 	for i in STAGES.size():
 		var stage: String = STAGES[i]
 		var bar: ProgressBar = _stage_bars.get(stage)
 		if bar != null:
 			bar.value = float(project.progress.get(stage, 0.0))
-		# Quality overlay — ширина пропорциональна quality/100. Шкала quality
-		# 0..~100 (QUALITY_PER_SKILL=9.0 × stage_weight × N тиков). Clamp 0..1.
+		# Quality overlay — width proportional to quality/100. Quality range
+		# is 0..~100 (QUALITY_PER_SKILL=9.0 × stage_weight × N ticks). Clamp 0..1.
 		var q_rect: ColorRect = _stage_quality_overlays.get(stage)
 		if q_rect != null:
 			var quality_ratio: float = clampf(float(project.quality.get(stage, 0.0)) / 100.0, 0.0, 1.0)
 			q_rect.size = Vector2(280.0 * quality_ratio, 3)
-		# Tooltip на bar_wrap — человеческая фраза, не цифра.
+		# Tooltip on bar_wrap — human phrase, not a number.
 		var wrap: Control = _stage_bar_wraps.get(stage)
 		if wrap != null:
 			var prog_pct: int = int(float(project.progress.get(stage, 0.0)) * 100.0)
@@ -5422,8 +5380,8 @@ func _refresh_stage_bars() -> void:
 			]
 
 
-# Словесная оценка quality 0..N → «слабо/средне/хорошо/отлично».
-# Шкала quality в этом проекте: 0..~100 (QUALITY_PER_SKILL × stage_weight × ticks).
+# Word-form quality assessment 0..N → "слабо/средне/хорошо/отлично".
+# Quality range in this project: 0..~100 (QUALITY_PER_SKILL × stage_weight × ticks).
 func _quality_phrase(q: float) -> String:
 	if q >= 75.0:
 		return "отлично"
@@ -5434,10 +5392,10 @@ func _quality_phrase(q: float) -> String:
 	return "слабо"
 
 
-# Проход 4 / Этап 3 (прозрачность): обновляет 3 строки «Что влияет на результат»
-# в project_modal. Без сырых чисел — словесные пометки + цвет (LIME / MUSTARD).
-# Вызывается из _show_dev_panel и _on_project_progressed. Если current_project null —
-# чистит строки (модал скрыт всё равно).
+# Updates the three "What influences the result" lines inside project_modal.
+# No raw numbers — word-form notes + colour (LIME / MUSTARD).
+# Called from _show_dev_panel and _on_project_progressed. If current_project
+# is null — clears the lines (the modal is hidden anyway).
 func _refresh_project_factors() -> void:
 	if _factor_focus_label == null or _factor_team_label == null or _factor_market_label == null:
 		return
@@ -5577,34 +5535,35 @@ func _refresh_project_factors() -> void:
 # --- signals ---
 
 func _on_money_changed(value: float) -> void:
-	# P2: pulse money chip с floating delta. Payroll отдельно (_on_payroll_charged) —
-	# здесь делаем pulse только для НЕ-payroll изменений. payroll_charged.emit идёт
-	# СРАЗУ после money_changed.emit, и payroll-pulse выполняется тоже magenta —
-	# поэтому ловим payroll: если delta < 0 и совпадает с текущим weekly_payroll —
-	# pulse делается там, здесь пропускаем (один pulse на payroll, не два).
+	# Pulse the money chip with a floating delta. Payroll is handled
+	# separately in _on_payroll_charged, so here we only pulse for
+	# non-payroll changes. payroll_charged.emit fires RIGHT AFTER
+	# money_changed.emit, and the payroll pulse is also magenta — so we
+	# detect payroll: if delta < 0 and equals weekly_payroll, we skip here
+	# (one pulse per payroll, not two).
 	var delta: float = value - _last_money
 	_last_money = value
 	_update_status()
-	# P4: пересчёт runway/money state/budget при каждом изменении денег.
+	# Recompute runway / money state / budget on every money change.
 	_refresh_economy_ui()
-	# Проход 5 / Этап 1: hire переехал в team_drawer; upgrades — в upgrades_drawer.
-	# Incremental update только когда соответствующий drawer открыт.
+	# Hire lives in team_drawer; upgrades — in upgrades_drawer. Incremental
+	# update only when the relevant drawer is open.
 	if _team_drawer_visible:
-		# P3-долг: incremental update найм-секции.
+		# Incremental update of the hire section.
 		var new_hire_hash: int = _compute_hire_data_hash()
 		if new_hire_hash == _hire_last_data_hash:
 			_refresh_hire_button_states()
 		else:
-			_rebuild_hire_list()  # обновит _hire_last_data_hash внутри
+			_rebuild_hire_list()  # updates _hire_last_data_hash inside
 	if _upgrades_drawer_visible:
 		var new_upg_hash: int = _compute_upgrades_data_hash()
 		if new_upg_hash == _upgrades_last_data_hash:
 			_refresh_upgrades_button_states()
 		else:
-			_rebuild_upgrades()  # обновит _upgrades_last_data_hash внутри
+			_rebuild_upgrades()  # updates _upgrades_last_data_hash inside
 	if absf(delta) < 1.0:
 		return
-	# Если delta = -weekly_payroll(team) → это payroll, отдадим pulse handler'у payroll.
+	# If delta = -weekly_payroll(team) → this is payroll, leave it to the payroll pulse handler.
 	if delta < 0.0 and not GameState.team.is_empty():
 		var payroll: float = TeamManager.weekly_payroll(GameState.team)
 		if payroll > 0.0 and is_equal_approx(delta, -payroll):
@@ -5614,20 +5573,20 @@ func _on_money_changed(value: float) -> void:
 
 func _on_project_started(project: Project) -> void:
 	_show_dev_panel()
-	# Проход 10 / Этап 1: подписываемся на live-focus_changed нового проекта.
-	# RefCounted Project пересоздаётся на каждом старте, так что подписка одноразовая
-	# на инстанс. Disconnect перед reconnect не нужен — старый Project уже не
-	# существует к этому моменту (GameState.current_project перезаписан).
+	# Subscribe to the new project's focus_changed signal. RefCounted Project
+	# is recreated on every start, so the subscription is one-off per
+	# instance. No disconnect needed — the previous Project no longer exists
+	# (GameState.current_project has been overwritten).
 	if project != null and not project.focus_changed.is_connected(_on_project_focus_changed):
 		project.focus_changed.connect(_on_project_focus_changed)
-	# Проход 5 / Этап 1: проект начат — кнопка «Новый проект» становится disabled.
+	# Project started — the "New project" button becomes disabled.
 	_refresh_new_project_btn_state()
-	# Закрываем drawer «Новый проект» если он открыт.
+	# Close the "New project" drawer if it was open.
 	if _setup_drawer_visible:
 		_setup_drawer_visible = false
 		if _setup_drawer != null:
 			_setup_drawer.visible = false
-	# P2: toast info + flash ПРОЕКТ + reset milestone-кэш + caption.
+	# Toast info + flash PROJECT + reset milestone cache + caption.
 	var genre_name: String = ContentLoader.get_genre(project.genre_id).get("name", project.genre_id)
 	var theme_name: String = ContentLoader.get_theme(project.theme_id).get("name", project.theme_id)
 	var console_name: String = ContentLoader.get_console(project.console_id).get("name", project.console_id)
@@ -5635,16 +5594,16 @@ func _on_project_started(project: Project) -> void:
 	_flash_card(_dev_panel_card, false)
 	_last_progress_milestone = 0.0
 	_last_hype_risk = ""
-	# Проход 4 / Этап 1: сброс single-shot флага auto-pop project_modal на новый проект.
+	# Reset the single-shot auto-pop flag for the new project.
 	_project_finished_modal_shown = false
-	# Проход 4 / Этап 2: сбрасываем поле названия и обновляем placeholder под
-	# следующий номер проекта (GameState.released_games ещё не обновлён на этот,
-	# но released_games.size() + 1 уже = номер следующего).
+	# Reset the title input and update the placeholder for the next project
+	# number (GameState.released_games doesn't include the current one yet,
+	# but released_games.size() + 1 already equals the next number).
 	if _title_input != null:
 		_title_input.text = ""
 		_title_input.placeholder_text = "Проект #%d" % (GameState.released_games.size() + 1)
 	_update_studio_caption()
-	# P4 Задача 4: явный toast про стартовый взнос — «прозрачная связь $1000 → $30k».
+	# Explicit toast about the up-front fee — "transparent link $1000 → $30k".
 	var forecast: Dictionary = EconomyForecast.predict_remaining(project, GameState.team)
 	var total_est: int = int(forecast.get("remaining_cost", 0)) + int(ProjectManager.PROJECT_START_COST)
 	_show_toast("Стартовый взнос $ %d — оплачен. Полный бюджет ~$ %s" % [
@@ -5654,12 +5613,13 @@ func _on_project_started(project: Project) -> void:
 
 func _on_project_progressed(project: Project) -> void:
 	_refresh_stage_bars()
-	# Проход 4 / Этап 3: «за что» — пересчёт каждый tick: команда могла поменяться,
-	# фокус игрок мог переключить пресет, тренд платформы стабилен но кнопка
-	# к нему привязана. Тяжёлой работы нет — 3 dict-чтения и 4 cycle по стадиям.
+	# "Why" factors — recomputed every tick: the team may have changed, the
+	# focus preset may have been toggled, the platform trend is stable but
+	# the button is bound to it. No heavy work — 3 dict reads and 4 stage
+	# loops.
 	_refresh_project_factors()
 	_update_status()
-	# P2: milestone flash на 25%/50%/75%/100%. Считаем средний progress.
+	# Milestone flash at 25%/50%/75%/100%. Computed from average progress.
 	if project != null:
 		var total_progress: float = 0.0
 		for stage in STAGES:
@@ -5668,37 +5628,38 @@ func _on_project_progressed(project: Project) -> void:
 		var milestones: Array[float] = [0.25, 0.5, 0.75, 1.0]
 		for m in milestones:
 			if avg_progress >= m and _last_progress_milestone < m:
-				# Flash + bg-pulse на 100% (это «готов к релизу»).
+				# Flash + bg-pulse at 100% ("ready for release").
 				_flash_card(_dev_panel_card, m >= 1.0)
 				_last_progress_milestone = m
 				break
-		# P5 Задача 3: enable release button когда проект готов.
-		# Раньше включалось из _on_next_week_pressed — теперь автоматически
-		# каждый tick (release-кнопка слышит готовность).
-		# P12 #2: guard is_released — ReleaseManager.release() может эмитить
-		# project_progressed ещё раз до обнуления current_project, тогда
-		# _maybe_auto_pop_project_modal открыл бы project_modal поверх release_modal.
+		# Enable the release button when the project is ready. Used to be
+		# driven from _on_next_week_pressed — now automatic every tick.
+		# Guard against is_released — ReleaseManager.release() can re-emit
+		# project_progressed before current_project is cleared, in which
+		# case _maybe_auto_pop_project_modal would put project_modal back
+		# on top of release_modal.
 		if project.is_finished() and not project.is_released:
-			# P12 #14: синхронизируем текст кнопки при смене состояния.
+			# Sync button text to the state change.
 			_release_button.text = "Выпустить игру"
 			_release_button.disabled = false
-			# Проход 4 / Этап 1: значимый модал всплывает сам. Проект готов к релизу
-			# (все 4 стадии >= 1.0) — поднимаем project_modal автоматически. Игра
-			# подсказывает момент релиза, а не ждёт пока игрок догадается кликать
-			# по плакату («режиссёр темпа» из p2-produmka-opyta).
+			# A significant modal pops on its own. Project is ready for
+			# release (all 4 stages >= 1.0) — auto-raise project_modal. The
+			# game flags the release moment rather than waiting for the
+			# player to guess to click the poster.
 			_maybe_auto_pop_project_modal()
 	_update_studio_caption()
 
 
-# Проход 4 / Этап 1: ловит момент готовности проекта и автоподнимает project_modal.
-# Гарды:
-#   • _project_finished_modal_shown — single-shot за партию проекта (сбрасывается
-#     в _on_project_started). Если игрок закрыл модал — не лезем повторно.
-#   • уже открытый project_modal — повторно не открываем.
-#   • открыт другой полноэкранный модал (event/release/endgame/finale) — не
-#     перебиваем его, ждём пока он закроется (release не происходит когда такие
-#     модалы открыты — у них modal-pause, project_progressed не эмитится; но
-#     EmployeeModal не паузит время, его перебивать тоже не стоит).
+# Detects the moment a project becomes ready and auto-pops project_modal.
+# Guards:
+#   * _project_finished_modal_shown — single-shot per project run (reset in
+#     _on_project_started). If the player closed the modal, we don't reopen.
+#   * project_modal already open — don't reopen.
+#   * a different fullscreen modal is open (event/release/endgame/finale)
+#     — don't override it; wait until it closes. (Release won't trigger
+#     while those modals are open — they apply modal-pause and
+#     project_progressed isn't emitted; but EmployeeModal does not pause
+#     time, so it shouldn't be overridden either.)
 func _maybe_auto_pop_project_modal() -> void:
 	if _project_finished_modal_shown:
 		return
@@ -5708,39 +5669,39 @@ func _maybe_auto_pop_project_modal() -> void:
 	for child in get_children():
 		if child is EmployeeModal or child is EventModal or child is ReleaseModal \
 				or child is EndgameAnnouncementModal or child is FinaleCurtainModal:
-			# Откладываем — подключимся когда тот закроется. Возвращаемся без
-			# выставления флага, чтобы следующий tick попробовал снова. (В реальной
-			# игре project_progressed эмитится только в tick'е, а модалы с pause
-			# tick'и блокируют — значит другой модал быстро закроется и проект
-			# вернётся в _on_project_progressed уже без перебивки.)
+			# Defer — wait for that modal to close. Return without setting
+			# the flag so the next tick retries. (In practice
+			# project_progressed only fires on a tick, and pause-modals
+			# block ticks — so the other modal closes quickly and the
+			# project returns to _on_project_progressed unobstructed.)
 			return
 	_project_finished_modal_shown = true
 	_show_project_modal()
-	# Поясняющий toast — игрок сразу понимает «почему окно само открылось».
+	# Explanatory toast — the player understands "why the window opened by itself".
 	_show_toast("Проект готов. Выпускай.", "success")
 
 
 func _on_project_released(rg: ReleasedGame) -> void:
 	_update_status()
-	# Проход 5 / Этап 1: игра выпущена — проекта нет, кнопка «Новый проект» снова активна.
+	# Game released — no project, the "New project" button is enabled again.
 	_refresh_new_project_btn_state()
-	# P5 §«Передача Внуку»: success toast убран — релиз-модал теперь сам несёт
-	# отрисованный момент-выплату (rating + sales + effects + плакат → полка
-	# + купюры). Flash на ПРОЕКТ остаётся как «закрыли карточку».
-	# Pulse статов прилетит сам через прилетающие money_changed/
-	# reputation_changed/fanbase_changed signals — отдельный код не нужен.
+	# Success toast removed — the release modal now carries the rendered
+	# payout moment (rating + sales + effects + poster → shelf + bills).
+	# Flash on PROJECT stays as a "card closed" cue.
+	# Stat pulse arrives via incoming money_changed / reputation_changed /
+	# fanbase_changed signals — no extra code needed.
 	if rg != null:
 		_flash_card(_dev_panel_card, true)
-		# P20-A2 / Слой 2 — confetti на релизе. Палитра: accent от рейтинга.
+		# Confetti on release. Palette: accent by rating.
 		var p20a2_accent: Color = Colors.MUSTARD
 		if rg != null and "rating" in rg:
 			p20a2_accent = Colors.for_rating(int(rg.rating))
 		ContextAnimations.play_release_celebration(self, p20a2_accent)
 	_last_progress_milestone = 0.0
 	_last_hype_risk = ""
-	# Проход 10 / Этап 1: после релиза live-focus бесполезен (проект больше не
-	# тикает) — скрываем блок. Setup-drawer на следующий проект использует свой
-	# отдельный _focus_sliders/_focus_preset_buttons (не связаны с live-блоком).
+	# After release the live-focus is useless (the project no longer ticks)
+	# — hide the block. The setup drawer for the next project uses its own
+	# _focus_sliders/_focus_preset_buttons (unrelated to the live block).
 	if _live_focus_block != null:
 		_live_focus_block.visible = false
 	_update_studio_caption()
@@ -5750,28 +5711,28 @@ func _on_team_changed() -> void:
 	_update_status()
 	if _dev_panel_card.visible:
 		_refresh_stage_bars()
-		# Проход 4 / Этап 3: смена состава команды меняет «сильные/слабые стороны».
+		# Changing the team composition shifts the "strong/weak sides" factor.
 		_refresh_project_factors()
 	if _upgrades_panel_card != null and _upgrades_panel_card.visible:
 		_rebuild_upgrades()
 	_rebuild_team_panel()
-	# P4: payroll меняется при найме/уходе → пересчёт runway и БЮДЖЕТА.
+	# Payroll changes on hire/departure → recompute runway and BUDGET.
 	_refresh_economy_ui()
-	# P2: детект нового сотрудника (через сравнение с _last_team_ids).
+	# Detect new employee (by comparing to _last_team_ids).
 	var current_ids: Array[String] = []
 	for emp in GameState.team:
 		current_ids.append(emp.id)
-	# Найти добавленных (есть в current, нет в last).
+	# Find added (present in current, missing from last).
 	var added: Array[String] = []
 	for id in current_ids:
 		if not _last_team_ids.has(id):
 			added.append(id)
-	# Toast про найм + flash card. Реакция в studio_room происходит через свой
-	# обработчик team_changed (там — pop-in аватара).
+	# Toast on hire + flash card. The studio_room reaction lives in its own
+	# team_changed handler (avatar pop-in).
 	for id in added:
 		var emp: Employee = GameState.find_employee(id)
 		if emp != null:
-			# Подбираем «роль» по доминирующему скиллу.
+			# Pick a "role" by dominant skill.
 			var role: String = _role_hint_for_employee(emp)
 			_show_toast("Нанят %s — %s" % [emp.employee_name, role], "info")
 	if not added.is_empty():
@@ -5800,11 +5761,11 @@ func _role_hint_for_employee(emp: Employee) -> String:
 
 
 # =============================================================================
-# P9 Задача 1: визуальный паттерн D/К/А/З вместо сырых формул
-# `d=0.30 c=0.30 a=0.30 s=0.30 (ЗП 850)` в кандидатах и training-list.
+# Visual D/K/A/S pattern in place of raw formulas
+# (e.g. d=0.30 c=0.30 a=0.30 s=0.30) in candidate rows and training list.
 # =============================================================================
 
-# Возвращает доминирующую стадию по словарю skills (для роли + tooltip).
+# Returns the dominant stage from a skills dictionary (used for role + tooltip).
 func _dominant_stage_for_skills(skills: Dictionary) -> String:
 	var best_stage: String = "design"
 	var best_value: float = -1.0
@@ -5816,8 +5777,8 @@ func _dominant_stage_for_skills(skills: Dictionary) -> String:
 	return best_stage
 
 
-# Словесная роль по словарю skills (универсал / дизайнер / программист / художник / звуковик).
-# Та же логика что у `_role_hint_for_employee`, но работает с Dictionary (для кандидатов).
+# Word-form role from a skills dictionary (универсал / дизайнер / программист / художник / звуковик).
+# Same logic as `_role_hint_for_employee`, but takes a Dictionary (for candidates).
 func _role_hint_for_skills(skills: Dictionary) -> String:
 	var best_stage: String = ""
 	var best_value: float = -1.0
@@ -5836,9 +5797,9 @@ func _role_hint_for_skills(skills: Dictionary) -> String:
 	return "член команды"
 
 
-# Полоска D/К/А/З: 4 mini-bar (28×4 px каждая) + подпись-глиф под каждой.
-# Длина fill = skill × 28 пикс (округление к int), цвет fill = Colors.for_stage.
-# bg track — Colors.PAPER_3. Возвращает HBoxContainer для вставки в row.
+# D/K/A/S strip: 4 mini-bars (28×4 px each) + a glyph caption under each.
+# Fill length = skill × 28 px (int-rounded), fill colour = Colors.for_stage.
+# Background track is Colors.PAPER_3. Returns an HBoxContainer to drop into a row.
 const _SKILL_BAR_WIDTH: int = 28
 const _SKILL_BAR_HEIGHT: int = 4
 const _STAGE_GLYPHS: Dictionary = {
@@ -5856,22 +5817,22 @@ func _build_employee_skill_strip(skills: Dictionary) -> HBoxContainer:
 		var pair := VBoxContainer.new()
 		pair.add_theme_constant_override("separation", 2)
 		pair.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		# Bar: фиксированный размер 28×4px. Track + fill (left-aligned).
+		# Bar: fixed 28×4px size. Track + fill (left-aligned).
 		var bar_wrap := Control.new()
 		bar_wrap.custom_minimum_size = Vector2(_SKILL_BAR_WIDTH, _SKILL_BAR_HEIGHT)
 		bar_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		# Track — серый фон полоски.
+		# Track — grey background strip.
 		var track := ColorRect.new()
 		track.color = Colors.PAPER_3
 		track.size = Vector2(_SKILL_BAR_WIDTH, _SKILL_BAR_HEIGHT)
 		track.set_anchors_preset(Control.PRESET_FULL_RECT)
 		track.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		bar_wrap.add_child(track)
-		# Fill — цветной отрезок шириной skill × 28.
+		# Fill — coloured segment, width = skill × 28.
 		var skill_value: float = clampf(float(skills.get(stage, 0.0)), 0.0, 1.0)
 		var fill_width: int = int(round(skill_value * float(_SKILL_BAR_WIDTH)))
 		if skill_value > 0.0 and fill_width < 1:
-			fill_width = 1  # минимум 1px — микро-навык всё ещё виден
+			fill_width = 1  # at least 1px so a micro-skill stays visible
 		if fill_width > 0:
 			var fill := ColorRect.new()
 			fill.color = Colors.for_stage(stage)
@@ -5880,8 +5841,8 @@ func _build_employee_skill_strip(skills: Dictionary) -> HBoxContainer:
 			fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			bar_wrap.add_child(fill)
 		pair.add_child(bar_wrap)
-		# Глиф «Д20» / «К50» / «А30» / «З40» под полоской — буква + число (skill×100).
-		# P12 #6: число рядом с буквой — кандидаты перестают быть «одинаковыми на глаз».
+		# Glyph "Д20" / "К50" / "А30" / "З40" under the bar — letter + value (skill×100).
+		# Having the number next to the letter keeps candidates from looking identical at a glance.
 		var skill_val_for_label: float = clampf(float(skills.get(stage, 0.0)), 0.0, 1.0)
 		var skill_num: int = int(round(skill_val_for_label * 100.0))
 		var glyph := Label.new()
@@ -5896,7 +5857,7 @@ func _build_employee_skill_strip(skills: Dictionary) -> HBoxContainer:
 	return strip
 
 
-# Inline-форматирование скиллов для tooltip найма:
+# Inline skill formatting for the hire tooltip:
 # "дизайн 0.80 / код 0.40 / арт 0.30 / звук 0.20".
 func _format_skills_inline(skills: Dictionary) -> String:
 	var parts: Array[String] = []
@@ -5906,7 +5867,7 @@ func _format_skills_inline(skills: Dictionary) -> String:
 	return " / ".join(parts)
 
 
-# Словесная характеристика силы кандидата по доминанте — для tooltip.
+# Word-form strength assessment by dominant stage — used in the tooltip.
 func _strength_phrase(skills: Dictionary, dominant: String) -> String:
 	var v: float = float(skills.get(dominant, 0.0))
 	if v >= 0.75:
@@ -5918,31 +5879,33 @@ func _strength_phrase(skills: Dictionary, dominant: String) -> String:
 
 func _on_payroll_charged(amount: float, week: int) -> void:
 	_log("Неделя %d: payroll −%.0f$" % [week, amount])
-	# P2-ревью Редактора: payroll НЕ пульсирует — это ожидаемый еженедельный расход,
-	# не «событие». Иначе HUD ловит magenta каждую неделю и игрок учится игнорировать
-	# его. Money chip обновится молча через `_on_money_changed` от GameState.spend_money.
+	# Payroll does NOT pulse — it's an expected weekly cost, not an "event".
+	# Otherwise the HUD flashes magenta every week and the player learns to
+	# ignore it. The money chip updates silently via _on_money_changed from
+	# GameState.spend_money.
 
 
 func _on_morale_changed(employee: Employee, delta: float, reason: String) -> void:
 	if absf(delta) >= 1.0:
 		_log("Мораль %s: %+.1f (%s) → %.0f" % [employee.employee_name, delta, reason, employee.morale])
-	# При смене морали обновляем строки сотрудников.
+	# Refresh employee rows on morale change.
 	if _upgrades_panel_card != null and _upgrades_panel_card.visible:
 		_rebuild_upgrades()
-	# P10-B2: incremental update вместо полного rebuild. Раньше каждое morale_changed
-	# дёргало queue_free + recreate всех 6 строк. Теперь — только morale_lbl этого emp.
+	# Incremental update instead of a full rebuild. Previously every
+	# morale_changed triggered queue_free + recreate of all 6 rows. Now —
+	# only this emp's morale_lbl.
 	_update_team_panel_morale(employee.id)
-	# P2: на pулсе морали — flash КОМАНДА (border) + pulse строки сотрудника.
+	# On a morale pulse — flash TEAM (border) + pulse the employee row.
 	if absf(delta) >= 1.0:
 		_flash_card(_team_panel_card, false)
-		# Pulse morale chip конкретного сотрудника (теперь chip сохраняется, не пересоздаётся).
+		# Pulse the morale chip of this specific employee (chip is now stable).
 		var chip: PanelContainer = _team_morale_chips.get(employee.id)
 		if chip != null and is_instance_valid(chip):
-			# P10-B2: morale_lbl теперь стабильный (chip не пересоздаётся),
-			# берём через meta — не зависит от первого child.
+			# morale_lbl is stable now (the chip isn't recreated); read it
+			# via meta to avoid depending on the first child position.
 			var lbl_morale: Label = chip.get_meta("morale_lbl") if chip.has_meta("morale_lbl") else (chip.get_child(0) as Label)
 			_pulse_chip(chip, lbl_morale, delta, false)
-		# Большое падение/рост — toast.
+		# Large drop/rise — toast.
 		if absf(delta) >= 10.0:
 			var kind: String = "success" if delta > 0.0 else "warning"
 			_show_toast("Мораль %s: %+.0f" % [employee.employee_name, delta], kind)
@@ -5951,27 +5914,26 @@ func _on_morale_changed(employee: Employee, delta: float, reason: String) -> voi
 func _on_life_event_pending(event: Dictionary) -> void:
 	_log("СОБЫТИЕ: %s" % event.get("summary", ""))
 	_rebuild_events_panel()
-	# Проход 2 / Этап 2 (Артдир правило 7): автоматический полноэкранный модал —
-	# только для 3 типов: crisis (мягкое банкротство), campaign_complete
-	# (вход в эндгейм через EndgameAnnouncementModal), meta_finale_started
-	# (вход в финал через FinaleCurtainModal). Все остальные — только в ленту.
-	# Игрок кликает «Открыть →» сам когда готов.
+	# Auto fullscreen modal only fires for 3 types: crisis (soft bankruptcy),
+	# campaign_complete (endgame entry via EndgameAnnouncementModal), and
+	# meta_finale_started (finale entry via FinaleCurtainModal). Everything
+	# else just goes into the feed — the player clicks "Открыть →" themselves.
 	var event_type: String = String(event.get("type", ""))
 	if event_type == "crisis" or event_type == "campaign_complete" or event_type == "meta_finale_started":
 		_show_event_modal(event)
 	else:
-		# Лёгкий toast «новое событие в ленте» — чтобы игрок узнал что справа что-то появилось.
+		# Light toast "new event in the feed" so the player notices something on the right.
 		_show_toast("Новое событие в ленте справа", "info")
-	# P2: flash СОБЫТИЯ (с bg-pulse — важное событие).
+	# Flash EVENTS (with bg-pulse — important event).
 	_flash_card(_events_panel_card, true)
 	_update_studio_caption()
 
 
 func _show_event_modal(event: Dictionary) -> void:
-	# Не дублируем модал — только один активный одновременно.
-	# P8: эндгейм-вход и pre-финал — отдельные специализированные модалы.
-	# campaign_complete → EndgameAnnouncementModal («звон эпохи», ~5с).
-	# meta_finale_started → FinaleCurtainModal (театральный занавес).
+	# Don't duplicate the modal — only one active at a time.
+	# Endgame entry and pre-finale are separate specialised modals.
+	# campaign_complete → EndgameAnnouncementModal ("era chime", ~5s).
+	# meta_finale_started → FinaleCurtainModal (theatrical curtain).
 	for child in get_children():
 		if child is EventModal or child is EndgameAnnouncementModal or child is FinaleCurtainModal:
 			return
@@ -5986,21 +5948,21 @@ func _show_event_modal(event: Dictionary) -> void:
 	add_child(modal)
 	modal.populate(event)
 	modal.choice_selected.connect(_on_modal_choice_selected)
-	# P5 Задача 3: модал паузит время через counter в TimeManager.
+	# Modal pauses time via the TimeManager counter.
 	TimeManager.push_modal_pause()
 	modal.dismissed.connect(_on_event_modal_dismissed)
 	modal.appear()
 
 
-# P8 Задача 1 — «звон эпохи». EndgameAnnouncementModal сам управляет
-# modal-pause через TimeManager.push/pop. На choice_selected — resolve через
-# EventsManager (тот же pipeline что у обычного event_modal); endgame_started
-# signal придёт из EndgameManager.apply_campaign_complete.
+# "Era chime". EndgameAnnouncementModal manages modal-pause via
+# TimeManager.push/pop. On choice_selected — resolve through EventsManager
+# (same pipeline as a regular event modal); endgame_started signal arrives
+# from EndgameManager.apply_campaign_complete.
 func _show_endgame_announcement(event: Dictionary) -> void:
 	var modal := EndgameAnnouncementModal.new()
 	add_child(modal)
-	# Берём короткие имена целей из таблицы UI (P7 в EndgameManager хранит длинный
-	# нарратив через _complete_goal summary — не подходит для preview-list).
+	# Pull short goal names from the UI table (EndgameManager stores the long
+	# narrative through _complete_goal summary — not suitable for a preview list).
 	var goal_labels: Array = []
 	for goal_id in EndgameManager.GOAL_IDS:
 		goal_labels.append(_endgame_goal_short_label(goal_id))
@@ -6010,9 +5972,10 @@ func _show_endgame_announcement(event: Dictionary) -> void:
 	modal.appear()
 
 
-# P8 Задача 2 — «занавес перед финалом». FinaleCurtainModal — промежуточный
-# момент перед entry в финал. Card в paper-2 (ещё в основной игре), bg-tween
-# на финал-палитру случится в _show_finale_mode после resolve.
+# "Curtain before the finale". FinaleCurtainModal is the moment between the
+# main game and the finale. The card uses paper-2 (we're still in the main
+# game); the bg-tween to the finale palette happens in _show_finale_mode
+# after resolve.
 func _show_finale_curtain(event: Dictionary) -> void:
 	var modal := FinaleCurtainModal.new()
 	add_child(modal)
@@ -6026,8 +5989,8 @@ func _on_event_modal_dismissed() -> void:
 	TimeManager.pop_modal_pause()
 
 
-# Onboarding-toast после dismiss EndgameAnnouncementModal. Single-shot.
-# Через 1с после dismiss — first toast, через 4с — second (опционально).
+# Onboarding toast after EndgameAnnouncementModal dismiss. Single-shot.
+# First toast 1s after dismiss; second 4s later (optional).
 func _on_endgame_announcement_dismissed() -> void:
 	if _onboarding_endgame_shown:
 		return
@@ -6038,19 +6001,19 @@ func _on_endgame_announcement_dismissed() -> void:
 		_show_toast("Можно завершить партию досрочно через кнопку внизу карточки эндгейма.", "info"))
 
 
-# После curtain — модал dismissed, EventsManager.resolve дёрнут choice_selected
-# (uses _on_modal_choice_selected), FinaleManager.apply_choice выставит state и
-# эмитнет finale_triggered → _on_finale_triggered → _show_finale_mode.
-# Здесь чисто placeholder — pause/pop уже выполняет сам модал.
+# After the curtain — modal dismissed, EventsManager.resolve will fire
+# choice_selected (handled by _on_modal_choice_selected), FinaleManager.apply_choice
+# sets state and emits finale_triggered → _on_finale_triggered → _show_finale_mode.
+# Pure placeholder here — pause/pop is handled by the modal itself.
 func _on_finale_curtain_dismissed() -> void:
 	pass
 
 
 func _on_modal_choice_selected(event_id: int, choice_key: String) -> void:
-	# P4: для КРИЗИС.layoff — открываем sub-modal выбора сотрудника. Сам
-	# EventsManager.resolve вызовется внутри picker'а после выбора игрока.
+	# For CRISIS.layoff — open the employee picker sub-modal. EventsManager.resolve
+	# will be called from inside the picker after the player chooses.
 	if choice_key == "layoff":
-		# Проверим что это именно crisis-событие (другие события не используют layoff).
+		# Make sure it's a crisis event (other events don't use layoff).
 		for ev in GameState.pending_events:
 			if int(ev.get("id", -1)) == event_id and String(ev.get("type", "")) == "crisis":
 				_show_layoff_picker(event_id)
@@ -6062,7 +6025,7 @@ func _on_studio_employee_clicked(employee_id: String) -> void:
 	var emp: Employee = GameState.find_employee(employee_id)
 	if emp == null:
 		return
-	# Не дублируем модал.
+	# Don't duplicate the modal.
 	for child in get_children():
 		if child is EmployeeModal:
 			return
@@ -6070,9 +6033,9 @@ func _on_studio_employee_clicked(employee_id: String) -> void:
 	add_child(modal)
 	modal.populate(emp)
 	modal.train_pressed.connect(_on_employee_modal_train)
-	# Проход 20.2 / S5 — Задача 13: fire_pressed → GameState.remove_employee.
+	# fire_pressed → GameState.remove_employee.
 	modal.fire_pressed.connect(_on_employee_modal_fire)
-	# P5 Задача 3: модал паузит время через counter в TimeManager.
+	# Modal pauses time via the TimeManager counter.
 	TimeManager.push_modal_pause()
 	modal.dismissed.connect(_on_employee_modal_dismissed)
 	modal.appear()
@@ -6082,8 +6045,8 @@ func _on_employee_modal_dismissed() -> void:
 	TimeManager.pop_modal_pause()
 
 
-# Проход 20.2 / S5 — Задача 13: увольнение через EmployeeModal.
-# dismissed уже вызван внутри _on_fire_pressed модала (→ pop_modal_pause).
+# Firing through EmployeeModal. dismissed is already called inside the
+# modal's _on_fire_pressed (→ pop_modal_pause).
 func _on_employee_modal_fire(employee_id: String) -> void:
 	var emp: Employee = GameState.find_employee(employee_id)
 	if emp == null:
@@ -6092,8 +6055,8 @@ func _on_employee_modal_fire(employee_id: String) -> void:
 	_show_toast("Уволен: %s" % emp.employee_name, "warning")
 
 
-# Проход 2 / Этап 2 (Артдир правило 8): клик по плакату → project-modal.
-# Модал содержит _dev_panel_card (info + stage_grid + release-button).
+# Click on the poster → project_modal. The modal contains _dev_panel_card
+# (info + stage_grid + release-button).
 func _on_project_poster_clicked() -> void:
 	if not GameState.has_active_project():
 		return
@@ -6103,21 +6066,21 @@ func _on_project_poster_clicked() -> void:
 
 
 func _show_project_modal() -> void:
-	# Лениво создаём model, переиспользуем при повторных открытиях.
+	# Lazily build the modal; reuse on subsequent opens.
 	if _project_modal == null or not is_instance_valid(_project_modal):
 		_build_project_modal()
 	_project_modal_visible = true
-	# P9 Этап 4: плавный fade-in (0.22с).
+	# Smooth fade-in (0.22s).
 	_drawer_fade(_project_modal, true, null)
 	_refresh_stage_bars()
-	# Проход 4 / Этап 3 (прозрачность): обновляем факторы при каждом показе модала.
-	# Игрок открыл модал — увидел сразу, ЗА ЧТО будет результат, до релиза.
+	# Refresh factors on every modal show. The player sees what drives the
+	# outcome the moment they open the modal — before release.
 	_refresh_project_factors()
 	TimeManager.push_modal_pause()
 
 
 func _build_project_modal() -> void:
-	# Полноэкранный scrim + центральная card с _dev_panel_card внутри.
+	# Fullscreen scrim + centered card with _dev_panel_card inside.
 	_project_modal = Control.new()
 	_project_modal.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_project_modal.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -6127,7 +6090,7 @@ func _build_project_modal() -> void:
 	scrim.color = Color(Colors.INK.r, Colors.INK.g, Colors.INK.b, 0.4)
 	scrim.set_anchors_preset(Control.PRESET_FULL_RECT)
 	scrim.mouse_filter = Control.MOUSE_FILTER_STOP
-	# Клик по scrim'у — закрывает.
+	# Click on the scrim closes.
 	scrim.gui_input.connect(_on_project_modal_scrim_input)
 	_project_modal.add_child(scrim)
 	# Centered card.
@@ -6145,9 +6108,9 @@ func _build_project_modal() -> void:
 	var header := HBoxContainer.new()
 	header.add_theme_constant_override("separation", Spacing.SPACE_3)
 	inner.add_child(header)
-	# Проход 7 / Этап 1: обложка разрабатываемой игры рядом с заголовком —
-	# даёт «лицо» проекту ДО релиза. 48×64 хватает чтобы прочесть мотив и эпоху,
-	# не распирая модал.
+	# Cover of the in-development game next to the title — gives the project
+	# a "face" BEFORE release. 48×64 is enough to read motif and era without
+	# inflating the modal.
 	if GameState.current_project != null:
 		var cover := GameCover.new()
 		cover.custom_minimum_size = Vector2(48, 64)
@@ -6172,7 +6135,7 @@ func _build_project_modal() -> void:
 	close_btn.tooltip_text = "Закрыть (Esc или клик вне карточки)"
 	close_btn.pressed.connect(_close_project_modal)
 	header.add_child(close_btn)
-	# Перемещаем _dev_panel_card сюда. Это переиспользует существующий контент:
+	# Move _dev_panel_card here. Reuses the existing content:
 	# _project_info_label + _stage_grid + _release_button.
 	if _dev_panel_card != null and _dev_panel_card.get_parent() != null:
 		_dev_panel_card.get_parent().remove_child(_dev_panel_card)
@@ -6180,7 +6143,7 @@ func _build_project_modal() -> void:
 		_dev_panel_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		inner.add_child(_dev_panel_card)
 		_dev_panel_card.visible = true
-	# Перемещаем _release_button из _hidden_storage в модал (если ещё не там).
+	# Move _release_button from _hidden_storage into the modal (if not already).
 	if _release_button != null and _release_button.get_parent() != null and not _release_button.is_inside_tree() or (_release_button.get_parent() != _dev_panel.get_parent() and _release_button.get_parent() == _hidden_storage):
 		_release_button.get_parent().remove_child(_release_button)
 		inner.add_child(_release_button)
@@ -6199,40 +6162,41 @@ func _close_project_modal() -> void:
 		return
 	_project_modal_visible = false
 	TimeManager.pop_modal_pause()
-	# P9 Этап 4: fade-out (0.18с) → скрыть.
+	# Fade-out (0.18s) → hide.
 	_drawer_fade(_project_modal, false, null)
 
 
 # =============================================================================
-# P5 Задача 1+2+5+6: Release-modal + полка + купюры + onboarding.
-# Артдир P5 §«Передача Внуку» правила 1-8. Оркестрация post-release:
-#   t=0.0    dismissed signal от modal'а
-#   t=0.0    bills flight стартует (1.28с от старта до последней)
-#   t=0.0    poster→shelf flight стартует (1.0с)
-#   t=1.3    в shelf проявляется новая миниатюра, time возобновляется
-#   t=1.5    onboarding-toast если это первый релиз
-# Всё через create_timer().timeout.connect — НЕ через await.
+# Release modal + shelf + bills + onboarding.
+# Post-release orchestration:
+#   t=0.0    dismissed signal from the modal
+#   t=0.0    bills flight starts (1.28s from start to last)
+#   t=0.0    poster → shelf flight starts (1.0s)
+#   t=1.3    new shelf thumbnail appears, time resumes
+#   t=1.5    onboarding toast if this was the first release
+# Everything through create_timer().timeout.connect — NEVER await.
 # =============================================================================
 
 func _show_release_modal(rg: ReleasedGame, project: Project, effects: Dictionary) -> void:
-	# Не дублируем модал.
+	# Don't duplicate the modal.
 	for child in get_children():
 		if child is ReleaseModal:
 			return
 	var modal := ReleaseModal.new()
 	add_child(modal)
 	modal.populate(rg, project, effects)
-	# Лямбда захватывает данные нужные для оркестрации (modal_center сделаем
-	# до queue_free через get_modal_center(), плакат уже доступен сейчас).
+	# The lambda captures data needed for orchestration (modal_center is
+	# read via get_modal_center() before queue_free; the poster is already
+	# available now).
 	modal.dismissed.connect(_on_release_modal_dismissed.bind(rg))
 	modal.appear()
-	# Сохраним ссылку на modal для capture screen center в момент dismissed.
+	# Keep a meta reference for capturing screen center at dismissed time.
 	modal.set_meta("rg_ref", rg)
 
 
 func _on_release_modal_dismissed(rg: ReleasedGame) -> void:
-	# Захватим modal_center ДО free — найдём ещё живой ReleaseModal, если есть.
-	# (modal уже в fade-out внутри _dismiss; queue_free отложен до конца tween'а.)
+	# Capture modal_center BEFORE free — find the still-live ReleaseModal if any.
+	# (Modal is in fade-out from _dismiss; queue_free is deferred until the tween ends.)
 	var modal_center: Vector2 = _hud_money_chip.get_global_rect().get_center() if _hud_money_chip != null else Vector2.ZERO
 	for child in get_children():
 		if child is ReleaseModal:
@@ -6240,24 +6204,24 @@ func _on_release_modal_dismissed(rg: ReleasedGame) -> void:
 			if mc != Vector2.ZERO:
 				modal_center = mc
 			break
-	# P5 Задача 2: запустить polёт плаката → полка.
+	# Launch poster → shelf flight.
 	_animate_poster_to_shelf(rg)
-	# P5 Задача 5: купюры от modal_center к money chip.
+	# Bills from modal_center to the money chip.
 	_animate_money_flight(modal_center)
-	# Проход 2 / Этап 5 (Артдир): каскад tutorial-unlocks toast'ов после 1-го
-	# релиза. Поднимаем 4 флага и растягиваем поясняющие toast'ы по времени
-	# (1.5/4.0/7.0/10.0с) — toast-стек 3 не переполняется, каждое сообщение
-	# читается отдельно. Старый «БЮДЖЕТ слева» убран как неактуальный (БЮДЖЕТ
-	# теперь chip $ в HUD, не панель в левой колонке).
+	# Cascade of tutorial-unlock toasts after the 1st release. Raise 4 flags
+	# and stagger the explanatory toasts over time (1.5/4.0/7.0/10.0s) — the
+	# 3-slot toast stack doesn't overflow and each message is read separately.
+	# The old "BUDGET on the left" toast was dropped — BUDGET now lives in the
+	# HUD chip, not as a left-column panel.
 	var releases: int = GameState.released_games.size()
-	# Проход 4 / Этап 2: обновляем placeholder под следующий проект (#N+1).
+	# Update the placeholder for the next project (#N+1).
 	if _title_input != null and _title_input.text.strip_edges() == "":
 		_title_input.placeholder_text = "Проект #%d" % (releases + 1)
 	if not _onboarding_tier1_unlocks_shown and releases == 1 and not GameState.tutorial_genres_open:
 		_onboarding_tier1_unlocks_shown = true
-		# Pass 26 / Section 2: флаги обновляются как save/load контракт. Но
-		# тосты теперь говорят о маркетинге/разблокировках — то, что РЕАЛЬНО
-		# открывается после релиза, не «жанры открыты» (они с самого начала).
+		# Flags update as a save/load contract. But the toasts now talk about
+		# marketing/unlocks — what ACTUALLY opens after the first release —
+		# not "genres opened" (those have been open from the start).
 		GameState.tutorial_genres_open = true
 		GameState.tutorial_themes_open = true
 		GameState.tutorial_hiring_open = true
@@ -6267,14 +6231,14 @@ func _on_release_modal_dismissed(rg: ReleasedGame) -> void:
 			_show_toast("Твой первый релиз — теперь у студии есть имя.", "info"))
 		get_tree().create_timer(4.0).timeout.connect(func():
 			_show_toast("🏢 Студия — открылись маркетинг и разблокировки.", "info"))
-	# Проход 2 / Этап 5 (Артдир): после 3-го релиза — Tier 2, открывается toggle
-	# «свой выбор». Без toast'а — тихое раскрытие, опытный игрок сам заметит.
+	# After the 3rd release — Tier 2, the "custom" toggle opens. No toast —
+	# quiet unlock; experienced players will notice on their own.
 	if releases == 3 and not GameState.tutorial_custom_focus_open:
 		GameState.tutorial_custom_focus_open = true
 		_refresh_tutorial_unlocks()
-	# Проход 2 / Этап 5 (Артдир): Game Report после релиза. Не модал — обычная
-	# карточка в правой ленте. Решение «показывать ли» — по game_reports_shown_count.
-	# 1-й релиз: всегда. 2-й релиз: всегда. 3-й: только если rating < 60. 4+: нет.
+	# Game Report after release. Not a modal — a regular card in the right rail.
+	# Show-or-not decision uses game_reports_shown_count.
+	# 1st release: always. 2nd release: always. 3rd: only if rating < 60. 4+: no.
 	var should_show_report: bool = false
 	if GameState.game_reports_shown_count < 2:
 		should_show_report = true
@@ -6286,18 +6250,18 @@ func _on_release_modal_dismissed(rg: ReleasedGame) -> void:
 
 
 # =============================================================================
-# Проход 2 / Этап 5 (Артдир): Game Report — обычная карточка в правой ленте между
-# ЭНДГЕЙМ и СОБЫТИЯ. НЕ модал — не перехватывает экран, не push_modal_pause.
-# Структура:
-#   GAME REPORT: «<title>»  (caps, INK)
+# Game Report — a regular card in the right rail between ENDGAME and EVENTS.
+# Not a modal — doesn't take over the screen, no push_modal_pause.
+# Layout:
+#   GAME REPORT: "<title>"  (caps, INK)
 #   ──────  (MUSTARD rule)
-#   Сработало:  (если есть точки)
-#    · ... (LIME_2 точка)
+#   Worked:  (if dots present)
+#    · ... (LIME_2 dot)
 #    · ...
-#   Что попробовать:  (если есть точки)
-#    · ... (MUSTARD точка)
+#   Try next:  (if dots present)
+#    · ... (MUSTARD dot)
 #    · ...
-#   [Понял →]  (мелкая кнопка в углу)
+#   [Got it →]  (small button in the corner)
 # Auto-dismiss через 3 week-tick'а ИЛИ клик «Понял →».
 # =============================================================================
 
@@ -6513,56 +6477,56 @@ func _find_best_theme_for_genre(genre_id: String, exclude_theme_id: String) -> S
 	return best_id
 
 
-# P5 Задача 2: клон плаката летит к новой миниатюре полки. Полка переcobирается
-# в конце анимации (миниатюра «приземляется» как fade-in).
+# A clone of the poster flies into the new shelf thumbnail. The shelf is
+# rebuilt at the end of the animation (the thumbnail "lands" as a fade-in).
 func _animate_poster_to_shelf(rg: ReleasedGame) -> void:
 	if _studio_shelf == null or _studio_shelf_scroll == null:
 		return
-	# Пересоздаём полку с новой миниатюрой (последняя в released_games).
+	# Rebuild the shelf with the new thumbnail (last in released_games).
 	_rebuild_studio_shelf()
-	# Сделать полку видимой если это первый релиз.
+	# Reveal the shelf if this was the first release.
 	if not _studio_shelf_scroll.visible:
 		_studio_shelf_scroll.visible = true
 		_studio_shelf_scroll.modulate.a = 0.0
 		var tw_show := create_tween()
 		tw_show.tween_property(_studio_shelf_scroll, "modulate:a", 1.0, 0.3)
-	# Сразу прячем новую миниатюру (она появится в конце полёта).
+	# Hide the new thumbnail immediately (it appears at the end of the flight).
 	var minis: Array = _studio_shelf.get_children()
 	if minis.is_empty():
 		return
 	var new_mini: Control = minis[minis.size() - 1] as Control
 	new_mini.modulate.a = 0.0
-	# Берём source — текущий project_poster внутри StudioRoom.
+	# Source — current project_poster inside StudioRoom.
 	var poster: Control = _studio_room.get_project_poster() if _studio_room != null else null
 	if poster == null or not is_instance_valid(poster):
-		# Без source — просто проявляем миниатюру.
+		# No source — just reveal the thumbnail.
 		var tw_in := create_tween()
 		tw_in.tween_interval(0.8)
 		tw_in.tween_property(new_mini, "modulate:a", 1.0, 0.3)
 		return
-	# Клонируем poster через duplicate(). Используем DUPLICATE_USE_INSTANTIATION
-	# флаг (Node.DuplicateFlags) — он сохраняет inner scenes/scripts корректно.
+	# Clone the poster via duplicate(). DUPLICATE_USE_INSTANTIATION
+	# (Node.DuplicateFlags) preserves inner scenes/scripts correctly.
 	var clone: Control = poster.duplicate(Node.DUPLICATE_USE_INSTANTIATION) as Control
 	if clone == null:
 		clone = poster.duplicate() as Control
 	if clone == null:
 		return
 	add_child(clone)
-	# Стартовая позиция — глобальная позиция плаката (через get_global_rect).
+	# Start position — the poster's global position (via get_global_rect).
 	var start_global: Vector2 = poster.get_global_rect().position
 	clone.position = start_global - global_position
 	clone.size = poster.size
 	clone.pivot_offset = Vector2.ZERO
 	clone.modulate = poster.modulate
-	# P5-ревью Редактора (P0-1): форсируем alpha=1.0 на клоне, иначе P3
-	# `_hide_project_poster_delayed` (timer 1.5с в studio_room) к моменту
-	# dismiss'а модала (минимум 2.6с reveal + чтение игрока) успел фейднуть
-	# оригинал до 0, и клон летит невидимым — ключевой кадр P5 «работа стала
-	# плакатом, плакат прилетел на полку» не виден игроку.
+	# Force alpha=1.0 on the clone — otherwise `_hide_project_poster_delayed`
+	# (a 1.5s timer in studio_room) would have faded the original to 0 by
+	# the time the modal dismissed (at least 2.6s reveal + player read),
+	# and the clone would fly invisible — losing the key "work became a
+	# poster, poster landed on the shelf" frame.
 	clone.modulate.a = 1.0
 	clone.scale = Vector2.ONE
-	# Цель — позиция новой миниатюры (после layout next frame).
-	# Использовать call_deferred чтобы layout успел рассчитать позиции миниатюр.
+	# Target — the new thumbnail's position (after layout on the next frame).
+	# Use call_deferred so layout has time to compute thumbnail positions.
 	call_deferred("_finish_poster_flight", clone, new_mini)
 
 
@@ -6571,12 +6535,12 @@ func _finish_poster_flight(clone: Control, mini: Control) -> void:
 		return
 	var target_global: Vector2 = mini.get_global_rect().position
 	var target_local: Vector2 = target_global - global_position
-	# Tween position + scale + modulate, 0.8с.
+	# Tween position + scale + modulate, 0.8s.
 	var tw := create_tween().set_parallel(true).set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_IN_OUT)
 	tw.tween_property(clone, "position", target_local, 0.8)
 	tw.tween_property(clone, "scale", Vector2(0.33, 0.33), 0.8)
 	tw.tween_property(clone, "modulate:a", 0.6, 0.8)
-	# В конце — fade clone до 0 + appear миниатюру.
+	# At the end — fade clone to 0 + reveal the thumbnail.
 	tw.chain().tween_callback(func():
 		var tw_fade := create_tween()
 		tw_fade.tween_property(clone, "modulate:a", 0.0, 0.2)
@@ -6585,8 +6549,8 @@ func _finish_poster_flight(clone: Control, mini: Control) -> void:
 		tw_mini.tween_property(mini, "modulate:a", 1.0, 0.3))
 
 
-# P5 Задача 2: пересборка полки (всегда после релиза, потому что нужна последняя
-# миниатюра). Уничтожаем все children и регенерируем по released_games.
+# Rebuilds the shelf (always after a release, because we need the latest
+# thumbnail). Destroys all children and regenerates them from released_games.
 func _rebuild_studio_shelf() -> void:
 	if _studio_shelf == null:
 		return
@@ -6598,10 +6562,10 @@ func _rebuild_studio_shelf() -> void:
 		_studio_shelf.add_child(mini)
 
 
-# P5 Задача 2 (Проход 7 / Этап 1): миниатюра — процедурная обложка GameCover 36×48.
-# Раньше была paper-плашка 40×30 с «#N» и rating-strip — безликая. Теперь у каждой
-# выпущенной игры на полке своё лицо (тема + жанр + эпоха через консоль).
-# Rating-strip 4px сверху сохранён как индикатор «зелёный/жёлтый/красный релиз».
+# Thumbnail — procedural GameCover 36×48. Earlier this was a faceless 40×30
+# paper plate with "#N" and a rating strip. Now every released game on the
+# shelf has its own face (theme + genre + era via console). The 4px rating
+# strip at the top is kept as a "green/yellow/red release" indicator.
 func _make_shelf_miniature(rg: ReleasedGame, index: int) -> Control:
 	var btn := Button.new()
 	btn.flat = true
@@ -6609,20 +6573,20 @@ func _make_shelf_miniature(rg: ReleasedGame, index: int) -> Control:
 	btn.custom_minimum_size = Vector2(40, 52)
 	btn.focus_mode = Control.FOCUS_NONE
 	btn.mouse_filter = Control.MOUSE_FILTER_STOP
-	# Прозрачный stylebox — кнопка лишь как hit-target, видимое = обложка.
+	# Transparent stylebox — the button is just a hit target, the visible part is the cover.
 	var sb := StyleBoxEmpty.new()
 	btn.add_theme_stylebox_override("normal", sb)
 	btn.add_theme_stylebox_override("hover", sb)
 	btn.add_theme_stylebox_override("pressed", sb)
 	btn.add_theme_stylebox_override("focus", sb)
-	# Sticker shadow — лёгкая тень под обложкой.
+	# Sticker shadow — soft shadow under the cover.
 	var shadow := ColorRect.new()
 	shadow.color = Color(0, 0, 0, 0.30)
 	shadow.size = Vector2(36, 48)
 	shadow.position = Vector2(2, 6)
 	shadow.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	btn.add_child(shadow)
-	# Процедурная обложка 36×48.
+	# Procedural cover 36×48.
 	var cover := GameCover.new()
 	cover.custom_minimum_size = Vector2(36, 48)
 	cover.size = Vector2(36, 48)
@@ -6630,20 +6594,20 @@ func _make_shelf_miniature(rg: ReleasedGame, index: int) -> Control:
 	cover.populate(rg.title, rg.genre_id, rg.theme_id, rg.console_id)
 	cover.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	btn.add_child(cover)
-	# Rating-strip 36×3 сверху — цвет по rating. Узкая полоса как «оценка прессы».
+	# Rating strip 36×3 on top — colour by rating. Thin band as "press score".
 	var strip := ColorRect.new()
 	strip.color = Colors.for_rating(rg.rating)
 	strip.size = Vector2(36, 3)
 	strip.position = Vector2(0, 0)
 	strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	btn.add_child(strip)
-	# Tooltip — 4 строки данных релиза.
+	# Tooltip — 4 release data lines.
 	var genre_name: String = String(ContentLoader.get_genre(rg.genre_id).get("name", rg.genre_id))
 	var console_name: String = String(ContentLoader.get_console(rg.console_id).get("name", rg.console_id))
 	var year: int = TimeManager.START_YEAR + int(rg.week_released / TimeManager.WEEKS_PER_YEAR)
-	# P10-E1: единый источник истины — rg.sales_units (выставляется в ReleaseManager
-	# по той же формуле что в release_modal: audience * rating_factor * hype_mult).
-	# Fallback на revenue / price для старых save'ов без sales_units (загрузка legacy).
+	# Single source of truth — rg.sales_units (set in ReleaseManager via the
+	# same formula as in release_modal: audience * rating_factor * hype_mult).
+	# Fallback to revenue / price for old saves without sales_units (legacy load).
 	var copies: int = rg.sales_units if rg.sales_units > 0 else int(rg.revenue / SalesManager.PRICE_PER_COPY)
 	btn.tooltip_text = "%s (%d г.)\n%s · %s\nРейтинг: %d/100\nПродано ≈%s · доход $ %s" % [
 		rg.title, year, genre_name, console_name, rg.rating,
@@ -6651,37 +6615,37 @@ func _make_shelf_miniature(rg: ReleasedGame, index: int) -> Control:
 	]
 	# Hover — scale 1.08.
 	btn.pivot_offset = Vector2(20, 26)
+	# Click → "All released games" modal. Opens the release list; the index
+	# is the ordinal of the clicked thumbnail (scrolling to it inside the
+	# modal isn't implemented — the list is short).
 	btn.mouse_entered.connect(func():
 		var tw := create_tween()
 		tw.tween_property(btn, "scale", Vector2(1.08, 1.08), Spacing.MOTION_FAST))
 	btn.mouse_exited.connect(func():
 		var tw := create_tween()
 		tw.tween_property(btn, "scale", Vector2.ONE, Spacing.MOTION_FAST))
-	# Проход 5 / Этап 4 (Priority 3): клик → модал «Все выпущенные игры».
-	# Открывает список релизов; index — порядковый номер кликнутой миниатюры
-	# (прокрутка внутри модала к нему не реализована — список короткий).
 	btn.pressed.connect(func(): _show_shelf_modal(index))
 	return btn
 
 
 # =============================================================================
-# Проход 5 / Этап 4: «Выпущенные игры» — модал клика по миниатюре полки.
-# Паттерн: inline Control с scrim + centered card, как project_modal.
-# Список всех релизов; при каждом открытии пересоздаётся (released_games растёт).
+# "Released games" — modal opened by clicking a shelf thumbnail.
+# Pattern: inline Control with scrim + centered card, like project_modal.
+# Lists all releases; rebuilt on every open (released_games can grow).
 # =============================================================================
 
 func _show_shelf_modal(focus_index: int = -1) -> void:
-	# Если уже открыт — закрываем и возвращаем (toggle).
+	# If already open — close and return (toggle).
 	if _shelf_modal != null and is_instance_valid(_shelf_modal) and _shelf_modal_visible:
 		_close_shelf_modal()
 		return
-	# Пересоздаём каждый раз — список мог пополниться новым релизом.
+	# Rebuild every time — the list may have grown.
 	if _shelf_modal != null and is_instance_valid(_shelf_modal):
 		_shelf_modal.queue_free()
 		_shelf_modal = null
 	_build_shelf_modal()
 	_shelf_modal_visible = true
-	# P9 Этап 4: плавный fade-in модала (0.22с EASE_OUT).
+	# Smooth fade-in (0.22s EASE_OUT).
 	_shelf_modal_tween = _drawer_fade(_shelf_modal, true, _shelf_modal_tween)
 	TimeManager.push_modal_pause()
 
@@ -6710,7 +6674,7 @@ func _build_shelf_modal() -> void:
 	var inner := VBoxContainer.new()
 	inner.add_theme_constant_override("separation", Spacing.SPACE_3)
 	card.add_child(inner)
-	# Заголовок + кнопка закрытия.
+	# Title + close button.
 	var header := HBoxContainer.new()
 	inner.add_child(header)
 	var title_lbl := Label.new()
@@ -6724,7 +6688,7 @@ func _build_shelf_modal() -> void:
 	close_btn.tooltip_text = "Закрыть (Esc или клик вне карточки)"
 	close_btn.pressed.connect(_close_shelf_modal)
 	header.add_child(close_btn)
-	# Список релизов — ScrollContainer для большого количества.
+	# Release list — ScrollContainer for a large count.
 	var scroll := ScrollContainer.new()
 	scroll.custom_minimum_size = Vector2(0, 200)
 	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
@@ -6760,15 +6724,16 @@ func _make_shelf_modal_row(rg: ReleasedGame, index: int) -> Control:
 	var hbox := HBoxContainer.new()
 	hbox.add_theme_constant_override("separation", Spacing.SPACE_3)
 	row.add_child(hbox)
-	# Проход 7 / Этап 1: обложка-лицо слева (32×42). Шире текста — игрок видит
-	# не только название, но и узнаёт игру визуально (тема/жанр/эпоха).
+	# Cover face on the left (32×42). Wider than the text so the player
+	# doesn't just read the title but visually recognises the game
+	# (theme/genre/era).
 	var cover := GameCover.new()
 	cover.custom_minimum_size = Vector2(32, 42)
 	cover.size = Vector2(32, 42)
 	cover.populate(rg.title, rg.genre_id, rg.theme_id, rg.console_id)
 	cover.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hbox.add_child(cover)
-	# Номер + рейтинг.
+	# Number + rating.
 	var num_lbl := Label.new()
 	num_lbl.text = "#%d" % (index + 1)
 	num_lbl.theme_type_variation = "small"
@@ -6776,7 +6741,7 @@ func _make_shelf_modal_row(rg: ReleasedGame, index: int) -> Control:
 	num_lbl.custom_minimum_size = Vector2(28, 0)
 	num_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hbox.add_child(num_lbl)
-	# Название + год.
+	# Title + year.
 	var genre_name: String = String(ContentLoader.get_genre(rg.genre_id).get("name", rg.genre_id))
 	var console_name: String = String(ContentLoader.get_console(rg.console_id).get("name", rg.console_id))
 	var year: int = TimeManager.START_YEAR + int(rg.week_released / TimeManager.WEEKS_PER_YEAR)
@@ -6784,14 +6749,14 @@ func _make_shelf_modal_row(rg: ReleasedGame, index: int) -> Control:
 	main_lbl.text = "%s (%d г.) · %s · %s" % [rg.title, year, genre_name, console_name]
 	main_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hbox.add_child(main_lbl)
-	# Рейтинг.
+	# Rating.
 	var rating_lbl := Label.new()
 	rating_lbl.text = "%d/100" % rg.rating
 	rating_lbl.add_theme_color_override("font_color", Colors.for_rating(rg.rating))
 	rating_lbl.custom_minimum_size = Vector2(52, 0)
 	rating_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	hbox.add_child(rating_lbl)
-	# Доход.
+	# Revenue.
 	var copies: int = rg.sales_units if rg.sales_units > 0 else int(rg.revenue / SalesManager.PRICE_PER_COPY)
 	var rev_lbl := Label.new()
 	rev_lbl.text = "$ %s" % _group_thousands(int(rg.revenue))
@@ -6815,18 +6780,18 @@ func _close_shelf_modal() -> void:
 		return
 	_shelf_modal_visible = false
 	TimeManager.pop_modal_pause()
-	# P9 Этап 4: fade-out (0.18с) → затем скрыть.
+	# Fade-out (0.18s) → hide.
 	_shelf_modal_tween = _drawer_fade(_shelf_modal, false, _shelf_modal_tween)
 
 
-# P5 Задача 5: 5-7 «купюр» летят от modal_center к money chip по bezier-дуге.
-# Каждая купюра — Control 16×10 (paper-2 bg + MUSTARD_TINT с символом $).
-# Delay 80ms между купюрами, длительность полёта 0.8с (0.4 phase1 + 0.4 phase2).
-# Финальный pulse на money chip при попадании (без floating delta).
+# 5-7 "bills" fly from modal_center to the money chip along a bezier arc.
+# Each bill is a 16×10 Control (paper-2 bg + MUSTARD_TINT $ symbol). 80ms
+# delay between bills, 0.8s total flight time (0.4 phase1 + 0.4 phase2).
+# Final pulse on the money chip at impact (no floating delta).
 func _animate_money_flight(start_global: Vector2) -> void:
 	if _hud_money_chip == null or not is_instance_valid(_hud_money_chip):
 		return
-	# Сколько купюр — зависит от revenue последнего релиза.
+	# Bill count — scales with the latest release revenue.
 	var count: int = 6
 	if not GameState.released_games.is_empty():
 		var last_rg: ReleasedGame = GameState.released_games[GameState.released_games.size() - 1]
@@ -6836,11 +6801,11 @@ func _animate_money_flight(start_global: Vector2) -> void:
 			count = 5
 		else:
 			count = 7
-	# Target — центр money chip в local coords (относительно self).
+	# Target — money chip center in local coords (relative to self).
 	var target_global: Vector2 = _hud_money_chip.get_global_rect().get_center()
 	var start_local: Vector2 = start_global - global_position
 	var target_local: Vector2 = target_global - global_position
-	# RandomNumberGenerator для rotation.
+	# RandomNumberGenerator for rotation.
 	var rng := RandomNumberGenerator.new()
 	rng.randomize()
 	for i in count:
@@ -6852,16 +6817,16 @@ func _animate_money_flight(start_global: Vector2) -> void:
 		bill.pivot_offset = bill.size / 2.0
 		var delay: float = float(i) * 0.08
 		var midpoint: Vector2 = (start_local + target_local) / 2.0 - Vector2(0, 80)
-		# Pop-in alpha (быстрый, 0.15с).
+		# Pop-in alpha (fast, 0.15s).
 		var tw_alpha := create_tween()
 		tw_alpha.tween_interval(delay)
 		tw_alpha.tween_property(bill, "modulate:a", 1.0, 0.15)
-		# Position — sequential: phase1 (start→midpoint 0.4с) → phase2 (midpoint→end 0.4с).
+		# Position — sequential: phase1 (start → midpoint 0.4s) → phase2 (midpoint → end 0.4s).
 		var tw_pos := create_tween().set_trans(Tween.TRANS_QUART)
 		tw_pos.tween_interval(delay)
 		tw_pos.tween_property(bill, "position", midpoint - bill.size / 2.0, 0.4).set_ease(Tween.EASE_OUT)
 		tw_pos.tween_property(bill, "position", target_local - bill.size / 2.0, 0.4).set_ease(Tween.EASE_IN)
-		# Финал — pulse money chip + queue_free bill (по завершении phase2).
+		# Final — pulse money chip + queue_free bill (after phase2 ends).
 		var chip_ref: WeakRef = weakref(_hud_money_chip)
 		var label_ref: WeakRef = weakref(_hud_money_label)
 		tw_pos.tween_callback(func():
@@ -6871,12 +6836,12 @@ func _animate_money_flight(start_global: Vector2) -> void:
 				_pulse_chip(c as PanelContainer, l as Label, 0.0, true)
 			if is_instance_valid(bill):
 				bill.queue_free())
-		# Scale — независимый sequential: 0.5 → 1.0 (phase1) → 0.7 (phase2).
+		# Scale — independent sequential: 0.5 → 1.0 (phase1) → 0.7 (phase2).
 		var tw_scale := create_tween()
 		tw_scale.tween_interval(delay)
 		tw_scale.tween_property(bill, "scale", Vector2.ONE, 0.4).set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_OUT)
 		tw_scale.tween_property(bill, "scale", Vector2(0.7, 0.7), 0.4)
-		# Rotation — параллельно с полётом, лёгкая «бумажная» болтанка.
+		# Rotation — alongside the flight, light "paper" wobble.
 		var rotation_target: float = rng.randf_range(-0.6, 0.6)
 		var tw_rot := create_tween()
 		tw_rot.tween_interval(delay)
@@ -6888,14 +6853,14 @@ func _make_money_bill() -> Control:
 	wrap.custom_minimum_size = Vector2(16, 10)
 	wrap.size = Vector2(16, 10)
 	wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	# Фон — MUSTARD_TINT (бумажно-жёлтый).
+	# Background — MUSTARD_TINT (paper yellow).
 	var bg := ColorRect.new()
 	bg.color = Colors.MUSTARD_TINT
 	bg.size = Vector2(16, 10)
 	bg.position = Vector2.ZERO
 	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	wrap.add_child(bg)
-	# Тонкий border (4 ColorRect полоски).
+	# Thin border (4 ColorRect strips).
 	var top := ColorRect.new()
 	top.color = Colors.MUSTARD_2
 	top.size = Vector2(16, 1)
@@ -6920,7 +6885,7 @@ func _make_money_bill() -> Control:
 	rig.position = Vector2(15, 0)
 	rig.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	wrap.add_child(rig)
-	# Символ $ — центрирован.
+	# $ symbol — centered.
 	var lbl := Label.new()
 	lbl.text = "$"
 	lbl.theme_type_variation = "xs"
@@ -6937,7 +6902,7 @@ func _make_money_bill() -> Control:
 func _on_life_event_resolved(event: Dictionary, choice_key: String) -> void:
 	_log("Решение [%s/%s]: %s" % [event.get("type", ""), choice_key, _resolved_summary(event, choice_key)])
 	_rebuild_events_panel()
-	# P2: toast info с кратким итогом + flash СОБЫТИЯ (без bg-pulse).
+	# Toast info with the short summary + flash EVENTS (no bg-pulse).
 	var emp_id: String = String(event.get("employee_id", ""))
 	var summary: String = _resolved_summary(event, choice_key)
 	if emp_id != "":
@@ -6952,8 +6917,8 @@ func _on_life_event_resolved(event: Dictionary, choice_key: String) -> void:
 
 func _on_employee_left(employee: Employee, reason: String) -> void:
 	_log("Уход: %s (%s)" % [employee.employee_name, reason])
-	# P4 Задача 6: специальный warning для unpaid_wages — «ушёл из-за зарплаты».
-	# Также для layoff_crisis — отдельный info-окрас (это решение игрока, не уход).
+	# Special warning for unpaid_wages — "left because of unpaid wages".
+	# layoff_crisis gets info-colour (the player's choice, not a walkout).
 	var text: String
 	var kind: String = "warning"
 	match reason:
@@ -6970,25 +6935,25 @@ func _on_employee_left(employee: Employee, reason: String) -> void:
 			text = "Ушёл %s: %s" % [employee.employee_name, reason]
 	_show_toast(text, kind)
 	_flash_card_warning(_team_panel_card)
-	# Studio reaction (fade-out аватара) реагирует через свой обработчик в StudioRoom.
+	# Studio reaction (avatar fade-out) is handled by StudioRoom's own listener.
 	_update_studio_caption()
 
 
 func _on_reputation_changed(value: float, delta: float, reason: String) -> void:
 	if absf(delta) >= 1.0:
 		_log("Репутация: %+.0f (%s) → %.0f" % [delta, reason, value])
-	# P2: pulse Реп chip (lime/magenta по знаку, floating delta).
+	# Pulse the Rep chip (lime/magenta by sign, floating delta).
 	if absf(delta) >= 0.5:
 		_pulse_chip(_hud_rep_chip, _hud_rep_label, delta, false)
 
 
 func _on_hype_changed(_value: float, delta: float, _reason: String) -> void:
-	_update_status()  # маркер пузыря может появиться/исчезнуть
-	# P2: pulse Хайп chip.
+	_update_status()  # the bubble marker may appear/disappear
+	# Pulse the Hype chip.
 	if absf(delta) >= 0.5:
 		_pulse_chip(_hud_hype_chip, _hud_hype_label, delta, false)
-	# Bubble warning toast — debounce 5с. Срабатывает когда risk_level
-	# переходит в "bubble" (раньше был не bubble).
+	# Bubble warning toast — 5s debounce. Fires when risk_level transitions
+	# into "bubble" (previously not bubble).
 	if GameState.has_active_project():
 		var risk: String = HypeManager.risk_level(GameState.current_project)
 		if risk == "bubble" and _last_hype_risk != "bubble":
@@ -7003,7 +6968,7 @@ func _on_hype_changed(_value: float, delta: float, _reason: String) -> void:
 func _on_fanbase_changed(value: float, delta: float, reason: String) -> void:
 	if absf(delta) >= 1.0:
 		_log("Фанбаза: %+.0f (%s) → %.0f" % [delta, reason, value])
-	# P2: pulse Фан chip.
+	# Pulse the Fan chip.
 	if absf(delta) >= 0.5:
 		_pulse_chip(_hud_fan_chip, _hud_fan_label, delta, false)
 
@@ -7024,17 +6989,17 @@ func _rebuild_events_panel() -> void:
 		return
 	for child in _events_list.get_children():
 		child.queue_free()
-	# Проход 2 / Этап 2 (Артдир правило 6): empty-state — «Сейчас всё спокойно»
-	# (caption над пустой лентой), а не fallback Label «(нет ожидающих)».
+	# Empty-state — "Тихо в студии" caption above the empty feed instead of
+	# a fallback Label "(no pending events)".
 	if GameState.pending_events.is_empty():
 		if _events_caption_label != null:
 			_events_caption_label.visible = true
 		return
 	if _events_caption_label != null:
 		_events_caption_label.visible = false
-	# Карточки — color-strip 4px слева, header «нед N · тип», подзаголовок
-	# «♥ имя» или summary, deadline-label, кнопка «Открыть →».
-	# Правый клик по карточке = dismiss (EventsManager.resolve default).
+	# Cards — 4px color strip on the left, header "week N · type", subtitle
+	# "♥ name" or summary, deadline label, "Open →" button.
+	# Right-click on the card = dismiss (EventsManager.resolve default).
 	for ev in GameState.pending_events:
 		var card: PanelContainer = _build_event_card(ev)
 		_events_list.add_child(card)
@@ -7205,8 +7170,8 @@ func _on_event_card_gui_input(event: InputEvent, ev: Dictionary) -> void:
 				get_viewport().set_input_as_handled()
 
 
-# Pass 27 / Section 3 — реакция на смену года. Если эпоха auto-bump'нула —
-# era-aware focus UI пересобирается (3↔5 слайдеров, разный набор пресетов).
+# Reaction to a year change. If the era auto-bumped, the era-aware focus UI
+# is rebuilt (3↔5 sliders, different preset set).
 func _on_year_changed_for_focus(_year: int) -> void:
 	if _focus_era_root == null:
 		return
@@ -7218,27 +7183,27 @@ func _on_year_changed_for_focus(_year: int) -> void:
 func _on_tech_level_changed(new_level: float) -> void:
 	_log("Tech level: %.2f" % new_level)
 	_rebuild_upgrades()
-	# Pass 26: лестница шагов перестраивается на каждый сигнал — потолок может
-	# поменяться от era_bump (EraManager поднимает tech_baseline).
+	# Ladder of steps is rebuilt on every signal — the ceiling can shift
+	# from an era_bump (EraManager raises tech_baseline).
 	_refresh_tech_steps()
-	# P2-ревью Редактора: НЕТ toast/flash на этот сигнал — tech_level меняется и
-	# auto-bump'ом эры, не только покупкой апгрейда. Toast «как с потолка» при смене
-	# эры конкурирует с era-wash. Отклик на ручную покупку tech идёт через
-	# `_on_unlock_acquired` (для unlocks) или из обработчика кнопки апгрейда напрямую.
+	# NO toast/flash for this signal — tech_level also changes via era
+	# auto-bump, not only by buying an upgrade. A "from-the-ceiling" toast
+	# would clash with the era-wash. Manual tech-buy feedback goes through
+	# _on_unlock_acquired (for unlocks) or directly from the upgrade button.
 
 
 func _on_unlock_acquired(unlock_id: String) -> void:
 	var spec: Dictionary = UpgradesManager.get_unlock(unlock_id)
 	_log("Куплена разблокировка: «%s» (%s)" % [spec.get("name", unlock_id), spec.get("description", "")])
 	_rebuild_upgrades()
-	# P2: toast + flash РАЗВИТИЕ (с bg-pulse, потому что это «открыто новое»).
+	# Toast + flash STUDIO (with bg-pulse, because "something new opened").
 	_show_toast("Открыто: %s" % spec.get("name", unlock_id), "info")
 	_flash_card(_upgrades_panel_card, true)
 
 
 func _on_tech_upgrade_pressed() -> void:
-	# Pass 26 / Section 6: видимый эффект на прокачку — тост + glow карточки.
-	# Раньше нажатие $10k проходило без видимого ответа.
+	# Visible feedback on upgrading — toast + card glow. Previously a $10k
+	# press happened with no visible reply.
 	if not UpgradesManager.upgrade_tech():
 		if UpgradesManager.tech_level_cap() - GameState.tech_level <= 0.0001:
 			_show_toast("Уровень мастерства эпохи достигнут — нужна новая эра", "info")
@@ -7246,7 +7211,7 @@ func _on_tech_upgrade_pressed() -> void:
 			_show_toast("Не хватает денег на следующий шаг технологий", "warning")
 		_log("Не удалось прокачать tech_level (нет денег или упёрлись в потолок эпохи)")
 		return
-	# Успех: видимый отклик.
+	# Success — visible reply.
 	var level_now: float = GameState.tech_level
 	var cap_now: float = UpgradesManager.tech_level_cap()
 	if cap_now - level_now <= 0.0001:
@@ -7259,7 +7224,7 @@ func _on_tech_upgrade_pressed() -> void:
 
 
 func _on_marketing_pressed() -> void:
-	# Прозрачность: если уже в риске пузыря — варнинг до покупки.
+	# Transparency: if hype is already in bubble-risk territory, warn before purchase.
 	if GameState.has_active_project():
 		var risk: String = HypeManager.risk_level(GameState.current_project)
 		if risk == "warning" or risk == "bubble":
@@ -7267,7 +7232,7 @@ func _on_marketing_pressed() -> void:
 	if not HypeManager.buy_marketing():
 		_log("Не удалось купить маркетинг (нет денег, хайп на потолке или нет активного проекта)")
 		return
-	# P2: toast info + flash РАЗВИТИЕ.
+	# Toast info + flash STUDIO.
 	_show_toast("Маркетинг: +%.0f хайпа" % HypeManager.MARKETING_HYPE_BOOST, "info")
 	_flash_card(_upgrades_panel_card, false)
 
@@ -7281,16 +7246,16 @@ func _on_train_pressed(employee_id: String, stage: String) -> void:
 	if not UpgradesManager.train(employee_id, stage):
 		_log("Не удалось тренировать %s по %s" % [employee_id, stage])
 		return
-	# P2: toast info + flash КОМАНДА + studio room ★ (studio_room слушает свой
-	# сигнал? нет — training не имеет signal'а. Вызываем напрямую).
+	# Toast info + flash TEAM + studio room ★. Training has no signal, so
+	# we call StudioRoom directly.
 	var emp: Employee = GameState.find_employee(employee_id)
 	if emp != null:
 		_show_toast("%s: +%.2f %s" % [emp.employee_name, UpgradesManager.TRAIN_SKILL_STEP, STAGE_LABEL.get(stage, stage)], "success")
 	_flash_card(_team_panel_card, false)
-	# Studio room — звезда над аватаром.
+	# Studio room — star over the avatar.
 	if _studio_room != null and _studio_room.has_method("on_employee_trained"):
 		_studio_room.on_employee_trained(employee_id, stage)
-	# Также triggered toast/PR from training через _on_employee_modal_train.
+	# A separate toast/PR from training comes through _on_employee_modal_train.
 
 
 func _on_employee_modal_train(employee_id: String, stage: String) -> void:
@@ -7307,8 +7272,8 @@ func _on_employee_modal_train(employee_id: String, stage: String) -> void:
 func _rebuild_upgrades() -> void:
 	if _tech_label == null:
 		return
-	# Проход 2 / Этап 3 (Артдир): убрана сырая математика «Tech level: 1.00 / 1.20
-	# (стоимость: 10000$)». Словесная фраза + стоимость на кнопке.
+	# Raw math "Tech level: 1.00 / 1.20 (cost: 10000$)" was removed.
+	# Now: word-form phrase + cost on the button.
 	_tech_label.text = _tech_phrase()
 	if _tech_button != null:
 		_tech_button.text = _tech_button_text()
@@ -7317,10 +7282,10 @@ func _rebuild_upgrades() -> void:
 		else:
 			_tech_button.tooltip_text = "Один шаг вверх по технологиям.\nУскоряет разработку всех стадий.\nПотолок зависит от эпохи."
 	_tech_button.disabled = not UpgradesManager.can_upgrade_tech()
-	# Pass 26: лестница шагов прокачки — видимый прогресс к потолку эпохи.
+	# Upgrade ladder — visible progress toward the era ceiling.
 	_refresh_tech_steps()
 
-	# Маркетинг — показываем риск пузыря для прозрачности (уточнение PO к рубежу 3).
+	# Marketing — surface bubble risk for transparency.
 	if _marketing_button != null:
 		_marketing_button.disabled = not HypeManager.can_buy_marketing()
 		if GameState.has_active_project():
@@ -7346,8 +7311,7 @@ func _rebuild_upgrades() -> void:
 			spec.get("name", unlock_id),
 			spec.get("description", ""),
 		]
-		# Проход 2 / Этап 1 (Артдир): min 420 → 160 + autowrap. Иначе unlocks
-		# тянут правую колонку до 500+.
+		# min 160 + autowrap. Otherwise unlocks pull the right column to 500+.
 		lbl.custom_minimum_size = Vector2(160, 0)
 		lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -7360,8 +7324,8 @@ func _rebuild_upgrades() -> void:
 		row.add_child(btn)
 		_unlocks_list.add_child(row)
 
-	# Проход 5 / Этап 3: тренировочный список убран из drawer'а «Студия».
-	# _training_list == null → весь блок пропускается.
+	# Training list was removed from the "Studio" drawer. _training_list
+	# is null → the whole block is skipped.
 	if _training_list != null:
 		for child in _training_list.get_children():
 			child.queue_free()
@@ -7369,12 +7333,12 @@ func _rebuild_upgrades() -> void:
 			var row := HBoxContainer.new()
 			row.add_theme_constant_override("separation", Spacing.SPACE_3)
 			row.custom_minimum_size = Vector2(0, 56)
-			# Аватар (с stage-точкой если есть активный проект).
+			# Avatar (with stage dot if there's an active project).
 			var stage_dot: String = ""
 			if GameState.has_active_project():
 				stage_dot = GameState.current_project.dominant_stage()
 			row.add_child(_make_avatar(emp.id, emp.employee_name, 48, stage_dot))
-			# P9 Задача 1 + 3a: имя + ♥ морали + статус в первой строке, полоски Д/К/А/З во второй.
+			# Name + ♥ morale + status on the first line, D/K/A/S strips on the second.
 			var skills: Dictionary = {
 				"design": emp.skill_for("design"),
 				"code":   emp.skill_for("code"),
@@ -7403,13 +7367,13 @@ func _rebuild_upgrades() -> void:
 				row.add_child(btn)
 			_training_list.add_child(row)
 	_refresh_relationships_label()
-	# P3-долг: фиксируем data-hash для upgrades.
+	# Cache the data hash for upgrades.
 	_upgrades_last_data_hash = _compute_upgrades_data_hash()
 
 
-# P3-долг: hash апгрейдов — учитываем unlocks_list + ids владения + team-ids +
-# наличие активного проекта (на нём зависит marketing-button). Деньги НЕ
-# включаем — это цель refresh-only.
+# Upgrades hash — considers unlocks_list + ownership ids + team ids + active
+# project flag (the marketing button depends on it). Money is NOT included
+# — that's the point of the refresh-only path.
 func _compute_upgrades_data_hash() -> int:
 	var sig: String = ""
 	for unlock_id in UpgradesManager.unlocks_list():
@@ -7421,8 +7385,8 @@ func _compute_upgrades_data_hash() -> int:
 	return hash(sig)
 
 
-# P3-долг: лёгкий refresh кнопок (tech / marketing / unlock-кнопки / train-кнопки).
-# Не пересоздаём строки — только обновляем disabled-state по новым money/hype.
+# Lightweight button refresh (tech / marketing / unlock buttons / train buttons).
+# No row recreation — only update disabled state from current money/hype.
 func _refresh_upgrades_button_states() -> void:
 	if _tech_button != null:
 		_tech_label.text = _tech_phrase()
@@ -7432,12 +7396,12 @@ func _refresh_upgrades_button_states() -> void:
 		else:
 			_tech_button.tooltip_text = "Один шаг вверх по технологиям.\nУскоряет разработку всех стадий.\nПотолок зависит от эпохи."
 		_tech_button.disabled = not UpgradesManager.can_upgrade_tech()
-		# Pass 26: лестница шагов всегда в актуальном состоянии.
+		# Keep the upgrade ladder in sync.
 		_refresh_tech_steps()
 	if _marketing_button != null:
 		_marketing_button.disabled = not HypeManager.can_buy_marketing()
-	# unlock-кнопки: row → последняя Button child. Порядок строк совпадает с
-	# UpgradesManager.unlocks_list() (так _rebuild_upgrades их и создаёт).
+	# Unlock buttons: row → last Button child. Row order matches
+	# UpgradesManager.unlocks_list() (that's how _rebuild_upgrades builds them).
 	if _unlocks_list != null:
 		var unlock_ids: Array = UpgradesManager.unlocks_list()
 		var rows: Array = _unlocks_list.get_children()
@@ -7454,7 +7418,7 @@ func _refresh_upgrades_button_states() -> void:
 					var btn := c as Button
 					btn.disabled = owned_now or not UpgradesManager.can_buy_unlock(ul_id)
 					break
-	# train-кнопки: каждая row → 4 Button-stage в конце.
+	# Train buttons: each row → 4 stage Buttons at the end.
 	if _training_list != null:
 		var team_ids: Array[String] = []
 		for emp in GameState.team:
@@ -7467,7 +7431,7 @@ func _refresh_upgrades_button_states() -> void:
 				continue
 			var hb := row_v as HBoxContainer
 			var emp_id: String = team_ids[i]
-			# Последние 4 Buttons — train кнопки по STAGES.
+			# The last 4 Buttons are the train buttons across STAGES.
 			var btns: Array[Button] = []
 			for c in hb.get_children():
 				if c is Button:
@@ -7485,7 +7449,7 @@ func _rebuild_team_panel() -> void:
 		return
 	for child in _team_list.get_children():
 		child.queue_free()
-	# P2: пересоздание строк инвалидирует morale chip-ссылки.
+	# Recreating rows invalidates morale chip references.
 	_team_morale_chips.clear()
 	if GameState.team.is_empty():
 		var empty := Label.new()
@@ -7498,14 +7462,14 @@ func _rebuild_team_panel() -> void:
 		row.flat = true
 		row.focus_mode = Control.FOCUS_NONE
 		row.custom_minimum_size = Vector2(0, 40)
-		# P10-B2: помечаем row через meta для incremental updates по emp_id.
+		# Tag the row via meta for incremental updates by emp_id.
 		row.set_meta("emp_id", emp.id)
 		row.pressed.connect(_on_studio_employee_clicked.bind(emp.id))
 		var hb := HBoxContainer.new()
 		hb.add_theme_constant_override("separation", Spacing.SPACE_2)
 		hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		row.add_child(hb)
-		# Компактный аватар 32px (Артдир: «32 вместо 48, иначе не влезает»).
+		# Compact avatar 32px (32 instead of 48 — otherwise it doesn't fit).
 		hb.add_child(_make_avatar(emp.id, emp.employee_name, 32, ""))
 		var name_lbl := Label.new()
 		name_lbl.text = emp.employee_name
@@ -7513,13 +7477,13 @@ func _rebuild_team_panel() -> void:
 		name_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		name_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		hb.add_child(name_lbl)
-		# Морали chip — цвет по диапазону. P9 Задача 3a: «♥ N» вместо голого числа.
+		# Morale chip — colour by band. "♥ N" rather than a bare number.
 		var morale_lbl := Label.new()
 		morale_lbl.text = "♥ %d" % int(emp.morale)
 		morale_lbl.theme_type_variation = "small"
 		morale_lbl.add_theme_color_override("font_color", _morale_color(emp.morale))
 		morale_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		# P10-B2: метим chip → можем найти morale_lbl без полного teardown.
+		# Tag the chip via meta so morale_lbl can be found without a full teardown.
 		var morale_chip: PanelContainer = _make_chip(morale_lbl)
 		morale_chip.set_meta("morale_lbl", morale_lbl)
 		_team_morale_chips[emp.id] = morale_chip
@@ -7527,11 +7491,12 @@ func _rebuild_team_panel() -> void:
 		_team_list.add_child(row)
 
 
-# P10-B2: incremental update строки сотрудника по emp_id вместо полного rebuild.
-# Раньше _on_morale_changed → _rebuild_team_panel пересоздавал ВСЕ row'ы
-# (queue_free + recreate) на каждое изменение морали (2-5 раз/неделя).
-# Теперь обновляем только morale_lbl.text + цвет конкретного сотрудника.
-# Если row отсутствует (например emp ещё не был в panel) — fallback на _rebuild_team_panel.
+# Incremental update of an employee row by emp_id instead of a full rebuild.
+# Previously _on_morale_changed → _rebuild_team_panel recreated ALL rows
+# (queue_free + recreate) on every morale change (2-5x per week).
+# Now only this employee's morale_lbl.text and colour are updated.
+# If the row is missing (e.g. emp not yet in the panel) — fall back to
+# _rebuild_team_panel.
 func _update_team_panel_morale(emp_id: String) -> void:
 	if _team_list == null:
 		_rebuild_team_panel()
@@ -7642,12 +7607,12 @@ func _format_money(amount: float) -> String:
 	return sign_prefix + out
 
 
-# P8 Задача 1 — переделанная endgame-card.
-# Структура контейнера (paper-визуализация):
-#   ┌ ЭНДГЕЙМ ───────────────────────────┐  ← caps title (в _make_panel)
-#   │  Давление: [▓▓··] 2/4              │  ← 4-сегментная пилюля + подпись
+# Redesigned endgame card.
+# Container layout (paper visualisation):
+#   ┌ ЭНДГЕЙМ ───────────────────────────┐  ← caps title (from _make_panel)
+#   │  Давление: [▓▓··] 2/4              │  ← 4-segment pill + caption
 #   │  Престиж:  ⓟ 12                   │
-#   │  Жадность: ⓖ 47/50 (порог ...)    │  ← visible если greed >= 25
+#   │  Жадность: ⓖ 47/50 (порог ...)    │  ← visible when greed >= 25
 #   │  ──────────────────────────────    │
 #   │  ВЕРШИНЫ ЭНДГЕЙМА:                 │
 #   │  ✓ Зал славы — 5 игр выше 90       │
@@ -7842,10 +7807,10 @@ func _make_endgame_goal_row(goal_id: String) -> Dictionary:
 	}
 
 
-# Короткое имя цели для header'а row'а (НЕ debug ID).
-# P7 в EndgameManager._complete_goal даёт длинный нарратив через summary —
-# не подходит как header. Это таблица коротких имён, согласованная с спекой
-# Артдира P8 §«5 paper-чек-боксов с прогрессом».
+# Short goal name for the row header (NOT a debug ID).
+# EndgameManager._complete_goal carries a long narrative via summary — not
+# suitable as a header. This is a fixed table of short names matching the
+# "5 paper checkboxes with progress" UI spec.
 func _endgame_goal_short_label(goal_id: String) -> String:
 	match goal_id:
 		"hall_of_fame":     return "Зал славы — 5 игр выше 90"
@@ -8111,7 +8076,7 @@ func _on_endgame_goal_completed(goal_id: String, summary: String) -> void:
 	_refresh_endgame_panel()
 	_pulse_endgame_goal_row(goal_id)
 	_pulse_endgame_prestige()
-	# P3-долг (Артдир ревью P2): success toast «Престиж +1 · уровень 2/5».
+	# Success toast "Prestige +1 · level 2/5".
 	var completed: int = 0
 	for id in EndgameManager.GOAL_IDS:
 		if bool(GameState.endgame_goals.get(id, false)):
@@ -8121,21 +8086,21 @@ func _on_endgame_goal_completed(goal_id: String, summary: String) -> void:
 
 
 func _on_week_tick(_week: int) -> void:
-	# P4: weekly tick — еженедельный пересчёт runway/budget.
+	# Weekly tick — recompute runway/budget.
 	_refresh_economy_ui()
-	# Проход 2 / Этап 5 (Артдир): Game Report auto-dismiss через 3 week-tick'а.
+	# Game Report auto-dismisses after 3 week-ticks.
 	if _game_report_panel_card != null and is_instance_valid(_game_report_panel_card):
 		_game_report_dismiss_ticks_left -= 1
 		if _game_report_dismiss_ticks_left <= 0:
 			_dismiss_game_report()
-	# P9 Задача 4 этап 4: первый week-tick после старта проекта — onboarding hint.
-	# Single-shot. Условие — есть активный проект, прогресс минимальный (<5%),
-	# флаг ещё не сработал. Цель — объяснить связь «время идёт → payroll списывается».
+	# First week-tick after project start — onboarding hint. Single-shot.
+	# Conditions: active project, minimal progress (<5%), flag not yet
+	# triggered. Goal: surface the "time passes → payroll is charged" link.
 	if not _onboarding_first_week_after_start_shown and GameState.has_active_project():
 		if _last_progress_milestone < 0.05:
 			_onboarding_first_week_after_start_shown = true
-			# Проход 2 / Этап 5 (Артдир): chip 💼 в HUD, не «БЮДЖЕТ слева» —
-			# карточка переехала в popup ещё в Этапе 2.
+			# The 💼 chip is in the HUD now, not "BUDGET on the left" —
+			# the card moved into a popup earlier.
 			_show_toast("Каждая неделя — payroll списывается. Нажми 💼 в HUD для прогноза бюджета.", "info")
 	var era: Dictionary = EraManager.current_era()
 	var era_id: String = String(era.get("id", ""))
@@ -8149,10 +8114,10 @@ func _on_week_tick(_week: int) -> void:
 		_play_era_wash(era_id)
 		if _setup_panel_card.visible:
 			_refill_consoles()
-		# P2 #16: кандидаты обновляются при смене эпохи.
-		# HiringManager.candidates() возвращает CANDIDATES_POOL — пул фиксированный,
-		# но rebuild обновляет состояние кнопок (is_already_hired + can_hire) и
-		# готовит UI к тому что Sonnet-B подключит era-специфичные аватары.
+		# Candidates refresh on era change. HiringManager.candidates()
+		# returns a fixed CANDIDATES_POOL, but rebuild updates button state
+		# (is_already_hired + can_hire) and primes the UI for era-specific
+		# avatars to land later.
 		_rebuild_hire_list()
 	_last_era_id = era_id
 	_update_status()
@@ -8176,33 +8141,32 @@ func _team_names() -> String:
 
 
 func _format_focus(focus: Dictionary) -> String:
-	# P10 lesson: оставлено для journal log'а ("Фокус: ..."), не для UI.
-	# Игроку на экране показываем _format_focus_preset_label вместо этого.
+	# Kept for the journal log ("Фокус: …"), not for UI. The on-screen
+	# version uses _format_focus_preset_label instead.
 	var parts: Array[String] = []
 	for stage in STAGES:
 		parts.append("%s=%.2f" % [STAGE_LABEL.get(stage, stage), float(focus.get(stage, 0.0))])
 	return ", ".join(parts)
 
 
-# Проход 2 / Этап 3 (Артдир): словесное описание tech level вместо «1.00 / 1.20».
-# Шкала current/cap. < 0.55 — молодые, 0.55..0.84 — средние, 0.85..0.99 — близко
-# к потолку, == cap — на потолке эпохи.
-# Pass 27 / Section 6 — прогрессирующая цена прокачки.
-# Agent-3 реализует tech_cost_for_level(level) в UpgradesManager. Здесь —
-# defensive read: если API не подгружен — fallback на старую TECH_LEVEL_COST.
-# Также показываем «ступень» прозой: «3-я ступень», «5-я ступень».
+# Word-form description of tech level instead of "1.00 / 1.20".
+# Scale current/cap. < 0.55 — young, 0.55..0.84 — middling, 0.85..0.99 —
+# close to the ceiling, == cap — at the era ceiling.
+# Progressive upgrade cost is read from UpgradesManager.tech_cost_for_level
+# defensively; if the API isn't loaded we fall back to TECH_LEVEL_COST.
+# The "step" is shown in prose: "3-я ступень", "5-я ступень".
 #
-# Защита от парс-ошибки: static-методы RefCounted нельзя проверить через
-# `has_method()` на классе. Используем ClassDB.class_has_method, которое
-# регистрирует static-методы в Godot 4.6 reflection.
+# Parse-safety: static methods on RefCounted can't be checked via
+# `has_method()` on the class. ClassDB.class_has_method registers static
+# methods in Godot 4.6 reflection and works here.
 func _tech_current_cost() -> float:
 	if ClassDB.class_has_method("UpgradesManager", "tech_cost_for_level"):
 		return float(UpgradesManager.tech_cost_for_level(GameState.tech_level))
 	return UpgradesManager.TECH_LEVEL_COST
 
 
-# Текущая «ступень» прокачки — сколько шагов уже сделано от TECH_LEVEL_MIN.
-# 0 = «1-я ступень» (стартовая), N = «(N+1)-я ступень».
+# Current upgrade step — how many steps already taken from TECH_LEVEL_MIN.
+# 0 = "1-я ступень" (starting), N = "(N+1)-я ступень".
 func _tech_current_step() -> int:
 	var step: float = UpgradesManager.TECH_LEVEL_STEP
 	var done: int = int(round((GameState.tech_level - UpgradesManager.TECH_LEVEL_MIN) / step))
@@ -8217,9 +8181,9 @@ func _step_ordinal(n: int) -> String:
 func _tech_button_text() -> String:
 	var cost: float = _tech_current_cost()
 	var step_now: int = _tech_current_step()
-	# Следующая ступень — на которую жмёт игрок.
+	# Next step — the one the player is about to buy.
 	var next_step: int = step_now + 1
-	# У потолка эпохи — кнопка disabled, показываем «потолок».
+	# At the era ceiling — button is disabled, show "ceiling".
 	if UpgradesManager.tech_level_cap() - GameState.tech_level <= 0.0001:
 		return "Прокачать — потолок эпохи"
 	return "Прокачать — $ %s (%s ступень)" % [_format_money(int(cost)), _step_ordinal(next_step)]
@@ -8238,10 +8202,10 @@ func _tech_phrase() -> String:
 	return "Технологии: молодые, расти и расти"
 
 
-# Pass 26 / Section 6: видимая лестница шагов прокачки от базового уровня
-# к потолку эпохи. Заливает точки за уже пройденные шаги, оставляет faint
-# точки на будущее. Под лестницей — подсказка прозой («ещё 3 шага до потолка»).
-# Это даёт игроку «вижу прогресс» вместо безликого «$10k → ничего не изменилось».
+# Visible upgrade ladder from base level to era ceiling. Fills dots for
+# completed steps and leaves faint dots for the future. Under the ladder
+# — a prose hint ("3 steps to ceiling"). This gives the player visible
+# progress instead of the faceless "$10k → nothing changed".
 func _refresh_tech_steps() -> void:
 	if _tech_steps_row == null:
 		return
@@ -8282,21 +8246,21 @@ func _refresh_tech_steps() -> void:
 			_tech_subtitle_label.text = "Ещё %d шагов до потолка эпохи." % remaining
 
 
-# Проход 2 / Этап 3 (Артдир): обратное соответствие weights → preset_id. Если
-# веса (приближённо) совпадают с balanced/gameplay/art_sound — возвращаем имя
-# пресета по-русски. Иначе — «свой расклад».
+# Reverse mapping weights → preset_id. If the weights (approximately) match
+# balanced/gameplay/art_sound — return the Russian preset name. Otherwise
+# — "свой расклад".
 func _format_focus_preset_label(weights: Dictionary) -> String:
-	# Расстояние L1 между weights и каждым пресетом — если < 0.05 (5%), считаем
-	# weights совпадающими с пресетом. Иначе — кастом.
-	# Pass 27 / Section 3: era-aware runtime preset map имеет приоритет —
-	# чтобы «Сюжетная RPG» / «Большой мир» / «Аркадный экшн» именовались по-человечески.
+	# L1 distance between weights and each preset; if < 0.05 (5%), treat
+	# them as matching. Otherwise — custom.
+	# Era-aware runtime preset map has priority so era-specific names
+	# ("Сюжетная RPG" / "Большой мир" / "Аркадный экшн") read in human form.
 	const EPS: float = 0.05
 	const NAMES_LEGACY: Dictionary = {
 		"balanced": "Аккуратное равновесие",
 		"gameplay": "Сильная механика",
 		"art_sound": "Богатая презентация",
 	}
-	# Сначала пробуем era-aware runtime presets.
+	# Try era-aware runtime presets first.
 	for preset_id in _FOCUS_PRESETS_RUNTIME.keys():
 		var rt: Dictionary = _FOCUS_PRESETS_RUNTIME[preset_id]
 		var preset: Dictionary = Dictionary(rt.get("weights", {}))
@@ -8305,7 +8269,7 @@ func _format_focus_preset_label(weights: Dictionary) -> String:
 			dist += abs(float(weights.get(stage, 0.0)) - float(preset.get(stage, 0.0)))
 		if dist <= EPS:
 			return _focus_preset_pretty_name(preset_id)
-	# Fallback на legacy const (если runtime пусто).
+	# Fallback to legacy const (if runtime is empty).
 	for preset_id in _FOCUS_PRESETS.keys():
 		var preset: Dictionary = _FOCUS_PRESETS[preset_id]
 		var dist: float = 0.0
@@ -8316,8 +8280,8 @@ func _format_focus_preset_label(weights: Dictionary) -> String:
 	return "свой расклад"
 
 
-# Pass 27 / Section 3 — словесное имя пресета для отображения в project_modal.
-# Подсасывает заголовок из runtime-map (если есть), fallback на статичные имена.
+# Word-form preset name for display inside project_modal.
+# Pulls the title from the runtime map if present; falls back to static names.
 func _focus_preset_pretty_name(preset_id: String) -> String:
 	const NAMES_ERA_DAWN: Dictionary = {
 		"arcade": "Аркадный экшн",
@@ -8350,8 +8314,8 @@ func _fill_option_button(btn: OptionButton, ids: Array, name_fn: Callable, icon_
 	for i in ids.size():
 		var label: String = str(name_fn.call(ids[i]))
 		btn.add_item(label, i)
-		# Pass 30.1 — optional icon column. icon_fn returns an AtlasTexture or
-		# null; the picker silently skips icons when the helper isn't supplied
+		# Optional icon column. icon_fn returns an AtlasTexture or null;
+		# the picker silently skips icons when the helper isn't supplied
 		# (legacy callers and pickers that have no matching atlas region).
 		if icon_fn.is_valid():
 			var icon = icon_fn.call(ids[i])
@@ -8369,76 +8333,75 @@ func _selected_id(btn: OptionButton, ids: Array) -> String:
 func _log(msg: String) -> void:
 	_log_text.text += msg + "\n"
 	_log_text.scroll_vertical = _log_text.get_line_count()
-	# P2: каждый _log → инкремент непрочитанных (если drawer закрыт).
+	# Each _log increments unread (when the drawer is closed).
 	if not _log_drawer_visible:
 		_log_unread_count += 1
 		_refresh_log_badge()
 
 
 # =============================================================================
-# P2: видимая обратная связь — 4 слоя + badge + caption.
-# Артдир, P2 §«Передача Внуку»: единые helpers для pulse/toast/flash; все
-# tween'ы отменяемые через set_meta("active_tween"); только Spacing.MOTION_*
-# и Colors.* константы.
+# Visible feedback — 4 layers + badge + caption.
+# Shared helpers for pulse / toast / flash; all tweens are cancellable via
+# set_meta("active_tween"); only Spacing.MOTION_* and Colors.* constants.
 # =============================================================================
 
 
-# --- Слой 1: HUD-chip pulse + floating delta -----------------------------------
-# `_pulse_chip` — общий helper для всех HUD chip'ов и morale chip'ов в КОМАНДЕ.
-# label — Label внутри chip'а (используется как anchor floating delta).
-# chip — PanelContainer обёртка (на ней tween scale + override stylebox tint).
-# delta — величина изменения (для floating; знак определяет цвет).
-# is_money — true для money chip (специальный formatter «$ +24 500»).
-# Всё через parallel-tween, без await. Старый tween на этом chip'е убивается.
+# --- Layer 1: HUD chip pulse + floating delta ---------------------------------
+# `_pulse_chip` — shared helper for all HUD chips and TEAM morale chips.
+# label — Label inside the chip (used as the floating-delta anchor).
+# chip — PanelContainer wrapper (tween scale + stylebox tint override land here).
+# delta — change magnitude (drives the floating sign and colour).
+# is_money — true for the money chip (uses the "$ +24 500" formatter).
+# Everything is parallel tween, no await. Previous tween on this chip is killed.
 func _pulse_chip(chip: PanelContainer, label: Label, delta: float, is_money: bool = false) -> void:
 	if chip == null or label == null:
 		return
-	# Цвет по знаку delta. P2 §«Цвета»:
-	#   рост   → LIME_TINT bg + LIME_2 text для floating
-	#   паден. → MAGENTA_TINT bg + MAGENTA_2 text
+	# Colour by delta sign:
+	#   positive → LIME_TINT bg + LIME_2 text for floating
+	#   negative → MAGENTA_TINT bg + MAGENTA_2 text
 	var positive: bool = delta >= 0.0
 	var tint_color: Color = Colors.LIME_TINT if positive else Colors.MAGENTA_TINT
 	var delta_color: Color = Colors.LIME_2 if positive else Colors.MAGENTA_2
-	# Отмена старого tween — kill через сохранённую meta.
+	# Cancel previous tween — kill via stored meta.
 	if chip.has_meta("active_tween"):
 		var prev_tween: Variant = chip.get_meta("active_tween")
 		if prev_tween != null and prev_tween is Tween:
 			(prev_tween as Tween).kill()
-	# Clone stylebox через add_theme_stylebox_override (как делает _flash_card).
-	# bg_color → tint → обратно к PAPER_2.
+	# Clone stylebox via add_theme_stylebox_override (the same trick _flash_card uses).
+	# bg_color → tint → back to PAPER_2.
 	var base_sb: StyleBoxFlat = chip.get_theme_stylebox("panel") as StyleBoxFlat
 	var sb_clone: StyleBoxFlat = base_sb.duplicate() if base_sb != null else _fallback_chip_sb()
 	sb_clone.bg_color = tint_color
 	chip.add_theme_stylebox_override("panel", sb_clone)
-	# Pivot для scale-pulse.
+	# Pivot for the scale-pulse.
 	chip.pivot_offset = chip.size / 2.0
 	# Tween: bg → tint → PAPER_2, scale 1.0 → PULSE_SCALE_PEAK → 1.0.
 	var tw: Tween = create_tween().set_parallel(true)
 	chip.set_meta("active_tween", tw)
-	# Scale-pulse через двойной step (manual sequencer внутри parallel).
+	# Scale-pulse via a 2-step manual sequencer inside parallel.
 	tw.tween_property(chip, "scale", Vector2(PULSE_SCALE_PEAK, PULSE_SCALE_PEAK), Spacing.MOTION_BASE)
 	tw.chain().tween_property(chip, "scale", Vector2.ONE, Spacing.MOTION_FAST)
-	# Bg tween: peak → fade обратно. Используем второй tween для stylebox bg_color,
-	# параллельно с scale.
+	# Bg tween: peak → fade back. We use a second tween for stylebox bg_color
+	# in parallel with scale.
 	var tw_bg: Tween = create_tween()
 	tw_bg.tween_property(sb_clone, "bg_color", tint_color, Spacing.MOTION_FAST)
 	tw_bg.tween_property(sb_clone, "bg_color", CHIP_BASE_BG_COLOR, Spacing.MOTION_BASE)
-	# weakref чтобы lambda не держала chip живым и не дёргала get_meta после free.
+	# weakref so the lambda doesn't keep the chip alive and doesn't call get_meta after free.
 	var chip_ref: WeakRef = weakref(chip)
 	tw_bg.tween_callback(func():
 		var c: Variant = chip_ref.get_ref()
 		if c != null:
 			(c as PanelContainer).remove_theme_stylebox_override("panel"))
-	# Floating delta (рисуем поверх HUD-bar — overlay).
+	# Floating delta (drawn over the HUD bar — overlay).
 	_spawn_floating_delta(chip, delta, delta_color, is_money)
 
 
-# Floating delta Label — спавним как child HUD-bar'а (overlay), не chip'а
-# (чтобы clip_contents в chip'е не обрезал). Position рассчитываем динамически.
+# Floating delta Label — spawned as a child of HUD-bar (overlay), not of the
+# chip (so chip clip_contents doesn't clip it). Position is computed dynamically.
 func _spawn_floating_delta(chip: PanelContainer, delta: float, color: Color, is_money: bool) -> void:
 	if _hud_bar == null or not is_instance_valid(chip):
 		return
-	# Формат delta: для денег — «+24 500», для остальных — «+12» / «−5».
+	# Delta format: money — "+24 500"; others — "+12" / "−5".
 	var text: String = ""
 	if is_money:
 		var sign_prefix: String = "+" if delta >= 0.0 else "−"
@@ -8446,7 +8409,7 @@ func _spawn_floating_delta(chip: PanelContainer, delta: float, color: Color, is_
 		text = "%s%s" % [sign_prefix, _group_thousands(abs_amount)]
 	else:
 		text = "%+d" % int(round(delta))
-	# Если delta слишком мелкая для целых — округление даёт «+0», что бесполезно.
+	# If delta is too small for integer rounding — we'd get "+0", useless.
 	if text == "+0" or text == "−0" or text == "-0":
 		return
 	var lbl := Label.new()
@@ -8455,20 +8418,20 @@ func _spawn_floating_delta(chip: PanelContainer, delta: float, color: Color, is_
 	lbl.text = text
 	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hud_bar.add_child(lbl)
-	# Позиционируем под chip'ом.
-	# Координаты chip'а — относительно его родителя hud_inner. Преобразуем
-	# к координатам _hud_bar через chip.global_position - _hud_bar.global_position.
+	# Position under the chip.
+	# Chip coords are relative to its parent hud_inner. Translate to _hud_bar
+	# coords via chip.global_position - _hud_bar.global_position.
 	var chip_global: Vector2 = chip.global_position
 	var hud_global: Vector2 = _hud_bar.global_position
 	var local_pos: Vector2 = chip_global - hud_global
-	# Под chip'ом — y = bottom + 4px.
+	# Below the chip — y = bottom + 4px.
 	lbl.position = local_pos + Vector2(chip.size.x / 2.0, chip.size.y + 4.0)
-	# Центрируем label по горизонтали (через размер после _ready).
+	# Center the label horizontally (via size after _ready).
 	await get_tree().process_frame
 	if not is_instance_valid(lbl):
 		return
 	lbl.position.x -= lbl.size.x / 2.0
-	# Tween: position.y -= 60 + alpha 1 → 0 за FLOATING_DELTA_LIFETIME.
+	# Tween: position.y -= 60 + alpha 1 → 0 over FLOATING_DELTA_LIFETIME.
 	var start_y: float = lbl.position.y
 	var tw: Tween = create_tween().set_parallel(true).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	tw.tween_property(lbl, "position:y", start_y - FLOATING_DELTA_RISE, FLOATING_DELTA_LIFETIME)
@@ -8476,8 +8439,8 @@ func _spawn_floating_delta(chip: PanelContainer, delta: float, color: Color, is_
 	tw.chain().tween_callback(lbl.queue_free)
 
 
-# Если по какой-то причине base stylebox у chip'а недоступен — собираем fallback
-# на лету, чтобы tween не упал.
+# If the chip's base stylebox is unavailable for some reason — build a
+# fallback on the fly so the tween doesn't crash.
 func _fallback_chip_sb() -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = Colors.PAPER_2
@@ -8497,7 +8460,7 @@ func _fallback_chip_sb() -> StyleBoxFlat:
 	return sb
 
 
-# Группировка тысяч (пробел) — для floating delta денег.
+# Thousands grouping (space) — used for the money floating delta.
 func _group_thousands(amount: int) -> String:
 	var raw: String = str(absi(amount))
 	var out: String = ""
@@ -8513,18 +8476,18 @@ func _group_thousands(amount: int) -> String:
 	return out
 
 
-# --- Слой 2: Toast стек ------------------------------------------------------
+# --- Layer 2: Toast stack ----------------------------------------------------
 
 func _build_toast_stack() -> void:
 	_toast_stack = VBoxContainer.new()
 	_toast_stack.set_anchors_preset(Control.PRESET_TOP_WIDE)
-	# anchor top center: вручную позиционируем через offset/anchor.
+	# Anchor top-center: positioned manually via offset/anchor.
 	_toast_stack.anchor_left = 0.5
 	_toast_stack.anchor_right = 0.5
 	_toast_stack.anchor_top = 0.0
 	_toast_stack.anchor_bottom = 0.0
-	_toast_stack.offset_top = 76.0  # сразу под HUD-баром (56) + padding
-	# offset_left/right устанавливается дальше под текущую ширину контента.
+	_toast_stack.offset_top = 76.0  # right under the HUD bar (56) + padding
+	# offset_left/right are tuned below to the current content width.
 	_toast_stack.offset_left = -240.0
 	_toast_stack.offset_right = 240.0
 	_toast_stack.add_theme_constant_override("separation", Spacing.SPACE_2)
@@ -8532,25 +8495,25 @@ func _build_toast_stack() -> void:
 	_toast_stack.alignment = BoxContainer.ALIGNMENT_CENTER
 
 
-# Главный helper. kind: "info" | "success" | "warning".
-# Управляет стеком (до 3), debounce (одинаковый текст < 0.5с подавлен),
-# приоритетом warning (выпихивает старый info), pop-in / dwell / fade-out.
+# Main helper. kind: "info" | "success" | "warning".
+# Manages the stack (up to 3), debounce (identical text < 0.5s is suppressed),
+# warning priority (evicts old info), pop-in / dwell / fade-out.
 func _show_toast(text: String, kind: String = "info") -> void:
 	if text.is_empty() or _toast_stack == null:
 		return
-	# Debounce одинакового текста + type.
+	# Debounce identical text + type.
 	var key: String = "%s|%s" % [kind, text]
 	var now_ms: int = Time.get_ticks_msec()
 	if key == _last_toast_text and (now_ms - _last_toast_time_ms) < int(TOAST_DEBOUNCE_S * 1000.0):
 		return
 	_last_toast_text = key
 	_last_toast_time_ms = now_ms
-	# Если стек полон и приходит warning — выпихиваем старый info.
-	# Если стек полон и приходит обычный — ускоряем fade самого старого.
+	# If the stack is full and a warning arrives — evict the oldest info.
+	# If full and a non-warning arrives — fast-fade the oldest.
 	if _toasts.size() >= TOAST_MAX_STACK:
 		var oldest: PanelContainer = _toasts[0]
 		_fast_dismiss_toast(oldest)
-	# Создаём toast.
+	# Build the toast.
 	var toast := PanelContainer.new()
 	var variation: String = "ToastInfo"
 	var dwell: float = TOAST_DWELL_INFO
@@ -8563,7 +8526,7 @@ func _show_toast(text: String, kind: String = "info") -> void:
 			dwell = TOAST_DWELL_WARNING
 	toast.theme_type_variation = variation
 	toast.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	# Контент — Label с текстом, autowrap для длинных.
+	# Content — Label with text, autowrap for long messages.
 	var lbl := Label.new()
 	lbl.text = text
 	lbl.theme_type_variation = ("h3" if kind == "warning" else "body")
@@ -8575,7 +8538,7 @@ func _show_toast(text: String, kind: String = "info") -> void:
 	# Pop-in: TRANS_BACK EASE_OUT, scale 0.94 → 1.0, alpha 0 → 1.
 	toast.modulate.a = 0.0
 	toast.scale = Vector2(0.94, 0.94)
-	# Warning имеет приоритет — встаёт сверху стека, остальные — снизу.
+	# Warning has priority — appears at the top; others go to the bottom.
 	if kind == "warning":
 		_toast_stack.add_child(toast)
 		_toast_stack.move_child(toast, 0)
@@ -8583,7 +8546,7 @@ func _show_toast(text: String, kind: String = "info") -> void:
 	else:
 		_toast_stack.add_child(toast)
 		_toasts.append(toast)
-	# Pivot после _ready — отложенно.
+	# Pivot after _ready — deferred.
 	await get_tree().process_frame
 	if not is_instance_valid(toast):
 		return
@@ -8591,13 +8554,13 @@ func _show_toast(text: String, kind: String = "info") -> void:
 	var tw_in: Tween = create_tween().set_parallel(true).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	tw_in.tween_property(toast, "modulate:a", 1.0, Spacing.MOTION_BASE)
 	tw_in.tween_property(toast, "scale", Vector2.ONE, Spacing.MOTION_BASE)
-	# P12 #12: dwell через real-time timer — игнорирует TimeManager.speed (×3 не мелькает).
-	# get_tree().create_timer(dwell, true) → process_always=true → не зависит от пауз.
-	# Fade-out tween стартует из callback'а таймера, а не через tween_interval.
+	# Dwell via real-time timer — ignores TimeManager.speed (×3 doesn't flicker).
+	# get_tree().create_timer(dwell, true) → process_always=true → unaffected by pauses.
+	# Fade-out tween starts from the timer callback, not from tween_interval.
 	var fade_start_y: float = toast.position.y
 	var dismiss_timer: SceneTreeTimer = get_tree().create_timer(dwell, true)
 	dismiss_timer.timeout.connect(func():
-		# Guard: если _fast_dismiss_toast успел убрать meta — toast уже уходит, не дублируем.
+		# Guard: if _fast_dismiss_toast already removed the meta — the toast is on its way out; don't duplicate.
 		if not is_instance_valid(toast) or not toast.has_meta("dismiss_timer"):
 			return
 		toast.remove_meta("dismiss_timer")
@@ -8610,8 +8573,8 @@ func _show_toast(text: String, kind: String = "info") -> void:
 	toast.set_meta("dismiss_timer", dismiss_timer)
 
 
-# Ускоренный dismiss — для случая «стек полон, приходит новый».
-# P12 #12: убиваем и tween (если уже идёт fade) и dismiss_tween (если он сохранён).
+# Accelerated dismiss — for the "stack full, new toast arrives" case.
+# Kills both the tween (if already in fade) and the dismiss_tween (if stored).
 func _fast_dismiss_toast(toast: PanelContainer) -> void:
 	if not is_instance_valid(toast):
 		return
@@ -8619,7 +8582,7 @@ func _fast_dismiss_toast(toast: PanelContainer) -> void:
 		var prev: Variant = toast.get_meta("dismiss_tween")
 		if prev != null and prev is Tween:
 			(prev as Tween).kill()
-	# Таймер нельзя cancel напрямую — просто убираем meta чтобы callback не дёрнулся.
+	# Timer can't be cancelled directly — just clear meta so the callback short-circuits.
 	if toast.has_meta("dismiss_timer"):
 		toast.remove_meta("dismiss_timer")
 	var tw: Tween = create_tween()
@@ -8636,36 +8599,37 @@ func _remove_toast(toast: PanelContainer) -> void:
 		toast.queue_free()
 
 
-# --- Слой 3: подсветка карточек ----------------------------------------------
-# Border-flash через duplicate stylebox + override на конкретном card.
-# Не вмешиваемся в base theme stylebox — только override-копия.
-# Если drawer открыт — flash отключён (журнал и так выезжает, доп. шум не нужен).
+# --- Layer 3: card highlight -------------------------------------------------
+# Border-flash via a duplicated stylebox + override on the specific card.
+# We never touch the base theme stylebox — only the override copy.
+# If the log drawer is open — flash is disabled (the journal slide-out is
+# already moving, adding more noise would be too much).
 func _flash_card(card: PanelContainer, with_bg_pulse: bool = false) -> void:
 	if card == null or _log_drawer_visible:
 		return
 	if not is_instance_valid(card) or not card.visible:
 		return
-	# Отмена старого flash на этой же карточке.
+	# Cancel a previous flash on the same card.
 	if card.has_meta("flash_tween"):
 		var prev: Variant = card.get_meta("flash_tween")
 		if prev != null and prev is Tween:
 			(prev as Tween).kill()
 		card.remove_theme_stylebox_override("panel")
-	# Клонируем base stylebox и применяем override.
+	# Clone the base stylebox and apply as override.
 	var base_sb: StyleBoxFlat = card.get_theme_stylebox("panel") as StyleBoxFlat
 	if base_sb == null:
 		return
 	var sb_clone: StyleBoxFlat = base_sb.duplicate()
 	card.add_theme_stylebox_override("panel", sb_clone)
-	# P3-долг: двухфазный TRANS_SINE EASE_IN_OUT — вдох (INK→MUSTARD, 2→3),
-	# peak держится, выдох (MUSTARD→INK, 3→2). Артдир: «карточка вдохнула —
-	# выдохнула», не «мигнула — выдохнула». Стартовое состояние = base stylebox.
+	# Two-phase TRANS_SINE EASE_IN_OUT — inhale (INK→MUSTARD, 2→3),
+	# peak holds, exhale (MUSTARD→INK, 3→2). The card breathes; it doesn't
+	# flicker. Start state = base stylebox.
 	var orig_bg: Color = sb_clone.bg_color
 	var base_border_w: int = int(sb_clone.border_width_top)
 	var phase: float = Spacing.MOTION_BASE * 0.5
 	var tw: Tween = create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	card.set_meta("flash_tween", tw)
-	# Фаза 1 — ВДОХ: border_color INK→MUSTARD, width 2→3, opt bg → MUSTARD_TINT.
+	# Phase 1 — INHALE: border_color INK→MUSTARD, width 2→3, opt bg → MUSTARD_TINT.
 	tw.tween_property(sb_clone, "border_color", Colors.MUSTARD, phase)
 	tw.parallel().tween_property(sb_clone, "border_width_left", 3, phase)
 	tw.parallel().tween_property(sb_clone, "border_width_right", 3, phase)
@@ -8673,9 +8637,9 @@ func _flash_card(card: PanelContainer, with_bg_pulse: bool = false) -> void:
 	tw.parallel().tween_property(sb_clone, "border_width_bottom", 3, phase)
 	if with_bg_pulse:
 		tw.parallel().tween_property(sb_clone, "bg_color", Colors.MUSTARD_TINT, phase)
-	# Peak hold — короткая задержка чтобы пик «отпечатался».
+	# Peak hold — short delay so the peak "registers".
 	tw.chain().tween_interval(phase)
-	# Фаза 2 — ВЫДОХ: возврат к base.
+	# Phase 2 — EXHALE: return to base.
 	tw.chain().tween_property(sb_clone, "border_color", Colors.INK, phase)
 	tw.parallel().tween_property(sb_clone, "border_width_left", base_border_w, phase)
 	tw.parallel().tween_property(sb_clone, "border_width_right", base_border_w, phase)
@@ -8683,7 +8647,7 @@ func _flash_card(card: PanelContainer, with_bg_pulse: bool = false) -> void:
 	tw.parallel().tween_property(sb_clone, "border_width_bottom", base_border_w, phase)
 	if with_bg_pulse:
 		tw.parallel().tween_property(sb_clone, "bg_color", orig_bg, phase)
-	# Capture card в weakref чтобы avoid lambda-freed warning.
+	# Capture card in a weakref to avoid the lambda-freed warning.
 	var card_ref: WeakRef = weakref(card)
 	tw.chain().tween_callback(func():
 		var c: Variant = card_ref.get_ref()
@@ -8691,8 +8655,8 @@ func _flash_card(card: PanelContainer, with_bg_pulse: bool = false) -> void:
 			(c as PanelContainer).remove_theme_stylebox_override("panel"))
 
 
-# Border-flash в magenta-варианте — для warning событий (увольнение).
-# Тот же механизм, но peak-цвет MAGENTA и bg MAGENTA_TINT.
+# Magenta border-flash — for warning events (firing/layoff).
+# Same mechanism, but peak colour MAGENTA and bg MAGENTA_TINT.
 func _flash_card_warning(card: PanelContainer) -> void:
 	if card == null or _log_drawer_visible:
 		return
@@ -8708,15 +8672,15 @@ func _flash_card_warning(card: PanelContainer) -> void:
 		return
 	var sb_clone: StyleBoxFlat = base_sb.duplicate()
 	card.add_theme_stylebox_override("panel", sb_clone)
-	# P3-долг: двухфазный warning-flash — вдох (INK→MAGENTA + bg→MAGENTA_TINT + 2→3),
-	# peak hold, выдох (MAGENTA→INK + bg→orig + 3→2). Та же логика что _flash_card,
-	# но peak цвет MAGENTA вместо MUSTARD.
+	# Two-phase warning-flash — inhale (INK→MAGENTA + bg→MAGENTA_TINT + 2→3),
+	# peak hold, exhale (MAGENTA→INK + bg→orig + 3→2). Same logic as
+	# _flash_card, but peak colour MAGENTA instead of MUSTARD.
 	var orig_bg: Color = sb_clone.bg_color
 	var base_border_w: int = int(sb_clone.border_width_top)
 	var phase: float = Spacing.MOTION_BASE * 0.5
 	var tw: Tween = create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	card.set_meta("flash_tween", tw)
-	# Вдох.
+	# Inhale.
 	tw.tween_property(sb_clone, "border_color", Colors.MAGENTA, phase)
 	tw.parallel().tween_property(sb_clone, "border_width_left", 3, phase)
 	tw.parallel().tween_property(sb_clone, "border_width_right", 3, phase)
@@ -8725,7 +8689,7 @@ func _flash_card_warning(card: PanelContainer) -> void:
 	tw.parallel().tween_property(sb_clone, "bg_color", Colors.MAGENTA_TINT, phase)
 	# Peak hold.
 	tw.chain().tween_interval(phase)
-	# Выдох.
+	# Exhale.
 	tw.chain().tween_property(sb_clone, "border_color", Colors.INK, phase)
 	tw.parallel().tween_property(sb_clone, "border_width_left", base_border_w, phase)
 	tw.parallel().tween_property(sb_clone, "border_width_right", base_border_w, phase)
@@ -8739,15 +8703,15 @@ func _flash_card_warning(card: PanelContainer) -> void:
 			(c as PanelContainer).remove_theme_stylebox_override("panel"))
 
 
-# --- Caption под комнатой → микро-нарратив ------------------------------------
-# Артдир P2 §«Caption под комнатой»: приоритет 5 состояний.
+# --- Caption under the room → micro-narrative -------------------------------
+# Priority of 5 states.
 func _update_studio_caption() -> void:
 	if _studio_caption_label == null:
 		return
 	var text: String = _compose_studio_caption()
 	if _studio_caption_label.text == text:
 		return
-	# Мини-fade при смене текста.
+	# Mini fade on text change.
 	var tw: Tween = create_tween().set_trans(Tween.TRANS_LINEAR)
 	tw.tween_property(_studio_caption_label, "modulate:a", 0.3, 0.15)
 	tw.tween_callback(func():
@@ -8757,7 +8721,7 @@ func _update_studio_caption() -> void:
 
 
 func _compose_studio_caption() -> String:
-	# 1. Unresolved life event на сотруднике.
+	# 1. Unresolved life event on an employee.
 	for ev in GameState.pending_events:
 		var emp_id: String = String(ev.get("employee_id", ""))
 		if emp_id == "":
@@ -8765,21 +8729,21 @@ func _compose_studio_caption() -> String:
 		var emp: Employee = GameState.find_employee(emp_id)
 		if emp != null:
 			return "%s переживает событие" % emp.employee_name
-	# Проход 2 / Этап 1 (Артдир): добавляем «нед N · YYYY г.» к caption как
-	# второй канал хода времени (помимо HUD time chip). Также — суффикс
-	# «· пауза» когда TimeManager не тикает (явная индикация остановки).
+	# Add "week N · YYYY" to the caption as a second time channel (alongside
+	# the HUD time chip). Also append "· pause" when TimeManager isn't
+	# ticking — an explicit stop indicator.
 	var time_tag: String = "нед %d · %d г." % [TimeManager.current_week, TimeManager.get_year()]
 	if TimeManager.weeks_per_second <= 0.0:
 		time_tag += " · пауза"
-	# 2. Тренировка — пропускаем, у нас нет state «is_training». UpgradesManager.train()
-	#    одношаговый: списали деньги, скилл вырос, изменение в state не остаётся.
-	#    Без явного training-state caption логику оставляем на «команда работает».
-	# 3. Идёт проект.
+	# 2. Training — skipped; there's no "is_training" state. UpgradesManager.train()
+	#    is single-step: spend money, skill grows, no lingering state. Without
+	#    an explicit training-state we let the caption logic fall through.
+	# 3. Project in progress.
 	if GameState.has_active_project():
 		var project: Project = GameState.current_project
 		var stage: String = project.dominant_stage()
 		return "%s · «%s» — стадия %s" % [time_tag, project.title, STAGE_LABEL.get(stage, stage)]
-	# 4. Команда пуста.
+	# 4. Empty team.
 	if GameState.team.is_empty():
 		return "%s · студия пуста" % time_tag
 	# 5. Idle.
@@ -8812,39 +8776,39 @@ func _on_log_wobble_tick() -> void:
 	tw.tween_property(_log_button, "rotation", 0.0, 0.1)
 
 
-# --- Helpers для интеграции с обработчиками ----------------------------------
+# --- Helpers for handler integration -----------------------------------------
 
-# Кэш для определения «новый эмп» в _on_team_changed.
+# Cache to detect "new employee" inside _on_team_changed.
 var _last_team_ids: Array[String] = []
-# Кэш стадий проекта для milestone-flash.
+# Cache of project milestones for milestone-flash.
 var _last_progress_milestone: float = 0.0
-# Кэш hype risk для debounce пузыря.
+# Cache of hype risk for the bubble debounce.
 var _last_hype_risk: String = ""
-# P2: трекинг money для расчёта delta (signal шлёт new_value без delta).
-# Pulse в _on_money_changed: если delta = -weekly_payroll(team), это payroll —
-# pulse делается из _on_payroll_charged (один pulse magenta, не два).
+# Money tracker for delta computation (the signal sends new_value, not delta).
+# Pulse in _on_money_changed: if delta = -weekly_payroll(team), it's payroll —
+# the pulse is then driven from _on_payroll_charged (one magenta pulse, not two).
 var _last_money: float = 0.0
-# P3-долг: incremental rebuild_hire_list / _rebuild_upgrades. Pre-payroll каждую
-# неделю дёргает _on_money_changed → если данные не изменились (тот же набор
-# кандидатов / тот же набор апгрейдов) — пересоздавать строки не надо. Только
-# обновлять disable/enable кнопок по новому GameState.money. Артдир P3 ТЗ.
+# Incremental rebuild_hire_list / _rebuild_upgrades. Pre-payroll triggers
+# _on_money_changed every week — if data is unchanged (same candidate set /
+# same upgrade set), rows don't need to be recreated, only disable/enable
+# state of buttons updates from the new GameState.money.
 var _hire_last_data_hash: int = 0
 var _upgrades_last_data_hash: int = 0
 
 
 # =============================================================================
-# P4: прозрачная экономика — runway chip + budget card + money chip states +
-# crisis layoff sub-modal handler. Артдир P4 Задачи 1-3, 5, 6.
+# Transparent economy — runway chip + budget card + money chip states +
+# crisis layoff sub-modal handler.
 # =============================================================================
 
-# Раз в неделю + при money/team changed: пересчитываем runway, обновляем
-# runway-chip, money chip state, budget card.
+# Once a week + on money/team changed: recompute runway, update runway-chip,
+# money chip state, budget card.
 func _refresh_economy_ui() -> void:
 	_refresh_runway_chip()
 	_refresh_money_chip_state()
 	_refresh_budget_panel()
-	# Кнопка «Начать проект» — disabled если money < PROJECT_START_COST.
-	# P9 Этап 4: явный visual-disabled — opacity 0.45 когда disabled.
+	# "Start project" button — disabled if money < PROJECT_START_COST.
+	# Explicit visual-disabled — opacity 0.45 when disabled.
 	if _start_button != null:
 		var not_enough: bool = GameState.money < ProjectManager.PROJECT_START_COST
 		_start_button.disabled = not_enough
@@ -8938,12 +8902,12 @@ func _maybe_runway_toast(new_runway: int, prev_threshold: int) -> void:
 		return
 
 
-# 3 состояния money chip: normal / low_runway / zero.
-# Постоянное состояние через override stylebox + бесконечный slow breathing
-# при zero. Pulse от _pulse_chip отдельно — он добавляется поверх.
-# P20-B3: при crisis state (money<0 или runway<4) дополнительно запускается
-# crisis_pulse (modulate.r мигалка через TweenHelpers.crisis_pulse_loop).
-# Breathing и crisis_pulse взаимоисключают: при crisis breathing останавливается.
+# Three money-chip states: normal / low_runway / zero.
+# State persists via override stylebox + infinite slow breathing at zero.
+# Pulse from _pulse_chip is separate — it overlays the state.
+# At crisis state (money<0 or runway<4) crisis_pulse (modulate.r flicker via
+# TweenHelpers.crisis_pulse_loop) is run instead. Breathing and crisis_pulse
+# are mutually exclusive: when crisis fires, breathing is killed.
 func _refresh_money_chip_state() -> void:
 	if _hud_money_chip == null:
 		return
@@ -8956,18 +8920,18 @@ func _refresh_money_chip_state() -> void:
 		new_state = "low_runway"
 	else:
 		new_state = "normal"
-	# P20-B3: crisis = money < 0 или runway < 4.
+	# Crisis = money < 0 or runway < 4.
 	var is_crisis: bool = (money < 0.0 or runway_weeks < 4)
 	_check_crisis_transition(is_crisis)
 	if new_state == _money_chip_state:
-		return  # уже в этом состоянии
+		return  # already in this state
 	_money_chip_state = new_state
-	# Кильнём breathing-tween если был.
+	# Kill the breathing tween if there was one.
 	if _money_chip_breathing_tween != null and is_instance_valid(_money_chip_breathing_tween):
 		_money_chip_breathing_tween.kill()
 		_money_chip_breathing_tween = null
 	_hud_money_chip.modulate.a = 1.0
-	# Override stylebox по состоянию.
+	# Override stylebox by state.
 	var base_sb: StyleBoxFlat = _hud_money_chip.get_theme_stylebox("panel") as StyleBoxFlat
 	if base_sb == null:
 		return
@@ -8991,7 +8955,7 @@ func _refresh_money_chip_state() -> void:
 			sb_z.border_width_top = 2
 			sb_z.border_width_bottom = 2
 			_hud_money_chip.add_theme_stylebox_override("panel", sb_z)
-			# Slow breathing только если НЕ в crisis (crisis_pulse заменяет breathing).
+			# Slow breathing only when NOT in crisis (crisis_pulse replaces breathing).
 			if not _money_chip_in_crisis:
 				_money_chip_breathing_tween = create_tween().set_loops()
 				_money_chip_breathing_tween.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
@@ -8999,7 +8963,7 @@ func _refresh_money_chip_state() -> void:
 				_money_chip_breathing_tween.tween_property(_hud_money_chip, "modulate:a", 1.0, 1.0)
 
 
-# P20-B3: переключение crisis_pulse ↔ breathing. Вызывается из _refresh_money_chip_state.
+# Toggle between crisis_pulse and breathing. Called from _refresh_money_chip_state.
 func _check_crisis_transition(is_crisis: bool) -> void:
 	if is_crisis == _money_chip_in_crisis:
 		return
@@ -9010,29 +8974,29 @@ func _check_crisis_transition(is_crisis: bool) -> void:
 		_exit_crisis_state()
 
 
-# P20-B3: войти в crisis — остановить breathing, запустить crisis_pulse.
+# Enter crisis — stop breathing, start crisis_pulse.
 func _enter_crisis_state() -> void:
 	if _hud_money_chip == null:
 		return
-	# Остановить breathing.
+	# Stop breathing.
 	if _money_chip_breathing_tween != null and is_instance_valid(_money_chip_breathing_tween):
 		_money_chip_breathing_tween.kill()
 		_money_chip_breathing_tween = null
 	_hud_money_chip.modulate.a = 1.0
-	# Запустить crisis_pulse (modulate.r 1.0 → 0.3 → 1.0, loop, 0.5s цикл).
+	# Start crisis_pulse (modulate.r 1.0 → 0.3 → 1.0, loop, 0.5s cycle).
 	if _money_chip_crisis_tween != null and is_instance_valid(_money_chip_crisis_tween):
 		_money_chip_crisis_tween.kill()
 	_money_chip_crisis_tween = TweenHelpers.crisis_pulse_loop(_hud_money_chip)
 
 
-# P20-B3: выйти из crisis — остановить crisis_pulse, восстановить breathing (если zero-state).
+# Exit crisis — stop crisis_pulse, restore breathing (if still in zero state).
 func _exit_crisis_state() -> void:
 	if _money_chip_crisis_tween != null and is_instance_valid(_money_chip_crisis_tween):
 		_money_chip_crisis_tween.kill()
 		_money_chip_crisis_tween = null
 	if _hud_money_chip != null:
 		_hud_money_chip.modulate = Color.WHITE
-	# Если всё ещё в zero-state (money <= 0) — перезапустить breathing.
+	# If still in zero state (money <= 0) — restart breathing.
 	if _money_chip_state == "zero" and _hud_money_chip != null:
 		_money_chip_breathing_tween = create_tween().set_loops()
 		_money_chip_breathing_tween.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
@@ -9040,24 +9004,24 @@ func _exit_crisis_state() -> void:
 		_money_chip_breathing_tween.tween_property(_hud_money_chip, "modulate:a", 1.0, 1.0)
 
 
-# Обновление карточки БЮДЖЕТ. Артдир P4 §«Состав»:
-# - setup-режим: payroll + cash + прогноз + start_cost + статус.
-# - dev-режим: payroll + cash + «уже потрачено / прогноз» + runway-статус.
+# Updates the BUDGET card:
+# - setup mode: payroll + cash + forecast + start_cost + status.
+# - dev mode:   payroll + cash + "spent so far / forecast" + runway status.
 func _refresh_budget_panel() -> void:
 	if _budget_panel == null or _budget_payroll_label == null:
 		return
-	# P10-C4: _budget_dirty флаг удалён — debounce даёт timer.
+	# Debounce is handled by the timer; no dirty flag.
 	var payroll: float = TeamManager.weekly_payroll(GameState.team)
 	_budget_payroll_label.text = "$ %s/нед" % _format_money(payroll)
 	_budget_cash_label.text = "$ %s" % _format_money(GameState.money)
 	if GameState.has_active_project():
-		# Dev-режим.
+		# Dev mode.
 		var rem: Dictionary = EconomyForecast.predict_remaining(GameState.current_project, GameState.team)
 		var spent_so_far: int = int(payroll * float(rem.get("weeks_in_dev", 0)))
 		var total_cost_est: int = spent_so_far + int(rem.get("remaining_cost", 0)) + int(ProjectManager.PROJECT_START_COST)
 		_budget_forecast_label.text = "$ %s / ~ $ %s" % [_format_money(spent_so_far), _format_money(total_cost_est)]
 		_budget_start_cost_label.get_parent().visible = false
-		# P9 Задача 5a: revenue range — по текущему проекту.
+		# Revenue range — for the current project.
 		var rev_range_dev: Dictionary = EconomyForecast.predict_revenue_range(
 			GameState.current_project.console_id, GameState.current_project.genre_id)
 		if rev_range_dev.is_empty():
@@ -9066,7 +9030,7 @@ func _refresh_budget_panel() -> void:
 		else:
 			_budget_revenue_label.get_parent().visible = true
 			_budget_revenue_label.text = _format_revenue_range(rev_range_dev)
-		# Статус — runway.
+		# Status — runway.
 		var runway_weeks: int = _compute_runway_weeks()
 		if runway_weeks > 8:
 			_budget_status_label.text = "✓ Хватит на ~%d нед работы" % runway_weeks
@@ -9079,11 +9043,11 @@ func _refresh_budget_panel() -> void:
 			_budget_status_label.add_theme_color_override("font_color", Colors.MAGENTA_2)
 		_budget_hint_label.text = "Осталось ~%d нед разработки" % int(rem.get("remaining_weeks", 0))
 	else:
-		# Setup-режим: прогноз будущего проекта.
+		# Setup mode: forecast of the next project.
 		_budget_start_cost_label.get_parent().visible = true
 		var focus: Dictionary = _collect_focus_weights()
 		var genre_id: String = _selected_id(_genre_pick, ContentLoader.genre_ids())
-		# P9 Задача 5a: revenue range — нужны и genre и console.
+		# Revenue range — needs both genre and console.
 		var console_id_sel: String = _selected_id(_console_pick, ContentLoader.console_ids())
 		var rev_range: Dictionary = EconomyForecast.predict_revenue_range(console_id_sel, genre_id)
 		if rev_range.is_empty():
@@ -9092,7 +9056,7 @@ func _refresh_budget_panel() -> void:
 			_budget_revenue_label.text = _format_revenue_range(rev_range)
 		_budget_revenue_label.get_parent().visible = true
 		if genre_id == "" or GameState.team.is_empty():
-			# Нет данных для прогноза.
+			# Not enough data to forecast.
 			_budget_forecast_label.text = "~ выберите параметры"
 			_budget_status_label.text = ""
 			_budget_hint_label.text = ""
@@ -9100,7 +9064,7 @@ func _refresh_budget_panel() -> void:
 		var forecast: Dictionary = EconomyForecast.predict_project(GameState.team, focus, genre_id)
 		var weeks: int = int(forecast.get("weeks", 0))
 		_budget_forecast_label.text = "~ $ %s" % _format_money(float(forecast.get("cost", 0)))
-		# Статус по affordability.
+		# Status by affordability.
 		var status: String = String(forecast.get("status", "safe"))
 		var cash_ratio: float = float(forecast.get("cash_ratio", 1.0))
 		var missing: int = int(forecast.get("missing", 0))
@@ -9117,32 +9081,32 @@ func _refresh_budget_panel() -> void:
 		_budget_hint_label.text = "Проект ~%d нед — норма" % weeks
 
 
-# Форматирует диапазон дохода: «~$ 12k – 22k» или «~$ 15k» если low ≈ high.
+# Formats a revenue range: "~$ 12k – 22k", or "~$ 15k" when low ≈ high.
 func _format_revenue_range(rev: Dictionary) -> String:
 	var low: int = int(rev.get("low", 0))
 	var high: int = int(rev.get("high", 0))
 	var mid: int = int(rev.get("mid", 0))
-	# «Узкий» диапазон — если low/high различаются < 15% от mid.
+	# Narrow range — when low/high differ by < 15% of mid.
 	if mid > 0 and abs(high - low) <= int(0.15 * float(mid)):
 		return "~ $ %s" % _format_money(float(mid))
 	return "~ $ %s – %s" % [_format_money(float(low)), _format_money(float(high))]
 
 
-# P4: помечаем budget dirty, чтобы пересчёт пошёл через debounce.
+# Marks the budget dirty so the recompute is debounced via the timer.
 func _mark_budget_dirty() -> void:
-	# P10-C4: debounce через timer достаточен, флаг _budget_dirty был мёртвый.
+	# Timer-based debounce is enough; the old _budget_dirty flag was dead.
 	if _budget_refresh_timer != null:
 		_budget_refresh_timer.stop()
 		_budget_refresh_timer.start()
 
 
-# P4: КРИЗИС layoff sub-modal — игрок выбирает кого уволить.
-# Открываем второй EventModal в виде списка сотрудников с salary.
+# CRISIS layoff sub-modal — the player picks whom to fire.
+# We open a second EventModal as a list of employees with salaries.
 # Тут используем простую реализацию через временный VBox-popup.
 func _show_layoff_picker(event_id: int) -> void:
-	# Простой modal: PanelContainer центром экрана со списком сотрудников.
-	# Проход 2 / Этап 1: CenterContainer-обёртка вместо PRESET_CENTER
-	# (баг центрирования: переписывает абсолютную координату).
+	# Simple modal: a centered PanelContainer with an employee list.
+	# CenterContainer wrapper instead of PRESET_CENTER — the latter has a
+	# centering bug that rewrites absolute coordinates.
 	var modal_wrap := CenterContainer.new()
 	modal_wrap.set_anchors_preset(Control.PRESET_FULL_RECT)
 	modal_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -9150,7 +9114,7 @@ func _show_layoff_picker(event_id: int) -> void:
 	var modal := PanelContainer.new()
 	modal.custom_minimum_size = Vector2(420, 0)
 	modal_wrap.add_child(modal)
-	# P5 Задача 3: layoff picker тоже паузит время. tree_exited снимает паузу.
+	# Layoff picker also pauses time; tree_exited pops the pause.
 	TimeManager.push_modal_pause()
 	modal.tree_exited.connect(func(): TimeManager.pop_modal_pause())
 	# Stylebox warning.
@@ -9191,19 +9155,20 @@ func _show_layoff_picker(event_id: int) -> void:
 		row.add_child(name_lbl)
 		var btn := Button.new()
 		btn.text = "Уволить"
-		# P10-E2: <= 2 (не <= 1) — нельзя оставить себя с 1 челом, иначе пустая
-		# команда на 4 стадии = катастрофа без game over.
+		# <= 2 (not <= 1) — can't leave yourself with a single person,
+		# otherwise an empty team across 4 stages = catastrophe without a
+		# game-over path.
 		btn.disabled = GameState.team.size() <= 2
 		var emp_id: String = emp.id
 		btn.pressed.connect(func():
-			# Применяем layoff и закрываем sub-modal + основное событие.
+			# Apply layoff and close the sub-modal + main event.
 			CrisisManager.apply_layoff(emp_id)
 			EventsManager.resolve(event_id, "layoff")
 			if is_instance_valid(modal):
 				modal.queue_free())
 		row.add_child(btn)
 		vbox.add_child(row)
-	# Кнопка «Отмена» → возврат на endure (default).
+	# "Cancel" button → fall back to endure (default).
 	var cancel := Button.new()
 	cancel.text = "Отмена (терпеть)"
 	cancel.pressed.connect(func():
@@ -9213,41 +9178,41 @@ func _show_layoff_picker(event_id: int) -> void:
 	vbox.add_child(cancel)
 
 
-# --- P16-D: Era Glitch Effect ---
+# --- Era Glitch Effect ---
 
-# Инициализировать EraGlitchEffect и подключить к сигналу GameState.release_glitch_triggered.
+# Initialises EraGlitchEffect and wires it to GameState.release_glitch_triggered.
 func _init_era_glitch_effect() -> void:
 	var glitch_effect := EraGlitchEffect.new()
 	glitch_effect.name = "EraGlitchEffect"
-	# CanvasLayer добавляем к родителю этого Control (scene root), а не к self.
-	# Это гарантирует layer поверх всего UI.
+	# Adding the CanvasLayer to the parent of this Control (scene root)
+	# rather than to self guarantees the layer sits above the entire UI.
 	var parent: Node = get_parent()
 	if parent == null:
 		parent = self
 	parent.add_child(glitch_effect)
-	# Подписываем на сигнал релиза.
+	# Subscribe to the release signal.
 	GameState.release_glitch_triggered.connect(glitch_effect.trigger)
 
 
 # =============================================================================
-# P20-A6: Экран выбора дистрибуции после релиза
+# Post-release distribution choice screen.
 # =============================================================================
 
-# Инстанцирует PostReleaseChoice overlay поверх основного UI.
-# Вызывается при сигнале GameState.post_release_choice_required.
-# Не блокирует поток — overlay появляется асинхронно, время продолжает идти.
+# Instantiates the PostReleaseChoice overlay over the main UI.
+# Called on the GameState.post_release_choice_required signal.
+# Non-blocking — the overlay appears asynchronously, time keeps flowing.
 func _on_post_release_choice_required(released_game: ReleasedGame) -> void:
-	# Не дублируем overlay — если уже есть, не открываем второй.
+	# Don't duplicate the overlay.
 	for child in get_children():
 		if child is PostReleaseChoice:
 			return
 	var scene = load("res://scenes/ui/post_release_choice.tscn")
 	if scene == null:
-		push_error("phase_0_ui: не удалось загрузить post_release_choice.tscn")
+		push_error("phase_0_ui: failed to load post_release_choice.tscn")
 		return
 	var instance := scene.instantiate() as PostReleaseChoice
 	if instance == null:
-		push_error("phase_0_ui: post_release_choice.tscn не является PostReleaseChoice")
+		push_error("phase_0_ui: post_release_choice.tscn is not a PostReleaseChoice")
 		return
 	add_child(instance)
 	instance.populate(released_game)
@@ -9255,11 +9220,12 @@ func _on_post_release_choice_required(released_game: ReleasedGame) -> void:
 	instance.choice_made.connect(_on_post_release_choice_made.bind(released_game))
 
 
-# Обработчик выбора дистрибуции. Применяет эффект на released_game и
-# эмитит GameState.post_release_choice_made для других слушателей.
+# Distribution-choice handler. Applies the effect on released_game and
+# emits GameState.post_release_choice_made for other listeners.
 func _on_post_release_choice_made(choice: String, params: Dictionary, released_game: ReleasedGame) -> void:
-	# Эффект издателя на revenue уже применён внутри PostReleaseChoice._on_publisher_selected.
-	# Здесь только финальный toast + сигнал.
+	# Publisher effect on revenue was already applied inside
+	# PostReleaseChoice._on_publisher_selected. Here we only fire the final
+	# toast and signal.
 	GameState.post_release_choice_made.emit(released_game, choice)
 	match choice:
 		"self_publish":
@@ -9271,16 +9237,16 @@ func _on_post_release_choice_made(choice: String, params: Dictionary, released_g
 				pub_name = String(ContentLoader.publications[pub_id].get("name", pub_id))
 			_show_toast("Издатель найден: %s. −40%% выручки, +30%% буст." % pub_name, "info")
 		"skipped", _:
-			pass  # Тихий пропуск — нет toast.
+			pass  # Silent skip — no toast.
 
 
-# P20-A2 / Слой 2 — релиз конкурента: slide-in карточка справа. Карточка
-# placeholder, Артдир заменит концептом. Создаётся через
-# ContextAnimations.play_competitor_slide — авто-удаляется через 5 секунд.
+# Competitor release — slide-in card on the right. Currently a placeholder
+# card pending a polished design. Built through
+# ContextAnimations.play_competitor_slide — auto-removed after 5 seconds.
 func _p20a2_on_competitor_released(release_data: Dictionary) -> void:
 	if release_data == null:
 		return
-	# Headless / pre-build guard: при инжекции событий до построения UI
-	# self.get_viewport() есть, но карточка может появиться поверх pause-overlay.
-	# Не блокируем — overlay сам рисуется поверх и закроет.
+	# Headless / pre-build guard: when events are injected before the UI is
+	# built, self.get_viewport() exists, but the card might appear above a
+	# pause-overlay. We don't block — the overlay draws above and closes itself.
 	ContextAnimations.play_competitor_slide(self, release_data)

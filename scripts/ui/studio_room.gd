@@ -1330,7 +1330,30 @@ func _make_seated_avatar(emp: Employee, tile: Vector2) -> Control:
 	if initial_pose == "":
 		initial_pose = "idle"
 	var atlas_path: String = _atlas_path_for_archetype(arch)
-	if ResourceLoader.exists(atlas_path):
+	# DS15: per-era canon portrait wins over atlas + legacy + ERA_TREAT shader.
+	# Canon art already encodes the era look (8bit pixel, CD frame, future
+	# hologram), so the shader pass is skipped on this branch. Falls through
+	# to atlas / legacy paths when canon_id is empty or the file is absent.
+	var canon_id: String = emp.canon_id if "canon_id" in emp else ""
+	var canon_tex: Texture2D = null
+	if canon_id != "":
+		canon_tex = EraPortrait.texture_for(canon_id, era)
+	if canon_tex != null:
+		var tex := TextureRect.new()
+		tex.texture = canon_tex
+		# Pixel eras (8bit/16bit) need NEAREST — otherwise the default linear
+		# filter blurs the deliberate pixel grid into a grey wash.
+		if EraPortrait.is_pixel_era(era):
+			tex.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		tex.custom_minimum_size = Vector2(size_px, size_px)
+		tex.size = Vector2(size_px, size_px)
+		tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		wrap.add_child(tex)
+		wrap.set_meta("portrait_tex", tex)
+		wrap.set_meta("canon_id", canon_id)
+	elif ResourceLoader.exists(atlas_path):
 		var sheet: Texture2D = load(atlas_path)
 		var atlas := AtlasTexture.new()
 		atlas.atlas = sheet
@@ -2738,14 +2761,30 @@ func _finalize_era_crossfade(new_era_id: String) -> void:
 	# Update era_id on all avatar overlays so scarf colour reflects the new epoch
 	# without rebuilding the avatars.
 	_update_avatar_overlays_era(new_era_id)
-	# P35 — re-apply era shader to each seated portrait and refresh aging level.
-	# Material lookup is cached per era, so this is a swap of an existing ref.
+	# DS15 + P35 — swap the per-era canon texture (if available) or re-apply the
+	# era shader to each seated portrait, then refresh the aging level. Material
+	# lookup is cached per era, so the shader path is a swap of an existing ref.
 	for emp_id in _avatars.keys():
 		var wrap: Control = _avatars[emp_id]
 		if wrap == null or not is_instance_valid(wrap):
 			continue
 		var portrait: CanvasItem = wrap.get_meta("portrait_tex", null)
-		if portrait != null and is_instance_valid(portrait):
+		var canon_id: String = String(wrap.get_meta("canon_id", ""))
+		var canon_tex: Texture2D = null
+		if canon_id != "":
+			canon_tex = EraPortrait.texture_for(canon_id, new_era_id)
+		if portrait != null and is_instance_valid(portrait) and canon_tex != null and portrait is TextureRect:
+			# Canon swap: replace the texture in place, toggle NEAREST filter for
+			# pixel eras, and strip any leftover ERA_TREAT material so the canon
+			# art reads as authored (the file already encodes the era look).
+			var canon_rect: TextureRect = portrait as TextureRect
+			canon_rect.texture = canon_tex
+			canon_rect.material = null
+			if EraPortrait.is_pixel_era(new_era_id):
+				canon_rect.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+			else:
+				canon_rect.texture_filter = CanvasItem.TEXTURE_FILTER_PARENT_NODE
+		elif portrait != null and is_instance_valid(portrait):
 			EraAvatarTreat.apply_to(portrait, new_era_id)
 		var emp: Employee = _lookup_team_employee(String(emp_id))
 		if emp != null:

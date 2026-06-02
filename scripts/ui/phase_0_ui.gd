@@ -3231,27 +3231,45 @@ func _make_avatar(employee_id: String, employee_name: String, size: int = 48, st
 	# Current era resolved once per row — used by both the shader pass and
 	# the (optional) aging overlay for team members.
 	var current_era_id: String = String(EraManager.current_era().get("id", "era_dawn"))
-	# SVG portrait if available; otherwise — first letter of the name.
-	var svg_path: String = _avatar_svg_for(employee_id)
-	if ResourceLoader.exists(svg_path):
+	# DS15: per-era canon portrait wins over the legacy SVG + ERA_TREAT path.
+	# canon_id is resolved from the live team first, then the hiring pool —
+	# hiring cards still get era-correct portraits before the candidate is hired.
+	var canon_id: String = _canon_id_for(employee_id)
+	var canon_tex: Texture2D = null
+	if canon_id != "":
+		canon_tex = EraPortrait.texture_for(canon_id, current_era_id)
+	if canon_tex != null:
 		var tex := TextureRect.new()
-		tex.texture = load(svg_path)
+		tex.texture = canon_tex
+		if EraPortrait.is_pixel_era(current_era_id):
+			tex.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		tex.expand_mode = TextureRect.EXPAND_FIT_WIDTH_PROPORTIONAL
 		tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		tex.size = Vector2(size, size)
 		tex.set_anchors_preset(Control.PRESET_FULL_RECT)
 		wrap.add_child(tex)
-		# P35 era treatment — applies to candidates and team members alike, so
-		# the hiring panel previews how the face will read in the current era.
-		EraAvatarTreat.apply_to(tex, current_era_id)
 	else:
-		var lbl := Label.new()
-		lbl.theme_type_variation = "h3"
-		lbl.text = employee_name.substr(0, 1).to_upper() if not employee_name.is_empty() else "?"
-		lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		lbl.set_anchors_preset(Control.PRESET_FULL_RECT)
-		wrap.add_child(lbl)
+		# Legacy SVG portrait; otherwise — first letter of the name.
+		var svg_path: String = _avatar_svg_for(employee_id)
+		if ResourceLoader.exists(svg_path):
+			var tex := TextureRect.new()
+			tex.texture = load(svg_path)
+			tex.expand_mode = TextureRect.EXPAND_FIT_WIDTH_PROPORTIONAL
+			tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			tex.size = Vector2(size, size)
+			tex.set_anchors_preset(Control.PRESET_FULL_RECT)
+			wrap.add_child(tex)
+			# P35 era treatment — applies to candidates and team members alike, so
+			# the hiring panel previews how the face will read in the current era.
+			EraAvatarTreat.apply_to(tex, current_era_id)
+		else:
+			var lbl := Label.new()
+			lbl.theme_type_variation = "h3"
+			lbl.text = employee_name.substr(0, 1).to_upper() if not employee_name.is_empty() else "?"
+			lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+			lbl.set_anchors_preset(Control.PRESET_FULL_RECT)
+			wrap.add_child(lbl)
 	# P35 — aging overlay only for actual team members (candidates have no
 	# hired_era_id yet, so attach_age_overlay would skip anyway, but the team
 	# lookup avoids even constructing the parameters).
@@ -3282,6 +3300,25 @@ func _find_team_member_by_id(emp_id: String) -> Employee:
 		if emp != null and emp.id == emp_id:
 			return emp
 	return null
+
+
+# DS15 helper — resolves canon_id for both hired team members and live hiring
+# candidates. Hired employees keep canon_id on the Employee instance; raw
+# candidates live as Dictionaries in HiringManager.candidates(). Returns ""
+# when neither lookup finds the id (legacy saves, dynamic hires, etc.) so the
+# caller can fall back to the SVG + ERA_TREAT path.
+func _canon_id_for(employee_id: String) -> String:
+	if employee_id == "":
+		return ""
+	var team_emp: Employee = _find_team_member_by_id(employee_id)
+	if team_emp != null and "canon_id" in team_emp:
+		return String(team_emp.canon_id)
+	for c in HiringManager.candidates():
+		if typeof(c) != TYPE_DICTIONARY:
+			continue
+		if String(c.get("id", "")) == employee_id:
+			return String(c.get("canon_id", ""))
+	return ""
 
 
 # Era bar (HUD): pill with a coloured dot + era name.

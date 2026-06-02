@@ -182,21 +182,40 @@ func _make_avatar(emp: Employee) -> Control:
 	bg.size = Vector2(size_px, size_px)
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	wrap.add_child(bg)
-	var png_path: String = _avatar_png_for(emp.id)
 	# Current era resolved once — the modal is built per-open, no per-frame work.
 	var current_era_id: String = String(EraManager.current_era().get("id", "era_dawn"))
-	if ResourceLoader.exists(png_path):
+	# DS15: try the per-era canon portrait first. When present, the canon art
+	# already encodes the era's visual treatment, so the P35 ERA_TREAT shader
+	# is skipped on this branch.
+	var canon_id: String = emp.canon_id if "canon_id" in emp else ""
+	var canon_tex: Texture2D = null
+	if canon_id != "":
+		canon_tex = EraPortrait.texture_for(canon_id, current_era_id)
+	if canon_tex != null:
 		var tex := TextureRect.new()
-		tex.texture = load(png_path)
+		tex.texture = canon_tex
+		if EraPortrait.is_pixel_era(current_era_id):
+			tex.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		tex.expand_mode = TextureRect.EXPAND_FIT_WIDTH_PROPORTIONAL
 		tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		# Do NOT set_anchors_preset(FULL_RECT) on a TextureRect with an
-		# explicit size — the preset overrides the size in Godot 4.
 		tex.size = Vector2(size_px, size_px)
 		tex.custom_minimum_size = Vector2(size_px, size_px)
 		wrap.add_child(tex)
-		# P35 — same era shader as the studio room, applied to the modal portrait.
-		EraAvatarTreat.apply_to(tex, current_era_id)
+	else:
+		# Legacy Antigravity PNG portrait + P35 ERA_TREAT shader fallback.
+		var png_path: String = _avatar_png_for(emp.id)
+		if ResourceLoader.exists(png_path):
+			var tex := TextureRect.new()
+			tex.texture = load(png_path)
+			tex.expand_mode = TextureRect.EXPAND_FIT_WIDTH_PROPORTIONAL
+			tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			# Do NOT set_anchors_preset(FULL_RECT) on a TextureRect with an
+			# explicit size — the preset overrides the size in Godot 4.
+			tex.size = Vector2(size_px, size_px)
+			tex.custom_minimum_size = Vector2(size_px, size_px)
+			wrap.add_child(tex)
+			# P35 — same era shader as the studio room, applied to the modal portrait.
+			EraAvatarTreat.apply_to(tex, current_era_id)
 	# P35 — aging overlay sits on top of whatever portrait branch fired.
 	EraAvatarTreat.attach_age_overlay(wrap, emp, current_era_id, size_px)
 	return wrap

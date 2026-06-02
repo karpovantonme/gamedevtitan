@@ -30,10 +30,33 @@ extends ModalBase
 #
 # ESC, scrim-click, close button, dismissed signal, get_modal_center() — kept
 # identical to previous passes so phase_0_ui orchestration is unchanged.
+#
+# Pass 34 — Medium per era. The same four beats, but the *shell* that wraps
+# them changes by era:
+#   print  (era_dawn, era_8bit, era_16bit) — newspaper masthead, round stamp,
+#                                            four-column critics, paper sparkline.
+#   web    (era_cd, era_online)            — browser chrome, conic METASCORE,
+#                                            tag pills, glossy cards.
+#   stream (era_modern, era_future)        — dark video hero, LIVE pill, viewer
+#                                            counter, @handle creators, chat side.
+# Data, scoring and pacing (Beat 1..4, _gather_reviews, commit_revenue, milestones,
+# platform footer) are unchanged — only the layout per beat is selected by _medium.
 
-const MODAL_W: float = 720.0
-const MODAL_H: float = 640.0
-const SCRIM_ALPHA: float = 0.5
+const MODAL_W: float = 900.0
+const MODAL_H: float = 660.0
+const SCRIM_ALPHA: float = 0.4
+
+# Era → medium routing. Three groups: paper era, web era, stream era. Any
+# unknown era falls back to print (the safest, most "default" shell).
+const ERA_TO_MEDIUM: Dictionary = {
+	"era_dawn":   "print",
+	"era_8bit":   "print",
+	"era_16bit":  "print",
+	"era_cd":     "web",
+	"era_online": "web",
+	"era_modern": "stream",
+	"era_future": "stream",
+}
 
 # --- Display scale (Pass 27) ----------------------------------------------
 # sales_units is a condensed audience unit emitted by ReleaseManager
@@ -112,6 +135,11 @@ var _last_milestone_celebrated: int = -1
 # Beat 3 internal state for skip.
 var _critic_cards_built: int = 0
 
+# Pass 34 — release era id and resolved medium. Computed once in populate(),
+# read by each _build_beat<N> to pick the right layout helper.
+var _era_id: String = ""
+var _medium: String = "print"
+
 
 func _ready() -> void:
 	super._ready()
@@ -124,7 +152,7 @@ func _ready() -> void:
 
 
 func _build_layout() -> void:
-	# Scrim — 50% ink, slightly heavier than event_modal because the moment matters.
+	# Scrim — flat 40% ink, lets stream-medium dark hero still feel "modal".
 	_scrim = ColorRect.new()
 	_scrim.color = Color(Colors.INK.r, Colors.INK.g, Colors.INK.b, SCRIM_ALPHA)
 	_scrim.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -172,6 +200,10 @@ func populate(rg: ReleasedGame, project: Project, effects: Dictionary) -> void:
 	if rg != null:
 		_final_sales_units = max(0, rg.sales_units)
 		_final_revenue = int(roundf(rg.revenue))
+	# Pass 34 — resolve era id and medium ONCE, here, before any beat builds.
+	# Each _build_beat<N> reads _medium and picks the right layout helper.
+	_era_id = _resolve_release_era_id(rg)
+	_medium = String(ERA_TO_MEDIUM.get(_era_id, "print"))
 	# Build the four beat containers, all hidden (alpha 0).
 	_beat1 = _build_beat1_hype(rg, project)
 	_content.add_child(_beat1)
@@ -188,45 +220,172 @@ func populate(rg: ReleasedGame, project: Project, effects: Dictionary) -> void:
 			b.visible = false
 
 
+# Era id at release time. Falls back to the current era if the released game
+# pre-dates EraManager (mainly old save fixtures).
+func _resolve_release_era_id(rg: ReleasedGame) -> String:
+	if rg == null:
+		return String(EraManager.current_era().get("id", "era_dawn"))
+	var rel_year: int = TimeManager.START_YEAR + int(rg.week_released / TimeManager.WEEKS_PER_YEAR)
+	var era_id: String = String(EraManager.era_at_year(rel_year).get("id", ""))
+	if era_id == "":
+		era_id = String(EraManager.current_era().get("id", "era_dawn"))
+	return era_id
+
+
 # --- Beat 1 — HYPE ----------------------------------------------------------
 
 func _build_beat1_hype(rg: ReleasedGame, project: Project) -> Control:
+	match _medium:
+		"web":
+			return _build_beat1_web(rg, project)
+		"stream":
+			return _build_beat1_stream(rg, project)
+		_:
+			return _build_beat1_print(rg, project)
+
+
+# Print beat 1 — newspaper masthead pre-roll. Headline kicker, big serif title,
+# cover photo, expectation prose. The Beat 3 / Beat 4 panels keep the masthead
+# context alive across the whole release moment.
+func _build_beat1_print(rg: ReleasedGame, project: Project) -> Control:
 	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", Spacing.SPACE_4)
+	box.add_theme_constant_override("separation", Spacing.SPACE_3)
 	box.alignment = BoxContainer.ALIGNMENT_CENTER
 	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	box.custom_minimum_size = Vector2(0, MODAL_H - 64)
-	# Section caps tag — quiet, sets the stage.
-	var tag := Label.new()
-	tag.text = "ВЫХОД"
-	tag.theme_type_variation = "caps"
-	tag.add_theme_color_override("font_color", Colors.INK_FAINT)
-	tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	box.add_child(tag)
-	# Title — large, centred.
+	# Masthead — "ИГРО-ВЕСТНИК", date, issue number. Sets the newspaper frame.
+	box.add_child(_make_print_masthead(rg))
+	# Centre column: kicker + headline + cover + expectation prose.
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", Spacing.SPACE_3)
+	col.alignment = BoxContainer.ALIGNMENT_CENTER
+	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	col.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	box.add_child(col)
+	# Kicker — magenta, all-caps, quiet.
+	var kicker := Label.new()
+	kicker.text = "★ ПРЕМЬЕРА НОМЕРА"
+	kicker.theme_type_variation = "caps"
+	kicker.add_theme_color_override("font_color", Colors.MAGENTA)
+	kicker.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	col.add_child(kicker)
+	# Title — big.
 	var title := Label.new()
 	title.text = "«%s»" % (rg.title if rg != null else "—")
 	title.theme_type_variation = "h1"
 	title.add_theme_color_override("font_color", Colors.INK)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	box.add_child(title)
-	# Cover — front-and-centre. Scales 1.0 → 1.05 in appear(), see _start_beat1.
-	# Wrapped in CenterContainer so pivot scaling stays anchored.
+	col.add_child(title)
+	# Deck — genre · theme · platform, italic.
+	var deck := Label.new()
+	deck.text = _make_deck_line(rg)
+	deck.theme_type_variation = "body"
+	deck.add_theme_color_override("font_color", Colors.INK_SOFT)
+	deck.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	col.add_child(deck)
+	# Cover — centred, scaled in animation.
 	var cover_wrap := CenterContainer.new()
 	cover_wrap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	cover_wrap.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	box.add_child(cover_wrap)
+	col.add_child(cover_wrap)
 	_cover_node = _make_cover(rg)
 	cover_wrap.add_child(_cover_node)
-	# Expectation prose — era-flavoured one-liner, no numbers.
+	# Expectation prose.
 	var prose := Label.new()
 	prose.text = _hype_prose(rg, project)
 	prose.theme_type_variation = "body"
 	prose.add_theme_color_override("font_color", Colors.INK_SOFT)
 	prose.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	prose.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	prose.custom_minimum_size = Vector2(MODAL_W - 80, 0)
-	box.add_child(prose)
+	prose.custom_minimum_size = Vector2(MODAL_W - 120, 0)
+	col.add_child(prose)
+	return box
+
+
+# Web beat 1 — browser chrome (traffic-lights, tab, URL bar), breadcrumb,
+# headline + genre/theme tag pills. Cover sits to the right of the headline.
+func _build_beat1_web(rg: ReleasedGame, project: Project) -> Control:
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", Spacing.SPACE_3)
+	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.custom_minimum_size = Vector2(0, MODAL_H - 64)
+	# Browser chrome strip — traffic lights, tab, close stub, URL bar.
+	box.add_child(_make_web_browser_chrome(rg))
+	# Hero row: left = breadcrumb + h1 + tag pills + prose; right = cover stub.
+	var hero := HBoxContainer.new()
+	hero.add_theme_constant_override("separation", Spacing.SPACE_5)
+	hero.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.add_child(hero)
+	var left := VBoxContainer.new()
+	left.add_theme_constant_override("separation", Spacing.SPACE_3)
+	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hero.add_child(left)
+	# Breadcrumb.
+	var crumb := Label.new()
+	crumb.text = "Главная · Обзоры · %s · %d" % [_genre_name(rg), _release_year(rg)]
+	crumb.theme_type_variation = "small"
+	crumb.add_theme_color_override("font_color", Colors.INK_FAINT)
+	left.add_child(crumb)
+	# Headline.
+	var title := Label.new()
+	title.text = rg.title if rg != null else "—"
+	title.theme_type_variation = "h1"
+	title.add_theme_color_override("font_color", Colors.INK)
+	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	left.add_child(title)
+	# Tag pills row.
+	left.add_child(_make_tag_pills(rg))
+	# Lede prose.
+	var prose := Label.new()
+	prose.text = _hype_prose(rg, project)
+	prose.theme_type_variation = "body"
+	prose.add_theme_color_override("font_color", Colors.INK_SOFT)
+	prose.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	left.add_child(prose)
+	# Right column: cover stub.
+	var right := CenterContainer.new()
+	right.custom_minimum_size = Vector2(220, 280)
+	hero.add_child(right)
+	_cover_node = _make_cover(rg)
+	right.add_child(_cover_node)
+	return box
+
+
+# Stream beat 1 — dark video hero with play button, LIVE pill, viewer counter.
+# Cover image lives inside the video frame as the "stream poster".
+func _build_beat1_stream(rg: ReleasedGame, project: Project) -> Control:
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", Spacing.SPACE_3)
+	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.custom_minimum_size = Vector2(0, MODAL_H - 64)
+	# Top strip — trending tag + studio @handle.
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", Spacing.SPACE_3)
+	box.add_child(top)
+	var trend := Label.new()
+	trend.text = "В ТРЕНДЕ · ИГРЫ"
+	trend.theme_type_variation = "caps"
+	trend.add_theme_color_override("font_color", Colors.MAGENTA)
+	top.add_child(trend)
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top.add_child(spacer)
+	var handle := Label.new()
+	handle.text = "@MEDIATiger"
+	handle.theme_type_variation = "small"
+	handle.add_theme_color_override("font_color", Colors.INK_FAINT)
+	top.add_child(handle)
+	# Video hero — gradient panel with LIVE pill, viewer count, play triangle,
+	# title overlay. Cover is embedded as the stream poster.
+	box.add_child(_make_stream_video_hero(rg))
+	# Expectation line under the hero — "stream caption" style.
+	var caption := Label.new()
+	caption.text = _hype_prose(rg, project)
+	caption.theme_type_variation = "body"
+	caption.add_theme_color_override("font_color", Colors.INK_SOFT)
+	caption.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(caption)
 	return box
 
 
@@ -245,41 +404,48 @@ func _make_cover(rg: ReleasedGame) -> Control:
 func _hype_prose(rg: ReleasedGame, _project: Project) -> String:
 	if rg == null:
 		return "Тираж готов. Полки ждут. Команда смотрит на экран."
-	var rel_year: int = TimeManager.START_YEAR + int(rg.week_released / TimeManager.WEEKS_PER_YEAR)
-	var era_id: String = String(EraManager.era_at_year(rel_year).get("id", ""))
-	match era_id:
+	match _era_id:
 		"era_dawn":
 			return "Картриджи уложены в коробку. Кто-то открыл «Игротехнику», кто-то ждёт звонка из магазина."
 		"era_8bit":
 			return "Дискеты разъехались по складам. Команда у кухонного стола: «ну вот, посмотрим»."
 		"era_16bit":
 			return "Реклама уже в журналах. Полки магазинов выстроились. Сегодня — день, к которому шли год."
-		"era_3d":
-			return "Дисковая копия в руке. Команда собралась у одного экрана. Сейчас.";
+		"era_cd":
+			return "Дисковая копия в руке. Команда собралась у одного экрана. Сейчас."
 		"era_online":
-			return "Серверы прогреты, патч готов. На форумах уже спорят — что будет завтра.";
+			return "Серверы прогреты, патч готов. На форумах уже спорят — что будет завтра."
 		"era_modern":
-			return "Зелёный билд ушёл в стор. Стрим запущен. Сейчас всё решится за часы.";
+			return "Зелёный билд ушёл в стор. Стрим запущен. Сейчас всё решится за часы."
+		"era_future":
+			return "Релиз залит в облако. Чат уже греется. Алгоритмы решат, кому показать."
 		_:
 			return "Тираж ушёл к покупателю. Студия замерла."
 
 
 # --- Beat 2 — FIRST SALES --------------------------------------------------
 
-func _build_beat2_first_sales(rg: ReleasedGame, _project: Project) -> Control:
+func _build_beat2_first_sales(rg: ReleasedGame, project: Project) -> Control:
+	match _medium:
+		"web":
+			return _build_beat2_web(rg, project)
+		"stream":
+			return _build_beat2_stream(rg, project)
+		_:
+			return _build_beat2_print(rg, project)
+
+
+# Print beat 2 — newspaper sales section: kicker, big prose ticker, sales
+# sparkline (decaying weekly tail), copies sub-label.
+func _build_beat2_print(rg: ReleasedGame, _project: Project) -> Control:
 	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", Spacing.SPACE_5)
+	box.add_theme_constant_override("separation", Spacing.SPACE_4)
 	box.alignment = BoxContainer.ALIGNMENT_CENTER
 	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	box.custom_minimum_size = Vector2(0, MODAL_H - 64)
-	# Quiet kicker.
-	var kicker := Label.new()
-	kicker.text = "ПРОДАЖИ"
-	kicker.theme_type_variation = "caps"
-	kicker.add_theme_color_override("font_color", Colors.INK_FAINT)
-	kicker.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	box.add_child(kicker)
-	# Ticker — big prose, the thing the player should be watching.
+	# Section rule — "ПРОДАЖИ И КАССА", thin mustard.
+	box.add_child(_make_section_rule_print("ПРОДАЖИ И КАССА"))
+	# Ticker — the prose the player follows, centered.
 	_sales_ticker_label = Label.new()
 	_sales_ticker_label.text = ""
 	_sales_ticker_label.theme_type_variation = "h1"
@@ -288,20 +454,82 @@ func _build_beat2_first_sales(rg: ReleasedGame, _project: Project) -> Control:
 	_sales_ticker_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_sales_ticker_label.custom_minimum_size = Vector2(MODAL_W - 80, 0)
 	box.add_child(_sales_ticker_label)
-	# Quiet copies sub-label, intentionally below the prose — supportive, not a number trophy.
+	# Sales sparkline — paper card with magenta polyline, weekly axis labels.
+	box.add_child(_make_sales_sparkline_print(rg))
+	# Sub-label — quiet running copies count.
 	_sales_units_label = Label.new()
 	_sales_units_label.text = ""
 	_sales_units_label.theme_type_variation = "body"
 	_sales_units_label.add_theme_color_override("font_color", Colors.INK_SOFT)
 	_sales_units_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	box.add_child(_sales_units_label)
-	# Era-flavoured "the world is reading" trailer line.
-	var trailer := Label.new()
-	trailer.text = "Магазины открылись. Деньги пошли."
-	trailer.theme_type_variation = "small"
-	trailer.add_theme_color_override("font_color", Colors.INK_FAINT)
-	trailer.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	box.add_child(trailer)
+	return box
+
+
+# Web beat 2 — review-aggregator portal: glossy card holding sparkline, with
+# tab title above and a small mono axis. Same ticker label, same units sub.
+func _build_beat2_web(rg: ReleasedGame, _project: Project) -> Control:
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", Spacing.SPACE_4)
+	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.custom_minimum_size = Vector2(0, MODAL_H - 64)
+	# Section h2.
+	var h2 := Label.new()
+	h2.text = "Динамика продаж"
+	h2.theme_type_variation = "h2"
+	h2.add_theme_color_override("font_color", Colors.INK)
+	box.add_child(h2)
+	# Ticker — running prose threshold.
+	_sales_ticker_label = Label.new()
+	_sales_ticker_label.text = ""
+	_sales_ticker_label.theme_type_variation = "h2"
+	_sales_ticker_label.add_theme_color_override("font_color", Colors.INK)
+	_sales_ticker_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_sales_ticker_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(_sales_ticker_label)
+	# Glossy sparkline card — gradient bg, polyline, mono axis.
+	box.add_child(_make_sales_sparkline_web(rg))
+	# Copies sub-label.
+	_sales_units_label = Label.new()
+	_sales_units_label.text = ""
+	_sales_units_label.theme_type_variation = "body"
+	_sales_units_label.add_theme_color_override("font_color", Colors.INK_SOFT)
+	_sales_units_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(_sales_units_label)
+	return box
+
+
+# Stream beat 2 — dark view-counter beat. Big "X смотрят сейчас" + viewer-spike
+# bar (sparkline reused but tinted neon). Ticker still drives the prose.
+func _build_beat2_stream(rg: ReleasedGame, _project: Project) -> Control:
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", Spacing.SPACE_4)
+	box.alignment = BoxContainer.ALIGNMENT_CENTER
+	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.custom_minimum_size = Vector2(0, MODAL_H - 64)
+	var cap := Label.new()
+	cap.text = "СМОТРЯТ СЕЙЧАС"
+	cap.theme_type_variation = "caps"
+	cap.add_theme_color_override("font_color", Colors.MAGENTA)
+	cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(cap)
+	# Ticker.
+	_sales_ticker_label = Label.new()
+	_sales_ticker_label.text = ""
+	_sales_ticker_label.theme_type_variation = "h1"
+	_sales_ticker_label.add_theme_color_override("font_color", Colors.INK)
+	_sales_ticker_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_sales_ticker_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	box.add_child(_sales_ticker_label)
+	# Viewer spike chart — same sparkline but with magenta neon tint.
+	box.add_child(_make_sales_sparkline_stream(rg))
+	# Sub-label.
+	_sales_units_label = Label.new()
+	_sales_units_label.text = ""
+	_sales_units_label.theme_type_variation = "body"
+	_sales_units_label.add_theme_color_override("font_color", Colors.INK_SOFT)
+	_sales_units_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(_sales_units_label)
 	return box
 
 
@@ -394,27 +622,72 @@ func _format_displayed_copies(units: int) -> String:
 # --- Beat 3 — REVIEWS ------------------------------------------------------
 
 func _build_beat3_reviews(rg: ReleasedGame, project: Project) -> Control:
+	# Same content (_critic_queue) on all media; only the wrapping chrome changes.
+	# Pre-compute the queue once here (used by Beat 3 timing).
+	_critic_queue = _gather_reviews(rg, project)
+	match _medium:
+		"web":
+			return _build_beat3_web(rg, project)
+		"stream":
+			return _build_beat3_stream(rg, project)
+		_:
+			return _build_beat3_print(rg, project)
+
+
+# Print beat 3 — newspaper "Что пишет пресса" section, 4-column critic spread.
+func _build_beat3_print(_rg: ReleasedGame, _project: Project) -> Control:
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", Spacing.SPACE_3)
 	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	box.custom_minimum_size = Vector2(0, MODAL_H - 64)
-	# Header.
-	var header := Label.new()
-	header.text = "ПРЕССА"
-	header.theme_type_variation = "caps"
-	header.add_theme_color_override("font_color", Colors.INK_FAINT)
-	box.add_child(header)
-	var rule := ColorRect.new()
-	rule.color = Colors.MUSTARD_2
-	rule.custom_minimum_size = Vector2(0, 2)
-	rule.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	box.add_child(rule)
-	# Critic cards are appended one at a time in _play_beat3 via slide-in tweens.
+	box.add_child(_make_section_rule_print("ЧТО ПИШЕТ ПРЕССА"))
+	# Critic cards container — populated incrementally by _spawn_review_card.
+	# Cards stack vertically; print medium still reads as 1-per-row in the
+	# 900-wide modal (4 columns would crush prose). One row = one critic =
+	# faithful to the pacing of Beat 3 (slide-in cadence).
 	_critic_cards_box = VBoxContainer.new()
 	_critic_cards_box.add_theme_constant_override("separation", Spacing.SPACE_3)
+	_critic_cards_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	box.add_child(_critic_cards_box)
-	# Pre-compute the review queue so Beat 3 timing knows how many slides to play.
-	_critic_queue = _gather_reviews(rg, project)
+	return box
+
+
+# Web beat 3 — "Оценки изданий" h2 + glossy outlet cards.
+func _build_beat3_web(_rg: ReleasedGame, _project: Project) -> Control:
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", Spacing.SPACE_3)
+	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.custom_minimum_size = Vector2(0, MODAL_H - 64)
+	var h2 := Label.new()
+	h2.text = "Оценки изданий"
+	h2.theme_type_variation = "h2"
+	h2.add_theme_color_override("font_color", Colors.INK)
+	box.add_child(h2)
+	_critic_cards_box = VBoxContainer.new()
+	_critic_cards_box.add_theme_constant_override("separation", Spacing.SPACE_3)
+	_critic_cards_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.add_child(_critic_cards_box)
+	return box
+
+
+# Stream beat 3 — dark "РЕАКЦИИ КРЕАТОРОВ" header + creator cards with @handles.
+# Chat side-panel sits at the bottom for the rolling vibe.
+func _build_beat3_stream(_rg: ReleasedGame, _project: Project) -> Control:
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", Spacing.SPACE_3)
+	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.custom_minimum_size = Vector2(0, MODAL_H - 64)
+	var cap := Label.new()
+	cap.text = "РЕАКЦИИ КРЕАТОРОВ"
+	cap.theme_type_variation = "caps"
+	cap.add_theme_color_override("font_color", Colors.MAGENTA)
+	box.add_child(cap)
+	_critic_cards_box = VBoxContainer.new()
+	_critic_cards_box.add_theme_constant_override("separation", Spacing.SPACE_2)
+	_critic_cards_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.add_child(_critic_cards_box)
+	# Rolling chat strip — three quiet lines under the creators.
+	box.add_child(_make_stream_chat_strip())
 	return box
 
 
@@ -431,9 +704,7 @@ func _build_beat3_reviews(rg: ReleasedGame, project: Project) -> Control:
 func _gather_reviews(rg: ReleasedGame, project: Project) -> Array:
 	if project == null or rg == null:
 		return []
-	# Determine era id at release time for fallback lookups.
-	var rel_year: int = TimeManager.START_YEAR + int(rg.week_released / TimeManager.WEEKS_PER_YEAR)
-	var era_id: String = String(EraManager.era_at_year(rel_year).get("id", ""))
+	var era_id: String = _era_id
 	if era_id == "":
 		era_id = String(EraManager.current_era().get("id", ""))
 	var bucket: String = _score_to_bucket(rg.rating)
@@ -470,9 +741,21 @@ func _score_to_bucket(score: int) -> String:
 	return "86-100"
 
 
-# A single critic card: publication-coloured avatar circle, name + outlet, prose
-# reason, small score chip. No raw "X/100" headline — the reason is the headline.
+# Critic card — medium-aware. Paper, glass, or dark — but the data (name, outlet,
+# prose reason, score chip) is the same on every shell.
 func _make_review_card(entry: Dictionary) -> Control:
+	match _medium:
+		"web":
+			return _make_review_card_web(entry)
+		"stream":
+			return _make_review_card_stream(entry)
+		_:
+			return _make_review_card_print(entry)
+
+
+# Print critic card — paper with ink border, dropshadow stamp, publication-tinted
+# square avatar with initial, name + outlet, prose reason, small score chip.
+func _make_review_card_print(entry: Dictionary) -> Control:
 	var card := PanelContainer.new()
 	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var sb := StyleBoxFlat.new()
@@ -535,6 +818,117 @@ func _make_review_card(entry: Dictionary) -> Control:
 	return card
 
 
+# Web critic card — outlet name as headline (publication first, critic second),
+# glossy gradient bg, rounded corners, score pill on the right with verdict tint.
+func _make_review_card_web(entry: Dictionary) -> Control:
+	var card := PanelContainer.new()
+	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Colors.PAPER_2
+	sb.border_color = Colors.PAPER_4
+	sb.border_width_left = 1
+	sb.border_width_right = 1
+	sb.border_width_top = 1
+	sb.border_width_bottom = 1
+	sb.corner_radius_top_left = Spacing.R_LG
+	sb.corner_radius_top_right = Spacing.R_LG
+	sb.corner_radius_bottom_left = Spacing.R_LG
+	sb.corner_radius_bottom_right = Spacing.R_LG
+	sb.shadow_color = Color(Colors.INK.r, Colors.INK.g, Colors.INK.b, 0.08)
+	sb.shadow_size = 6
+	sb.shadow_offset = Vector2(0, 2)
+	sb.content_margin_left = Spacing.SPACE_3
+	sb.content_margin_right = Spacing.SPACE_3
+	sb.content_margin_top = Spacing.SPACE_3
+	sb.content_margin_bottom = Spacing.SPACE_3
+	card.add_theme_stylebox_override("panel", sb)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", Spacing.SPACE_3)
+	card.add_child(row)
+	# Avatar — same publication disc but rounder.
+	row.add_child(_make_publication_avatar(entry))
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", Spacing.SPACE_1)
+	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(col)
+	# Publication first (this is a portal — outlets matter more than person).
+	var outlet_lbl := Label.new()
+	outlet_lbl.text = _publication_name(entry)
+	outlet_lbl.theme_type_variation = "h3"
+	outlet_lbl.add_theme_color_override("font_color", Colors.INK)
+	col.add_child(outlet_lbl)
+	var name_lbl := Label.new()
+	name_lbl.text = String(entry.get("name", "?"))
+	name_lbl.theme_type_variation = "small"
+	name_lbl.add_theme_color_override("font_color", Colors.INK_FAINT)
+	col.add_child(name_lbl)
+	# Prose reason.
+	var reason := Label.new()
+	reason.text = "«%s»" % String(entry.get("quote", ""))
+	reason.theme_type_variation = "body"
+	reason.add_theme_color_override("font_color", Colors.INK_SOFT)
+	reason.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	reason.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	col.add_child(reason)
+	# Right side — coloured score pill, by verdict tone.
+	row.add_child(_make_score_pill_web(int(entry.get("score", 0))))
+	return card
+
+
+# Stream creator card — dark, compact. @handle as primary identifier, score chip
+# small and inline. The prose is the "post body".
+func _make_review_card_stream(entry: Dictionary) -> Control:
+	var card := PanelContainer.new()
+	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(Colors.INK.r, Colors.INK.g, Colors.INK.b, 0.05)
+	sb.border_color = Color(Colors.MAGENTA.r, Colors.MAGENTA.g, Colors.MAGENTA.b, 0.40)
+	sb.border_width_left = 1
+	sb.border_width_right = 1
+	sb.border_width_top = 1
+	sb.border_width_bottom = 1
+	sb.corner_radius_top_left = Spacing.R_LG
+	sb.corner_radius_top_right = Spacing.R_LG
+	sb.corner_radius_bottom_left = Spacing.R_LG
+	sb.corner_radius_bottom_right = Spacing.R_LG
+	sb.content_margin_left = Spacing.SPACE_3
+	sb.content_margin_right = Spacing.SPACE_3
+	sb.content_margin_top = Spacing.SPACE_2
+	sb.content_margin_bottom = Spacing.SPACE_2
+	card.add_theme_stylebox_override("panel", sb)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", Spacing.SPACE_3)
+	card.add_child(row)
+	row.add_child(_make_publication_avatar(entry))
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", Spacing.SPACE_1)
+	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(col)
+	# Handle row: @handle in magenta + score number small + verdict in caps.
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", Spacing.SPACE_2)
+	col.add_child(head)
+	var handle := Label.new()
+	handle.text = _make_stream_handle(entry)
+	handle.theme_type_variation = "h3"
+	handle.add_theme_color_override("font_color", Colors.MAGENTA)
+	head.add_child(handle)
+	var score_lbl := Label.new()
+	score_lbl.text = "· %d/100" % int(entry.get("score", 0))
+	score_lbl.theme_type_variation = "small"
+	score_lbl.add_theme_color_override("font_color", Colors.INK_FAINT)
+	head.add_child(score_lbl)
+	# Prose reason.
+	var reason := Label.new()
+	reason.text = "«%s»" % String(entry.get("quote", ""))
+	reason.theme_type_variation = "body"
+	reason.add_theme_color_override("font_color", Colors.INK_SOFT)
+	reason.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	reason.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	col.add_child(reason)
+	return card
+
+
 func _make_publication_avatar(entry: Dictionary) -> Control:
 	var wrap := Control.new()
 	wrap.custom_minimum_size = Vector2(56, 56)
@@ -581,6 +975,28 @@ func _make_score_chip(score: int) -> Control:
 	return lbl
 
 
+# Web — colored pill with the score, sized like a "tag", tint = rating tier.
+func _make_score_pill_web(score: int) -> Control:
+	var pill := PanelContainer.new()
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Colors.for_rating(score)
+	sb.corner_radius_top_left = Spacing.R_PILL
+	sb.corner_radius_top_right = Spacing.R_PILL
+	sb.corner_radius_bottom_left = Spacing.R_PILL
+	sb.corner_radius_bottom_right = Spacing.R_PILL
+	sb.content_margin_left = Spacing.SPACE_3
+	sb.content_margin_right = Spacing.SPACE_3
+	sb.content_margin_top = Spacing.SPACE_1
+	sb.content_margin_bottom = Spacing.SPACE_1
+	pill.add_theme_stylebox_override("panel", sb)
+	var lbl := Label.new()
+	lbl.text = "%d" % score
+	lbl.theme_type_variation = "h3"
+	lbl.add_theme_color_override("font_color", Colors.PAPER_2)
+	pill.add_child(lbl)
+	return pill
+
+
 func _publication_name(entry: Dictionary) -> String:
 	var pub_id: String = String(entry.get("publication_id", ""))
 	if pub_id == "":
@@ -589,46 +1005,169 @@ func _publication_name(entry: Dictionary) -> String:
 	return String(pub_dict.get("name", pub_id))
 
 
+# Stream @handle synthesised from the critic name — first 6 chars lowercased,
+# spaces stripped. Avoids guessing publication URL fields that may not exist.
+func _make_stream_handle(entry: Dictionary) -> String:
+	var n: String = String(entry.get("name", "критик")).to_lower()
+	n = n.replace(" ", "_").replace("-", "_")
+	if n.length() > 10:
+		n = n.substr(0, 10)
+	return "@" + n
+
+
 # --- Beat 4 — VERDICT ------------------------------------------------------
 
 func _build_beat4_verdict(rg: ReleasedGame, project: Project, effects: Dictionary) -> Control:
+	match _medium:
+		"web":
+			return _build_beat4_web(rg, project, effects)
+		"stream":
+			return _build_beat4_stream(rg, project, effects)
+		_:
+			return _build_beat4_print(rg, project, effects)
+
+
+# Print beat 4 — newspaper verdict band: section rule, big serif verdict line,
+# round score stamp on the right, studio effects prose, platform footer, close.
+func _build_beat4_print(rg: ReleasedGame, project: Project, effects: Dictionary) -> Control:
 	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", Spacing.SPACE_4)
+	box.add_theme_constant_override("separation", Spacing.SPACE_3)
 	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	box.custom_minimum_size = Vector2(0, MODAL_H - 64)
-	# Header.
-	var header := Label.new()
-	header.text = "ИТОГ"
-	header.theme_type_variation = "caps"
-	header.add_theme_color_override("font_color", Colors.INK_FAINT)
-	box.add_child(header)
-	var rule := ColorRect.new()
-	rule.color = Colors.MUSTARD_2
-	rule.custom_minimum_size = Vector2(0, 2)
-	rule.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	box.add_child(rule)
-	# Verdict — one-line, human, no numbers.
+	box.add_child(_make_section_rule_print("ИТОГ НОМЕРА"))
+	# Two-column verdict: prose on the left, stamp on the right.
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", Spacing.SPACE_5)
+	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.add_child(row)
+	var left := VBoxContainer.new()
+	left.add_theme_constant_override("separation", Spacing.SPACE_3)
+	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(left)
 	_verdict_label = Label.new()
 	_verdict_label.text = _verdict_prose(rg)
 	_verdict_label.theme_type_variation = "h2"
 	_verdict_label.add_theme_color_override("font_color", Colors.INK)
 	_verdict_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	box.add_child(_verdict_label)
-	# Studio effect summary — what it gave them, in human words. No "+12 / -5".
+	left.add_child(_verdict_label)
 	_effects_summary_label = Label.new()
 	_effects_summary_label.text = _effects_prose(effects)
 	_effects_summary_label.theme_type_variation = "body"
 	_effects_summary_label.add_theme_color_override("font_color", Colors.INK_SOFT)
 	_effects_summary_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	box.add_child(_effects_summary_label)
-	# Platform section — same legacy behaviour, but now sits in the verdict beat.
+	left.add_child(_effects_summary_label)
+	# Right column — round "stamp" with the rating.
+	var stamp_wrap := CenterContainer.new()
+	stamp_wrap.custom_minimum_size = Vector2(160, 160)
+	row.add_child(stamp_wrap)
+	stamp_wrap.add_child(_make_score_stamp_print(rg))
+	# Platform section.
 	_build_platforms_section(box, rg, project)
-	# Push the close button row to the bottom of the verdict beat.
+	box.add_child(_make_close_row())
+	return box
+
+
+# Web beat 4 — glossy verdict card with conic score ring, breadcrumb tail.
+func _build_beat4_web(rg: ReleasedGame, project: Project, effects: Dictionary) -> Control:
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", Spacing.SPACE_3)
+	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.custom_minimum_size = Vector2(0, MODAL_H - 64)
+	# Breadcrumb tail.
+	var crumb := Label.new()
+	crumb.text = "Главная · Обзоры · %s · Итог" % _genre_name(rg)
+	crumb.theme_type_variation = "small"
+	crumb.add_theme_color_override("font_color", Colors.INK_FAINT)
+	box.add_child(crumb)
+	var h2 := Label.new()
+	h2.text = "МЕТАСКОР"
+	h2.theme_type_variation = "h2"
+	h2.add_theme_color_override("font_color", Colors.INK)
+	box.add_child(h2)
+	# Centre piece — conic-style score ring on the left, verdict prose right.
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", Spacing.SPACE_5)
+	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.add_child(row)
+	var ring_wrap := CenterContainer.new()
+	ring_wrap.custom_minimum_size = Vector2(160, 160)
+	row.add_child(ring_wrap)
+	ring_wrap.add_child(_make_score_ring_web(rg))
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", Spacing.SPACE_2)
+	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(col)
+	_verdict_label = Label.new()
+	_verdict_label.text = _verdict_prose(rg)
+	_verdict_label.theme_type_variation = "h2"
+	_verdict_label.add_theme_color_override("font_color", Colors.INK)
+	_verdict_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	col.add_child(_verdict_label)
+	_effects_summary_label = Label.new()
+	_effects_summary_label.text = _effects_prose(effects)
+	_effects_summary_label.theme_type_variation = "body"
+	_effects_summary_label.add_theme_color_override("font_color", Colors.INK_SOFT)
+	_effects_summary_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	col.add_child(_effects_summary_label)
+	_build_platforms_section(box, rg, project)
+	box.add_child(_make_close_row())
+	return box
+
+
+# Stream beat 4 — donation footer style: big number, tip chips, neon score pill.
+func _build_beat4_stream(rg: ReleasedGame, project: Project, effects: Dictionary) -> Control:
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", Spacing.SPACE_3)
+	box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.custom_minimum_size = Vector2(0, MODAL_H - 64)
+	var cap := Label.new()
+	cap.text = "ИТОГ СТРИМА"
+	cap.theme_type_variation = "caps"
+	cap.add_theme_color_override("font_color", Colors.MAGENTA)
+	box.add_child(cap)
+	# Big verdict + neon score pill on the right.
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", Spacing.SPACE_5)
+	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.add_child(row)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", Spacing.SPACE_2)
+	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(col)
+	_verdict_label = Label.new()
+	_verdict_label.text = _verdict_prose(rg)
+	_verdict_label.theme_type_variation = "h2"
+	_verdict_label.add_theme_color_override("font_color", Colors.INK)
+	_verdict_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	col.add_child(_verdict_label)
+	_effects_summary_label = Label.new()
+	_effects_summary_label.text = _effects_prose(effects)
+	_effects_summary_label.theme_type_variation = "body"
+	_effects_summary_label.add_theme_color_override("font_color", Colors.INK_SOFT)
+	_effects_summary_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	col.add_child(_effects_summary_label)
+	var pill_wrap := CenterContainer.new()
+	pill_wrap.custom_minimum_size = Vector2(140, 140)
+	row.add_child(pill_wrap)
+	pill_wrap.add_child(_make_score_pill_stream(rg))
+	_build_platforms_section(box, rg, project)
+	box.add_child(_make_close_row())
+	return box
+
+
+# Close row — shared. ESC hint on the left, close button on the right.
+func _make_close_row() -> Control:
 	var spacer := Control.new()
 	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	box.add_child(spacer)
-	# Close button row.
+	# Wrap in a VBox so the spacer pushes the button down without affecting
+	# the rest of the beat. Each beat already controls its own height via
+	# custom_minimum_size, so this VBox just owns the bottom button row.
+	var wrap := VBoxContainer.new()
+	wrap.add_theme_constant_override("separation", 0)
+	wrap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	wrap.add_child(spacer)
 	var row := HBoxContainer.new()
+	wrap.add_child(row)
 	var esc_hint := Label.new()
 	esc_hint.text = "ESC — пропустить сцену"
 	esc_hint.theme_type_variation = "xs"
@@ -643,8 +1182,7 @@ func _build_beat4_verdict(rg: ReleasedGame, project: Project, effects: Dictionar
 	_close_button.custom_minimum_size = Vector2(140, 0)
 	_close_button.pressed.connect(_on_close_pressed)
 	row.add_child(_close_button)
-	box.add_child(row)
-	return box
+	return wrap
 
 
 # Verdict prose — keyed by rating, lightly varied by whether it was a hit.
@@ -1201,3 +1739,762 @@ static func _group_thousands(amount: int) -> String:
 	if amount < 0:
 		out = "−" + out
 	return out
+
+
+# --- Medium-specific layout helpers (Pass 34) ------------------------------
+
+# Print — newspaper masthead with title, date strip, issue number.
+func _make_print_masthead(rg: ReleasedGame) -> Control:
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", Spacing.SPACE_1)
+	# Meta strip — price, frequency, run.
+	var meta := HBoxContainer.new()
+	meta.add_theme_constant_override("separation", Spacing.SPACE_4)
+	var left := Label.new()
+	left.text = "Цена 5 коп. · Выходит по пятницам · Тираж 50 000"
+	left.theme_type_variation = "xs"
+	left.add_theme_color_override("font_color", Colors.INK_FAINT)
+	meta.add_child(left)
+	var sp := Control.new()
+	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	meta.add_child(sp)
+	var right := Label.new()
+	right.text = "%d ГОД · № %d" % [_release_year(rg), _issue_number(rg)]
+	right.theme_type_variation = "xs"
+	right.add_theme_color_override("font_color", Colors.INK_FAINT)
+	meta.add_child(right)
+	box.add_child(meta)
+	# Top rule.
+	var rule_top := ColorRect.new()
+	rule_top.color = Colors.INK
+	rule_top.custom_minimum_size = Vector2(0, 2)
+	rule_top.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.add_child(rule_top)
+	# Masthead title.
+	var title := Label.new()
+	title.text = "ИГРО-ВЕСТНИК"
+	title.theme_type_variation = "h1"
+	title.add_theme_color_override("font_color", Colors.INK)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(title)
+	# Subhead.
+	var sub := Label.new()
+	sub.text = "еженедельник о новых играх и тех, кто их делает"
+	sub.theme_type_variation = "small"
+	sub.add_theme_color_override("font_color", Colors.INK_SOFT)
+	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(sub)
+	# Double rule.
+	var rule_bot := ColorRect.new()
+	rule_bot.color = Colors.INK
+	rule_bot.custom_minimum_size = Vector2(0, 3)
+	rule_bot.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.add_child(rule_bot)
+	return box
+
+
+# Print — section header rule with title in the middle, mustard rule.
+func _make_section_rule_print(title_text: String) -> Control:
+	var wrap := VBoxContainer.new()
+	wrap.add_theme_constant_override("separation", Spacing.SPACE_1)
+	var rule := ColorRect.new()
+	rule.color = Colors.MUSTARD_2
+	rule.custom_minimum_size = Vector2(0, 2)
+	rule.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	wrap.add_child(rule)
+	var lbl := Label.new()
+	lbl.text = title_text
+	lbl.theme_type_variation = "caps"
+	lbl.add_theme_color_override("font_color", Colors.INK_FAINT)
+	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	wrap.add_child(lbl)
+	return wrap
+
+
+# Print — round wood-stamp with the rating. Rotated -7 degrees, mustard ring.
+func _make_score_stamp_print(rg: ReleasedGame) -> Control:
+	var stamp_ctrl := Control.new()
+	stamp_ctrl.custom_minimum_size = Vector2(150, 150)
+	stamp_ctrl.size = Vector2(150, 150)
+	stamp_ctrl.rotation = -0.12  # ~ -7 degrees
+	stamp_ctrl.pivot_offset = Vector2(75, 75)
+	# Ring — paper bg with thick ink border, drawn via PanelContainer + rounded stylebox.
+	var ring := PanelContainer.new()
+	ring.set_anchors_preset(Control.PRESET_FULL_RECT)
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Colors.PAPER_2
+	sb.border_color = Colors.INK
+	sb.border_width_left = 4
+	sb.border_width_right = 4
+	sb.border_width_top = 4
+	sb.border_width_bottom = 4
+	sb.corner_radius_top_left = 75
+	sb.corner_radius_top_right = 75
+	sb.corner_radius_bottom_left = 75
+	sb.corner_radius_bottom_right = 75
+	ring.add_theme_stylebox_override("panel", sb)
+	stamp_ctrl.add_child(ring)
+	# Inner column — score number, /100, verdict word.
+	var col := VBoxContainer.new()
+	col.set_anchors_preset(Control.PRESET_FULL_RECT)
+	col.alignment = BoxContainer.ALIGNMENT_CENTER
+	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	stamp_ctrl.add_child(col)
+	var score_lbl := Label.new()
+	score_lbl.text = "%d" % (rg.rating if rg != null else 0)
+	score_lbl.theme_type_variation = "h1"
+	score_lbl.add_theme_color_override("font_color", Colors.for_rating_dark(rg.rating if rg != null else 0))
+	score_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	col.add_child(score_lbl)
+	var of_lbl := Label.new()
+	of_lbl.text = "/ 100"
+	of_lbl.theme_type_variation = "small"
+	of_lbl.add_theme_color_override("font_color", Colors.INK_SOFT)
+	of_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	col.add_child(of_lbl)
+	var verdict_lbl := Label.new()
+	verdict_lbl.text = _verdict_word(rg)
+	verdict_lbl.theme_type_variation = "caps"
+	verdict_lbl.add_theme_color_override("font_color", Colors.for_rating_dark(rg.rating if rg != null else 0))
+	verdict_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	col.add_child(verdict_lbl)
+	return stamp_ctrl
+
+
+# Web — browser chrome strip: traffic lights, tab, close stub, URL bar below.
+func _make_web_browser_chrome(rg: ReleasedGame) -> Control:
+	var wrap := VBoxContainer.new()
+	wrap.add_theme_constant_override("separation", 0)
+	# Chrome top row — pure visual, no interactivity.
+	var chrome := PanelContainer.new()
+	chrome.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var chrome_sb := StyleBoxFlat.new()
+	chrome_sb.bg_color = Colors.PAPER_3
+	chrome_sb.border_color = Colors.INK
+	chrome_sb.border_width_bottom = 1
+	chrome_sb.content_margin_left = Spacing.SPACE_3
+	chrome_sb.content_margin_right = Spacing.SPACE_3
+	chrome_sb.content_margin_top = Spacing.SPACE_1
+	chrome_sb.content_margin_bottom = Spacing.SPACE_1
+	chrome.add_theme_stylebox_override("panel", chrome_sb)
+	wrap.add_child(chrome)
+	var chrome_row := HBoxContainer.new()
+	chrome_row.add_theme_constant_override("separation", Spacing.SPACE_3)
+	chrome.add_child(chrome_row)
+	# Traffic lights — 3 colored discs.
+	chrome_row.add_child(_make_traffic_light(Colors.MAGENTA))
+	chrome_row.add_child(_make_traffic_light(Colors.MUSTARD))
+	chrome_row.add_child(_make_traffic_light(Colors.LIME))
+	# Tab title.
+	var tab := Label.new()
+	tab.text = "МетаИгры — обзор «%s»" % (rg.title if rg != null else "—")
+	tab.theme_type_variation = "small"
+	tab.add_theme_color_override("font_color", Colors.INK)
+	chrome_row.add_child(tab)
+	var sp := Control.new()
+	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	chrome_row.add_child(sp)
+	# URL bar.
+	var url_box := PanelContainer.new()
+	url_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var url_sb := StyleBoxFlat.new()
+	url_sb.bg_color = Colors.PAPER_2
+	url_sb.border_color = Colors.PAPER_4
+	url_sb.border_width_bottom = 1
+	url_sb.content_margin_left = Spacing.SPACE_3
+	url_sb.content_margin_right = Spacing.SPACE_3
+	url_sb.content_margin_top = Spacing.SPACE_1
+	url_sb.content_margin_bottom = Spacing.SPACE_1
+	url_box.add_theme_stylebox_override("panel", url_sb)
+	wrap.add_child(url_box)
+	var url_lbl := Label.new()
+	url_lbl.text = "🔒 https://метаигры.сеть/обзор/%s" % _translit_title(rg)
+	url_lbl.theme_type_variation = "small"
+	url_lbl.add_theme_color_override("font_color", Colors.INK_SOFT)
+	url_box.add_child(url_lbl)
+	return wrap
+
+
+func _make_traffic_light(c: Color) -> Control:
+	var disc := Control.new()
+	disc.custom_minimum_size = Vector2(12, 12)
+	disc.size = Vector2(12, 12)
+	var panel := PanelContainer.new()
+	panel.set_anchors_preset(Control.PRESET_FULL_RECT)
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = c
+	sb.corner_radius_top_left = 6
+	sb.corner_radius_top_right = 6
+	sb.corner_radius_bottom_left = 6
+	sb.corner_radius_bottom_right = 6
+	panel.add_theme_stylebox_override("panel", sb)
+	disc.add_child(panel)
+	return disc
+
+
+# Web — tag pills row (genre / theme / platform).
+func _make_tag_pills(rg: ReleasedGame) -> Control:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", Spacing.SPACE_2)
+	row.add_child(_make_tag_pill(_genre_name(rg)))
+	row.add_child(_make_tag_pill(_theme_name(rg)))
+	row.add_child(_make_tag_pill(_console_name(rg)))
+	return row
+
+
+func _make_tag_pill(text: String) -> Control:
+	if text == "" or text == "—":
+		var empty := Control.new()
+		return empty
+	var pill := PanelContainer.new()
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Colors.PAPER_3
+	sb.border_color = Colors.PAPER_4
+	sb.border_width_left = 1
+	sb.border_width_right = 1
+	sb.border_width_top = 1
+	sb.border_width_bottom = 1
+	sb.corner_radius_top_left = Spacing.R_PILL
+	sb.corner_radius_top_right = Spacing.R_PILL
+	sb.corner_radius_bottom_left = Spacing.R_PILL
+	sb.corner_radius_bottom_right = Spacing.R_PILL
+	sb.content_margin_left = Spacing.SPACE_3
+	sb.content_margin_right = Spacing.SPACE_3
+	sb.content_margin_top = Spacing.SPACE_1
+	sb.content_margin_bottom = Spacing.SPACE_1
+	pill.add_theme_stylebox_override("panel", sb)
+	var lbl := Label.new()
+	lbl.text = text
+	lbl.theme_type_variation = "small"
+	lbl.add_theme_color_override("font_color", Colors.INK_SOFT)
+	pill.add_child(lbl)
+	return pill
+
+
+# Web — conic-style score ring. PanelContainer with circular bg coloured by
+# rating tier; inner disc holds the rating number and "МЕТАСКОР" caption.
+func _make_score_ring_web(rg: ReleasedGame) -> Control:
+	var ring := PanelContainer.new()
+	ring.custom_minimum_size = Vector2(140, 140)
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Colors.for_rating(rg.rating if rg != null else 0)
+	sb.corner_radius_top_left = 70
+	sb.corner_radius_top_right = 70
+	sb.corner_radius_bottom_left = 70
+	sb.corner_radius_bottom_right = 70
+	sb.shadow_color = Color(Colors.INK.r, Colors.INK.g, Colors.INK.b, 0.18)
+	sb.shadow_size = 6
+	sb.shadow_offset = Vector2(0, 3)
+	ring.add_theme_stylebox_override("panel", sb)
+	# Inner disc — paper bg.
+	var inner := PanelContainer.new()
+	var inner_sb := StyleBoxFlat.new()
+	inner_sb.bg_color = Colors.PAPER_2
+	inner_sb.corner_radius_top_left = 54
+	inner_sb.corner_radius_top_right = 54
+	inner_sb.corner_radius_bottom_left = 54
+	inner_sb.corner_radius_bottom_right = 54
+	inner_sb.content_margin_left = Spacing.SPACE_4
+	inner_sb.content_margin_right = Spacing.SPACE_4
+	inner_sb.content_margin_top = Spacing.SPACE_4
+	inner_sb.content_margin_bottom = Spacing.SPACE_4
+	inner.add_theme_stylebox_override("panel", inner_sb)
+	ring.add_child(inner)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 0)
+	col.alignment = BoxContainer.ALIGNMENT_CENTER
+	inner.add_child(col)
+	var num := Label.new()
+	num.text = "%d" % (rg.rating if rg != null else 0)
+	num.theme_type_variation = "h1"
+	num.add_theme_color_override("font_color", Colors.for_rating_dark(rg.rating if rg != null else 0))
+	num.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	col.add_child(num)
+	var cap := Label.new()
+	cap.text = "МЕТАСКОР"
+	cap.theme_type_variation = "xs"
+	cap.add_theme_color_override("font_color", Colors.INK_FAINT)
+	cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	col.add_child(cap)
+	return ring
+
+
+# Stream — neon score pill: filled circle with rating + verdict word, glowy edge.
+func _make_score_pill_stream(rg: ReleasedGame) -> Control:
+	var pill := PanelContainer.new()
+	pill.custom_minimum_size = Vector2(140, 140)
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Colors.for_rating(rg.rating if rg != null else 0)
+	sb.border_color = Colors.MAGENTA
+	sb.border_width_left = 2
+	sb.border_width_right = 2
+	sb.border_width_top = 2
+	sb.border_width_bottom = 2
+	sb.corner_radius_top_left = 70
+	sb.corner_radius_top_right = 70
+	sb.corner_radius_bottom_left = 70
+	sb.corner_radius_bottom_right = 70
+	sb.shadow_color = Color(Colors.MAGENTA.r, Colors.MAGENTA.g, Colors.MAGENTA.b, 0.35)
+	sb.shadow_size = 10
+	pill.add_theme_stylebox_override("panel", sb)
+	var col := VBoxContainer.new()
+	col.alignment = BoxContainer.ALIGNMENT_CENTER
+	pill.add_child(col)
+	var num := Label.new()
+	num.text = "%d" % (rg.rating if rg != null else 0)
+	num.theme_type_variation = "h1"
+	num.add_theme_color_override("font_color", Colors.PAPER_2)
+	num.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	col.add_child(num)
+	var word := Label.new()
+	word.text = _verdict_word(rg)
+	word.theme_type_variation = "caps"
+	word.add_theme_color_override("font_color", Colors.PAPER_2)
+	word.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	col.add_child(word)
+	return pill
+
+
+# Stream — video hero with embedded cover, LIVE pill, viewer counter, play tri,
+# title overlay. The cover doubles as the stream poster. Animated by the
+# _start_beat1 scale tween (since _cover_node is set here).
+func _make_stream_video_hero(rg: ReleasedGame) -> Control:
+	# Outer frame — gradient violet-magenta panel.
+	var frame := PanelContainer.new()
+	frame.custom_minimum_size = Vector2(MODAL_W - 80, 300)
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(Colors.VIOLET_2.r, Colors.VIOLET_2.g, Colors.VIOLET_2.b, 1.0)
+	sb.border_color = Colors.MAGENTA
+	sb.border_width_left = 2
+	sb.border_width_right = 2
+	sb.border_width_top = 2
+	sb.border_width_bottom = 2
+	sb.corner_radius_top_left = Spacing.R_LG
+	sb.corner_radius_top_right = Spacing.R_LG
+	sb.corner_radius_bottom_left = Spacing.R_LG
+	sb.corner_radius_bottom_right = Spacing.R_LG
+	sb.shadow_color = Color(Colors.MAGENTA.r, Colors.MAGENTA.g, Colors.MAGENTA.b, 0.25)
+	sb.shadow_size = 12
+	frame.add_theme_stylebox_override("panel", sb)
+	# Inner layout: HBox with LIVE+title on top via overlay.
+	var root := Control.new()
+	root.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	root.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	root.custom_minimum_size = Vector2(0, 280)
+	frame.add_child(root)
+	# Centred cover ("stream poster") — its scale will be animated by _start_beat1.
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(center)
+	_cover_node = _make_cover(rg)
+	center.add_child(_cover_node)
+	# LIVE pill — top-left.
+	var live := _make_pill("● LIVE РЕАКЦИЯ", Colors.MAGENTA, Colors.PAPER_2)
+	live.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	live.position = Vector2(12, 12)
+	root.add_child(live)
+	# Viewer counter — top-right.
+	var views_str: String = _format_viewer_count(rg)
+	var views := _make_pill("👁 %s смотрят" % views_str, Color(Colors.INK.r, Colors.INK.g, Colors.INK.b, 0.5), Colors.PAPER_2)
+	views.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	views.position = Vector2(-views.custom_minimum_size.x - 12, 12)
+	root.add_child(views)
+	# Play triangle — bottom-right (small).
+	var play := Label.new()
+	play.text = "▶"
+	play.theme_type_variation = "h1"
+	play.add_theme_color_override("font_color", Color(Colors.PAPER_2.r, Colors.PAPER_2.g, Colors.PAPER_2.b, 0.85))
+	play.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	play.position = Vector2(-50, -54)
+	root.add_child(play)
+	# Title overlay — bottom band.
+	var title_band := PanelContainer.new()
+	title_band.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	title_band.position = Vector2(0, -56)
+	var band_sb := StyleBoxFlat.new()
+	band_sb.bg_color = Color(Colors.INK.r, Colors.INK.g, Colors.INK.b, 0.55)
+	band_sb.content_margin_left = Spacing.SPACE_3
+	band_sb.content_margin_right = Spacing.SPACE_3
+	band_sb.content_margin_top = Spacing.SPACE_2
+	band_sb.content_margin_bottom = Spacing.SPACE_2
+	band_sb.corner_radius_bottom_left = Spacing.R_LG
+	band_sb.corner_radius_bottom_right = Spacing.R_LG
+	title_band.add_theme_stylebox_override("panel", band_sb)
+	root.add_child(title_band)
+	var band_col := VBoxContainer.new()
+	band_col.add_theme_constant_override("separation", Spacing.SPACE_1)
+	title_band.add_child(band_col)
+	var clip_title := Label.new()
+	clip_title.text = "«%s» — первый взгляд" % (rg.title if rg != null else "—")
+	clip_title.theme_type_variation = "h3"
+	clip_title.add_theme_color_override("font_color", Colors.PAPER_2)
+	band_col.add_child(clip_title)
+	var clip_sub := Label.new()
+	clip_sub.text = _make_deck_line(rg)
+	clip_sub.theme_type_variation = "small"
+	clip_sub.add_theme_color_override("font_color", Color(Colors.PAPER_2.r, Colors.PAPER_2.g, Colors.PAPER_2.b, 0.78))
+	band_col.add_child(clip_sub)
+	return frame
+
+
+# Stream — rolling chat strip with a few "viewer" lines for the social vibe.
+func _make_stream_chat_strip() -> Control:
+	var panel := PanelContainer.new()
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(Colors.INK.r, Colors.INK.g, Colors.INK.b, 0.05)
+	sb.border_color = Color(Colors.MAGENTA.r, Colors.MAGENTA.g, Colors.MAGENTA.b, 0.20)
+	sb.border_width_left = 1
+	sb.border_width_right = 1
+	sb.border_width_top = 1
+	sb.border_width_bottom = 1
+	sb.corner_radius_top_left = Spacing.R_MD
+	sb.corner_radius_top_right = Spacing.R_MD
+	sb.corner_radius_bottom_left = Spacing.R_MD
+	sb.corner_radius_bottom_right = Spacing.R_MD
+	sb.content_margin_left = Spacing.SPACE_3
+	sb.content_margin_right = Spacing.SPACE_3
+	sb.content_margin_top = Spacing.SPACE_2
+	sb.content_margin_bottom = Spacing.SPACE_2
+	panel.add_theme_stylebox_override("panel", sb)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", Spacing.SPACE_1)
+	panel.add_child(col)
+	var cap := Label.new()
+	cap.text = "ЧАТ"
+	cap.theme_type_variation = "xs"
+	cap.add_theme_color_override("font_color", Colors.INK_FAINT)
+	col.add_child(cap)
+	var lines: Array = [
+		["retro_andy", Colors.BLUE_2, "это инста-бай"],
+		["nova", Colors.MAGENTA_2, "саундтрек на репит"],
+		["kotik", Colors.LIME_2, "предзаказ оформлен"],
+	]
+	for entry in lines:
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", Spacing.SPACE_2)
+		var name := Label.new()
+		name.text = String(entry[0])
+		name.theme_type_variation = "small"
+		name.add_theme_color_override("font_color", entry[1])
+		row.add_child(name)
+		var msg := Label.new()
+		msg.text = String(entry[2])
+		msg.theme_type_variation = "small"
+		msg.add_theme_color_override("font_color", Colors.INK_SOFT)
+		row.add_child(msg)
+		col.add_child(row)
+	return panel
+
+
+# Generic pill — used for LIVE / viewer counter in the stream hero.
+func _make_pill(text: String, bg: Color, fg: Color) -> Control:
+	var pill := PanelContainer.new()
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = bg
+	sb.corner_radius_top_left = Spacing.R_PILL
+	sb.corner_radius_top_right = Spacing.R_PILL
+	sb.corner_radius_bottom_left = Spacing.R_PILL
+	sb.corner_radius_bottom_right = Spacing.R_PILL
+	sb.content_margin_left = Spacing.SPACE_3
+	sb.content_margin_right = Spacing.SPACE_3
+	sb.content_margin_top = Spacing.SPACE_1
+	sb.content_margin_bottom = Spacing.SPACE_1
+	pill.add_theme_stylebox_override("panel", sb)
+	var lbl := Label.new()
+	lbl.text = text
+	lbl.theme_type_variation = "small"
+	lbl.add_theme_color_override("font_color", fg)
+	pill.add_child(lbl)
+	# Estimate size for absolute placement in stream hero.
+	pill.custom_minimum_size = Vector2(text.length() * 8 + 24, 24)
+	return pill
+
+
+# --- Sparkline (Pass 34) ---------------------------------------------------
+
+# Sparkline — decaying 12-week sales tail. Same data on every medium; only
+# the line/area/axis colours change. Built with Control + _draw().
+class _SparklinePainter extends Control:
+	var pts: PackedVector2Array
+	var area_pts: PackedVector2Array
+	var line_color: Color
+	var area_color: Color
+	var dot_color: Color
+	var axis_color: Color
+
+	func _draw() -> void:
+		# Background axis (zero line).
+		draw_line(Vector2(4, size.y - 4), Vector2(size.x - 4, size.y - 4), axis_color, 1.0)
+		# Filled area under the curve.
+		if area_pts.size() >= 3:
+			draw_colored_polygon(area_pts, area_color)
+		# Polyline.
+		if pts.size() >= 2:
+			for i in pts.size() - 1:
+				draw_line(pts[i], pts[i + 1], line_color, 2.5)
+		# Dots.
+		for p in pts:
+			draw_circle(p, 2.5, dot_color)
+
+
+func _build_sparkline_painter(units: int, line_color: Color, area_color: Color, dot_color: Color, axis_color: Color) -> Control:
+	var w: int = 12
+	var card_w: float = MODAL_W - 160
+	var card_h: float = 96.0
+	var painter: Control = _SparklinePainter.new()
+	painter.custom_minimum_size = Vector2(card_w, card_h)
+	painter.size = Vector2(card_w, card_h)
+	# Decaying tail: start at 30% of total units, drop 20%/wk.
+	var seed_val: float = max(1.0, float(units) * 0.30)
+	var values: Array[float] = []
+	var v: float = seed_val
+	for i in w:
+		values.append(v)
+		v *= 0.80
+	var max_v: float = values[0] if values.size() > 0 else 1.0
+	if max_v <= 0.0:
+		max_v = 1.0
+	var pad: float = 6.0
+	var pts: PackedVector2Array = PackedVector2Array()
+	for i in w:
+		var x: float = pad + (float(i) * (card_w - 2.0 * pad)) / float(w - 1)
+		var y: float = card_h - pad - (values[i] / max_v) * (card_h - 2.0 * pad)
+		pts.append(Vector2(x, y))
+	var area: PackedVector2Array = PackedVector2Array()
+	area.append(Vector2(pad, card_h - pad))
+	for p in pts:
+		area.append(p)
+	area.append(Vector2(card_w - pad, card_h - pad))
+	painter.set("pts", pts)
+	painter.set("area_pts", area)
+	painter.set("line_color", line_color)
+	painter.set("area_color", area_color)
+	painter.set("dot_color", dot_color)
+	painter.set("axis_color", axis_color)
+	return painter
+
+
+# Print sales sparkline — paper card with magenta polyline, mono axis below.
+func _make_sales_sparkline_print(rg: ReleasedGame) -> Control:
+	var card := PanelContainer.new()
+	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Colors.PAPER_2
+	sb.border_color = Colors.INK
+	sb.border_width_left = 2
+	sb.border_width_right = 2
+	sb.border_width_top = 2
+	sb.border_width_bottom = 2
+	sb.corner_radius_top_left = Spacing.R_MD
+	sb.corner_radius_top_right = Spacing.R_MD
+	sb.corner_radius_bottom_left = Spacing.R_MD
+	sb.corner_radius_bottom_right = Spacing.R_MD
+	sb.content_margin_left = Spacing.SPACE_3
+	sb.content_margin_right = Spacing.SPACE_3
+	sb.content_margin_top = Spacing.SPACE_2
+	sb.content_margin_bottom = Spacing.SPACE_2
+	card.add_theme_stylebox_override("panel", sb)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", Spacing.SPACE_1)
+	card.add_child(col)
+	var header := Label.new()
+	header.text = "ПЕРВЫЕ НЕДЕЛИ ПРОДАЖ"
+	header.theme_type_variation = "xs"
+	header.add_theme_color_override("font_color", Colors.INK_FAINT)
+	col.add_child(header)
+	var units: int = (rg.sales_units if rg != null else 0)
+	col.add_child(_build_sparkline_painter(
+		units,
+		Colors.MAGENTA,
+		Color(Colors.MAGENTA_TINT.r, Colors.MAGENTA_TINT.g, Colors.MAGENTA_TINT.b, 0.7),
+		Colors.MAGENTA_2,
+		Colors.INK,
+	))
+	col.add_child(_make_sparkline_axis())
+	return card
+
+
+# Web sales sparkline — glossy white card, blue polyline, lighter dots.
+func _make_sales_sparkline_web(rg: ReleasedGame) -> Control:
+	var card := PanelContainer.new()
+	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Colors.PAPER_2
+	sb.border_color = Colors.PAPER_4
+	sb.border_width_left = 1
+	sb.border_width_right = 1
+	sb.border_width_top = 1
+	sb.border_width_bottom = 1
+	sb.corner_radius_top_left = Spacing.R_LG
+	sb.corner_radius_top_right = Spacing.R_LG
+	sb.corner_radius_bottom_left = Spacing.R_LG
+	sb.corner_radius_bottom_right = Spacing.R_LG
+	sb.shadow_color = Color(Colors.INK.r, Colors.INK.g, Colors.INK.b, 0.08)
+	sb.shadow_size = 6
+	sb.content_margin_left = Spacing.SPACE_3
+	sb.content_margin_right = Spacing.SPACE_3
+	sb.content_margin_top = Spacing.SPACE_3
+	sb.content_margin_bottom = Spacing.SPACE_3
+	card.add_theme_stylebox_override("panel", sb)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", Spacing.SPACE_1)
+	card.add_child(col)
+	var units: int = (rg.sales_units if rg != null else 0)
+	col.add_child(_build_sparkline_painter(
+		units,
+		Colors.BLUE,
+		Color(Colors.BLUE_TINT.r, Colors.BLUE_TINT.g, Colors.BLUE_TINT.b, 0.7),
+		Colors.BLUE_2,
+		Colors.PAPER_4,
+	))
+	col.add_child(_make_sparkline_axis())
+	return card
+
+
+# Stream "viewer spike" — dark card with neon magenta polyline.
+func _make_sales_sparkline_stream(rg: ReleasedGame) -> Control:
+	var card := PanelContainer.new()
+	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(Colors.INK.r, Colors.INK.g, Colors.INK.b, 0.08)
+	sb.border_color = Color(Colors.MAGENTA.r, Colors.MAGENTA.g, Colors.MAGENTA.b, 0.40)
+	sb.border_width_left = 1
+	sb.border_width_right = 1
+	sb.border_width_top = 1
+	sb.border_width_bottom = 1
+	sb.corner_radius_top_left = Spacing.R_LG
+	sb.corner_radius_top_right = Spacing.R_LG
+	sb.corner_radius_bottom_left = Spacing.R_LG
+	sb.corner_radius_bottom_right = Spacing.R_LG
+	sb.content_margin_left = Spacing.SPACE_3
+	sb.content_margin_right = Spacing.SPACE_3
+	sb.content_margin_top = Spacing.SPACE_3
+	sb.content_margin_bottom = Spacing.SPACE_3
+	card.add_theme_stylebox_override("panel", sb)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", Spacing.SPACE_1)
+	card.add_child(col)
+	var units: int = (rg.sales_units if rg != null else 0)
+	col.add_child(_build_sparkline_painter(
+		units,
+		Colors.MAGENTA,
+		Color(Colors.MAGENTA.r, Colors.MAGENTA.g, Colors.MAGENTA.b, 0.20),
+		Colors.MAGENTA_2,
+		Color(Colors.MAGENTA.r, Colors.MAGENTA.g, Colors.MAGENTA.b, 0.30),
+	))
+	col.add_child(_make_sparkline_axis())
+	return card
+
+
+func _make_sparkline_axis() -> Control:
+	var row := HBoxContainer.new()
+	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var a := Label.new()
+	a.text = "нед 1"
+	a.theme_type_variation = "xs"
+	a.add_theme_color_override("font_color", Colors.INK_FAINT)
+	row.add_child(a)
+	var sp := Control.new()
+	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(sp)
+	var b := Label.new()
+	b.text = "спад ~20%/нед"
+	b.theme_type_variation = "xs"
+	b.add_theme_color_override("font_color", Colors.INK_FAINT)
+	row.add_child(b)
+	var sp2 := Control.new()
+	sp2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(sp2)
+	var c := Label.new()
+	c.text = "нед 12"
+	c.theme_type_variation = "xs"
+	c.add_theme_color_override("font_color", Colors.INK_FAINT)
+	row.add_child(c)
+	return row
+
+
+# --- Shared label helpers --------------------------------------------------
+
+func _release_year(rg: ReleasedGame) -> int:
+	if rg == null:
+		return TimeManager.START_YEAR
+	return TimeManager.START_YEAR + int(rg.week_released / TimeManager.WEEKS_PER_YEAR)
+
+
+func _issue_number(rg: ReleasedGame) -> int:
+	# Synthetic issue number derived from release week, so each release has
+	# its own "номер газеты". Range ~100-999 keeps it readable.
+	if rg == null:
+		return 100
+	return (rg.week_released * 7) % 900 + 100
+
+
+func _genre_name(rg: ReleasedGame) -> String:
+	if rg == null:
+		return "—"
+	var g: Dictionary = ContentLoader.get_genre(rg.genre_id) if ContentLoader.has_method("get_genre") else {}
+	var name: String = String(g.get("name", ""))
+	return name if name != "" else rg.genre_id
+
+
+func _theme_name(rg: ReleasedGame) -> String:
+	if rg == null:
+		return "—"
+	var t: Dictionary = ContentLoader.get_theme(rg.theme_id) if ContentLoader.has_method("get_theme") else {}
+	var name: String = String(t.get("name", ""))
+	return name if name != "" else rg.theme_id
+
+
+func _console_name(rg: ReleasedGame) -> String:
+	if rg == null:
+		return "—"
+	var c: Dictionary = ContentLoader.get_console(rg.console_id) if ContentLoader.has_method("get_console") else {}
+	var name: String = String(c.get("name", ""))
+	return name if name != "" else rg.console_id
+
+
+func _make_deck_line(rg: ReleasedGame) -> String:
+	if rg == null:
+		return "—"
+	return "%s · %s · %s" % [_genre_name(rg), _theme_name(rg), _console_name(rg)]
+
+
+# Tiny translit for URL display in web chrome — never used as a real URL,
+# just for visual fidelity. Cyrillic → ASCII-ish; falls back to "igra".
+func _translit_title(rg: ReleasedGame) -> String:
+	if rg == null:
+		return "igra"
+	var t: String = rg.title.to_lower().replace(" ", "-")
+	# Keep cyrillic letters as-is — the URL bar display shows cyrillic in DS13.
+	if t == "":
+		return "igra"
+	return t
+
+
+# Verdict word that mirrors the DS13 stamp / score pill caption.
+func _verdict_word(rg: ReleasedGame) -> String:
+	if rg == null:
+		return "—"
+	var r: int = rg.rating
+	if r >= 90: return "ШЕДЕВР"
+	if r >= 82: return "ХИТ"
+	if r >= 70: return "ХОРОШО"
+	if r >= 55: return "СРЕДНЕ"
+	if r >= 40: return "СЛАБО"
+	return "ПРОВАЛ"
+
+
+# Synthetic viewer count derived from rating × sales_units. Stream hero only.
+func _format_viewer_count(rg: ReleasedGame) -> String:
+	if rg == null:
+		return "1.2K"
+	var base: float = float(rg.rating) * 1.8
+	if rg.sales_units > 0:
+		base += float(rg.sales_units) * 4.0
+	if base >= 1000.0:
+		var k: float = base / 1000.0
+		if k >= 10.0:
+			return "%dK" % int(roundf(k))
+		return "%.1fK" % k
+	return "%d" % int(roundf(base))

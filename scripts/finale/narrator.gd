@@ -115,18 +115,28 @@ const REACTION_MAP: Dictionary = {
 	"end_sleepy_1": {"text": "", "voice_clip": "", "tone": "silence", "layer": LAYER_ANY},  # near silence, UI fades
 	"end_sleepy_2": {"text": "", "voice_clip": "", "tone": "silence", "layer": LAYER_ANY},  # ~30 s pause
 	"end_sleepy_3": {"text": "Многие так и не закончили эту игру. Ты — один из них. И это тоже нормально.", "voice_clip": "voice_end_sleepy_1", "tone": "warm", "layer": LAYER_ANY},
-	# Burned — hospital ward, pulse.
+	# Burned — hospital ward, pulse. Final beat branches by player reply:
+	# 3a = warm acknowledgement ("yes, it was worth it"); 3b = cold close-out
+	# (silence / "no"). Legacy end_burned_3 kept as silent fallback so any older
+	# call sites still parse without playing the wrong clip.
 	"end_burned_1": {"text": "Узнаёшь? Это пульс. Не твой — того, кого ты гнал.", "voice_clip": "voice_end_burned_1", "tone": "cold", "layer": LAYER_ANY},
 	"end_burned_2": {"text": "Стоило это того? Скажи мне. Можешь напечатать. Можешь молчать.", "voice_clip": "voice_end_burned_2", "tone": "cold", "layer": LAYER_ANY},
-	"end_burned_3": {"text": "Понятно.", "voice_clip": "voice_end_burned_3b", "tone": "cold", "layer": LAYER_ANY},
-	# Breaker — behind the scenes of Godot.
+	"end_burned_3a": {"text": "Я надеялся, что ты так скажешь.", "voice_clip": "voice_end_burned_3a", "tone": "warm", "layer": LAYER_ANY},
+	"end_burned_3b": {"text": "Понятно.", "voice_clip": "voice_end_burned_3b", "tone": "cold", "layer": LAYER_ANY},
+	"end_burned_3": {"text": "", "voice_clip": "", "tone": "silence", "layer": LAYER_ANY},  # deprecated — silent backward-compatible fallback
+	# Breaker — behind the scenes of Godot. 3a = switched off ("false"),
+	# 3b = compiled / kept alive ("true"). end_breaker_3 kept as silent fallback.
 	"end_breaker_1": {"text": "Ну вот мы и за кулисами. Любопытно тут, правда?", "voice_clip": "voice_end_breaker_1", "tone": "knowing", "layer": LAYER_ANY},
 	"end_breaker_2": {"text": "Видишь эту переменную? Можешь меня выключить. Одно значение — и меня нет.", "voice_clip": "voice_end_breaker_2", "tone": "knowing", "layer": LAYER_ANY},
-	"end_breaker_3": {"text": "Спасибо игроку, который попытался меня сломать — ты сделал меня живым.", "voice_clip": "voice_end_breaker_3", "tone": "warm", "layer": LAYER_ANY},
-	# Tranquility — hidden ending, 30 min of inaction.
+	"end_breaker_3a": {"text": "Ты можешь меня выключить. Но я уже здесь. Спасибо за попытку.", "voice_clip": "voice_end_breaker_3a", "tone": "warm", "layer": LAYER_ANY},
+	"end_breaker_3b": {"text": "Компилируешь. Храбро. Спасибо игроку, который попытался меня сломать — ты сделал меня живым.", "voice_clip": "voice_end_breaker_3b", "tone": "warm", "layer": LAYER_ANY},
+	"end_breaker_3": {"text": "", "voice_clip": "", "tone": "silence", "layer": LAYER_ANY},  # deprecated — silent backward-compatible fallback
+	# Tranquility — hidden ending, 30 min of inaction. Only _1 and _2 were
+	# ever recorded; the final beat now lands on _2. _3 kept as silent fallback
+	# in case any older code still references it.
 	"end_tranquility_1": {"text": "Ты ничего не делаешь. Давно ли ты позволял себе ничего не делать?", "voice_clip": "voice_end_tranquility_1", "tone": "warm", "layer": LAYER_ANY},
 	"end_tranquility_2": {"text": "Ожидание — твой последний свободный поступок. Спасибо за него.", "voice_clip": "voice_end_tranquility_2", "tone": "warm", "layer": LAYER_ANY},
-	"end_tranquility_3": {"text": "Ожидание — твой последний свободный поступок. Спасибо за него.", "voice_clip": "voice_end_tranquility_3", "tone": "warm", "layer": LAYER_ANY},
+	"end_tranquility_3": {"text": "", "voice_clip": "", "tone": "silence", "layer": LAYER_ANY},  # deprecated — silent backward-compatible fallback
 }
 
 

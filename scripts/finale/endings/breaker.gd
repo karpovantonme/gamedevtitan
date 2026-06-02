@@ -1,36 +1,33 @@
 extends Control
 
-# P21 / B1 — E5: preload для FinaleStateConst (доступ к enum).
+# Preload for FinaleStateConst — accesses the enum without a class_name runtime lookup.
 const FinaleStateConst = preload("res://scripts/finale/finale_state.gd")
 
-# Проход 21 / A7 — Концовка «Ломатель» (Breaker).
+# Ending: "Breaker".
+# Condition: broke_ui_count >= 5 (player actively broke the UI in Layer 2).
 #
-# Контекст: broke_ui_count >= 5 (игрок активно ломал UI в Слое 2).
+# Placeholder visual: mock Godot editor.
+#   - Dark editor-style background.
+#   - HSplitContainer with two panels:
+#       Left (Scene Tree): VBoxContainer mimics the node tree.
+#       Right (Code Editor): TextEdit with typewriter-printed fake GDScript.
+#         "narrator.alive = true" blinks between true / false while the player decides.
+#   - "narrator.alive =" HBoxContainer at the bottom — player can "toggle" the variable.
+#   - Narrator line label overlaid on top.
 #
-# Placeholder визуал: mock-Godot editor.
-#   - Тёмно-серый фон (ColorRect, редакторский стиль).
-#   - SplitContainer с двумя панелями:
-#       Левая (SceneTree): VBoxContainer имитирует дерево узлов — Label-строки с
-#         иконкой-отступом и item names: «Main», «FinaleManager», «Narrator», «Player».
-#       Правая (CodeEditor): ScrollContainer + TextEdit, Tween-печатает fake GDScript.
-#         Переменная `narrator.alive = true` мигает между `true` / `false` через Tween.
-#   - LineEdit / HBoxContainer «EditAlive» в нижней части — игрок может «переключить»
-#     переменную (кнопки «true» / «false»).
-#   - Label реплики Рассказчика (всплывает поверх).
+# Flow:
+#   - Narrator invites the player "behind the scenes".
+#   - Offers to let the player turn him off (narrator.alive = false).
+#   - Player presses "false" → end_breaker_3a line.
+#   - Player presses "true" / compiles → end_breaker_3b line.
+#   - Auto-finish after 45 s.
 #
-# Геймплей:
-#   - Рассказчик приглашает «за кулисы».
-#   - Предлагает выключить его (narrator.alive = false).
-#   - Игрок нажимает «false» → end_breaker_3a («Ты можешь меня выключить. Но я уже здесь.»).
-#   - Игрок нажимает «Compile» (→ «true»/пусто) → end_breaker_3b («Компилируешь. Храбро.»).
-#   - Auto-finish через 45 секунд.
-#
-# Длительность: ~45 с.
+# Duration: ~45 s.
 
 const AUTO_FINISH_SEC: float = 45.0
 const BG_PATH: String = "res://art/finale/breaker.png"
 
-# Fake GDScript для TypeWriter — строки вставляются последовательно.
+# Fake GDScript lines appended one by one by the typewriter effect.
 const FAKE_CODE_LINES: Array = [
 	"extends Node",
 	"",
@@ -40,8 +37,8 @@ const FAKE_CODE_LINES: Array = [
 	"var player_profile: PlayerProfile",
 	"",
 	"func finale() -> void:",
-	'\tnarrator.alive = true  # <-- здесь',
-	'\t# [TODO: завершение финала]',
+	'\tnarrator.alive = true  # <-- here',
+	'\t# [TODO: finale completion]',
 	'\t_choose_ending(player_profile)',
 	"",
 	"func _choose_ending(p: PlayerProfile) -> void:",
@@ -50,10 +47,10 @@ const FAKE_CODE_LINES: Array = [
 	'\t# ...',
 ]
 
-# Секунда появления каждой строки кода (typewriter).
+# Time between each typed code line (typewriter effect).
 const CODE_LINE_INTERVAL: float = 0.35
 
-# Строка с «narrator.alive» — индекс в FAKE_CODE_LINES.
+# Index of the "narrator.alive" line in FAKE_CODE_LINES.
 const ALIVE_LINE_IDX: int = 8
 
 var _bg: ColorRect
@@ -93,21 +90,19 @@ func _process(delta: float) -> void:
 		_trigger_finish()
 		return
 
-	# Typewriter: добавляем строки кода одну за другой.
+	# Typewriter: append one code line at a time.
 	if _typewriter_line < FAKE_CODE_LINES.size():
 		_typewriter_timer += delta
 		if _typewriter_timer >= CODE_LINE_INTERVAL:
 			_typewriter_timer = 0.0
 			_code_built += FAKE_CODE_LINES[_typewriter_line] + "\n"
 			_code_edit.text = _code_built
-			# Скроллим вниз.
 			_code_edit.scroll_vertical = _code_edit.get_line_count()
 			_typewriter_line += 1
-			# Если дошли до строки с narrator.alive — запускаем мигание.
+			# Once we pass the narrator.alive line — start blinking.
 			if _typewriter_line > ALIVE_LINE_IDX:
 				_start_alive_blink()
 
-	# Подсвечиваем alive-значение миганием.
 	_update_alive_line()
 
 
@@ -134,7 +129,6 @@ func _build_ui() -> void:
 		_bg.color = Color(0.12, 0.12, 0.14, 1.0)
 		add_child(_bg)
 
-	# Основной VBoxContainer: split сверху, контролы снизу.
 	var vbox := VBoxContainer.new()
 	vbox.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	vbox.add_theme_constant_override("separation", 0)
@@ -146,7 +140,7 @@ func _build_ui() -> void:
 	_split.split_offset = 220
 	vbox.add_child(_split)
 
-	# === Левая панель — Scene Tree ===
+	# === Left panel — Scene Tree ===
 	var left_panel := PanelContainer.new()
 	left_panel.custom_minimum_size = Vector2(220.0, 0.0)
 	_split.add_child(left_panel)
@@ -154,7 +148,6 @@ func _build_ui() -> void:
 	var left_vbox := VBoxContainer.new()
 	left_panel.add_child(left_vbox)
 
-	# Заголовок панели.
 	var tree_header := Label.new()
 	tree_header.text = "  Scene Tree"
 	tree_header.add_theme_color_override("font_color", Color(0.6, 0.8, 1.0, 0.9))
@@ -168,7 +161,7 @@ func _build_ui() -> void:
 	_scene_tree_panel.add_theme_constant_override("separation", 2)
 	left_vbox.add_child(_scene_tree_panel)
 
-	# Имитация узлов дерева.
+	# Simulated scene tree nodes.
 	var tree_items: Array = [
 		{"indent": 0, "name": "Main"},
 		{"indent": 1, "name": "FinaleManager"},
@@ -184,7 +177,7 @@ func _build_ui() -> void:
 		item_label.add_theme_color_override("font_color", Color(0.85, 0.85, 0.85, 0.8))
 		_scene_tree_panel.add_child(item_label)
 
-	# === Правая панель — Code editor ===
+	# === Right panel — Code editor ===
 	var right_panel := PanelContainer.new()
 	right_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_split.add_child(right_panel)
@@ -210,7 +203,7 @@ func _build_ui() -> void:
 	_code_edit.add_theme_font_size_override("font_size", 13)
 	right_vbox.add_child(_code_edit)
 
-	# === Нижняя панель — контрол «narrator.alive» ===
+	# === Bottom bar — narrator.alive control ===
 	_edit_container = HBoxContainer.new()
 	_edit_container.custom_minimum_size = Vector2(0.0, 48.0)
 	_edit_container.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -235,14 +228,13 @@ func _build_ui() -> void:
 	_btn_false.pressed.connect(_on_set_false)
 	_edit_container.add_child(_btn_false)
 
-	# Status label (показывает результат).
+	# Status label — shows the result of the player's action.
 	_status_label = Label.new()
 	_status_label.text = ""
 	_status_label.add_theme_color_override("font_color", Color(0.5, 1.0, 0.5, 0.8))
 	_status_label.add_theme_font_size_override("font_size", 12)
 	vbox.add_child(_status_label)
 
-	# Narrator label поверх всего.
 	_narrator_label = Label.new()
 	_narrator_label.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
 	_narrator_label.offset_top = 24.0
@@ -263,12 +255,12 @@ func _build_ui() -> void:
 	add_child(_fade_overlay)
 
 
-# --- Мигание narrator.alive ---
+# --- narrator.alive blink ---
 
 var _blink_started: bool = false
 var _blink_timer: float = 0.0
-const BLINK_PERIOD: float = 1.8  # секунды между true/false
-var _last_delta: float = 0.0     # запоминаем delta из _process для _update_alive_line
+const BLINK_PERIOD: float = 1.8  # seconds between true / false flip
+var _last_delta: float = 0.0     # delta from _process, used in _update_alive_line
 
 func _start_alive_blink() -> void:
 	if not _blink_started:
@@ -288,11 +280,10 @@ func _update_alive_line() -> void:
 
 
 func _rebuild_code_with_alive() -> void:
-	# Заменяем строку ALIVE_LINE_IDX в _code_built.
+	# Replace the narrator.alive line in _code_built with the current value.
 	var lines: PackedStringArray = _code_built.split("\n")
 	if ALIVE_LINE_IDX < lines.size():
-		var col: String = "66ff99" if _alive_value == "true" else "ff6666"
-		lines[ALIVE_LINE_IDX] = '\tnarrator.alive = %s  # <-- здесь' % _alive_value
+		lines[ALIVE_LINE_IDX] = '\tnarrator.alive = %s  # <-- here' % _alive_value
 	_code_edit.text = "\n".join(lines)
 
 
@@ -327,7 +318,7 @@ func _play_step_2() -> void:
 	_show_narrator_text("[TODO Антон: «Видишь эту переменную? Можешь меня выключить. Одно значение — и меня нет.»]")
 	if Engine.has_singleton("Narrator"):
 		Engine.get_singleton("Narrator").react("end_breaker_2", true)
-	# Показываем контрол narrator.alive.
+	# Reveal the narrator.alive control.
 	var tw := create_tween()
 	tw.tween_interval(2.0)
 	tw.tween_property(_edit_container, "modulate", Color.WHITE, 0.8)
@@ -342,8 +333,9 @@ func _on_set_false() -> void:
 	_hide_edit_ui()
 	_status_label.text = "  // narrator.alive = false → [compile ok]"
 	_show_narrator_text("[TODO Антон: «Ты можешь меня выключить. Но я уже здесь. Спасибо за попытку.»]")
+	# Switched-off branch — 3a recording ("you can turn me off, but I'm already here").
 	if Engine.has_singleton("Narrator"):
-		Engine.get_singleton("Narrator").react("end_breaker_3", true)
+		Engine.get_singleton("Narrator").react("end_breaker_3a", true)
 	var tw := create_tween()
 	tw.tween_interval(10.0)
 	tw.tween_callback(_trigger_finish)
@@ -358,8 +350,9 @@ func _on_set_true() -> void:
 	_hide_edit_ui()
 	_status_label.text = "  // Compiling… [OK] narrator.alive retained"
 	_show_narrator_text("[TODO Антон: «Компилируешь. Храбро. Спасибо игроку, который попытался меня сломать — ты сделал меня живым.»]")
+	# Compiled / kept-alive branch — 3b recording ("brave; you made me alive").
 	if Engine.has_singleton("Narrator"):
-		Engine.get_singleton("Narrator").react("end_breaker_3", true)
+		Engine.get_singleton("Narrator").react("end_breaker_3b", true)
 	var tw := create_tween()
 	tw.tween_interval(10.0)
 	tw.tween_callback(_trigger_finish)
@@ -388,5 +381,4 @@ func _trigger_finish() -> void:
 
 
 func _on_finish() -> void:
-	# P21 / B1 — E5: complete_ending() вместо progress_to_layer(6).
 	FinaleManager.complete_ending(FinaleStateConst.Ending.BREAKER)

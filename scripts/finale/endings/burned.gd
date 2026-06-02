@@ -262,8 +262,9 @@ func _on_answer_yes() -> void:
 	_question_active = false
 	_hide_answer_ui()
 	_show_narrator_text("[TODO Антон: «Я надеялся, что ты так скажешь.»]")
+	# Positive reply branch — warm acknowledgement (3a recording).
 	if Engine.has_singleton("Narrator"):
-		Engine.get_singleton("Narrator").react("end_burned_3", true)
+		Engine.get_singleton("Narrator").react("end_burned_3a", true)
 	var tw := create_tween()
 	tw.tween_interval(DELAY_FINISH_AFTER_REPLY_SEC)
 	tw.tween_callback(_trigger_finish)
@@ -278,8 +279,9 @@ func _on_answer_no() -> void:
 	_flatline = true
 	_ecg_phase = 0.0
 	_show_narrator_text("[TODO Антон: «…Понятно.»]")
+	# Negative reply branch — cold close-out (3b recording).
 	if Engine.has_singleton("Narrator"):
-		Engine.get_singleton("Narrator").react("end_burned_3", true)
+		Engine.get_singleton("Narrator").react("end_burned_3b", true)
 	var tw := create_tween()
 	tw.tween_interval(DELAY_FINISH_AFTER_REPLY_SEC)
 	tw.tween_callback(_trigger_finish)
@@ -294,8 +296,9 @@ func _on_answer_silent() -> void:
 	_flatline = true
 	_ecg_phase = 0.0
 	_show_narrator_text("[TODO Антон: «…Понятно.»]")
+	# Silence treated as negative reply — same cold close-out (3b recording).
 	if Engine.has_singleton("Narrator"):
-		Engine.get_singleton("Narrator").react("end_burned_3", true)
+		Engine.get_singleton("Narrator").react("end_burned_3b", true)
 	var tw := create_tween()
 	tw.tween_interval(DELAY_FINISH_AFTER_REPLY_SEC)
 	tw.tween_callback(_trigger_finish)

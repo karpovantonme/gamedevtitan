@@ -237,17 +237,18 @@ func _play_narrator_1() -> void:
 
 
 func _play_narrator_2() -> void:
-	# Silence — only birdsong; clear the text label.
+	# Silence — only birdsong; clear the text label. No voice clip here:
+	# only _1 and _2 voice recordings exist, _2 plays at the closing beat below.
 	_narrator_label.text = ""
 	_narrator_label.modulate = Color(0.2, 0.1, 0.05, 0.0)
-	if Engine.has_singleton("Narrator"):
-		Engine.get_singleton("Narrator").react("end_tranquility_2", true)
 
 
 func _play_narrator_3() -> void:
 	_show_narrator_text("[TODO Антон: «Ожидание — твой последний свободный поступок. Спасибо за него.»]")
+	# Closing beat now lands on _2 — _3 recording was never made.
+	# (Old end_tranquility_3 key remains as a silent backward-compatible fallback.)
 	if Engine.has_singleton("Narrator"):
-		Engine.get_singleton("Narrator").react("end_tranquility_3", true)
+		Engine.get_singleton("Narrator").react("end_tranquility_2", true)
 
 
 func _show_narrator_text(text: String) -> void:

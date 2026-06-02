@@ -4,6 +4,10 @@ extends RefCounted
 # Preload gives us FinaleState / Ending enums without depending on the global
 # class_name registry (which sometimes lags on hot reload).
 const FinaleStateConst = preload("res://scripts/finale/finale_state.gd")
+# Preloaded layer-0 publication helper — fires once when the finale enters
+# LAYER_0_BLEEDING. Kept as a preload (not lazy-load) so the editor catches
+# parse errors in this manager rather than at runtime.
+const Layer0PublicationConst = preload("res://scripts/finale/layer_0_publication.gd")
 
 # Meta-finale.
 #
@@ -312,6 +316,27 @@ static func _set_layer(new_layer: int) -> void:
 		"new_layer": new_layer,
 	})
 	GameState.finale_layer = new_layer  # setter emits finale_layer_changed
+	# Side-effects on layer entry. Kept inside _set_layer so any path that
+	# changes the layer (legacy maze, new layered model, debug overlay) fires
+	# the same hooks once and only once.
+	_apply_layer_entry_hooks(new_layer)
+
+
+# Layer-entry hooks: ambient audio shifts + Layer 0 publication render.
+# Lifts cat ambient slightly during LAYER_0_BLEEDING and drops it back to base
+# on any other layer. Also pushes one mystical-publication article into the
+# notification stream when entering LAYER_0_BLEEDING.
+static func _apply_layer_entry_hooks(new_layer: int) -> void:
+	var tree: SceneTree = Engine.get_main_loop() as SceneTree
+	if tree == null or tree.root == null:
+		return
+	var injector: Node = tree.root.get_node_or_null("NotificationInjector")
+	if injector != null and injector.has_method("set_cat_ambient_layer0"):
+		injector.call("set_cat_ambient_layer0", new_layer == FinaleStateConst.FinaleState.LAYER_0_BLEEDING)
+	if new_layer == FinaleStateConst.FinaleState.LAYER_0_BLEEDING:
+		# Publication helper handles its own missing-file / missing-injector
+		# guards; never blocks the layer transition.
+		Layer0PublicationConst.load_and_show()
 
 
 # === choose_ending helpers ===

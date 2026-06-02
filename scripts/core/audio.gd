@@ -1,28 +1,45 @@
 extends Node
 
-# Autoload "Audio". All sounds are generated procedurally from PCM
-# (sine/square/triangle) — no external asset files required. Real assets
-# can be swapped in later by replacing _streams[key].
+# Autoload "Audio". Plays SFX from real .ogg cues under res://assets/sfx/ when
+# available and falls back to procedural PCM (sine/square/triangle) when a cue
+# file is missing — so the existing call-site keys keep working even on a fresh
+# checkout. Music currently uses a silent procedural loop; era loops will be
+# swapped in via apply_music_for_era() once Suno-generated tracks land under
+# res://assets/music/era_<key>_loop.ogg.
 #
-# Public API:
-#   Audio.play_sfx(key: String)      — one-shot sound effect
-#   Audio.play_music(key: String)    — background music (with fade)
-#   Audio.stop_music()               — stop music
+# Public API (stable — call sites must not change):
+#   Audio.play_sfx(key: String)              — one-shot sound effect
+#   Audio.play_music(key: String)            — background music (with fade)
+#   Audio.stop_music()                       — stop music
 #   Audio.set_music_volume(db: float)
 #   Audio.set_sfx_volume(db: float)
+#   Audio.apply_music_for_era(era_id: String) — fade to era loop (no-op if absent)
 #
-# SFX keys: "tick_a" "tick_b" "tick_c" "tick_d"  (work-tick, 4 variants)
-#            "release"    — game shipped (C-E-G arpeggio)
-#            "hire"       — hired employee (880 Hz ping)
-#            "event"      — life event (two-note alert)
-#            "click"      — UI button (short square click)
-#            "click_b"    — alternate click
-#            "era_change" — era transition (wide fanfare)
+# Internal SFX keys (game code already calls these):
+#   "tick_a" "tick_b" "tick_c" "tick_d"  — work-tick, 4 variants (round-robin
+#                                          on play_sfx("tick"))
+#   "release"     — game shipped
+#   "hire"        — hired employee
+#   "event"       — life event
+#   "click"       — UI button
+#   "click_b"     — alternate click
+#   "era_change"  — era transition
+#   "achievement" — extra cue (no current call sites; API ready for milestones)
 #
-# Music keys: "menu"  "game"
+# Music keys: "menu"  "game"  + era loops (resolved via apply_music_for_era).
 #
-# Work-tick variety: play_sfx("tick") auto-cycles a/b/c/d.
-# Direct "tick_a".."tick_d" also work.
+# Bus topology: Master -> Music, Master -> SFX (both created programmatically
+# at startup if absent — keeps the project free of a default_bus_layout.tres,
+# mirroring NotificationInjector._ensure_narrator_bus()). Volumes flow from
+# SettingsManager via set_music_volume / set_sfx_volume during its own _ready
+# (autoload order: Audio first, SettingsManager next).
+#
+# Era music wiring: subscribed to EraThemeManager.theme_changed via deferred
+# connect (EraThemeManager autoloads after Audio).
+#
+# Caller for apply_music_for_era when a smoother integration is needed:
+#   studio_room.gd::_finalize_era_crossfade -> Audio.apply_music_for_era(new_era_id)
+# (out of scope here; current wiring listens to EraThemeManager directly.)
 
 const SAMPLE_RATE: int = 22050   # Hz; sufficient for procedural placeholders
 
@@ -34,23 +51,69 @@ const SFX_DB_DEFAULT   := -6.0
 
 const FADE_DURATION := 0.8       # seconds for music fade-out on track switch
 
+# SFX key -> .ogg cue filename under res://assets/sfx/.
+# tick_a..d split across 4 cues to keep the existing perceptual variety
+# (work-tick used to be 4 distinct procedural pitches); secondary/alternate
+# events route to the closest cue from the 8-cue chiptune palette.
+const SFX_OGG_MAP: Dictionary = {
+	"tick_a":      "click.ogg",
+	"tick_b":      "nav.ogg",
+	"tick_c":      "pop.ogg",
+	"tick_d":      "hit.ogg",
+	"click":       "click.ogg",
+	"click_b":     "nav.ogg",
+	"hire":        "hire.ogg",
+	"event":       "pop.ogg",   # no dedicated 'event' cue — pop reads as alert
+	"release":     "release.ogg",
+	"era_change":  "era.ogg",
+	"achievement": "achievement.ogg",
+}
+
+# Era id -> short key used in res://assets/music/era_<key>_loop.ogg.
+# Mirrors the cover/skin mapping so a single naming convention covers art+audio.
+const ERA_MUSIC_KEY_MAP: Dictionary = {
+	"era_dawn":   "dawn",
+	"era_8bit":   "bit",
+	"era_16bit":  "16bit",
+	"era_cd":     "cd",
+	"era_online": "online",
+	"era_modern": "streaming",
+	"era_future": "future",
+}
+
 var _music_player: AudioStreamPlayer
 var _sfx_pool:    Array[AudioStreamPlayer] = []
 var _sfx_pool_size := 6
 
-var _streams: Dictionary = {}   # key -> AudioStreamWAV
+# Procedural placeholder streams (PCM) — used as fallback when a cue file is
+# missing, and as the source for music ("menu"/"game") until Suno tracks land.
+var _streams: Dictionary = {}        # key -> AudioStreamWAV
+
+# Real .ogg cues, loaded once on startup and reused for the lifetime of the
+# session. Key: SFX_OGG_MAP key -> AudioStream (OggVorbis).
+var _sfx_streams: Dictionary = {}    # key -> AudioStream
+
+# Era music loops, lazily cached on first apply_music_for_era() request.
+# Key: era_id -> AudioStream or null (null means "tried, file absent").
+var _era_music_cache: Dictionary = {}
 
 var _tick_seq: int = 0          # round-robin cursor for work-tick variants 0..3
 
 var _music_volume_db: float = MUSIC_DB_DEFAULT
 var _sfx_volume_db:   float = SFX_DB_DEFAULT
 
+var _current_era_music_id: String = ""
+
 
 func _ready() -> void:
 	_setup_audio_buses()
 	_build_players()
 	_generate_all_streams()
+	_load_sfx_ogg_cache()
 	_connect_game_signals()
+	# EraThemeManager autoloads after Audio — connect on the next frame so the
+	# autoload exists. Safe no-op if it never registers (headless smoke etc.).
+	call_deferred("_connect_era_theme_signal")
 
 
 func play_sfx(key: String) -> void:
@@ -61,14 +124,15 @@ func play_sfx(key: String) -> void:
 		resolved_key = variants[_tick_seq % 4]
 		_tick_seq += 1
 
-	if not _streams.has(resolved_key):
+	var stream: AudioStream = _resolve_sfx_stream(resolved_key)
+	if stream == null:
 		push_warning("[Audio] unknown sfx key: %s" % resolved_key)
 		return
 
 	var player := _get_free_sfx_player()
 	if player == null:
 		return  # pool busy — skip rather than block
-	player.stream = _streams[resolved_key]
+	player.stream = stream
 	player.play()
 
 
@@ -91,6 +155,20 @@ func stop_music() -> void:
 	tw.tween_callback(_music_player.stop)
 
 
+# Swaps the music player onto the era loop with a fade-out/in. No-op if the
+# era key is unmapped or the .ogg file is absent — keeps the procedural music
+# already playing (or silence) rather than yanking it.
+func apply_music_for_era(era_id: String) -> void:
+	if era_id == _current_era_music_id:
+		return
+	var stream: AudioStream = _get_era_music_stream(era_id)
+	if stream == null:
+		# Graceful: warn once per era (cache stores the negative result too).
+		return
+	_current_era_music_id = era_id
+	_crossfade_music_to(stream)
+
+
 func set_music_volume(db: float) -> void:
 	_music_volume_db = db
 	AudioServer.set_bus_volume_db(AudioServer.get_bus_index(MUSIC_BUS), db)
@@ -101,20 +179,22 @@ func set_sfx_volume(db: float) -> void:
 	AudioServer.set_bus_volume_db(AudioServer.get_bus_index(SFX_BUS), db)
 
 
+# Programmatic bus add — mirrors NotificationInjector._ensure_narrator_bus()
+# so the project ships without a default_bus_layout.tres while still routing
+# music/SFX through dedicated faders. Master always exists by default.
 func _setup_audio_buses() -> void:
-	if AudioServer.get_bus_index(MUSIC_BUS) == -1:
-		AudioServer.add_bus()
-		var idx := AudioServer.get_bus_count() - 1
-		AudioServer.set_bus_name(idx, MUSIC_BUS)
-		AudioServer.set_bus_send(idx, "Master")
-		AudioServer.set_bus_volume_db(idx, MUSIC_DB_DEFAULT)
+	_ensure_bus(MUSIC_BUS, MUSIC_DB_DEFAULT)
+	_ensure_bus(SFX_BUS,   SFX_DB_DEFAULT)
 
-	if AudioServer.get_bus_index(SFX_BUS) == -1:
-		AudioServer.add_bus()
-		var idx := AudioServer.get_bus_count() - 1
-		AudioServer.set_bus_name(idx, SFX_BUS)
-		AudioServer.set_bus_send(idx, "Master")
-		AudioServer.set_bus_volume_db(idx, SFX_DB_DEFAULT)
+
+func _ensure_bus(bus_name: String, default_db: float) -> void:
+	if AudioServer.get_bus_index(bus_name) != -1:
+		return
+	var idx: int = AudioServer.bus_count
+	AudioServer.add_bus(idx)
+	AudioServer.set_bus_name(idx, bus_name)
+	AudioServer.set_bus_send(idx, "Master")
+	AudioServer.set_bus_volume_db(idx, default_db)
 
 
 func _build_players() -> void:
@@ -139,6 +219,91 @@ func _get_free_sfx_player() -> AudioStreamPlayer:
 	return null   # all slots busy — caller drops the sound
 
 
+# Prefers a real .ogg cue when it loaded successfully; falls back to the
+# procedural PCM stream so the call site keeps working on a fresh checkout
+# without sfx assets.
+func _resolve_sfx_stream(key: String) -> AudioStream:
+	if _sfx_streams.has(key):
+		return _sfx_streams[key]
+	if _streams.has(key):
+		return _streams[key]
+	return null
+
+
+# Loads .ogg cues once at startup. Missing files are skipped silently — the
+# PCM fallback in _streams covers those keys.
+func _load_sfx_ogg_cache() -> void:
+	for key in SFX_OGG_MAP.keys():
+		var path := "res://assets/sfx/%s" % SFX_OGG_MAP[key]
+		if not ResourceLoader.exists(path):
+			continue
+		var stream: Resource = load(path)
+		if stream == null or not (stream is AudioStream):
+			continue
+		_sfx_streams[key] = stream
+
+
+# Returns the cached era music stream or loads it on first request. Stores
+# null in the cache when the file is absent so repeated era changes do not
+# hit the disk over and over.
+func _get_era_music_stream(era_id: String) -> AudioStream:
+	if _era_music_cache.has(era_id):
+		return _era_music_cache[era_id]
+	if not ERA_MUSIC_KEY_MAP.has(era_id):
+		_era_music_cache[era_id] = null
+		return null
+	var key: String = ERA_MUSIC_KEY_MAP[era_id]
+	var path := "res://assets/music/era_%s_loop.ogg" % key
+	if not ResourceLoader.exists(path):
+		_era_music_cache[era_id] = null
+		return null
+	var stream: Resource = load(path)
+	if stream == null or not (stream is AudioStream):
+		_era_music_cache[era_id] = null
+		return null
+	# OggVorbis streams expose a loop flag programmatically — set it so the
+	# era loop seamlessly repeats even if the .import sidecar defaults to off.
+	if stream is AudioStreamOggVorbis:
+		(stream as AudioStreamOggVorbis).loop = true
+	_era_music_cache[era_id] = stream
+	return stream
+
+
+func _crossfade_music_to(new_stream: AudioStream) -> void:
+	if _music_player.stream == new_stream and _music_player.playing:
+		return
+	if _music_player.playing:
+		var tw := create_tween()
+		tw.tween_property(_music_player, "volume_db", -80.0, FADE_DURATION)
+		tw.tween_callback(Callable(self, "_swap_music_stream").bind(new_stream))
+	else:
+		_swap_music_stream(new_stream)
+
+
+func _swap_music_stream(new_stream: AudioStream) -> void:
+	_music_player.stop()
+	_music_player.stream = new_stream
+	_music_player.volume_db = -80.0
+	_music_player.play()
+	var tw := create_tween()
+	tw.tween_property(_music_player, "volume_db", _music_volume_db, FADE_DURATION)
+
+
+func _connect_era_theme_signal() -> void:
+	# EraThemeManager is the canonical source of era changes — subscribing here
+	# means caller code (studio_room, era_wash, etc.) does not need to know
+	# about the audio layer. No-op if the autoload is absent (e.g. headless
+	# smoke tests that strip non-essential autoloads).
+	var node: Node = get_node_or_null("/root/EraThemeManager")
+	if node == null:
+		return
+	if not node.has_signal("theme_changed"):
+		return
+	if node.is_connected("theme_changed", Callable(self, "apply_music_for_era")):
+		return
+	node.connect("theme_changed", Callable(self, "apply_music_for_era"))
+
+
 # Generates all streams once at startup.
 func _generate_all_streams() -> void:
 	# Work-tick: 4 pitch/waveform variants for perceptual variety
@@ -159,6 +324,9 @@ func _generate_all_streams() -> void:
 
 	# Wider C4-E4-G4-C5 arpeggio for era transitions
 	_streams["era_change"] = _gen_arpeggio([261.6, 329.6, 392.0, 523.2], 0.12, 0.14, 0.55)
+
+	# Procedural milestone arpeggio — fallback when achievement.ogg is missing.
+	_streams["achievement"] = _gen_arpeggio([523.2, 659.3, 784.0, 1046.5], 0.10, 0.11, 0.50)
 
 	_streams["menu"] = _gen_ambient_loop(4.0)
 	_streams["game"] = _gen_ambient_loop(4.0)

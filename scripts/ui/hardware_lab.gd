@@ -73,6 +73,30 @@ const DESIGN_LIBRARY: Array = [
 	{"id": "arcade_cab",    "name": "Аркадный шкаф",     "universal": false, "form": "arcade"},
 ]
 
+# DS canon: explicit console_id → PNG slug for the historical reference art.
+# Consoles without a slug fall through to the procedural silhouette draw —
+# future eras (ГолоСфера/НейроДек) and the leftover generic data ids
+# (pc_8bit, handheld_b, advanced_pc) intentionally have no canon PNG.
+const CONSOLE_ID_TO_SLUG: Dictionary = {
+	"home_pc":              "lesopilka_2600",
+	"arcade_box":           "mayak_tv_sport",
+	"handheld_a":           "atar_5200",
+	"home_console_a":       "rsn",
+	"home_console_b":       "genesis_sega",
+	"igrostation":          "igrostantsiya",
+	"nintyatko_64":         "nintyatko_64",
+	"mechtalyot":           "mechtalyot",
+	"igrostation_2":        "igrostantsiya_2",
+	"iksyaschik":           "ikyaschik",
+	"chudo_dryn":           "chudo_dryn",
+	"dva_ekrana":           "dva_ekrana",
+	"karman_platform":      "karman_platforma",
+	"slitok":               "slitok",
+	"igrostation_5":        "igrostantsiya_5_ikyaschik_x",
+	"iksyaschik_serii_iks": "igrostantsiya_5_ikyaschik_x",
+	"oblakopotok":          "oblakopotok",
+}
+
 # Friendly era labels for tooltip "Доступно с эпохи X" — keeps the UI from
 # leaking raw era ids like "era_8bit" to the player.
 const ERA_LABELS: Dictionary = {
@@ -122,6 +146,17 @@ func _ready() -> void:
 	_apply_defaults()
 	_refresh_all()
 	_build_preview()
+	# Re-render the canon silhouette when the era flips — the canon mapping is
+	# keyed by era × form_factor, so a new era means a different historical
+	# reference console fits the preview.
+	if EraThemeManager != null and EraThemeManager.has_signal("theme_changed"):
+		if not EraThemeManager.theme_changed.is_connected(_on_era_theme_changed):
+			EraThemeManager.theme_changed.connect(_on_era_theme_changed)
+
+
+func _on_era_theme_changed(_era_id: String) -> void:
+	if _preview_draw != null and is_instance_valid(_preview_draw):
+		_preview_draw.queue_redraw()
 
 
 # Pull saved identity (name + form factor + design) from GameState.
@@ -731,11 +766,68 @@ func _make_preview_draw_control() -> Control:
 	return ctl
 
 
+# Picks the canonical historical console whose silhouette should illustrate
+# the player's current era × form_factor choice. Maps the player's abstract
+# design picks back to a concrete piece of real-world inspiration the player
+# would recognise from that era.
+func _pick_canon_console_id_for_preview() -> String:
+	var era_id: String = String(EraManager.current_era().get("id", ""))
+	var form: String = _form_factor_id
+	# Era × form → console_id (canon reference).
+	const TABLE: Dictionary = {
+		"era_dawn":   {"home": "home_pc",         "handheld": "handheld_a",   "arcade": "arcade_box"},
+		"era_8bit":   {"home": "home_console_a",  "handheld": "",             "arcade": "arcade_box"},
+		"era_16bit":  {"home": "home_console_b",  "handheld": "",             "arcade": ""},
+		"era_cd":     {"home": "igrostation",     "handheld": "",             "arcade": ""},
+		"era_online": {"home": "igrostation_2",   "handheld": "dva_ekrana",   "arcade": ""},
+		"era_modern": {"home": "igrostation_5",   "handheld": "slitok",       "arcade": ""},
+		"era_future": {"home": "",                "handheld": "",             "arcade": ""},
+	}
+	var row_v: Variant = TABLE.get(era_id, null)
+	if row_v == null:
+		return ""
+	return String((row_v as Dictionary).get(form, ""))
+
+
+# Loads the canon PNG for the active era × form_factor, or returns null when
+# no canon art exists (future eras, unmapped era_id, or missing file).
+func _canon_console_texture_or_null() -> Texture2D:
+	var cid: String = _pick_canon_console_id_for_preview()
+	if cid.is_empty():
+		return null
+	var slug: String = String(CONSOLE_ID_TO_SLUG.get(cid, ""))
+	if slug.is_empty():
+		return null
+	var path: String = "res://assets/generated/consoles/console_%s.png" % slug
+	if not ResourceLoader.exists(path):
+		return null
+	var res: Resource = load(path)
+	return res as Texture2D
+
+
 func _draw_console(ctl: Control) -> void:
-	# Dispatch by design id first — each design has its own silhouette. The
-	# form factor influences proportions inside the design renderer. CPU/GPU/
-	# storage choices keep tinting individual details so component pick still
-	# matters visually.
+	# Canon PNG first — if the active era × form_factor maps to a historical
+	# reference console, draw that fit-to-rect and skip the procedural path.
+	# Player's _design_id is still saved into GameState; only the preview
+	# renders the canon silhouette so the visual reads as "the era's machine".
+	var canon_tex: Texture2D = _canon_console_texture_or_null()
+	if canon_tex != null:
+		var w: float = ctl.size.x if ctl.size.x > 0 else 180.0
+		var h: float = ctl.size.y if ctl.size.y > 0 else 140.0
+		var tex_w: float = float(canon_tex.get_width())
+		var tex_h: float = float(canon_tex.get_height())
+		if tex_w > 0.0 and tex_h > 0.0:
+			var scale: float = min(w / tex_w, h / tex_h)
+			var draw_w: float = tex_w * scale
+			var draw_h: float = tex_h * scale
+			var dx: float = (w - draw_w) * 0.5
+			var dy: float = (h - draw_h) * 0.5
+			ctl.draw_texture_rect(canon_tex, Rect2(dx, dy, draw_w, draw_h), false)
+			return
+	# Procedural fallback path — dispatch by design id first. Each design has
+	# its own silhouette. The form factor influences proportions inside the
+	# design renderer. CPU/GPU/storage choices keep tinting individual details
+	# so component pick still matters visually.
 	var design: String = _design_id
 	# Handheld and arcade designs only apply when the matching form factor is
 	# active; otherwise the renderer falls back to "classic_box".

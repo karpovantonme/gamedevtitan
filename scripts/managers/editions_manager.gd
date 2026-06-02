@@ -1,38 +1,33 @@
 class_name EditionsManager
 extends RefCounted
 
-# P20-A1: расширенная Editions System.
-# Атом «упаковка» карты механик: 4 типа изданий × 10 компонентов = модульная
-# калькуляция себестоимости/тиража/выручки. Заменяет упрощённую P17-C-логику
-# (множители + EditionsModal) на data-driven систему через data/editions.json.
+# Editions system. 4 edition types × 10 component types = modular cost / print
+# run / revenue calculation. Data-driven through data/editions.json.
 #
-# Архитектура:
-#   • Static-методы (паттерн EraManager) — нет state, нет узлов.
-#   • Источник истины — ContentLoader.editions() + ContentLoader.edition_components().
-#   • Fallback (когда data/editions.json не загружен) — пустые массивы, расчёт
-#     возвращает 0. P17-C-логика остаётся в release_manager как backward-compat
-#     ветка для проектов без selected_editions.
+# Architecture:
+#   • Static methods (EraManager pattern) — no state, no nodes.
+#   • Source of truth: ContentLoader.editions() + ContentLoader.edition_components().
+#   • Fallback (when data/editions.json is missing/broken): empty arrays, the
+#     legacy release_manager branch handles projects without selected_editions.
 #
-# Контракт revenue:
-#   compute_total_revenue(project, base_audience, rating) → {total_revenue, per_edition: [...]}.
-#   Per_edition элемент: {edition_id, copies, gross_revenue, cost, profit}.
-#
-# Кэширование: edition+components часто запрашиваются за тик (UI обновления).
-# Используется простой dict-cache; инвалидируется через _invalidate_cache() при
-# подмене данных (актуально для тестов).
+# Revenue contract:
+#   compute_total_revenue(project, base_audience, rating)
+#     -> {total_revenue, per_edition: [...]}.
+#   Each per_edition entry: {edition_id, copies, gross_revenue, cost, profit}.
 
-# In-code fallback на случай, когда data/editions.json отсутствует или сломан.
-# Цифры совпадают со спекой P20-A1 — это safety net, не источник истины.
+# In-code fallback for when data/editions.json is missing or broken — a safety
+# net, not the source of truth.
 #
-# P20.2 / S1 (audit 1.2) — консолидация двух систем множителей:
-#   • EDITION_AUDIENCE_BONUS (ниже) — ЕДИНСТВЕННЫЙ источник истины для расчёта
-#     аудитории/выручки (через compute_total_audience_multiplier → SalesManager).
-#   • copies_multiplier — UI-роль: per-edition тираж-прогноз в edition_packaging.gd
-#     (карточка «сколько копий ИМЕННО этого издания»). НЕ участвует в денежном расчёте.
-#     Если в будущем UI упаковки уберётся / переедет на EDITION_AUDIENCE_BONUS —
-#     поле можно удалить из fallback и data/editions.json.
+# Two multiplier roles to keep straight:
+#   • EDITION_AUDIENCE_BONUS (below) is the ONLY source of truth for the
+#     revenue calculation (through compute_total_audience_multiplier ->
+#     SalesManager).
+#   • copies_multiplier is UI-only — per-edition print-run forecast inside
+#     edition_packaging.gd. NOT part of the money calculation. If the packaging
+#     UI moves over to EDITION_AUDIENCE_BONUS the field can be dropped from
+#     both the fallback and data/editions.json.
 const _FALLBACK_EDITIONS: Array = [
-	{"id": "digital",    "name": "Цифровое",      "base_price": 19.99, "base_cost": 0.50, "copies_multiplier": 3.0,  "default_active": true,  "min_era": "era_online"},  # copies_multiplier — UI per-edition прогноз тиража, см. edition_packaging.gd
+	{"id": "digital",    "name": "Цифровое",      "base_price": 19.99, "base_cost": 0.50, "copies_multiplier": 3.0,  "default_active": true,  "min_era": "era_online"},  # copies_multiplier — UI-only forecast, see edition_packaging.gd
 	{"id": "standard",   "name": "Стандартное",   "base_price": 39.99, "base_cost": 5.00, "copies_multiplier": 1.0,  "default_active": true,  "min_era": null},
 	{"id": "deluxe",     "name": "Делюкс",        "base_price": 59.99, "base_cost": 12.00,"copies_multiplier": 0.4,  "default_active": false, "min_era": null},
 	{"id": "collectors", "name": "Коллекционное", "base_price": 99.99, "base_cost": 25.00,"copies_multiplier": 0.15, "default_active": false, "min_era": null},
@@ -50,18 +45,17 @@ const _FALLBACK_COMPONENTS: Array = [
 	{"id": "collector_figure", "name": "Коллекционная фигурка",   "price": 2.50, "category": "physical"},
 ]
 
-# Динамический connector к SalesManager: чтобы избежать циклической зависимости
-# в compute_edition_revenue, рейтинг трансформируется в rating_factor локально.
-# Формула совпадает с SalesManager.RATING_EXPONENT — поправь синхронно при изменении.
+# Local copy of SalesManager.RATING_EXPONENT so this module doesn't take a
+# circular dependency. Keep in sync with the original when changed.
 const RATING_EXPONENT_FOR_EDITIONS: float = 1.4
 
-# P20-B4: множители аудитории по изданиям (ВАРИАНТ Б — переинтерпретация изданий).
-# Вместо раздельных потоков выручки издания теперь расширяют аудиторию (additive):
-#   digital    +0.5 (массовые импульсивные покупатели)
-#   standard   +1.0 (базовая аудитория — всегда ядро)
-#   deluxe     +0.3 (фанаты серии / жанра)
-#   collectors +0.1 (хардкорные коллекционеры)
-# Все 4 активны → multiplier = 1.9 → выручка растёт на ~90% vs только standard.
+# Audience multipliers per edition (additive). Editions broaden the audience
+# rather than running parallel revenue streams:
+#   digital    +0.5  (mass impulse buyers)
+#   standard   +1.0  (base audience — always the core)
+#   deluxe     +0.3  (series / genre fans)
+#   collectors +0.1  (hardcore collectors)
+# All four active -> multiplier = 1.9 -> revenue ~+90% vs standard alone.
 const EDITION_AUDIENCE_BONUS: Dictionary = {
 	"digital":    0.5,
 	"standard":   1.0,
@@ -70,15 +64,13 @@ const EDITION_AUDIENCE_BONUS: Dictionary = {
 }
 
 
-# P20-B4: суммарный множитель аудитории для набора активных изданий.
-# Если active_editions пуст — fallback 1.0 (только base без изданий).
-#
-# P20.2 / S1 (audit 1.5): пол max(1.0, sum) — defense-in-depth.
-# Если игрок (или save с битым составом, или будущий UI без editions_modal'а)
-# отправит набор без "standard" (например ["deluxe", "collectors"] = 0.3+0.1=0.4),
-# множитель аудитории НЕ должен падать ниже базы 1.0 — иначе игрок «наказывается»
-# за выбор более премиальных изданий. UI editions_modal'а уже гарантирует standard
-# always checked (disabled checkbox), но цепочка длинная — гарант ставим здесь.
+# Combined audience multiplier for a set of active editions.
+# Empty set -> 1.0 (base audience, no editions).
+# Floor at max(1.0, sum) as defense-in-depth. The editions modal locks "standard"
+# on, but a corrupted save or a future UI path might send {deluxe, collectors}
+# = 0.4 — we never want the multiplier to drop below the base 1.0 (it would
+# punish the player for picking premium editions). The UI already guards this;
+# this is the belt-and-braces backstop.
 static func compute_total_audience_multiplier(active_editions: Array) -> float:
 	if active_editions.is_empty():
 		return 1.0
@@ -88,7 +80,7 @@ static func compute_total_audience_multiplier(active_editions: Array) -> float:
 	return maxf(1.0, sum)
 
 
-# Все 4 издания (Array of Dictionary). Берём из ContentLoader, если пусто — fallback.
+# All four editions. Loaded from ContentLoader; falls back to in-code defaults.
 static func get_editions() -> Array:
 	var arr: Array = []
 	if ContentLoader != null and ContentLoader.is_loaded():
@@ -98,7 +90,7 @@ static func get_editions() -> Array:
 	return arr
 
 
-# Все 10 компонентов упаковки.
+# All ten packaging components.
 static func get_components() -> Array:
 	var arr: Array = []
 	if ContentLoader != null and ContentLoader.is_loaded():
@@ -108,7 +100,7 @@ static func get_components() -> Array:
 	return arr
 
 
-# Компоненты определённой категории ("print", "physical", "media").
+# Components in a category ("print", "physical", "media").
 static func get_components_by_category(category: String) -> Array:
 	var out: Array = []
 	for comp in get_components():
@@ -117,7 +109,7 @@ static func get_components_by_category(category: String) -> Array:
 	return out
 
 
-# Получить определение издания по id.
+# Look up an edition definition by id.
 static func get_edition(edition_id: String) -> Dictionary:
 	for ed in get_editions():
 		if String(ed.get("id", "")) == edition_id:
@@ -125,7 +117,7 @@ static func get_edition(edition_id: String) -> Dictionary:
 	return {}
 
 
-# Получить определение компонента по id.
+# Look up a component definition by id.
 static func get_component(component_id: String) -> Dictionary:
 	for comp in get_components():
 		if String(comp.get("id", "")) == component_id:
@@ -133,8 +125,8 @@ static func get_component(component_id: String) -> Dictionary:
 	return {}
 
 
-# Себестоимость одной копии издания = base_cost + сумма цен выбранных компонентов.
-# components — Array of String (component_id), или пустой массив.
+# Per-copy edition cost = base_cost + sum of selected component prices.
+# components — Array[String] (component_id) or empty.
 static func compute_edition_cost(edition_id: String, components: Array) -> float:
 	var ed: Dictionary = get_edition(edition_id)
 	if ed.is_empty():
@@ -147,9 +139,10 @@ static func compute_edition_cost(edition_id: String, components: Array) -> float
 	return total
 
 
-# Проверка доступности издания по эпохе. min_era=null → всегда доступно.
-# min_era ссылается на era_id из data/eras.json (например era_online). Если эпоха
-# не существует — недоступно (защита от будущих эпох в Phase 1).
+# Is the edition available in the given era? min_era=null -> always.
+# min_era references an era_id from data/eras.json (e.g. era_online). If that
+# era doesn't exist the edition is unavailable (guards against future eras
+# referenced before they ship).
 static func is_edition_available_for_era(edition_id: String, current_era: String) -> bool:
 	var ed: Dictionary = get_edition(edition_id)
 	if ed.is_empty():
@@ -160,32 +153,29 @@ static func is_edition_available_for_era(edition_id: String, current_era: String
 	var min_era_id: String = String(min_era_v)
 	if min_era_id == "":
 		return true
-	# Проверяем что эпоха существует и что текущая >= min по start_year.
+	# Both eras must exist and current.start_year >= min.start_year.
 	if ContentLoader == null or not ContentLoader.is_loaded():
 		return false
 	var min_era_dict: Dictionary = ContentLoader.get_era(min_era_id)
 	if min_era_dict.is_empty():
-		return false  # min_era_id не существует (например era_online в Phase 1)
+		return false  # min_era_id doesn't exist (e.g. era_online during Phase 1)
 	var current_era_dict: Dictionary = ContentLoader.get_era(current_era)
 	if current_era_dict.is_empty():
 		return false
 	return int(current_era_dict.get("start_year", 0)) >= int(min_era_dict.get("start_year", 0))
 
 
-# Выручка от одного издания с учётом выбранных компонентов.
-# Параметры:
-#   project — для контекста (genre/console).
-#   edition_id — какое издание считаем.
-#   base_audience — аудитория консоли (передаёт вызывающий, обычно SalesManager._audience).
-#   base_rating — рейтинг прессы (0..100).
-#   components — Array of String component_id для этого издания.
-# Возвращает {copies, gross_revenue, cost, profit}.
+# Revenue from a single edition with the chosen components.
+# Inputs:
+#   project       — context (genre/console).
+#   edition_id    — which edition to compute.
+#   base_audience — console audience (caller passes; usually SalesManager._audience).
+#   base_rating   — press rating (0..100).
+#   components    — Array[String] of component_id for this edition.
+# Returns {copies, gross_revenue, cost, profit}.
 #
-# P20.2 / S1 (audit 1.2): источник тиража — EDITION_AUDIENCE_BONUS (тот же, что
-# использует SalesManager). Раньше тут жил copies_multiplier — это второй
-# параллельный путь выручки, расходился со sweep и live (см. audit 1.4).
-# Теперь per-edition copies = base_audience × rating_factor × EDITION_AUDIENCE_BONUS[id].
-# copies_multiplier остался только для UI-прогноза в edition_packaging.gd.
+# Per-edition copies use EDITION_AUDIENCE_BONUS — the same source SalesManager
+# does. copies_multiplier (a legacy second path) is UI-only and not used here.
 static func compute_edition_revenue(
 	project: Project,
 	edition_id: String,
@@ -196,13 +186,12 @@ static func compute_edition_revenue(
 	var ed: Dictionary = get_edition(edition_id)
 	if ed.is_empty():
 		return {"copies": 0, "gross_revenue": 0.0, "cost": 0.0, "profit": 0.0}
-	# rating_factor — нелинейный множитель «как сильно рейтинг влияет на тираж».
-	# Совпадает с формулой SalesManager.compute_revenue.
+	# Non-linear rating multiplier on print run. Matches SalesManager.compute_revenue.
 	var rating_factor: float = pow(clampf(float(base_rating) / 100.0, 0.0, 1.0), RATING_EXPONENT_FOR_EDITIONS)
-	# Единый источник истины: множитель аудитории по EDITION_AUDIENCE_BONUS.
+	# Audience multiplier per edition (single source of truth).
 	var audience_bonus: float = float(EDITION_AUDIENCE_BONUS.get(edition_id, 0.0))
-	# Базовый тираж этого издания. base_audience уже учитывает market_share/downturn
-	# от SalesManager — мы только распределяем по изданиям через audience_bonus.
+	# Per-edition print run. base_audience already accounts for market_share /
+	# downturn at the SalesManager level — we just distribute by audience_bonus.
 	var copies: float = base_audience * rating_factor * audience_bonus
 	var price: float = float(ed.get("base_price", 0.0))
 	var per_unit_cost: float = compute_edition_cost(edition_id, components)
@@ -219,10 +208,10 @@ static func compute_edition_revenue(
 	}
 
 
-# Суммарная выручка по всем активным изданиям проекта.
-# project.selected_editions — Array of edition_id; project.edition_components —
-# Dictionary edition_id → Array of component_id.
-# Возвращает {total_revenue, total_profit, per_edition: Array of dict}.
+# Total revenue across all active editions of a project.
+#   project.selected_editions — Array[edition_id]
+#   project.edition_components — Dictionary[edition_id -> Array[component_id]]
+# Returns {total_revenue, total_profit, per_edition: Array[Dictionary]}.
 static func compute_total_revenue(
 	project: Project,
 	base_audience: float,
@@ -255,8 +244,8 @@ static func compute_total_revenue(
 	}
 
 
-# Утилита: список изданий, доступных в текущей эпохе. Используется UI упаковки
-# чтобы серым подсветить недоступные. current_era — era_id из EraManager.
+# Editions available in the given era. Used by the packaging UI to grey out
+# unavailable ones. current_era is an era_id from EraManager.
 static func available_editions_for_era(current_era: String) -> Array:
 	var out: Array = []
 	for ed in get_editions():

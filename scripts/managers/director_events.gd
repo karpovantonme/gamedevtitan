@@ -1,15 +1,15 @@
 class_name DirectorEvents
 extends RefCounted
 
-# Палитра дирижёрских событий (рубеж 5 Фазы 1).
-# 3 кризиса (для коастящих) + 3 шанса (для тонущих). Эффекты масштабируются
-# через escalation_multiplier — late-game ставки выше.
+# Director event palette. Three crises (for coasting players) + three chances
+# (for those in trouble). Effects scale by escalation_multiplier — late-game
+# raises the stakes.
 #
-# Все события приходят через тот же GameState.pending_events механизм,
-# что и жизненные (рубеж 2) и ретро-бум (рубеж 4). Игрок не отличает их
-# от «органичных» — F-решение PO о невидимом дирижёре.
+# All events arrive through the same GameState.pending_events pipeline as life
+# and retro-boom events, so the player can't tell them apart from "organic"
+# events — the director stays invisible.
 
-# --- Кризисы ---
+# --- Crises ---
 const MARKET_DOWNTURN_AUDIENCE_FACTOR: float = 0.7
 const MARKET_DOWNTURN_DURATION_WEEKS: int = 26
 const MARKET_DOWNTURN_INVEST_COST: float = 10000.0
@@ -21,7 +21,7 @@ const LAWSUIT_SETTLE_REPUTATION: float = -5.0
 const TALENT_POACH_RETAIN_COST: float = 20000.0
 const TALENT_POACH_RETAIN_MORALE: float = 30.0
 
-# --- Шансы ---
+# --- Chances ---
 const ANGEL_BIG_MONEY: float = 75000.0
 const ANGEL_BIG_REPUTATION_PENALTY: float = -5.0
 const ANGEL_SMALL_LOAN: float = 30000.0
@@ -35,14 +35,13 @@ const EXPO_HYPE_BOOST: float = 15.0
 const DECISION_DEADLINE_WEEKS: int = 4
 
 
-# Множитель эффектов от escalation на момент спавна. Сохраняется в ev["escalation"]
-# и используется в apply — игрок видит на кнопке то же число, что списывается
-# при выборе (исправление из ревью рубежа 5).
+# Effect multiplier from escalation at spawn time. Stored on ev["escalation"]
+# and reused in apply — the button label and the actual deduction stay in sync.
 static func _escalation_mult(escalation: int) -> float:
 	return 1.0 + float(escalation) * 0.5
 
 
-# Спавн события заданного типа. Эффекты числами уже учитывают escalation.
+# Spawn an event of the given type. Numeric effects already bake in escalation.
 static func spawn(event_type: String, escalation: int) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = GameState.events_rng.seed ^ 0xD17EC7 ^ TimeManager.current_week
@@ -60,7 +59,7 @@ static func spawn(event_type: String, escalation: int) -> void:
 		return
 	GameState._events_counter += 1
 	ev["id"] = GameState._events_counter
-	ev["director"] = true  # маркер «дирижёрское» для логов/AI/тестов
+	ev["director"] = true  # marker for logs / AI / tests
 	GameState.pending_events.append(ev)
 	GameState.event_log.append({
 		"week": TimeManager.current_week,
@@ -73,7 +72,7 @@ static func spawn(event_type: String, escalation: int) -> void:
 	GameState.life_event_pending.emit(ev)
 
 
-# Диспатч в EventsManager._apply_choice — конкретные case для дирижёра.
+# Dispatch from EventsManager._apply_choice — director-specific cases.
 static func apply_choice(ev: Dictionary, choice_key: String) -> void:
 	match String(ev.get("type", "")):
 		"market_downturn": _apply_market_downturn(ev, choice_key)
@@ -84,42 +83,42 @@ static func apply_choice(ev: Dictionary, choice_key: String) -> void:
 		"expo_opportunity": _apply_expo_opportunity(ev, choice_key)
 
 
-# --- P10-S2 — события «наполненной середины» (in-project dev events) ---
-# Идея: GameDevTycoon-like развилки во время разработки. Спавнятся, только пока
-# идёт активный проект и progress попадает в applicable_when. Эффекты применяются
-# к Project.quality (стадия), GameState.money / hype / reputation / morale.
-# Режиссёр темпа: каждые 4-6 недель если идёт проект (cooldown через
-# GameState.last_dev_event_week). Cap: максимум 3 на средний проект (~24 нед).
+# --- In-project dev events ---
+# GameDevTycoon-style branches during development. Spawn only while a project is
+# active and progress sits inside applicable_when. Effects apply to Project.quality
+# (per stage) and GameState.money / hype / reputation / morale.
+# Cadence: every 4-6 weeks during a project (cooldown via
+# GameState.last_dev_event_week). Cap: at most 3 on an average ~24-week project.
 
 const DEV_EVENT_MIN_GAP_IN_PROJECT: int = 4
 const DEV_EVENT_MAX_GAP_IN_PROJECT: int = 6
-const DEV_EVENT_BASE_RATE: float = 0.55   # на тике после MIN_GAP — шанс впрыска
-const DEV_EVENT_CAP_PER_PROJECT: int = 3  # больше 3 dev-event'ов на один проект — нет
-const DEV_EVENT_DEADLINE_WEEKS: int = 3   # игроку — 3 недели на решение (короче чем дирижёрское)
+const DEV_EVENT_BASE_RATE: float = 0.55   # injection chance per tick once past MIN_GAP
+const DEV_EVENT_CAP_PER_PROJECT: int = 3  # never more than this in one project
+const DEV_EVENT_DEADLINE_WEEKS: int = 3   # shorter than director events on purpose
 
 
-# Главный вход для GameState._on_week_tick. Решает: пора ли впрыснуть dev-event
-# в активный проект. Не делает ничего если проекта нет или режиссёр уже
-# впрыснул что-то этим тиком (PENDING-cap, project_cap, cooldown).
+# Entry from GameState._on_week_tick. Decides whether to inject a dev event into
+# the active project. No-ops without an active project, while pending dev events
+# exist, on cap, or during cooldown.
 static func maybe_spawn_dev_event() -> void:
 	if not GameState.has_active_project():
 		return
 	if GameState.current_project.is_finished():
 		return
-	# Не дублируем — пока есть pending dev-event, новый не спавним. Игрок должен
-	# увидеть последствия предыдущего решения, иначе модал-спам.
+	# No duplicates — wait for the previous dev-event to be resolved so the
+	# player feels the consequences, not modal spam.
 	for ev in GameState.pending_events:
 		if bool(ev.get("dev_event", false)):
 			return
-	# Cap на проект: не больше DEV_EVENT_CAP_PER_PROJECT.
+	# Per-project cap.
 	if GameState.dev_events_spawned_for_project >= DEV_EVENT_CAP_PER_PROJECT:
 		return
-	# Cooldown от последнего dev-event.
+	# Cooldown since the last dev-event.
 	var weeks_since: int = TimeManager.current_week - GameState.last_dev_event_week
 	if weeks_since < DEV_EVENT_MIN_GAP_IN_PROJECT:
 		return
-	# После MIN_GAP — бросок по base_rate. На MAX_GAP — гарантированный впрыск
-	# (rate возрастает до 1.0 линейно).
+	# Once past MIN_GAP, roll base_rate. At MAX_GAP injection becomes guaranteed
+	# (rate ramps linearly to 1.0).
 	var rng := RandomNumberGenerator.new()
 	rng.seed = GameState.events_rng.seed ^ 0xDEFE17 ^ TimeManager.current_week
 	var t: float = clampf(
@@ -129,17 +128,17 @@ static func maybe_spawn_dev_event() -> void:
 	var threshold: float = lerpf(DEV_EVENT_BASE_RATE, 1.0, t)
 	if rng.randf() >= threshold:
 		return
-	# Выбираем применимый тип события (фильтр applicable_when по progress).
+	# Pick a type whose applicable_when matches current progress.
 	var event_type: String = _pick_applicable_dev_event(rng)
 	if event_type == "":
 		return
-	# Спавним.
+	# Spawn it.
 	_spawn_dev_event(event_type, rng)
 	GameState.last_dev_event_week = TimeManager.current_week
 	GameState.dev_events_spawned_for_project += 1
 
 
-# Применение dev-event choice (диспатч из EventsManager._apply_choice).
+# Apply a dev-event choice (dispatched from EventsManager._apply_choice).
 static func apply_dev_choice(ev: Dictionary, choice_key: String) -> void:
 	var options: Array = ev.get("options", [])
 	var picked: Dictionary = {}
@@ -148,7 +147,7 @@ static func apply_dev_choice(ev: Dictionary, choice_key: String) -> void:
 			picked = opt
 			break
 	if picked.is_empty():
-		# Fallback — берём default-вариант. Если не нашёлся — ничего не делаем.
+		# Fallback to the default option; if that's also missing, do nothing.
 		var default_key: String = String(ev.get("default", ""))
 		if default_key != "" and default_key != choice_key:
 			for opt in options:
@@ -163,7 +162,7 @@ static func apply_dev_choice(ev: Dictionary, choice_key: String) -> void:
 	_apply_dev_effects(effects, ev)
 
 
-# --- внутренние: спавн dev-event ---
+# --- Internals: dev-event spawn ---
 
 static func _pick_applicable_dev_event(rng: RandomNumberGenerator) -> String:
 	var all_types: Array = ContentLoader.dev_event_types()
@@ -185,7 +184,7 @@ static func _pick_applicable_dev_event(rng: RandomNumberGenerator) -> String:
 
 
 static func _is_dev_event_applicable(spec: Dictionary, progress_avg: float) -> bool:
-	# applicable_when — строка "project_min_progress:X project_max_progress:Y".
+	# applicable_when — string in the form "project_min_progress:X project_max_progress:Y".
 	var rule: String = String(spec.get("applicable_when", ""))
 	if rule == "":
 		return true
@@ -217,7 +216,7 @@ static func _spawn_dev_event(event_type: String, rng: RandomNumberGenerator) -> 
 	if variations.is_empty():
 		return
 	var picked: Dictionary = variations[rng.randi() % variations.size()]
-	# Подстановка плейсхолдеров.
+	# Placeholder substitution.
 	var project: Project = GameState.current_project
 	var project_title: String = project.title if project != null else ""
 	var employee_name: String = _pick_employee_for_event(rng)
@@ -240,7 +239,7 @@ static func _spawn_dev_event(event_type: String, rng: RandomNumberGenerator) -> 
 			"summary": opt_summary,
 			"effects": opt.get("effects", {}),
 		})
-	# Default — последний вариант (обычно «не делать»).
+	# Default option is the last entry — usually "do nothing".
 	var default_key: String = ""
 	if not options_out.is_empty():
 		default_key = String(options_out[options_out.size() - 1].get("key", ""))
@@ -269,8 +268,8 @@ static func _spawn_dev_event(event_type: String, rng: RandomNumberGenerator) -> 
 
 
 static func _pick_employee_for_event(rng: RandomNumberGenerator) -> String:
-	# Выбираем случайного доступного сотрудника. Не критично — это
-	# nominally плейсхолдер; если команда пуста, возвращаем «команда».
+	# Pick any available employee — this is nominal placeholder text. Empty team
+	# falls back to the literal "team" string.
 	var available: Array = []
 	for emp in GameState.team:
 		if emp.is_available():
@@ -290,13 +289,11 @@ static func _substitute_placeholders(text: String, project_title: String, employ
 	return out
 
 
-# --- внутренние: применение effects к Project / GameState ---
+# --- Internals: apply effects to Project / GameState ---
 
 static func _apply_dev_effects(effects: Dictionary, ev: Dictionary) -> void:
-	# weeks_delay — отброс прогресса по всем стадиям на эквивалент N недель.
-	# По текущему DevSim ~ 0.02-0.04 progress/нед на стадию. Берём 0.025/нед
-	# равномерно: 1 неделя = -0.025 от прогресса каждой стадии (стадия не уходит
-	# в отрицательное). Это «команда отвлеклась на рефакторинг/полировку».
+	# weeks_delay — push every stage back by N weeks of progress at ~0.025/week,
+	# clamped at zero. Represents the team getting distracted by refactor / polish.
 	var weeks_delay: int = int(effects.get("weeks_delay", 0))
 	if weeks_delay > 0 and GameState.has_active_project():
 		var project: Project = GameState.current_project
@@ -304,7 +301,7 @@ static func _apply_dev_effects(effects: Dictionary, ev: Dictionary) -> void:
 		for stage in Project.STAGES:
 			var p: float = float(project.progress.get(stage, 0.0))
 			project.progress[stage] = max(0.0, p - per_stage_loss)
-	# quality_delta — модификатор накопленного качества стадии.
+	# quality_delta — modify accumulated quality per stage.
 	var q_delta: Dictionary = effects.get("quality_delta", {})
 	if not q_delta.is_empty() and GameState.has_active_project():
 		var project2: Project = GameState.current_project
@@ -312,7 +309,7 @@ static func _apply_dev_effects(effects: Dictionary, ev: Dictionary) -> void:
 			if q_delta.has(stage):
 				var d: float = float(q_delta[stage])
 				project2.quality[stage] = max(0.0, float(project2.quality.get(stage, 0.0)) + d)
-	# progress_delta — прямой сдвиг прогресса (редко используется, на случай).
+	# progress_delta — direct progress nudge (rare; kept for completeness).
 	var p_delta: Dictionary = effects.get("progress_delta", {})
 	if not p_delta.is_empty() and GameState.has_active_project():
 		var project3: Project = GameState.current_project
@@ -320,36 +317,36 @@ static func _apply_dev_effects(effects: Dictionary, ev: Dictionary) -> void:
 			if p_delta.has(stage):
 				var d2: float = float(p_delta[stage])
 				project3.progress[stage] = clampf(float(project3.progress.get(stage, 0.0)) + d2, 0.0, 1.0)
-	# money — добавляет (бонус) или списывает (cost).
+	# money — credits (positive) or debits (negative).
 	if effects.has("money"):
 		var m: float = float(effects["money"])
 		if m >= 0.0:
 			GameState.add_money(m)
 		else:
 			GameState.spend_money(-m)
-	# morale_team — изменение морали всех доступных сотрудников.
+	# morale_team — morale change for every available employee.
 	if effects.has("morale_team"):
 		var dm: float = float(effects["morale_team"])
 		var reason: String = "dev-event: %s" % String(ev.get("type", ""))
 		for emp in GameState.team:
 			if emp.is_available():
 				MoraleManager.apply_change(emp, dm, reason)
-	# hype — относительный сдвиг (через apply_franchise_bonus как «общий + к хайпу»).
+	# hype — additive nudge via apply_franchise_bonus ("general +to hype").
 	if effects.has("hype"):
 		var dh: float = float(effects["hype"])
 		if dh > 0.0:
 			HypeManager.apply_franchise_bonus(dh, "dev-event hype", 0.0)
-	# reputation — прямой сдвиг.
+	# reputation — direct delta.
 	if effects.has("reputation"):
 		var dr: float = float(effects["reputation"])
 		ReputationManager.apply_change(dr, "dev-event: %s" % String(ev.get("type", "")))
 
 
-# --- спавны (создание Dictionary события) ---
+# --- Spawn helpers — build the event Dictionary ---
 
 static func _spawn_market_downturn(escalation: int) -> Dictionary:
 	var cost: float = MARKET_DOWNTURN_INVEST_COST * _escalation_mult(escalation)
-	# P7-нарратив: flavor с fallback.
+	# Flavor text with fallback.
 	var summary: String = "Рыночный спад: аудитория консолей сжимается ~30%% на полгода."
 	var opt_invest: String = "Студия удержала видимость в спад."
 	var opt_adapt: String = "Спад прошёл по студии без амортизации."
@@ -376,8 +373,8 @@ static func _spawn_market_downturn(escalation: int) -> Dictionary:
 static func _spawn_lawsuit(escalation: int) -> Dictionary:
 	var settle: float = LAWSUIT_SETTLE_COST * _escalation_mult(escalation)
 	var fight: float = LAWSUIT_FIGHT_COST * _escalation_mult(escalation)
-	# P7-нарратив: 3 вариации иска (плагиат / лицензия / личный). Выбор по hash
-	# текущей недели — детерминистично, не зависит от RNG.
+	# Three lawsuit flavors (plagiarism / license / personal). Picked by current
+	# week — deterministic, independent of the RNG.
 	var summary: String = "Иск к студии: требуют сатисфакции."
 	var opt_settle: String = "Студия откупилась — осадок остался."
 	var opt_fight: String = "Студия отбилась через адвокатов — дорого."
@@ -402,7 +399,7 @@ static func _spawn_lawsuit(escalation: int) -> Dictionary:
 
 
 static func _spawn_talent_poach(escalation: int) -> Dictionary:
-	# Выбираем самого «сильного» сотрудника (max skill).
+	# Target the strongest employee (highest skill).
 	if GameState.team.is_empty():
 		return {}
 	var best: Employee = null
@@ -419,7 +416,7 @@ static func _spawn_talent_poach(escalation: int) -> Dictionary:
 	if best == null:
 		return {}
 	var cost: float = TALENT_POACH_RETAIN_COST * _escalation_mult(escalation)
-	# P7-нарратив: 3 вариации, выбор по hash(employee_id).
+	# Three flavors, picked by hash(employee_id).
 	var summary: String = "Конкурент переманивает %s (топ-сотрудник)." % best.employee_name
 	var opt_retain: String = "%s остался." % best.employee_name
 	var opt_let_go: String = "%s ушёл к конкурентам." % best.employee_name
@@ -448,7 +445,7 @@ static func _spawn_talent_poach(escalation: int) -> Dictionary:
 static func _spawn_angel_investor(escalation: int) -> Dictionary:
 	var big: float = ANGEL_BIG_MONEY * _escalation_mult(escalation)
 	var small: float = ANGEL_SMALL_LOAN * _escalation_mult(escalation)
-	# P7-нарратив: 3 вариации, выбор по hash(текущей недели).
+	# Three flavors, picked by current week.
 	var summary: String = "Ангел-инвестор предлагает помощь."
 	var opt_big: String = "Инвестор взял долю в студии."
 	var opt_small: String = "Помощь без долгосрочных обязательств."
@@ -476,13 +473,13 @@ static func _spawn_angel_investor(escalation: int) -> Dictionary:
 
 
 static func _spawn_genre_hype_wave(rng: RandomNumberGenerator, escalation: int) -> Dictionary:
-	# Случайный жанр.
+	# Random genre.
 	var genres: Array = ContentLoader.genre_ids()
 	if genres.is_empty():
 		return {}
 	var hot_genre: String = String(genres[rng.randi() % genres.size()])
 	var genre_name: String = String(ContentLoader.get_genre(hot_genre).get("name", hot_genre))
-	# P7-нарратив: по жанру выбираем конкретный текст из by_genre, либо default_template.
+	# Pick a per-genre line from by_genre, or fall back to default_template.
 	var summary: String = "Хайп-волна на жанр «%s»." % genre_name
 	var flavor_root: Dictionary = ContentLoader.get_event_flavor("genre_hype_wave")
 	if not flavor_root.is_empty():
@@ -510,7 +507,7 @@ static func _spawn_genre_hype_wave(rng: RandomNumberGenerator, escalation: int) 
 
 static func _spawn_expo_opportunity(escalation: int) -> Dictionary:
 	var cost: float = EXPO_COST * _escalation_mult(escalation)
-	# P7-нарратив: 2 вариации (Лас-Вегас / Европа), выбор по неделе.
+	# Two flavors (Las Vegas / Europe), picked by week.
 	var summary: String = "Возможность представить проект на выставке."
 	var opt_accept: String = "Выставка прошла удачно."
 	var opt_skip: String = "Студия пропустила выставку."
@@ -520,8 +517,8 @@ static func _spawn_expo_opportunity(escalation: int) -> Dictionary:
 		var fopts: Dictionary = flavor.get("options", {})
 		opt_accept = String(fopts.get("accept", opt_accept))
 		opt_skip = String(fopts.get("skip", opt_skip))
-	# P12 #11: подставляем {title} актуальным названием активного проекта.
-	# Fallback «вашу игру» если проекта нет (событие иногда спавнится до старта).
+	# Substitute {title} with the active project title. Falls back to "вашу игру"
+	# when there's no active project (this event can spawn before one starts).
 	var project_title: String = "вашу игру"
 	if GameState.has_active_project() and GameState.current_project != null:
 		project_title = GameState.current_project.title
@@ -542,11 +539,11 @@ static func _spawn_expo_opportunity(escalation: int) -> Dictionary:
 	}
 
 
-# --- применение выборов ---
+# --- Choice application ---
 
 static func _apply_market_downturn(ev: Dictionary, choice: String) -> void:
 	var mult: float = _escalation_mult(int(ev.get("escalation", 0)))
-	# Спад действует ВСЕГДА (это про мир) — audience × 0.7 на 26 недель.
+	# Downturn always fires — it's a world event. audience × 0.7 for 26 weeks.
 	GameState.market_downturn_end_week = TimeManager.current_week + MARKET_DOWNTURN_DURATION_WEEKS
 	GameState.event_log.append({
 		"week": TimeManager.current_week,
@@ -618,8 +615,8 @@ static func _apply_expo_opportunity(ev: Dictionary, choice: String) -> void:
 	HypeManager.apply_franchise_bonus(EXPO_HYPE_BOOST, "выставка", 0.0)
 
 
-# --- P7-нарратив: helpers для flavor-вариаций ---
-# market_downturn у нас одна вариация: берём первую без индексации.
+# --- Flavor variation helpers ---
+# market_downturn ships a single variation — take the first without indexing.
 static func _pick_director_flavor(event_type: String) -> Dictionary:
 	var flavor_root: Dictionary = ContentLoader.get_event_flavor(event_type)
 	if flavor_root.is_empty():
@@ -633,8 +630,8 @@ static func _pick_director_flavor(event_type: String) -> Dictionary:
 	return picked
 
 
-# Выбор вариации детерминистично по индексу-сидбейке. Для lawsuit/expo —
-# по неделе, для talent_poach — по hash(employee_id).
+# Deterministic variation pick by seed value. lawsuit/expo use the week;
+# talent_poach uses hash(employee_id).
 static func _pick_director_flavor_indexed(event_type: String, seed_value: int) -> Dictionary:
 	var flavor_root: Dictionary = ContentLoader.get_event_flavor(event_type)
 	if flavor_root.is_empty():
@@ -649,7 +646,7 @@ static func _pick_director_flavor_indexed(event_type: String, seed_value: int) -
 	return picked
 
 
-# Простая стабильная хеш-функция (как в EventsManager).
+# Simple stable hash (mirrors the one in EventsManager).
 static func _hash_str(s: String) -> int:
 	var h: int = 0
 	for c in s:

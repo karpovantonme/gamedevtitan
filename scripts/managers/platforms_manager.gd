@@ -1,7 +1,7 @@
 class_name PlatformsManager
 extends RefCounted
 
-# Platforms and licenses (Pass 22). Static API, no state, no nodes.
+# Platforms and licenses. Static API, no state, no nodes.
 # Source of truth: data/platforms.json (loaded via ContentLoader.platforms_raw).
 # Fallback: in-code constants below (safety net when JSON missing or broken).
 #

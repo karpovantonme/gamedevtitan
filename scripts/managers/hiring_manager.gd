@@ -1,23 +1,17 @@
 class_name HiringManager
 extends RefCounted
 
-# Атом 7 карты механик: «Найм».
-# Вход: деньги студии. Выход: новый сотрудник в команду GameState.team.
-# Стоимость найма = HIRE_COST_WEEKS × недельная ЗП кандидата («подъёмные»).
-# Это и есть замыкание цикла: после релиза игрок может потратить доход на найм.
-#
-# Пул кандидатов фиксирован — для воспроизводимости headless-тестов.
-# Процедурная генерация и Фаза 1+.
+# Hiring. Spends studio money to add an employee to GameState.team. Cost is a
+# signing bonus of HIRE_COST_WEEKS × weekly salary. The candidate pool is fixed
+# (procedural generation is a later phase) so headless runs stay reproducible.
 
 const HIRE_COST_WEEKS: int = 4
-# Проход 10 / Этап 4 — решения с ценой (2026-05-25).
-# Новый сотрудник 2 недели «онбординг» — знакомится с командой, проектом,
-# инструментами. Не вносит вклад в разработку (payroll всё равно идёт).
-# Делает выбор «нанять сейчас vs подождать конца проекта» реальным.
+# Onboarding: a new hire spends 2 weeks getting up to speed (payroll still
+# accrues). Makes "hire now vs wait until shipping" a real tradeoff.
 const ONBOARDING_WEEKS: int = 2
 
 const CANDIDATES_POOL: Array = [
-	# Юниоры — дешёвые, но слабые. Запас под раннюю студию с минимумом денег.
+	# Juniors — cheap and weak. The safety net for an early-game studio with no cash.
 	{
 		"id": "hire_junior_a",
 		"name": "Зиновий (джуниор)",
@@ -30,7 +24,7 @@ const CANDIDATES_POOL: Array = [
 		"skills": {"design": 0.25, "code": 0.40, "art": 0.30, "sound": 0.25},
 		"salary": 520.0,
 	},
-	# Профильные специалисты — сильны в одной стадии.
+	# Specialists — strong in one stage.
 	{
 		"id": "hire_designer_a",
 		"name": "Влад (дизайнер)",
@@ -55,14 +49,14 @@ const CANDIDATES_POOL: Array = [
 		"skills": {"design": 0.30, "code": 0.30, "art": 0.45, "sound": 0.80},
 		"salary": 850.0,
 	},
-	# Универсал — крепкий середняк.
+	# Generalist — solid all-rounder.
 	{
 		"id": "hire_generalist_a",
 		"name": "Жора (универсал)",
 		"skills": {"design": 0.50, "code": 0.50, "art": 0.50, "sound": 0.50},
 		"salary": 1100.0,
 	},
-	# Сеньоры — дорого, но мастер своей стадии. Доступ для зрелой студии.
+	# Seniors — expensive but elite at their stage. Reachable once the studio matures.
 	{
 		"id": "hire_senior_design",
 		"name": "Кира (ведущий дизайнер)",
@@ -84,11 +78,8 @@ static func candidates() -> Array:
 
 static func hire_cost(candidate: Dictionary) -> float:
 	var base_cost: float = float(candidate.get("salary", 0.0)) * float(HIRE_COST_WEEKS)
-	# P19-B Разрыв 4: скидка от репутации студии.
-	# rep <= 50 → 0 скидки. rep = 100 → 0.5 × 0.4 = 20% скидки.
-	# Формула: discount_factor = clamp((rep - 50) / 100, 0, 0.5)
-	# Итоговое: base_cost × (1 - discount_factor × 0.4) → скидка до 20% при rep=100.
-	# Линейный градиент: при rep=50 → ×1.0, при rep=75 → ×0.90, при rep=100 → ×0.80.
+	# Reputation discount: rep<=50 gives no discount, rep=100 gives 20% off.
+	# Linear gradient: rep=50 -> ×1.0, rep=75 -> ×0.90, rep=100 -> ×0.80.
 	var rep: float = float(GameState.reputation)
 	var discount_factor: float = clampf((rep - 50.0) / 100.0, 0.0, 0.5)
 	var final_cost: float = base_cost * (1.0 - discount_factor * 0.4)
@@ -122,16 +113,16 @@ static func hire(candidate_id: String) -> Employee:
 		candidate.get("skills", {}) as Dictionary,
 		float(candidate.get("salary", 0.0)),
 	)
-	# Проход 10 / Этап 4: онбординг — 2 недели не работает над проектом.
+	# Onboarding window — first ONBOARDING_WEEKS weeks no contribution to the project.
 	employee.unavailable_until_week = TimeManager.current_week + ONBOARDING_WEEKS
-	# Проход 14 / A: рандомный психотип при найме через взвешенный пул.
-	# Используем events_rng GameState для детерминизма в headless / sweep.
+	# Random psychotype on hire via the weighted pool; uses events_rng so headless
+	# and sweep stay deterministic.
 	employee.psychotype = TeamManager.random_psychotype(GameState.events_rng)
 	GameState.add_employee(employee)
-	# Проход 21 / A3 — голос Рассказчика реагирует на найм в финале.
-	# react() сам отсекает по слою/cooldown; обычная игра не задета.
-	# Narrator — autoload, доступен глобально по имени. Headless-тесты с
-	# pruned tree могут не поднимать autoload — guard через node lookup.
+	# Narrator voice reacts when the player hires during the finale. react()
+	# self-gates by layer/cooldown, regular play is unaffected. Narrator is an
+	# autoload but headless tests with a pruned tree may not have it — guard via
+	# node lookup.
 	var tree: SceneTree = Engine.get_main_loop() as SceneTree
 	if tree != null and tree.root != null and tree.root.has_node("/root/Narrator"):
 		(tree.root.get_node("/root/Narrator") as Node).call("react", "hire_in_finale")

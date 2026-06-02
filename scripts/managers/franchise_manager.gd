@@ -1,40 +1,35 @@
 class_name FranchiseManager
 extends RefCounted
 
-# Атом «Вес франшиз» из слоя репутации и культуры (карта механик, раздел 5.7).
-# Рубеж 4 Фазы 1. Принцип из карты: франшизы не деградируют случайно —
-# вес отражает реальный track record (последние N релизов с весом по убыванию).
+# Franchise weight ledger. Franchises don't decay randomly — the weight tracks
+# a real record: the last N releases with decaying weights.
 #
-# Хранилище: GameState.franchises: Dictionary{ id → record }, где record:
-#   id            : String (формат "franchise_<N>" — стабильный для логов).
-#   name          : String — имя серии (имя первого релиза без номера).
-#   genre_id      : String — жанр серии, фиксирован при создании.
-#   release_count : int    — число выпущенных частей.
-#   release_indices: Array[int] — индексы в GameState.released_games.
-#   first_week    : int    — неделя выхода первой части.
-#   last_week     : int    — неделя последнего релиза (для триггера ретро-бума, блок 3).
-#   has_remaster  : bool   — был ли уже ремастер (блок 3).
+# Storage: GameState.franchises: Dictionary[id -> record], where record holds:
+#   id              : String (format "franchise_<N>" — stable for logs)
+#   name            : String — series name (first release title with no suffix)
+#   genre_id        : String — fixed at creation
+#   release_count   : int    — number of released entries
+#   release_indices : Array[int] — indices into GameState.released_games
+#   first_week      : int    — week the first entry shipped
+#   last_week       : int    — week of the latest release (used by retro-boom)
+#   has_remaster    : bool   — has a remaster been released yet
 
 const RECENT_RELEASES_FOR_WEIGHT: int = 3
-# Веса последних релизов: последний — 1.0, предпоследний — 0.6, тот что до — 0.3.
+# Decay weights for the last N releases. Most recent first.
 const WEIGHT_DECAY: Array[float] = [1.0, 0.6, 0.3]
 
-# Проход 10 / Этап 4 — sequel fatigue (2026-05-25).
-# Проход 17 / A #19 — тиерный штраф (2026-05-26).
-# Штраф растёт с каждой следующей частью серии:
-#   Сиквел #2 →  0  (нейтрально)
-#   Сиквел #3 → -5
-#   Сиквел #4 → -10
-#   Сиквел #5+ → -15
-# release_count в записи франшизы — число выпущенных частей включая первую.
-# Например, при выпуске 3-й части release_count уже == 3 (add_release уже
-# инкрементировал). Штраф применяется к части с этим номером.
+# Sequel fatigue tiers — penalty grows with each later entry in a series:
+#   sequel #2 →  0  (neutral)
+#   sequel #3 → -5
+#   sequel #4 → -10
+#   sequel #5+ → -15
+# release_count includes the original, so right after add_release for entry #3,
+# record.release_count == 3. The penalty applies to that entry.
 const SEQUEL_FATIGUE_THRESHOLD: int = 3
-const SEQUEL_FATIGUE_PENALTY: int = 5  # legacy-константа, больше не используется напрямую
+const SEQUEL_FATIGUE_PENALTY: int = 5  # legacy constant, no longer used directly
 
 
-# Создаёт новую франшизу для только что выпущенного релиза (новый IP).
-# Возвращает id созданной записи.
+# Create a new franchise for the just-shipped release (new IP). Returns the id.
 static func create_for_release(released_index: int) -> String:
 	var released: ReleasedGame = GameState.released_games[released_index]
 	GameState._franchise_counter += 1
@@ -64,7 +59,7 @@ static func create_for_release(released_index: int) -> String:
 	return id_value
 
 
-# Добавляет новый релиз в существующую франшизу (сиквел).
+# Attach a new release to an existing franchise (sequel).
 static func add_release(franchise_id: String, released_index: int) -> bool:
 	if not GameState.franchises.has(franchise_id):
 		return false
@@ -87,8 +82,8 @@ static func add_release(franchise_id: String, released_index: int) -> bool:
 	return true
 
 
-# Вес франшизы — средневзвешенный rating последних N релизов.
-# Возвращает 0..100 (0 если релизов нет).
+# Franchise weight — weighted average rating of the last N releases.
+# Returns 0..100 (0 if there are no releases).
 static func compute_weight(franchise_id: String) -> float:
 	var record: Dictionary = GameState.franchises.get(franchise_id, {})
 	if record.is_empty():
@@ -96,7 +91,7 @@ static func compute_weight(franchise_id: String) -> float:
 	var indices: Array = record.get("release_indices", [])
 	if indices.is_empty():
 		return 0.0
-	# Берём последние RECENT_RELEASES_FOR_WEIGHT релизов с конца.
+	# Most recent RECENT_RELEASES_FOR_WEIGHT releases, last-first.
 	var start: int = max(0, indices.size() - RECENT_RELEASES_FOR_WEIGHT)
 	var ratings: Array[int] = []
 	for i in range(indices.size() - 1, start - 1, -1):
@@ -117,7 +112,7 @@ static func compute_weight(franchise_id: String) -> float:
 	return weighted_sum / weight_total
 
 
-# Список франшиз студии с метаданными — для UI и AI.
+# Studio franchise list with metadata for UI and AI consumers.
 static func owned_franchises_summary() -> Array:
 	var out: Array = []
 	for id in GameState.franchises.keys():
@@ -134,7 +129,7 @@ static func owned_franchises_summary() -> Array:
 	return out
 
 
-# Готовое имя для следующего сиквела франшизы. "Имя II", "Имя III", ...
+# Auto-generated title for the next sequel. "Name II", "Name III", ...
 static func next_sequel_title(franchise_id: String) -> String:
 	var record: Dictionary = GameState.franchises.get(franchise_id, {})
 	if record.is_empty():
@@ -143,32 +138,30 @@ static func next_sequel_title(franchise_id: String) -> String:
 	return "%s %s" % [record.get("name", ""), _roman(next_n)]
 
 
-# Жанр серии — фиксированный после создания, используется для валидации сиквела.
+# Series genre — fixed at creation; used to validate sequel choices.
 static func genre_for_franchise(franchise_id: String) -> String:
 	var record: Dictionary = GameState.franchises.get(franchise_id, {})
 	return String(record.get("genre_id", ""))
 
 
-# Проход 10 / Этап 4 + Проход 17 / A #19 — тиерный sequel fatigue.
-# Возвращает штраф к рейтингу для СЛЕДУЮЩЕГО сиквела франшизы.
-# release_count — число уже выпущенных частей (включая оригинал).
-# Следующая часть будет иметь номер release_count + 1.
+# Tiered sequel-fatigue penalty for the NEXT sequel of a franchise.
+# record.release_count = entries already shipped (including the original);
+# the next entry is release_count + 1.
 #
-#   Следующий номер | Штраф
-#   2               |  0
-#   3               |  5
-#   4               | 10
-#   5+              | 15
+#   Next entry | Penalty
+#   2          |  0
+#   3          |  5
+#   4          | 10
+#   5+         | 15
 #
-# Вызывается из PressRating.baseline_score() при расчёте рейтинга.
+# Called from PressRating.baseline_score() during rating calculation.
 static func sequel_fatigue_penalty(franchise_id: String) -> int:
 	if franchise_id == "":
 		return 0
 	var record: Dictionary = GameState.franchises.get(franchise_id, {})
 	if record.is_empty():
 		return 0
-	# release_count = число уже выпущенных частей.
-	# Следующая часть = release_count + 1.
+	# release_count = entries shipped so far; the next entry is release_count + 1.
 	var count: int = int(record.get("release_count", 0))
 	var next_number: int = count + 1
 	var base_fatigue: int
@@ -181,17 +174,16 @@ static func sequel_fatigue_penalty(franchise_id: String) -> int:
 			base_fatigue = 10
 		_:
 			base_fatigue = 15 if next_number >= 5 else 0
-	# P20-B1: прибавляем extra_fatigue от конкурентных релизов в том же жанре.
+	# Add extra_fatigue accumulated from competitor releases in the same genre.
 	var extra: int = int(record.get("extra_fatigue", 0))
 	return base_fatigue + extra
 
 
-# Проход 17 / A #19 — бонус к продажам для следующего сиквела.
-# Следующая часть получает мультипликатор базовых продаж:
-#   Сиквел #2 → 1.0 (без бонуса)
-#   Сиквел #3 → 1.20 (+20%)
-#   Сиквел #4 → 1.30 (+30%)
-#   Сиквел #5+ → 1.40 (+40%)
+# Sales bonus for the next sequel. Multiplier on the base sales:
+#   sequel #2 → 1.0 (no bonus)
+#   sequel #3 → 1.20 (+20%)
+#   sequel #4 → 1.30 (+30%)
+#   sequel #5+ → 1.40 (+40%)
 static func sequel_sales_bonus(franchise_id: String) -> float:
 	if franchise_id == "":
 		return 1.0
@@ -213,9 +205,9 @@ static func sequel_sales_bonus(franchise_id: String) -> float:
 	return 1.0
 
 
-# P20-B1: обработка выхода игры конкурента. Если конкурент выпустил игру в том
-# же жанре что одна из активных франшиз игрока — увеличить extra_fatigue +1.
-# entry — Dictionary из CompetitorReleasesJournal (содержит поле genre_id).
+# Hook for competitor releases. When a competitor ships a game in the same
+# genre as one of the player's franchises, bump that franchise's extra_fatigue
+# by 1. entry is a record from CompetitorReleasesJournal (carries the genre).
 static func on_competitor_released(entry: Dictionary) -> void:
 	var entry_genre: String = String(entry.get("genre", ""))
 	if entry_genre == "":
@@ -228,7 +220,7 @@ static func on_competitor_released(entry: Dictionary) -> void:
 
 # --- internals ---
 
-# Убирает «II», «III» с конца имени, если есть. Имя первой части без номера.
+# Strip a trailing "II", "III", ... from the title — returns the bare series name.
 static func _strip_sequel_suffix(title: String) -> String:
 	var parts: PackedStringArray = title.split(" ")
 	if parts.size() < 2:
@@ -251,7 +243,7 @@ static func _is_roman(s: String) -> bool:
 	return true
 
 
-# Простой конвертер целого в римское (для 1..30 — больше для рубежа 4 не нужно).
+# Integer -> Roman numeral converter. Covers 1..30, which is plenty for this layer.
 static func _roman(n: int) -> String:
 	const ROMANS: Array[String] = ["", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X",
 		"XI", "XII", "XIII", "XIV", "XV", "XVI", "XVII", "XVIII", "XIX", "XX",

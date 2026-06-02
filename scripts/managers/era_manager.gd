@@ -1,19 +1,16 @@
 class_name EraManager
 extends RefCounted
 
-# Слой мира (рубеж 1 Фазы 1): «Временная линия / эпохи».
-# Эпоха — слой данных (см. карту механик, раздел 6).
-# Этот менеджер — про чтение: какой год → какая эпоха → какие консоли доступны.
-#
-# Эпохи не пересекаются: проверка идёт по start_year/end_year (включительно).
-# Если год за пределами всех эпох — возвращаются последняя/первая (граница).
+# Read-only helper over the era data: given a year, return the matching era and
+# the consoles available in it. Eras do not overlap; out-of-range years clamp to
+# the first or last era.
 
 
 static func era_at_year(year: int) -> Dictionary:
-	# Граничные эпохи берём по реальным датам, не по порядку ключей словаря —
-	# чтобы перестановки в eras.json не ломали логику.
-	var first_era: Dictionary = {}    # минимальный start_year
-	var last_era: Dictionary = {}     # максимальный end_year
+	# Pick boundary eras by actual years, not dictionary key order, so reordering
+	# eras.json doesn't break the lookup.
+	var first_era: Dictionary = {}    # lowest start_year
+	var last_era: Dictionary = {}     # highest end_year
 	for era_id in ContentLoader.era_ids():
 		var era: Dictionary = ContentLoader.get_era(era_id)
 		if int(era.get("start_year", 0)) <= year and year <= int(era.get("end_year", 0)):
@@ -31,7 +28,7 @@ static func current_era() -> Dictionary:
 	return era_at_year(TimeManager.get_year())
 
 
-# Консоль доступна для нового проекта, если текущий год ≥ release_year и ≤ obsolete_year.
+# A console is selectable when release_year <= year <= obsolete_year.
 static func is_console_available(console_id: String, year: int) -> bool:
 	var c: Dictionary = ContentLoader.get_console(console_id)
 	if c.is_empty():
@@ -49,19 +46,18 @@ static func available_console_ids(year: int) -> Array[String]:
 	return out
 
 
-# Потолок tech_level студии — задаётся эпохой. Используется в блоке 3 (апгрейды).
+# Era-bound ceiling for studio tech_level, consumed by the upgrades layer.
 static func tech_baseline_now() -> float:
 	var era: Dictionary = current_era()
 	return float(era.get("tech_baseline", 1.0))
 
 
-# Pass 30 / Stream A — era transition observer.
-# EraManager is a pure static helper (RefCounted), so it can't own state across
-# ticks. Callers (e.g. EventsManager) feed it the current year and a "remembered"
-# era id; the helper reports whether the era flipped. The caller stores the new id.
+# Era transition observer. This is a pure static helper, so it can't hold state
+# across ticks. Callers (e.g. EventsManager) pass in the current year and the
+# remembered era id; the helper reports whether the era flipped and the caller
+# stores the new id. The full new_era dict is returned so the caller can build
+# event copy without a second lookup.
 # Returns: {changed: bool, new_era_id: String, new_era: Dictionary, prev_era_id: String}
-# new_era is the full Dictionary (with name + tagline) so the caller can build event
-# copy without a second lookup.
 static func observe_era_transition(year: int, prev_era_id: String) -> Dictionary:
 	var era: Dictionary = era_at_year(year)
 	var new_id: String = String(era.get("id", ""))

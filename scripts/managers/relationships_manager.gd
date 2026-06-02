@@ -1,26 +1,21 @@
 class_name RelationshipsManager
 extends RefCounted
 
-# Атом «Отношения и конфликты» из слоя людей (карта механик, раздел 5.6).
-# Pair-wise оценка отношений двух сотрудников, шкала −100..+100. Старт 0.
+# Pairwise employee relationships, range −100..+100, start at 0. Events do the
+# heavy lifting (shipping together, focus overload, a colleague quitting); the
+# weekly drift is tiny and pulls toward 0 so old ties fade rather than wander
+# randomly. A conflict is a score below CONFLICT_THRESHOLD; GameState's weekly
+# morale pass docks both employees by CONFLICT_MORALE_PENALTY.
 #
-# По решению PO (рубеж 2, вопрос E): отношения двигают **прежде всего события**
-# (релиз вместе, перегрузка фокуса, уход коллеги). Случайный еженедельный
-# дрейф — очень слабый, к 0 (нейтральная), чтобы старые связи постепенно угасали,
-# а не блуждали случайно. Цель — конфликт это «заработанная история», не шум.
-#
-# Конфликт = score < CONFLICT_THRESHOLD. Срабатывает в GameState._weekly_morale_pass:
-# обоим участникам конфликта снимается CONFLICT_MORALE_PENALTY морали в неделю.
-#
-# Хранилище — GameState.relationships: Dictionary{ pair_key -> float }, где pair_key
-# собирается из id'шников канонически (см. _pair_key) — порядок неважен.
+# Storage: GameState.relationships maps a canonical pair_key (see _pair_key,
+# id order doesn't matter) -> float score.
 
 const SCORE_MIN: float = -100.0
 const SCORE_MAX: float = 100.0
 const DEFAULT_SCORE: float = 0.0
 const CONFLICT_THRESHOLD: float = -50.0
 const CONFLICT_MORALE_PENALTY: float = 2.0
-const WEEKLY_DRIFT_TO_ZERO: float = 0.05  # очень слабое возвращение к нейтральной
+const WEEKLY_DRIFT_TO_ZERO: float = 0.05  # very gentle pull toward neutral
 
 
 static func _pair_key(id_a: String, id_b: String) -> String:
@@ -38,7 +33,7 @@ static func get_score(id_a: String, id_b: String) -> float:
 	return float(GameState.relationships.get(key, DEFAULT_SCORE))
 
 
-# Изменение от события. Пишется в event_log.
+# Event-driven change, logged in event_log.
 static func apply_change(id_a: String, id_b: String, delta: float, reason: String) -> void:
 	var key: String = _pair_key(id_a, id_b)
 	if key == "":
@@ -60,7 +55,7 @@ static func apply_change(id_a: String, id_b: String, delta: float, reason: Strin
 	GameState.relationship_changed.emit(id_a, id_b, after - before, reason)
 
 
-# Очень слабый drift к 0 для всех пар. Запускается раз в неделю из GameState.
+# Tiny weekly drift toward 0 for every pair. Invoked once per week from GameState.
 static func weekly_drift(team: Array[Employee]) -> void:
 	if team.size() < 2:
 		return
@@ -78,7 +73,7 @@ static func weekly_drift(team: Array[Employee]) -> void:
 				GameState.relationships[key] = min(0.0, v + WEEKLY_DRIFT_TO_ZERO)
 
 
-# Список пар в активном конфликте (score < CONFLICT_THRESHOLD). Каждая пара — [id_a, id_b, score].
+# Pairs in active conflict (score < CONFLICT_THRESHOLD). Each entry is [id_a, id_b, score].
 static func active_conflicts(team: Array[Employee]) -> Array:
 	var out: Array = []
 	if team.size() < 2:
@@ -91,8 +86,8 @@ static func active_conflicts(team: Array[Employee]) -> Array:
 	return out
 
 
-# Каждый сотрудник, замешанный хотя бы в одном конфликте — снимаем CONFLICT_MORALE_PENALTY.
-# Возвращает количество затронутых.
+# Dock CONFLICT_MORALE_PENALTY from every employee involved in at least one
+# active conflict. Returns the affected count.
 static func apply_conflict_morale_penalty(team: Array[Employee]) -> int:
 	var conflicts: Array = active_conflicts(team)
 	if conflicts.is_empty():
@@ -107,7 +102,7 @@ static func apply_conflict_morale_penalty(team: Array[Employee]) -> int:
 	return affected.size()
 
 
-# Снимок для UI/логов.
+# Snapshot for UI/logs.
 static func breakdown(team: Array[Employee]) -> Array:
 	var out: Array = []
 	if team.size() < 2:

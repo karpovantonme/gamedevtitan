@@ -1,49 +1,39 @@
 class_name UpgradesManager
 extends RefCounted
 
-# Атом 7 карты механик (часть «обучение, технологии»): развитие студии.
-# Найм — отдельный HiringManager (атом 7 другая ветка).
+# Studio progression — tech, unlocks, training. Hiring lives in HiringManager.
 #
-# Три инструмента развития:
-#   1. Tech level студии — числовой множитель скорости разработки.
-#      Стоит денег, ограничен сверху tech_baseline текущей эпохи
-#      (см. EraManager.tech_baseline_now): нельзя «перерасти» эпоху.
-#   2. Именованные разблокировки — флаги в GameState.unlocks. Каждый
-#      даёт фиксированный множитель quality на конкретную стадию.
-#   3. Тренировки сотрудников — повышение skill_for(stage) на TRAIN_SKILL_STEP
-#      за TRAIN_COST. Кэп — TRAIN_SKILL_CAP («бог-разработчиков» не делаем).
-#
-# Цены и шаги — placeholder для блока 4 рубежа 1, балансируются плейтестами.
+# Three tools:
+#   1. tech_level — numeric multiplier on development speed. Costs money and
+#      can't exceed the current era's baseline (EraManager.tech_baseline_now).
+#   2. Named unlocks — boolean flags in GameState.unlocks; each grants a fixed
+#      quality multiplier on a specific stage.
+#   3. Employee training — bumps skill_for(stage) by TRAIN_SKILL_STEP for
+#      TRAIN_COST, capped at TRAIN_SKILL_CAP (no god-developers).
 
 # --- Tech level ---
 const TECH_LEVEL_STEP: float = 0.1
-# Pass 27 — progressive tech upgrade cost. The first rung is intentionally the
-# same $10k it used to be at, so the first purchase feels familiar and so the
-# legacy phase_0_ui button copy ("Прокачать — $10 000") still reads honestly
-# before the player crosses tier 1. Later rungs ramp so the cap of the era
-# costs real money and feels like a final goal, not a $10k spam fest. See
-# tech_cost_for_level() for the lookup; balance sweep should re-run after any
-# change here (PO directive — balance layer).
+# Progressive tech upgrade cost. The first rung stays at $10k so the initial
+# purchase feels familiar; later rungs ramp so the era cap feels like a real
+# goal instead of a $10k spam fest. tech_cost_for_level() does the lookup; the
+# balance sweep should re-run on any change here.
 const TIER_COSTS: Array[float] = [10000.0, 25000.0, 50000.0, 100000.0, 200000.0]
 const TECH_LEVEL_COST: float = 10000.0  # Legacy alias — first rung; kept for back-compat.
-const TECH_LEVEL_MIN: float = 1.0  # стартовое значение
-# Tech tier resolution — every TECH_LEVEL_STEP × TIER_STRIDE steps above the
-# baseline counts as one tier up the cost ladder. At STEP=0.1 and STRIDE=2,
-# that means tier 0 covers +0.0..+0.2 above baseline, tier 1 covers +0.2..+0.4,
-# and so on, lining up neatly with the 5 entries in TIER_COSTS.
+const TECH_LEVEL_MIN: float = 1.0  # initial value
+# Every TECH_LEVEL_STEP × TIER_STRIDE steps above the baseline is one tier up
+# the cost ladder. With STEP=0.1 and STRIDE=2, tier 0 covers +0.0..+0.2 above
+# baseline, tier 1 covers +0.2..+0.4, etc. — matching the 5 entries in TIER_COSTS.
 const TECH_TIER_STRIDE: int = 2
 
-# --- Тренировки ---
+# --- Training ---
 const TRAIN_SKILL_STEP: float = 0.05
 const TRAIN_SKILL_CAP: float = 0.95
 const TRAIN_COST: float = 2500.0
-# Проход 10 / Этап 4 — решения с ценой (2026-05-25).
-# Тренировка стоит денег (было) + времени (добавлено): сотрудник 2 недели
-# «учится» и не вносит вклад в текущий проект. Это делает выбор «тренировать
-# сейчас vs ждать окончания разработки» реальным компромиссом.
+# Training costs money AND time — the employee is unavailable for two weeks
+# while learning, making "train now vs wait for shipping" a real tradeoff.
 const TRAIN_UNAVAILABILITY_WEEKS: int = 2
 
-# --- Разблокировки ---
+# --- Unlocks ---
 const UNLOCKS: Dictionary = {
 	"unlock_2d_engine": {
 		"name": "Улучшенный 2D-движок",
@@ -75,14 +65,13 @@ static func tech_level_cap() -> float:
 	return EraManager.tech_baseline_now()
 
 
-# Progressive tech cost. Tier is keyed off absolute progress from the starting
-# tech_level so the ladder reads as "the more you've already upgraded, the
-# steeper the next rung" — independent of which era the studio currently
-# inhabits. STARTING_TECH_LEVEL = 1.0 is tier 0 ($10k); each
-# TECH_TIER_STRIDE × TECH_LEVEL_STEP further along bumps to the next tier.
-# Clamped to the final TIER_COSTS entry so we never index off the end.
-# The era baseline still gates whether an upgrade is allowed at all (see
-# can_upgrade_tech) — the cost ladder is orthogonal to the era cap.
+# Progressive tech cost. The tier reflects absolute progress from the starting
+# tech_level so the ladder reads "the more you've upgraded, the steeper the
+# next rung" — independent of which era the studio currently inhabits.
+# STARTING_TECH_LEVEL = 1.0 is tier 0 ($10k); each TECH_TIER_STRIDE ×
+# TECH_LEVEL_STEP bumps to the next tier. Clamped to the last TIER_COSTS entry
+# so we never index off the end. The era baseline gates whether the upgrade is
+# allowed at all (see can_upgrade_tech); the cost ladder is orthogonal.
 static func tech_cost_for_level(tech_level: float) -> float:
 	var delta: float = maxf(0.0, tech_level - GameState.STARTING_TECH_LEVEL)
 	var step: float = TECH_LEVEL_STEP * float(TECH_TIER_STRIDE)
@@ -91,10 +80,9 @@ static func tech_cost_for_level(tech_level: float) -> float:
 	return TIER_COSTS[tier]
 
 
-# Has the studio reached the era's tech cap?
-# Convenience helper for HUD widgets that want to show "максимум для эпохи"
-# instead of a greyed-out "Прокачать" button — keeps the UI from looking dead
-# when the player has simply outgrown the current era's headroom.
+# Has the studio reached the era's tech cap? Lets HUD widgets distinguish
+# "era maxed out" from "can't afford" so the upgrade button doesn't look dead
+# once the player has outgrown the era's headroom.
 static func is_at_era_cap(tech_level: float = NAN) -> bool:
 	var level: float = tech_level
 	if is_nan(level):
@@ -111,19 +99,19 @@ static func can_upgrade_tech() -> bool:
 static func upgrade_tech() -> bool:
 	if not can_upgrade_tech():
 		return false
-	# Spend whatever the current rung costs — not the legacy flat TECH_LEVEL_COST.
+	# Spend whatever the current rung costs, not the legacy flat TECH_LEVEL_COST.
 	GameState.spend_money(tech_cost_for_level(GameState.tech_level))
 	GameState.tech_level += TECH_LEVEL_STEP
 	GameState.tech_level_changed.emit(GameState.tech_level)
 	return true
 
 
-# Множитель скорости разработки от tech_level. Применяется к rate в DevelopmentSim.
+# Tech-level multiplier on development speed, applied to rate in DevelopmentSim.
 static func tech_speed_mult() -> float:
 	return GameState.tech_level
 
 
-# --- Разблокировки ---
+# --- Unlocks ---
 
 static func unlocks_list() -> Array:
 	return UNLOCKS.keys()
@@ -156,7 +144,7 @@ static func buy_unlock(unlock_id: String) -> bool:
 	return true
 
 
-# Сводный множитель quality для конкретной стадии, с учётом всех unlocks.
+# Combined quality multiplier for a stage across all owned unlocks.
 static func unlock_quality_mult(stage: String) -> float:
 	var mult: float = 1.0
 	for unlock_id in UNLOCKS.keys():
@@ -168,7 +156,7 @@ static func unlock_quality_mult(stage: String) -> float:
 	return mult
 
 
-# --- Тренировки ---
+# --- Training ---
 
 static func can_train(employee_id: String, stage: String) -> bool:
 	if GameState.money < TRAIN_COST:
@@ -176,7 +164,7 @@ static func can_train(employee_id: String, stage: String) -> bool:
 	var emp: Employee = GameState.find_employee(employee_id)
 	if emp == null:
 		return false
-	# Уже в тренировке или на больничном — нельзя послать снова.
+	# Already training or on leave — can't be sent again.
 	if not emp.is_available():
 		return false
 	if not stage in ["design", "code", "art", "sound"]:
@@ -193,8 +181,7 @@ static func train(employee_id: String, stage: String) -> bool:
 	GameState.spend_money(TRAIN_COST)
 	var current: float = emp.skill_for(stage)
 	emp.skills[stage] = min(TRAIN_SKILL_CAP, current + TRAIN_SKILL_STEP)
-	# Проход 10 / Этап 4: цена во времени — 2 недели недоступности.
-	# Сотрудник «учится» и не вносит вклад в текущий проект.
+	# Time cost — two weeks of unavailability while the employee is learning.
 	emp.unavailable_until_week = TimeManager.current_week + TRAIN_UNAVAILABILITY_WEEKS
 	GameState.team_changed.emit()
 	return true

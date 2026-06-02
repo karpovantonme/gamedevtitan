@@ -1,15 +1,15 @@
 class_name ReleaseManager
 extends RefCounted
 
-# Атом 4 карты механик: «Релиз».
-# Вход: готовая игра, выбор платформы (уже сделан в Project), тайминг (Фаза 1+).
-# Выход: запись ReleasedGame с рейтингом и доходом; событие GameState.project_released.
+# Release pipeline.
+#   Input:  finished game, platform choice (already set on the Project).
+#   Output: a ReleasedGame record with rating and revenue, plus the
+#           GameState.project_released signal.
 #
-# В фокус-модели Фазы 1 рубеж 1: payroll уже списан еженедельно в GameState,
-# поэтому доход релиза = gross revenue от SalesManager (без вычетов).
-# Рубеж 2: успех/провал релиза бьёт по морали и отношениям команды
-# (карта механик: «Мораль. Входы: ... успех/провал»).
-# P15-A #5: культовый резонанс — дополнительная проверка сочетания при релизе.
+# Payroll was already deducted weekly by GameState, so release revenue is
+# SalesManager's gross output without further deductions. Success/failure of
+# a release affects team morale and relationships. On release we also check
+# the "cult resonance" combination of genre/theme/era.
 
 const SUCCESS_RATING_THRESHOLD: int = 70
 const FAILURE_RATING_THRESHOLD: int = 40
@@ -18,11 +18,9 @@ const FAILURE_MORALE_PENALTY: float = 5.0
 const SUCCESS_RELATIONSHIP_BOOST: float = 5.0
 const FAILURE_RELATIONSHIP_PENALTY: float = 5.0
 
-# P20.2 / S1 (audit 1.2): EDITION_PRICE_MULTIPLIER и EDITION_SALES_FRACTION удалены —
-# использовались только в legacy _compute_editions_revenue (удалён, см. audit 1.3).
-# Единый источник истины для денег — EditionsManager.EDITION_AUDIENCE_BONUS.
-# EDITION_RATING_BONUS остаётся: применяется к рейтингу прессы до релиза
-# (deluxe → +5, collectors → +10), это live-эффект, не дубль.
+# EDITION_RATING_BONUS — pre-release press rating bonus per edition
+# (deluxe -> +5, collectors -> +10). Live effect, not a duplicate of the
+# revenue path (which lives in EditionsManager.EDITION_AUDIENCE_BONUS).
 const EDITION_RATING_BONUS: Dictionary = {
 	"standard":   0,
 	"deluxe":     5,
@@ -30,17 +28,16 @@ const EDITION_RATING_BONUS: Dictionary = {
 	"digital":    0,
 }
 
-# P15-A #5: кэш cult_combinations.json. Загружается один раз.
+# Lazy-loaded cult_combinations.json cache.
 static var _cult_combinations: Array = []
 static var _cult_loaded: bool = false
 
-# Pass 26 / Section 4 — deferred revenue payout.
-# Release as a moment: money does not appear before the on-screen first-sales beat.
-# When release() is called with defer_revenue=true (UI path), the revenue is parked
-# here keyed by the ReleasedGame instance. The UI calls commit_revenue(rg) once
-# Beat 2 "first sales" starts on screen. Headless paths keep the default (immediate
-# payout) so test_loop.gd and sweep are not perturbed.
-static var _deferred_revenue: Dictionary = {}  # ReleasedGame → float
+# Deferred revenue payout. "Release as a moment" — money doesn't appear before
+# the on-screen first-sales beat. When release() is called with defer_revenue=true
+# (UI path), the revenue is parked here keyed by the ReleasedGame instance. The
+# UI calls commit_revenue(rg) once Beat 2 "first sales" starts on screen.
+# Headless paths default to immediate payout so test_loop / sweep are unaffected.
+static var _deferred_revenue: Dictionary = {}  # ReleasedGame -> float
 
 
 static func can_release(project: Project) -> bool:
@@ -55,28 +52,25 @@ static func release(project: Project, defer_revenue: bool = false) -> ReleasedGa
 	if not can_release(project):
 		push_error("ReleaseManager.release: project не готов к релизу")
 		return null
-	# Ensure platform list is populated (legacy projects created before Pass 22
-	# have no selected_platforms; default them to the project's primary console so
-	# the rest of the pipeline always has at least one entry to work with).
+	# Ensure the platform list is populated. Legacy projects with no
+	# selected_platforms default to the project's primary console so the rest of
+	# the pipeline always has at least one entry to work with.
 	_ensure_platforms(project)
-	# P17-C: rating bonus от изданий (deluxe/collectors) применяется ДО PressRating.score
-	# через project.editions. Бонус накапливается и передаётся отдельным аргументом.
-	# P20-A1: если используется новая система selected_editions — rating bonus тоже
-	# через неё (deluxe/collectors → старый bonus сохранён для backward compat).
+	# Edition rating bonus (deluxe / collectors) is applied BEFORE PressRating.score.
+	# Aggregated here, passed as a separate argument.
 	var edition_rating_bonus: int = _compute_edition_rating_bonus(project)
 	var rating: int = PressRating.score(project) + edition_rating_bonus
 	var was_bubble: bool = HypeManager.evaluate_bubble(rating)
-	# P20.2 / S1 (audit 1.3): единый путь выручки через selected_editions.
-	# Legacy _compute_editions_revenue имел двойной счёт (если в project.editions
-	# нет "standard" — добавлялся полный base_revenue поверх per-edition выручки).
-	# Теперь если selected_editions пуст, но legacy project.editions заполнен —
-	# мигрируем содержимое и идём по новому пути (SalesManager → audience_mult).
-	# Это устраняет два параллельных денежных пути и расхождение с compute_revenue.
+	# Single revenue path via selected_editions. The legacy _compute_editions_revenue
+	# double-counted (added full base_revenue on top of per-edition revenue when
+	# project.editions lacked "standard"). When selected_editions is empty but the
+	# legacy project.editions is filled, migrate the contents over and go through
+	# the single path (SalesManager -> audience_mult).
 	if project.selected_editions.is_empty() and not project.editions.is_empty():
 		project.selected_editions = project.editions.duplicate()
 	var revenue: float = SalesManager.compute_revenue(project, rating)
-	# Collectors side-effect (+10 репутации) — сохраняем для backward compat,
-	# работает для новой системы тоже если collectors в selected_editions.
+	# Collectors-edition side-effect (+10 reputation). Kept for back-compat; also
+	# fires for the new system when "collectors" is in selected_editions.
 	_apply_p20_editions_side_effects(project)
 	var week: int = TimeManager.current_week
 	project.is_released = true
@@ -90,13 +84,10 @@ static func release(project: Project, defer_revenue: bool = false) -> ReleasedGa
 		revenue,
 		week,
 	)
-	# P10-E1: единый источник истины для «проданных копий». Формула совпадает с
-	# той, что показывает release_modal на экране ПРОДАНО (audience * rating_factor * hype_mult).
-	# Tooltip миниатюры и release modal теперь читают одно и то же число.
-	# P20.2 / S1 (audit 1.1): добавлен audience_mult от изданий — без него
-	# sales_units расходился с выручкой (compute_revenue включал множитель изданий,
-	# а sales_units — нет). Теперь оба пути идут через единую формулу
-	# audience × rating_factor × hype_mult × audience_mult.
+	# Single source of truth for "copies sold". Matches the formula the
+	# release_modal SOLD screen shows: audience × rating_factor × hype_mult ×
+	# audience_mult. Audience_mult from editions is included so sales_units and
+	# revenue agree.
 	var sales_dict: Dictionary = SalesManager.breakdown(project, rating)
 	var audience: float = float(sales_dict.get("audience", 0.0))
 	var rating_factor: float = float(sales_dict.get("rating_factor", 0.0))
@@ -106,14 +97,14 @@ static func release(project: Project, defer_revenue: bool = false) -> ReleasedGa
 		audience_mult = EditionsManager.compute_total_audience_multiplier(project.selected_editions)
 	released.sales_units = max(0, int(roundf(audience * rating_factor * hype_mult * audience_mult)))
 	GameState.record_release(released)
-	# Section 4 (Pass 26) — defer revenue if the UI scene drives the moment.
-	# Money lands when the on-screen "first sales" beat fires (Beat 2 in release_modal).
-	# Headless and sweep keep the immediate payout to preserve existing assertions.
+	# Defer revenue if the UI scene drives the moment. Money lands when the
+	# on-screen "first sales" beat fires (Beat 2 in release_modal). Headless
+	# and sweep keep the immediate payout to preserve existing assertions.
 	if defer_revenue:
 		_deferred_revenue[released] = revenue
 	else:
 		GameState.add_money(revenue)
-	# Привязываем релиз к франшизе (рубеж 4): новый IP → создаём, сиквел → добавляем.
+	# Bind the release to its franchise: new IP -> create, sequel -> append.
 	var released_index: int = GameState.released_games.size() - 1
 	if project.is_sequel():
 		FranchiseManager.add_release(project.parent_franchise_id, released_index)
@@ -121,34 +112,33 @@ static func release(project: Project, defer_revenue: bool = false) -> ReleasedGa
 		FranchiseManager.create_for_release(released_index)
 	_apply_human_layer_effects(rating)
 	_apply_reception_effects(project, rating, was_bubble)
-	# P15-A #5: культовый резонанс — после основных эффектов.
+	# Cult resonance — after the main effects so it can compound.
 	_check_cult_resonance(project)
-	# P15-A #7: очищаем промо-данные (релиз завершён).
+	# Clear promo data — the release is done.
 	CriticsManager.clear_promo_for(project)
-	# Эндгейм (рубеж 6): prestige за качественные релизы, проверка целей.
+	# Endgame: prestige for quality releases, goal checks.
 	EndgameManager.on_release(released_index)
-	# Проход 17 / A #17 — завершить publisher contracts при релизе.
+	# Finalize any active publisher contracts that fire on release.
 	GameState.complete_publisher_contract_for_release(rating)
-	# Текущий проект «закрывается» — игрок может начать новый.
+	# Active project closes — the player can start a new one.
 	GameState.current_project = null
-	# P16-D: эпохальный glitch — если bug_count > 30 (bug_count ≈ 100 - rating).
+	# Era glitch — fires when bug_count > 30 (bug_count ~ 100 - rating).
 	_maybe_emit_glitch(released)
-	# P20-A6: триггер экрана выбора дистрибуции. Не блокирующий — UI-слой
-	# инстанцирует overlay асинхронно через этот сигнал.
+	# Trigger the distribution-choice overlay. Non-blocking — the UI layer
+	# instances the overlay asynchronously on this signal.
 	GameState.post_release_choice_required.emit(released)
 	return released
 
 
-# P16-D: вычислить bug_count и эмитить release_glitch_triggered если порог превышен.
-# Bug_count = 100 - rating (inverse rating), порог = 30.
-# Severity = (bug_count - 30) / 70, clamp 0..1.
+# Compute bug_count = 100 - rating; emit release_glitch_triggered when above 30.
+# severity = clamp((bug_count - 30) / 70, 0, 1).
 static func _maybe_emit_glitch(rg: ReleasedGame) -> void:
 	if rg == null:
 		return
 	var bug_count: int = clampi(100 - rg.rating, 0, 100)
 	if bug_count <= 30:
 		return
-	# Определяем era_id на момент релиза (тот же паттерн что в _check_cult_resonance).
+	# Resolve era_id at the time of release (same pattern as _check_cult_resonance).
 	var rel_year: int = TimeManager.START_YEAR + int(rg.week_released / TimeManager.WEEKS_PER_YEAR)
 	var era_dict: Dictionary = EraManager.era_at_year(rel_year)
 	var era_id: String = String(era_dict.get("id", ""))
@@ -158,11 +148,11 @@ static func _maybe_emit_glitch(rg: ReleasedGame) -> void:
 	GameState.release_glitch_triggered.emit(era_id, severity)
 
 
-# Эффекты релиза на слой репутации и приёма (рубеж 3):
-#  - репутация — по дельтам для рейтинга, плюс штраф за пузырь;
-#  - фанбаза — рост при успехе, потеря при провале и пузыре;
-#  - критики — эхо в mood (для жанра-фаворита критика);
-#  - хайп — сбрасывается в 0 после релиза.
+# Reception-layer effects of a release:
+#  - reputation: deltas keyed off rating, plus a bubble penalty
+#  - fanbase: growth on success, loss on failure / bubble
+#  - critics: mood echo for the critic's favourite genre
+#  - hype: reset to 0
 static func _apply_reception_effects(project: Project, rating: int, was_bubble: bool) -> void:
 	ReputationManager.apply_release_effect(rating, was_bubble)
 	FanbaseManager.apply_release_effect(project, rating, was_bubble)
@@ -180,9 +170,8 @@ static func _apply_reception_effects(project: Project, rating: int, was_bubble: 
 	HypeManager.reset_after_release()
 
 
-# Эффект релиза на слой людей (рубеж 2):
-# успех (rating >= 70) — мораль и отношения растут; провал (≤ 40) — падают.
-# В диапазоне 41-69 ничего не делаем — нейтральный итог.
+# Human-layer effect of a release. Success (rating >= 70) lifts morale and
+# relationships; failure (<= 40) drops them. 41..69 is neutral.
 static func _apply_human_layer_effects(rating: int) -> void:
 	if rating >= SUCCESS_RATING_THRESHOLD:
 		_apply_team_delta(SUCCESS_MORALE_BOOST, SUCCESS_RELATIONSHIP_BOOST, "успешный релиз")
@@ -198,9 +187,9 @@ static func _apply_team_delta(morale_delta: float, relationship_delta: float, re
 			RelationshipsManager.apply_change(GameState.team[i].id, GameState.team[j].id, relationship_delta, reason)
 
 
-# --- P15-A #5: культовый резонанс ---
+# --- Cult resonance ---
 
-# Загрузить cult_combinations.json (кэш, один раз за сессию).
+# Lazy-load cult_combinations.json once per session.
 static func _ensure_cult_loaded() -> void:
 	if _cult_loaded:
 		return
@@ -221,20 +210,20 @@ static func _ensure_cult_loaded() -> void:
 		_cult_combinations = arr
 
 
-# Проверить культовый резонанс для выпущенного проекта.
-# Если жанр+тема+эпоха совпали — применить бонусы и эмитить сигнал.
+# Check cult resonance for the released project. If genre+theme+era match a
+# combination, apply the bonuses and emit the signal.
 static func _check_cult_resonance(project: Project) -> void:
 	if project == null:
 		return
 	_ensure_cult_loaded()
 	if _cult_combinations.is_empty():
 		return
-	# Определить era_id на момент релиза.
+	# Resolve era_id at the time of release.
 	var rel_year: int = TimeManager.START_YEAR + int(project.week_released / TimeManager.WEEKS_PER_YEAR)
 	var era_id: String = String(EraManager.era_at_year(rel_year).get("id", ""))
 	if era_id == "":
 		era_id = String(EraManager.current_era().get("id", ""))
-	# Ищем совпадение в cult_combinations.
+	# Look up a matching cult combination.
 	for combo in _cult_combinations:
 		if typeof(combo) != TYPE_DICTIONARY:
 			continue
@@ -243,10 +232,9 @@ static func _check_cult_resonance(project: Project) -> void:
 		var ce: String = String(combo.get("era_id", ""))
 		if cg != project.genre_id or ct != project.theme_id or ce != era_id:
 			continue
-		# Совпадение!
+		# Match — apply bonuses.
 		var bonus_rep: int = int(combo.get("bonus_reputation", 0))
 		var bonus_cult: int = int(combo.get("bonus_cult_followers", 0))
-		# Применить бонусы.
 		if bonus_rep > 0:
 			ReputationManager.apply_change(float(bonus_rep), "культовый резонанс: %s" % String(combo.get("resonance_name", "")))
 		if bonus_cult > 0:
@@ -264,16 +252,16 @@ static func _check_cult_resonance(project: Project) -> void:
 				"cult_followers_before": old_val,
 				"cult_followers_after": GameState.cult_followers,
 			})
-		# Сигнал для UI (release_modal покажет золотую печать).
+		# UI signal — release_modal shows the gold seal.
 		GameState.cult_resonance_triggered.emit(combo.duplicate(true))
-		# Только одно совпадение за релиз — первое найденное.
+		# Only one match per release — first hit wins.
 		return
 
 
-# --- P17-C / P20-A1: Editions ---
+# --- Editions ---
 
-# Суммировать rating_bonus от всех выбранных изданий.
-# P20-A1: предпочитает selected_editions если он непуст; иначе fallback на editions.
+# Sum rating bonuses across all selected editions. Prefers selected_editions
+# when non-empty; falls back to legacy `editions`.
 static func _compute_edition_rating_bonus(project: Project) -> int:
 	if project == null:
 		return 0
@@ -284,9 +272,8 @@ static func _compute_edition_rating_bonus(project: Project) -> int:
 	return total
 
 
-# P20-A1: side-effects для новой системы изданий.
-# Сейчас единственный side-effect — collectors → +10 репутации (как в P17-C).
-# Если в будущем deluxe тоже получит side-effect — добавляем здесь.
+# Side effects of the editions system. The only one today is
+# collectors -> +10 reputation. Add new ones here when needed.
 static func _apply_p20_editions_side_effects(project: Project) -> void:
 	if project == null:
 		return
@@ -295,14 +282,7 @@ static func _apply_p20_editions_side_effects(project: Project) -> void:
 			ReputationManager.apply_change(10.0, "коллекционное издание: %s" % project.title)
 
 
-# P20.2 / S1 (audit 1.3): _compute_editions_revenue удалён — был legacy путь
-# с двойным счётом выручки (если в project.editions нет "standard" — добавлялся
-# полный base_revenue поверх per-edition). Единый источник истины для выручки
-# теперь SalesManager.compute_revenue → EditionsManager.compute_total_audience_multiplier.
-# Legacy project.editions мигрируется в selected_editions в release() перед расчётом.
-
-
-# --- Pass 22.1 / B: Pending ports consumer ---
+# --- Pending ports consumer ---
 
 # Advance the port queue by one week. Entries whose release_week has arrived are
 # shipped immediately; the rest are kept for future ticks.
@@ -349,15 +329,14 @@ static func _ship_port(entry: Dictionary) -> void:
 		GameState.port_shipped.emit(target_platform, revenue, source_game_title)
 
 
-# --- Pass 22 / A3: Platform helpers ---
+# --- Platform helpers ---
 
-# Default platform for projects created before Pass 22 (or before the UI gives
-# the player an explicit pick — sim, headless, test_loop). PO 22.1 rule: shipping
-# on own console must hit baseline economy (0/10 sweep collapse came from defaulting
-# to a licensed platform with royalty). Own console = 0% royalty, primary contribution
-# 1.0, restores pre-P22 baseline. The actual Hardware Lab unlock flag is irrelevant
-# here — this is the "self-publish" lane for code paths that never went through
-# project setup UI.
+# Default platform for projects created before the UI gives the player an
+# explicit pick (sim, headless, test_loop). Rule: shipping on the own console
+# must hit baseline economy — defaulting to a licensed platform would charge
+# royalties and collapse the sweep. Own console = 0% royalty, primary
+# contribution = 1.0, restoring baseline. Hardware Lab unlock state doesn't
+# matter here; this is the self-publish lane for paths that bypass project setup.
 static func _ensure_platforms(project: Project) -> void:
 	if project == null:
 		return
@@ -367,7 +346,7 @@ static func _ensure_platforms(project: Project) -> void:
 	project.is_exclusive = true
 
 
-# --- Pass 26 / Section 4: deferred revenue commit -------------------------
+# --- Deferred revenue commit ---
 
 # Credit the previously deferred revenue for a release. Called by the on-screen
 # release modal when Beat 2 (first sales) starts so the player feels the cash

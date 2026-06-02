@@ -1,21 +1,18 @@
 class_name PressRating
 extends RefCounted
 
-# Атом 5 карты механик: «Оценка прессы (рейтинг)».
-# Рубеж 3: рейтинг — это не голая формула, а сумма мнений критиков (CriticsManager).
-# Старая формула живёт как `baseline_score` — её критики используют как опору.
+# Press rating is the average of four critics' opinions (CriticsManager), not a
+# raw formula. The old single-number formula now lives here as `baseline_score`
+# and is consumed by each critic as the objective starting point on top of which
+# their bias is applied.
 #
-# Формула baseline (прозрачная — требование «прозрачности связей» из CLAUDE.md):
-#   raw_quality       = project.overall_quality()
-#   normalized        = (raw_quality / NOMINAL_QUALITY) * 100
-#   theme_genre_mult  = themes[theme_id].genre_fit[genre_id]
-#   console_genre_mult= consoles[console_id].genre_bias[genre_id]
-#   power_mult        = 0.85 + console.power * 0.15
-#   baseline          = normalized * theme_genre_mult * console_genre_mult * power_mult
-#
-# `score(project)` — финальный рейтинг прессы = CriticsManager.final_score(project),
-# который опрашивает 4 критиков и усредняет их оценки. Каждый критик считает по
-# собственной формуле с учётом своих genre_bias / mood / severity.
+# Baseline formula (kept transparent so it's visible to the player):
+#   raw_quality        = project.overall_quality()
+#   normalized         = (raw_quality / NOMINAL_QUALITY) * 100
+#   theme_genre_mult   = themes[theme_id].genre_fit[genre_id]
+#   console_genre_mult = consoles[console_id].genre_bias[genre_id]
+#   power_mult         = 0.85 + console.power * 0.15
+#   baseline           = normalized * theme_genre_mult * console_genre_mult * power_mult
 
 const POWER_BASE: float = 0.85
 const POWER_SCALE: float = 0.15
@@ -30,10 +27,9 @@ static func score(project: Project) -> int:
 	return CriticsManager.final_score(project)
 
 
-# Базовая (внутрисистемная) оценка — БЕЗ clamp в 0..100 и без мнения критиков.
-# Используется CriticsManager как «объективная подложка», на которую критики
-# накладывают свои уклоны.
-# Проход 10 / Этап 4: вычитает sequel fatigue penalty если серия утомлённая (≥3 части).
+# Objective base score, NOT clamped to 0..100 and without critic bias. Each
+# critic adds their own slant on top of this. Subtracts sequel-fatigue penalty
+# for tired franchises (3+ entries).
 static func baseline_score(project: Project) -> float:
 	if project == null:
 		return 0.0
@@ -43,13 +39,13 @@ static func baseline_score(project: Project) -> float:
 	var console_mult: float = _console_genre_bias(project.console_id, project.genre_id)
 	var power_mult: float = _power_multiplier(project.console_id)
 	var base: float = normalized * theme_mult * console_mult * power_mult
-	# Sequel fatigue: аудитория устаёт от затянутой серии.
+	# Audience fatigue from a long-running franchise.
 	var fatigue: int = FranchiseManager.sequel_fatigue_penalty(project.parent_franchise_id)
 	return base - float(fatigue)
 
 
-# Раскладка факторов для UI/headless-логов: всё видно — игроку понятно,
-# откуда рейтинг и что думает каждый критик.
+# Factor breakdown for UI/headless logs — the player can see where the rating
+# comes from and what each critic thinks.
 static func breakdown(project: Project) -> Dictionary:
 	if project == null:
 		return {}

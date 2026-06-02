@@ -1,25 +1,18 @@
 class_name LegacyManager
 extends RefCounted
 
-# Studio legacy ledger — Pass 27 (milestones + heritage).
-#
-# Why this exists: the release scene already tells the player "your game shipped",
-# but nothing keeps a running tally of "your studio has shipped legendary games".
-# LegacyManager is the bridge between per-release sales_units crossings and a
+# Studio legacy ledger — bridges per-release sales_units crossings into a
 # studio-wide narrative ("first million", "five million", "phenomenon").
 #
 # Sales scale: the release model emits sales_units as a condensed audience unit
 # (one sales_unit ≈ 1000 displayed copies — see release_modal DISPLAY_SCALE).
-# Thresholds below are kept in sales_units so a milestone check is a simple
-# integer compare, and the displayed milestone labels are presented to the
-# player as "сто тысяч / миллион / пять миллионов" copies.
+# Thresholds below are kept in sales_units so a milestone check is an integer
+# compare. The displayed labels read as "сто тысяч / миллион / пять миллионов".
 #
-# Persistence note: the legacy ledger currently lives in this RefCounted's
-# static state. SaveManager integration is deferred to Pass 27.1 — see TODO at
-# the bottom of this file. Until then, _passed_milestones resets on game reload
-# and rebuilds itself as the player ships new games (existing released_games
-# carry milestones_passed in ReleasedGame.from_dict, so the per-game memory
-# survives the round-trip even though the studio-level summary is rebuilt).
+# Persistence: _passed_milestones lives in static state. SaveManager integration
+# is deferred — see TODO at the bottom of this file. Today the studio-level
+# ledger resets on reload and rebuilds itself as the player ships games, while
+# the per-game memory survives via ReleasedGame.milestones_passed.
 #
 # Static API:
 #   LegacyManager.record_milestone(game_title, milestone_idx)
@@ -28,9 +21,8 @@ extends RefCounted
 #   LegacyManager.studio_legacy_summary() -> Dictionary
 #   LegacyManager.reset()
 #
-# The HUD widget on phase_0_ui (Pass 27 Agent-1 zone) reads
-# studio_legacy_summary() — kept return-shape stable so the consumer
-# does not need to know about internal storage.
+# The HUD widget reads studio_legacy_summary() — keep the return shape stable so
+# consumers don't need to know about internal storage.
 
 
 # --- Milestone thresholds (in sales_units; × DISPLAY_SCALE for displayed copies) ---
@@ -97,8 +89,7 @@ static func milestone_index_for(sales_units: int) -> int:
 	return best
 
 
-# Studio-wide legacy summary for the HUD widget (Pass 27 Agent-1 will consume).
-# Shape:
+# Studio-wide legacy summary for the HUD widget. Shape:
 #   {
 #     "total_milestones": int,                    # sum across all games
 #     "legendary_count":  int,                    # games at milestone idx >= 3 (5M+)
@@ -209,12 +200,11 @@ static func _empty_summary() -> Dictionary:
 	}
 
 
-# TODO P27.1: persist _passed_milestones through SaveManager.
-# Today: per-game memory survives via ReleasedGame.milestones_passed (round-trip
-# through to_dict/from_dict). Studio-level ledger _passed_milestones is rebuilt
+# TODO: persist _passed_milestones through SaveManager. Today the per-game
+# memory survives via ReleasedGame.milestones_passed (round-trip through
+# to_dict/from_dict). The studio-level ledger _passed_milestones is rebuilt
 # from released_games at studio_legacy_summary() time, so the widget stays
-# correct after reload — but transient ledger state (e.g. "did we already
-# celebrate this in this session?") resets. A proper SaveManager hook would
-# add a "studio_legacy" key to the save payload and rehydrate this dictionary
-# on load, removing the need for the milestones_passed fallback inside
-# studio_legacy_summary().
+# correct after reload — but transient state (e.g. "did we already celebrate
+# this in this session?") resets. A proper SaveManager hook would add a
+# "studio_legacy" key to the save payload and rehydrate this dictionary on load,
+# removing the need for the milestones_passed fallback inside studio_legacy_summary().

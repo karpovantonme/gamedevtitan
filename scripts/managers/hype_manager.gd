@@ -1,42 +1,38 @@
 class_name HypeManager
 extends RefCounted
 
-# Атом «Хайп и фанбаза» (хайп-сторона) из слоя репутации и культуры.
-# Шкала 0..100. Сбрасывается в 0 после релиза.
+# Hype, 0..100, resets to 0 after every release.
+#   - Passive growth while developing: weekly += reputation/50.
+#   - Optional marketing campaign: +MARKETING_HYPE_BOOST for MARKETING_COST.
+#   - Sales impact: revenue *= 1 + hype/100 * HYPE_SALES_FACTOR.
 #
-# По решению PO (E, F):
-#   - Пассивный рост во время разработки: weekly += reputation/50 (макс 100).
-#   - Опциональный маркетинг: +MARKETING_HYPE_BOOST за MARKETING_COST.
-#   - Влияние на продажи: revenue *= (1 + hype/100 × HYPE_SALES_FACTOR).
+# Hype-bubble is a critical mechanic and must be transparent — the player sees
+# the risk before release:
+#   - predicted_rating(project) projects current quality to 100% progress.
+#   - risk_level(project) returns "safe" / "warning" / "bubble" based on the gap
+#     between hype and predicted_rating.
+#   - At release: if actual hype > actual rating + BUBBLE_DELTA the bubble pops
+#     (−10 reputation, fanbase × 0.7).
 #
-# Хайп-пузырь (G) — критическая механика, и она должна быть **прозрачной**
-# (уточнение PO к рубежу 3): игрок видит риск пузыря заранее.
-#   - `predicted_rating(project)` — линейная проекция нынешнего quality на 100%
-#     прогресса; даёт «если бы релиз случился при текущем темпе, рейтинг был бы Y».
-#   - `risk_level(project)` возвращает "safe" / "warning" / "bubble" по дельте
-#     hype − predicted_rating.
-#   - На релизе: если actual hype > actual rating + BUBBLE_DELTA → пузырь
-#     (−10 репутации, фанбаза × 0.7).
-#
-# Все изменения пишутся в event_log.
+# Every change is recorded in event_log.
 
 const HYPE_MIN: float = 0.0
 const HYPE_MAX: float = 100.0
-const HYPE_SALES_FACTOR: float = 0.3            # F: revenue *= 1 + hype/100 × 0.3
+const HYPE_SALES_FACTOR: float = 0.3            # revenue *= 1 + hype/100 * 0.3
 
-const MARKETING_COST: float = 5000.0            # E: 5000$ за +20 хайпа
+const MARKETING_COST: float = 5000.0            # $5000 per marketing campaign
 const MARKETING_HYPE_BOOST: float = 20.0
 
-const BUBBLE_DELTA: int = 30                    # G: пузырь если hype > rating + 30
-const BUBBLE_REPUTATION_PENALTY: float = 10.0   # (учитывается в ReputationManager)
-const BUBBLE_FANBASE_MULT: float = 0.7          # фанбаза × 0.7 при пузыре
+const BUBBLE_DELTA: int = 30                    # bubble if hype > rating + 30
+const BUBBLE_REPUTATION_PENALTY: float = 10.0   # applied by ReputationManager
+const BUBBLE_FANBASE_MULT: float = 0.7          # fanbase × 0.7 on a bubble
 
-const RISK_WARNING_GAP: int = 15                # маркер «⚠» когда hype − predicted > 15
-const RISK_BUBBLE_GAP: int = 30                 # порог реального пузыря
+const RISK_WARNING_GAP: int = 15                # "⚠" marker when hype − predicted > 15
+const RISK_BUBBLE_GAP: int = 30                 # real bubble threshold
 
 
-# Пассивный рост хайпа во время активного проекта.
-# Вызывается из GameState._on_week_tick при наличии current_project.
+# Passive hype growth during an active project. Called from GameState._on_week_tick
+# while current_project is set.
 static func weekly_accumulate() -> void:
 	var factor: float = ReputationManager.hype_accumulation_factor()
 	if factor <= 0.0:
@@ -44,7 +40,7 @@ static func weekly_accumulate() -> void:
 	_set_hype(GameState.hype + factor, "пассивный рост (репутация %.0f)" % GameState.reputation)
 
 
-# Игрок покупает маркетинговую кампанию.
+# Player buys a marketing campaign.
 static func can_buy_marketing() -> bool:
 	if not GameState.has_active_project():
 		return false
@@ -61,9 +57,9 @@ static func buy_marketing() -> bool:
 	return true
 
 
-# Прогнозируемый рейтинг от текущего quality (для прозрачности риска пузыря).
-# Линейная проекция: если стадия с progress=P и quality=Q, итог = Q/P (при P > 0).
-# При P=0 берём текущее Q как нулевую базу.
+# Projected rating from current quality (used to show bubble risk transparently).
+# Linear extrapolation: for a stage with progress P and quality Q, the final
+# quality is Q/P (P>0). With P=0 we treat current Q as the zero baseline.
 static func predicted_rating(project: Project) -> int:
 	if project == null:
 		return 0
@@ -71,19 +67,18 @@ static func predicted_rating(project: Project) -> int:
 	for stage in Project.STAGES:
 		var p: float = float(project.progress.get(stage, 0.0))
 		var q: float = float(project.quality.get(stage, 0.0))
-		hypothetical.progress[stage] = 1.0  # для расчёта overall_quality важны только weights/quality
+		hypothetical.progress[stage] = 1.0  # overall_quality only reads weights/quality
 		if p > 0.0:
 			hypothetical.quality[stage] = q / p
 		else:
 			hypothetical.quality[stage] = 0.0
-	# Используем baseline (без мнения критиков с их mood), плюс средний critic-mood = 50
-	# уже встроен через 0.85+50/200=1.1 — но проще: считаем baseline и применяем
-	# средний multiplier ≈ среднее severity ≈ 1.0. Берём baseline как прогноз.
+	# Use baseline (no critic mood); average critic multiplier is roughly 1.0, so
+	# baseline alone is a good enough forecast.
 	var baseline: float = PressRating.baseline_score(hypothetical)
 	return clampi(int(roundf(baseline)), 0, 100)
 
 
-# Категория риска пузыря для UI. Игрок видит до релиза.
+# Bubble risk category shown in the UI before release.
 static func risk_level(project: Project) -> String:
 	var predicted: int = predicted_rating(project)
 	var gap: float = GameState.hype - float(predicted)
@@ -94,19 +89,18 @@ static func risk_level(project: Project) -> String:
 	return "safe"
 
 
-# На момент релиза: считаем пузырь по реальному hype и actual rating.
-# Возвращает true, если пузырь сработал.
+# At release time: did a bubble actually pop? Returns true if yes.
 static func evaluate_bubble(actual_rating: int) -> bool:
 	return GameState.hype > float(actual_rating) + float(BUBBLE_DELTA)
 
 
-# Сбрасывает хайп после релиза.
+# Reset hype after a release.
 static func reset_after_release() -> void:
 	_set_hype(0.0, "сброс после релиза")
 
 
-# Стартовый бонус хайпа от веса франшизы (рубеж 4): сильная серия начинает
-# с хайпом, выдохшаяся — без. Только при старте сиквела.
+# Sequel start bonus from franchise weight: strong series open with hype, tired
+# ones open at zero. Applied only when a sequel starts.
 static func apply_franchise_bonus(bonus: float, franchise_id: String, weight: float) -> void:
 	if bonus <= 0.0:
 		return

@@ -1,21 +1,18 @@
 class_name EconomyForecast
 extends RefCounted
 
-# Атом P4: «Прозрачная экономика — прогноз перед действием».
-# Не Node, не autoload — статический помощник (как DevelopmentSim/SalesManager).
-# Цель: дать UI грубое предсказание длительности и стоимости проекта без
-# вмешательства в DevelopmentSim (тот считает по тикам, не предсказывает).
+# Pre-action economy forecast. Static helper (no Node, no autoload). Gives the
+# UI a rough duration and cost estimate without touching DevelopmentSim, which
+# advances tick-by-tick rather than predicting.
 #
-# Принцип спеки Артдира P4: UI не должен знать формул. UI зовёт
-# `predict_project(team, focus_weights, genre_id)` и получает Dictionary с
-# «weeks», «cost», «cash_ratio», «status». Никаких rate_per_tick игроку
-# (это P9 territory — отладочные внутренности).
+# The UI never sees formulas — it calls predict_project(team, focus_weights,
+# genre_id) and gets back {weeks, cost, cash_ratio, status, ...}.
 #
-# Формула предсказания — грубая (rounded к человеческим числам):
-#   weeks = max over stages of (1.0 / rate_per_tick at this stage)
-#   cost  = weeks × weekly_payroll + PROJECT_START_COST
-#   ratio = money / cost
-#   status = "safe" / "tight" / "shortfall" по ratio
+# Rough formulas (rounded to human numbers):
+#   weeks  = max over stages of (1.0 / rate_per_tick at that stage)
+#   cost   = weeks × weekly_payroll + PROJECT_START_COST
+#   ratio  = money / cost
+#   status = "safe" / "tight" / "shortfall" by ratio
 
 const BASE_RATE: float = DevelopmentSim.BASE_RATE
 const RATE_PER_SKILL: float = DevelopmentSim.RATE_PER_SKILL
@@ -23,16 +20,17 @@ const MIN_FOCUS_FRACTION: float = DevelopmentSim.MIN_FOCUS_FRACTION
 const STAGES_COUNT: int = DevelopmentSim.STAGES_COUNT
 const STAGES: Array[String] = DevelopmentSim.STAGES
 
-const SAFE_CASH_RATIO: float = 1.5      # money / cost ≥ 1.5 → «хватит с запасом»
-const TIGHT_CASH_RATIO: float = 1.0     # 1.0 ≤ ratio < 1.5 → «впритык»
+const SAFE_CASH_RATIO: float = 1.5      # money / cost >= 1.5 -> "comfortably enough"
+const TIGHT_CASH_RATIO: float = 1.0     # 1.0 <= ratio < 1.5 -> "tight but enough"
 
-# --- Главный вход ---
+# --- Main entry ---
 
-# Предсказание проекта при заданной команде / фокусе / жанре.
-# focus_weights — Dictionary stage -> 0..1, ненормированный (UI читает сырые
-# слайдеры). Внутри нормируется как в Project._normalize_focus.
-# Возвращает: { "weeks": int, "cost": int, "payroll_weekly": int,
-#               "cash_ratio": float, "status": String, "start_cost": int }
+# Project forecast for a given team / focus / genre.
+# focus_weights is Dictionary[stage -> 0..1], un-normalized (UI passes the raw
+# slider values). Normalized internally the same way as Project._normalize_focus.
+# Returns:
+#   { "weeks": int, "cost": int, "payroll_weekly": int,
+#     "cash_ratio": float, "status": String, "start_cost": int }
 static func predict_project(team: Array[Employee], focus_weights: Dictionary, genre_id: String) -> Dictionary:
 	var payroll: float = TeamManager.weekly_payroll(team)
 	var weeks: int = predict_project_weeks(team, focus_weights, genre_id)
@@ -52,9 +50,8 @@ static func predict_project(team: Array[Employee], focus_weights: Dictionary, ge
 	}
 
 
-# Сколько недель работы хватит money при текущем payroll.
-# Если payroll нулевой (команда пуста) — runway бесконечный (999).
-# Если money <= 0 — runway 0.
+# How many weeks the current money covers at the given payroll.
+# Empty team (payroll == 0) -> "infinite" (999). Non-positive money -> 0.
 static func runway(money: float, weekly_payroll: float) -> int:
 	if weekly_payroll <= 0.0:
 		return 999
@@ -63,17 +60,16 @@ static func runway(money: float, weekly_payroll: float) -> int:
 	return int(floor(money / weekly_payroll))
 
 
-# Прогноз длительности проекта в неделях.
-# Грубо: проект готов когда «самая медленная» стадия достигла progress=1.0.
-# При равных скиллах + равном фокусе все стадии идут синхронно. При перекосе
-# фокуса слабая стадия определяет общее время. Не учитываем morale_mult
-# (он редко больше ±0.1, для прогноза не критично).
+# Project duration forecast in weeks. The slowest stage decides completion;
+# with equal skills + equal focus every stage finishes in lockstep, with a skew
+# the weakest stage drags the rest. morale_mult is ignored (rarely ±0.1, not
+# material for a forecast).
 static func predict_project_weeks(team: Array[Employee], focus_weights: Dictionary, _genre_id: String) -> int:
 	var normalized: Dictionary = _normalize_focus(focus_weights)
 	var tech_speed: float = UpgradesManager.tech_speed_mult()
-	# Pass 30 / Stream B: mirror DevelopmentSim era pace scaling so the forecast
-	# (weeks/cost) stays honest in later eras. Without this the player sees
-	# "8 weeks" in 2010 while the actual sim takes 64 — UI lies.
+	# Mirror DevelopmentSim's era pace scaling so the forecast stays honest in
+	# later eras. Without this the player sees "8 weeks" in 2010 while the
+	# actual sim takes 64 — UI would lie.
 	var era_mult: float = DevelopmentSim.current_era_dev_multiplier()
 	var max_weeks: float = 0.0
 	for stage in STAGES:
@@ -83,14 +79,14 @@ static func predict_project_weeks(team: Array[Employee], focus_weights: Dictiona
 		var effective: float = team_skill * focus_share
 		var rate: float = (BASE_RATE + effective * RATE_PER_SKILL) * tech_speed / era_mult
 		if rate <= 0.0:
-			return 999  # защита от деления на 0; быть не должно
+			return 999  # divide-by-zero guard; shouldn't happen in practice
 		var weeks_for_stage: float = 1.0 / rate
 		if weeks_for_stage > max_weeks:
 			max_weeks = weeks_for_stage
 	return _round_to_human(max_weeks)
 
 
-# Полная стоимость проекта (payroll × weeks + start_cost). Для UI «Прогноз стоимости».
+# Total project cost (payroll × weeks + start_cost) for the budget UI.
 static func predict_total_cost(team: Array[Employee], focus_weights: Dictionary, genre_id: String) -> int:
 	var weeks: int = predict_project_weeks(team, focus_weights, genre_id)
 	var payroll: float = TeamManager.weekly_payroll(team)
@@ -98,10 +94,10 @@ static func predict_total_cost(team: Array[Employee], focus_weights: Dictionary,
 	return int(round(payroll * float(weeks) + start_cost))
 
 
-# affordability по cash_ratio. UI использует это для цвета статус-строки.
-# "safe"      — хватит с запасом (lime)
-# "tight"     — впритык, но хватит (mustard)
-# "shortfall" — не хватит (magenta)
+# Affordability bucket by cash_ratio. UI uses it for the status line colour.
+#   "safe"      — comfortably enough (lime)
+#   "tight"     — tight but enough (mustard)
+#   "shortfall" — won't cover the cost (magenta)
 static func affordability(cash_ratio: float) -> String:
 	if cash_ratio >= SAFE_CASH_RATIO:
 		return "safe"
@@ -110,22 +106,22 @@ static func affordability(cash_ratio: float) -> String:
 	return "shortfall"
 
 
-# Прогноз для уже идущего проекта (dev-режим).
-# Возвращает: оставшиеся недели + ожидаемая полная стоимость с учётом
-# уже потраченного. weeks_in_dev читается из самого Project.
+# In-flight forecast for a project already in development. Returns remaining
+# weeks plus expected total cost, accounting for what's already been spent.
+# weeks_in_dev is read from the Project itself.
 static func predict_remaining(project: Project, team: Array[Employee]) -> Dictionary:
 	if project == null:
 		return {}
 	var payroll: float = TeamManager.weekly_payroll(team)
-	# Оценка оставшегося прогресса: 1.0 - min(progress по всем стадиям).
-	# Минимум — потому что самая отстающая стадия определяет завершение.
+	# Remaining progress: 1.0 - min(progress across stages). Min because the
+	# slowest stage decides completion.
 	var min_progress: float = 1.0
 	for stage in STAGES:
 		var p: float = float(project.progress.get(stage, 0.0))
 		if p < min_progress:
 			min_progress = p
 	var remaining_fraction: float = max(0.0, 1.0 - min_progress)
-	# Оставшиеся недели = прогноз * remaining_fraction.
+	# Remaining weeks = forecast × remaining_fraction.
 	var total_weeks: int = predict_project_weeks(team, project.focus_weights, project.genre_id)
 	var remaining_weeks: int = int(round(float(total_weeks) * remaining_fraction))
 	var remaining_cost: float = payroll * float(remaining_weeks)
@@ -138,15 +134,13 @@ static func predict_remaining(project: Project, team: Array[Employee]) -> Dictio
 	}
 
 
-# P9 Задача 5a: грубый диапазон ожидаемого дохода от продажи будущей игры.
-# Используется в карточке БЮДЖЕТ в setup-режиме, чтобы игрок видел не только
-# расходы (payroll/forecast), но и потенциальную отдачу.
-# Формула:
+# Rough expected revenue range from selling the future game. Used in the
+# budget card so the player sees potential return alongside cost.
 #   estimated ≈ audience(console) * 0.4 * PRICE_PER_COPY * genre_bias(console, genre)
 #   low  = int(estimated * 0.7)
 #   high = int(estimated * 1.3)
-# Округление к человеческим тысячам (см. _round_money_human ниже).
-# Если console/genre пусты — возвращает {} (UI рисует «—»).
+# Rounded via _round_money_human. Returns {} when console/genre are empty (UI
+# then shows "—").
 static func predict_revenue_range(console_id: String, genre_id: String) -> Dictionary:
 	if console_id == "" or genre_id == "":
 		return {}
@@ -158,8 +152,8 @@ static func predict_revenue_range(console_id: String, genre_id: String) -> Dicti
 		return {}
 	var biases: Dictionary = console.get("genre_bias", {})
 	var bias: float = float(biases.get(genre_id, 1.0))
-	# Базовая средняя — rating_factor=0.4 (как если бы рейтинг получился ~58/100).
-	# Грубое предположение «средний релиз без хайпа/фанов».
+	# Baseline assumes rating_factor=0.4 (~rating 58/100): "average release,
+	# no hype, no fanbase".
 	var estimated: float = audience * 0.4 * SalesManager.PRICE_PER_COPY * bias
 	if estimated <= 0.0:
 		return {}
@@ -172,11 +166,11 @@ static func predict_revenue_range(console_id: String, genre_id: String) -> Dicti
 	}
 
 
-# Округление денежной суммы к «человеческим тысячам»:
-#  < 1k    → к 100
-#  < 10k   → к 500
-#  < 100k  → к 1000
-#  ≥ 100k  → к 10000
+# Round money to "human thousands":
+#  < 1k    -> to 100
+#  < 10k   -> to 500
+#  < 100k  -> to 1000
+#  >= 100k -> to 10000
 static func _round_money_human(amount: float) -> int:
 	if amount <= 0.0:
 		return 0
@@ -189,19 +183,19 @@ static func _round_money_human(amount: float) -> int:
 	return int(round(amount / 10000.0)) * 10000
 
 
-# Прогноз эффекта найма — для tooltip кнопки «Нанять».
-# Возвращает Dictionary с payroll_before/after, словесной характеристикой роста
-# («небольшой» / «заметный» / «удвоит»), runway до/после.
+# Hire-effect forecast for the Hire button tooltip. Returns payroll before/after,
+# a word characterisation of the growth ("small" / "noticeable" / "doubles"),
+# and runway before/after.
 static func predict_hire_effect(candidate: Dictionary, team: Array[Employee]) -> Dictionary:
 	var payroll_before: float = TeamManager.weekly_payroll(team)
 	var candidate_salary: float = float(candidate.get("salary", 0.0))
 	var payroll_after: float = payroll_before + candidate_salary
 	var hire_cost: float = HiringManager.hire_cost(candidate)
-	# Деньги ПОСЛЕ найма (списали HIRE_COST_WEEKS × salary).
+	# Money AFTER the signing bonus is deducted.
 	var money_after: float = GameState.money - hire_cost
 	var runway_before: int = runway(GameState.money, payroll_before)
 	var runway_after: int = runway(money_after, payroll_after)
-	# Словесная характеристика роста payroll.
+	# Word for the payroll growth size.
 	var growth_phrase: String = ""
 	if payroll_before > 0.0:
 		var ratio: float = (payroll_after - payroll_before) / payroll_before
@@ -242,8 +236,8 @@ static func _normalize_focus(raw: Dictionary) -> Dictionary:
 	return out
 
 
-# Округление к человеческим числам — игрок не должен видеть «13.7 нед».
-# < 8  → к 1; < 20 → к 2; ≥ 20 → к 4.
+# Round to human numbers — no "13.7 weeks" in the UI.
+#   < 8  -> to 1; < 20 -> to 2; >= 20 -> to 4.
 static func _round_to_human(weeks: float) -> int:
 	if weeks <= 0.0:
 		return 0
@@ -254,7 +248,7 @@ static func _round_to_human(weeks: float) -> int:
 	return int(round(weeks / 4.0)) * 4
 
 
-# Защита от деления на 0 (нет команды → нет затрат → ratio = inf).
+# Divide-by-zero guard (empty team -> no cost -> ratio is "infinite").
 static func _safe_ratio(money: float, cost: float) -> float:
 	if cost <= 0.0:
 		return 999.0

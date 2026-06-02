@@ -1,52 +1,45 @@
 class_name DevelopmentSim
 extends RefCounted
 
-# Атом 3 карты механик: «Симуляция разработки» (фокус-модель Фазы 1 рубежа 1).
-# Вход: проект (с focus_weights), команда, время (тик TimeManager).
-# Выход: одновременный прогресс по всем 4 стадиям + накопленное качество.
+# Focus-model development simulation.
+#   Input:  project (with focus_weights), team, time (TimeManager tick).
+#   Output: simultaneous progress over all 4 stages + accumulated quality.
 #
-# Принцип фокус-модели: команда работает над проектом целиком; распределение
-# усилий по стадиям задаётся фокусом игрока. Простоев нет: стадия с нулевым
-# фокусом всё равно продвигается по MIN_FOCUS_FRACTION (см. константу).
+# The whole team works on the project together; the distribution across stages
+# is driven by the player's focus. Even a zero-focus stage still moves at
+# MIN_FOCUS_FRACTION — no full stalls.
 #
-# Формула (прозрачная — требование «прозрачности связей» из CLAUDE.md):
+# Transparent formulas:
 #   focus_share        = max(MIN_FOCUS_FRACTION, focus_weights[stage] * STAGES_COUNT)
-#                        (при равных весах 0.25 для 4 стадий → focus_share = 1.0)
-#   team_skill         = sum( emp.skill_for(stage) for emp in team )
+#                        (equal weights of 0.25 across 4 stages -> focus_share = 1.0)
+#   team_skill         = sum(emp.skill_for(stage) for emp in team)
 #   effective          = team_skill * focus_share
-#   tech_speed         = GameState.tech_level (блок 3 рубежа 1, кэп = эпоха)
-#   unlock_q_mult      = произведение mult'ов разблокировок, бьющих по стадии
-#   morale_mult        = средний morale_mult команды (рубеж 2 Фазы 1) — только на quality
+#   tech_speed         = GameState.tech_level (capped by era)
+#   unlock_q_mult      = product of unlock multipliers that hit this stage
+#   morale_mult        = average team morale_mult — applied to quality only
 #   progress_per_tick  = (BASE_RATE + effective * RATE_PER_SKILL) * tech_speed
 #   quality_per_tick   = effective * QUALITY_PER_SKILL * stage_weight_genre
 #                        * unlock_q_mult * morale_mult
 #
-# is_finished когда progress[stage] >= 1.0 на всех 4 стадиях.
-# Время двигает TimeManager; GameState подписан на TimeManager.tick и зовёт сюда.
+# is_finished() once progress[stage] >= 1.0 on every stage. TimeManager drives
+# time; GameState subscribes to TimeManager.tick and forwards to tick_project.
 
 const STAGES: Array[String] = ["design", "code", "art", "sound"]
 const STAGES_COUNT: int = 4
 
-# Проход 3 / Этап 5 — экономика первой игры (2026-05-25).
-# До правки: BASE_RATE=0.008 + RATE_PER_SKILL=0.010 → стартовый прогноз ~68 нед,
-# cost ~105k при бюджете 50k → status=shortfall, первую игру не на что сделать.
-# После: гаражный темп +50% / +30% по навыкам — стартовый прогноз ~48 нед,
-# cost ~37k при тех же 50k → tight (впритык, но проходимо). См. также
-# уменьшенные salary стартовой команды в team_manager.gd. Совокупно — гаражная
-# студия 1977 года, а не корпоративная зарплата (B-вариант по брифу Антона).
+# Garage-era development rate — tuned so the first game ships "tight but doable"
+# on the $50k starting cash (see team_manager.gd for the matching reduced salaries).
 const BASE_RATE: float = 0.012
 const RATE_PER_SKILL: float = 0.013
 const QUALITY_PER_SKILL: float = 9.0
-const MIN_FOCUS_FRACTION: float = 0.2  # доля усилий на «забытую» фокусом стадию
+const MIN_FOCUS_FRACTION: float = 0.2  # effort floor on a "forgotten" stage
 
-# Era-aware development time multiplier (Pass 30 / Stream B).
-# Reality: an Atari 1972 game shipped in weeks by a single dev; a PS5 AAA
-# title takes years from a team. Without scaling, dev rate is constant
-# across 54 in-game years and the player ships ~373 titles — grind, not
-# a standout career arc.
-# The multiplier divides effective rate, so the same team takes
-# multiplier-times longer in later eras. Numbers come from PO proposal;
-# balance_sweep verifies whether the typical run lands near ~50 releases.
+# Era-aware development time multiplier. Reality: an Atari 1972 game shipped
+# in weeks by a single dev; a PS5 AAA title takes years from a team. Without
+# scaling, dev rate is flat across 54 in-game years and the player ships ~373
+# titles — grind, not a standout career arc. The multiplier divides effective
+# rate, so the same team takes multiplier-times longer in later eras.
+# balance_sweep verifies that a typical run lands near ~50 releases.
 const ERA_DEV_TIME_MULTIPLIER: Dictionary = {
 	"era_dawn":   1.0,
 	"era_8bit":   1.5,
@@ -69,27 +62,25 @@ static func current_era_dev_multiplier() -> float:
 	return era_dev_multiplier(era_id)
 
 
-# Один тик симуляции для активного проекта.
-# P14-A: интегрируется synergy_mult от психотипов команды.
-#   synergy_mult = clamp(1.0 + team_synergy_sum * 0.1, 0.7, 1.3)
-# Это минимальный impact — не ломает sweep, но делает подбор команды значимым.
-# Также: сотрудники на больничном (is_on_sick_leave) пропускают вклад в тик
-# (team_skill_sum уже учитывает is_available, burnout-absent тоже через absent check).
+# One simulation tick for the active project. Integrates a synergy_mult from
+# team psychotypes: synergy_mult = clamp(1.0 + team_synergy_sum * 0.1, 0.7, 1.3).
+# Minimal impact — doesn't break the sweep but makes team composition matter.
+# Employees on sick leave (is_on_sick_leave) contribute nothing this tick.
 static func tick_project(project: Project, team: Array[Employee]) -> void:
 	if project == null or project.is_released or project.is_finished():
 		return
 	var tech_speed: float = UpgradesManager.tech_speed_mult()
 	var morale_mult: float = MoraleManager.team_morale_mult(team)
-	# P14-A: синергетический множитель по психотипам команды.
+	# Psychotype synergy multiplier across the team.
 	var synergy_sum: float = TeamManager.team_synergy_sum(team)
 	var synergy_mult: float = clampf(1.0 + synergy_sum * 0.1, 0.7, 1.3)
-	# Pass 30 / Stream B: era pace scaling — divides rate so later eras take longer.
-	# Applied here ONCE at the bottom; tick_breakdown mirrors for UI transparency,
-	# economy_forecast applies the same divisor in its own rate calculation.
+	# Era pace scaling — divides rate so later eras take longer. Applied here
+	# once; tick_breakdown mirrors it for UI transparency and economy_forecast
+	# uses the same divisor.
 	var era_mult: float = current_era_dev_multiplier()
 	for stage in STAGES:
 		var focus_share: float = _focus_share(project, stage)
-		# P14-A: burnout absent — исключаем сотрудников на больничном из вклада.
+		# Burnout-absent — sick employees don't contribute this tick.
 		var team_skill: float = _team_skill_sum_no_absent(team, stage)
 		var effective: float = team_skill * focus_share
 		var stage_weight: float = _stage_weight_for_genre(project.genre_id, stage)
@@ -100,7 +91,8 @@ static func tick_project(project: Project, team: Array[Employee]) -> void:
 		project.quality[stage] = float(project.quality.get(stage, 0.0)) + effective * QUALITY_PER_SKILL * stage_weight * unlock_q_mult * morale_mult * synergy_mult
 
 
-# Раскладка для UI/логов: видно, как фокус, команда, апгрейды и мораль формируют движение.
+# Per-stage breakdown for UI/logs — shows how focus, team, unlocks and morale
+# combine into the tick's motion.
 static func tick_breakdown(project: Project, team: Array[Employee]) -> Dictionary:
 	var out: Dictionary = {}
 	var tech_speed: float = UpgradesManager.tech_speed_mult()
@@ -129,9 +121,9 @@ static func tick_breakdown(project: Project, team: Array[Employee]) -> Dictionar
 	return out
 
 
-# P14-A: team_skill_sum с учётом burnout absent_until_week (помимо is_available).
-# Сотрудник на больничном (is_on_sick_leave) не вносит вклад в тик.
-# Burnout без больничного — вклад × 0.5 (через burnout_active).
+# Same as team_skill_sum but also honours burnout absent_until_week. A sick
+# employee contributes nothing; a burnt-out one (without leave) contributes
+# at a reduced rate.
 static func _team_skill_sum_no_absent(team: Array[Employee], stage: String) -> float:
 	var total: float = 0.0
 	for emp in team:
@@ -140,10 +132,9 @@ static func _team_skill_sum_no_absent(team: Array[Employee], stage: String) -> f
 		if emp.is_on_sick_leave():
 			continue
 		var skill: float = emp.skill_for(stage)
-		# P14-A: выгоревший сотрудник работает медленнее.
-		# Проход 14+15 / балансовая калибровка: 0.5 → 0.7 (мягче). Sweep после Волны 1
-		# показал, что комбинация burnout × synergy_clamp × media_mult ломает петлю
-		# на 1-2 проекте. Penalty 0.5 в комбинации был слишком агрессивен.
+		# Burnout penalty — calibrated to 0.7 (was 0.5) so the combined
+		# burnout × synergy_clamp × media_mult doesn't kill the loop on the
+		# first or second project.
 		if emp.burnout_active:
 			skill *= 0.7
 		total += skill
@@ -163,21 +154,16 @@ static func _stage_weight_for_genre(genre_id: String, stage: String) -> float:
 	return float(weights.get(stage, 1.0))
 
 
-# Проход 6 / Этап 2 (Внук) — глубина и прозрачность разработки.
-# Возвращает «здоровье каждой стадии» по ходу разработки: насколько эта стадия
-# тащит сильнее/слабее среднего. Игроку показывается как hot/cold подсветка
-# на плакате + словесная подсказка в project_modal. Никаких сырых чисел в UI:
-# health приводится к {"hot", "warm", "cold"} в UI-слое (см. studio_room
-# _refresh_poster_stage_strip + phase_0_ui _refresh_project_factors).
+# Per-stage health snapshot used by the UI for hot/cold poster highlight and
+# project_modal copy. Raw numbers stay here; the UI consumes "hot", "warm" or
+# "cold" labels (no scalar values shown to the player).
 #
-# Формула: для каждой стадии берём quality_per_tick из tick_breakdown (это
-# effective × QUALITY_PER_SKILL × stage_weight_genre × unlock_q_mult × morale_mult).
-# Считаем среднее по 4 стадиям, относительный score = stage_q / avg_q.
-#   >= 1.20 → "hot"   (тянет сильно, выше среднего на 20%+)
-#   <= 0.80 → "cold"  (отстаёт, ниже среднего на 20%+)
-#   иначе   → "warm"  (нормально, в группе)
-# Если средняя стадия = 0 (нет команды/проекта) — все "warm".
-# Возвращает {stage: {"label": String, "score": float, "quality_per_tick": float}}.
+# Score is quality_per_tick(stage) / average(quality_per_tick across stages):
+#   >= 1.20 -> "hot"   (carrying noticeably more than average)
+#   <= 0.80 -> "cold"  (lagging behind)
+#   else    -> "warm"
+# When the average is 0 (no team / no project) every stage is "warm".
+# Returns {stage: {"label": String, "score": float, "quality_per_tick": float}}.
 static func stage_health(project: Project, team: Array[Employee]) -> Dictionary:
 	var out: Dictionary = {}
 	if project == null or team.is_empty():
@@ -209,9 +195,9 @@ static func stage_health(project: Project, team: Array[Employee]) -> Dictionary:
 	return out
 
 
-# Сама «горячая» стадия — для подсветки рамкой на плакате.
-# Возвращает stage_id с максимальным quality_per_tick. Если несколько равны — берём
-# первую по порядку STAGES (стабильно, без миганий).
+# The single hottest stage — for the framed poster highlight. Returns the
+# stage_id with the highest quality_per_tick. Ties are broken by STAGES order
+# so the highlight doesn't flicker.
 static func hottest_stage(project: Project, team: Array[Employee]) -> String:
 	if project == null or team.is_empty():
 		return ""
@@ -226,7 +212,7 @@ static func hottest_stage(project: Project, team: Array[Employee]) -> String:
 	return best_stage
 
 
-# Та же логика для самой «холодной» стадии — игрок видит «что подтянуть».
+# The single coldest stage — gives the player a "what to pull up" hint.
 static func coldest_stage(project: Project, team: Array[Employee]) -> String:
 	if project == null or team.is_empty():
 		return ""

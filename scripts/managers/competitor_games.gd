@@ -1,19 +1,19 @@
 extends Node
-# class_name не задаётся — имя совпадает с autoload-синглтоном CompetitorGames.
+# class_name intentionally omitted — this Node is registered as the autoload
+# singleton CompetitorGames, so the global name already exists.
 
-# CompetitorGames — autoload-синглтон. Источник истины по всем играм индустрии.
-
-const CompetitorGameScript: GDScript = preload("res://scripts/models/competitor_game.gd")
-# Проход 17 / B.
+# Autoload singleton — single source of truth for every released game in the industry.
 #
-# API (публичный):
+# Public API:
 #   CompetitorGames.get_all() -> Array[CompetitorGame]
 #   CompetitorGames.filter(genre, era_id, year_from, year_to) -> Array[CompetitorGame]
 #   CompetitorGames.generate_sparkline(game_id, peak, length) -> Array[float]
 #
-# Данные конкурентов: AntigravityContent.competitor_releases (300 шт).
-# Данные игрока:     GameState.released_games.
-# Кэш инвалидируется сигналом GameState.game_released.
+# Competitor data: AntigravityContent.competitor_releases (~300 entries).
+# Player data:     GameState.released_games.
+# Cache is invalidated on GameState.project_released.
+
+const CompetitorGameScript: GDScript = preload("res://scripts/models/competitor_game.gd")
 
 var _cache: Array      = []   # Array[CompetitorGame]
 var _cache_dirty: bool = true
@@ -32,14 +32,14 @@ func _ready() -> void:
 # API
 # ---------------------------------------------------------------------------
 
-# Все игры (конкуренты + игрок). Кэш перестраивается при first-call и после инвалидации.
+# All games (competitors + player). Cache rebuilt on first call and after invalidation.
 func get_all() -> Array:
 	if _cache_dirty:
 		_rebuild_cache()
 	return _cache.duplicate()
 
 
-# Фильтр по жанру, эпохе, диапазону лет (пустая строка / 0 = «любой»).
+# Filter by genre, era and year range. Empty string / 0 means "any".
 func filter(
 	genre: String = "",
 	era_id: String = "",
@@ -60,7 +60,7 @@ func filter(
 	return result
 
 
-# Детерминированная sparkline: 16 точек — peak на week_peak, затухание × decay.
+# Deterministic sparkline: 16 points, peak at week_peak, exponential decay afterwards.
 static func generate_sparkline(game_id: String, peak: float = 100.0, length: int = 16) -> Array:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = abs(hash(game_id))
@@ -105,18 +105,18 @@ func _rebuild_cache() -> void:
 					g.fill_from_antigravity(d)
 					_cache.append(g)
 
-	# 2. Игроковые релизы из GameState.released_games.
-	# released_games содержит объекты ReleasedGame (не Dictionary).
-	# Строим промежуточный словарь с ключами которые ожидает fill_from_player_release.
+	# 2. Player releases from GameState.released_games. The array holds
+	# ReleasedGame objects, not Dictionaries — build a proxy dict with the
+	# keys fill_from_player_release expects.
 	var player_games: Variant = GameState.get("released_games")
 	if player_games is Array:
 		for d in player_games:
 			var g: RefCounted = CompetitorGameScript.new()
 			if d is Dictionary:
-				# Fallback: если элемент — словарь (например, после from_dict deserialize).
+				# Fallback path — element is a Dictionary (e.g. after from_dict deserialize).
 				g.fill_from_player_release(d)
 			else:
-				# Нормальный путь: элемент — ReleasedGame (объект).
+				# Normal path — element is a ReleasedGame object.
 				var proxy: Dictionary = {
 					"title":    d.title,
 					"genre":    d.genre_id,

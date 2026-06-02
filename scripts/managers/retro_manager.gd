@@ -1,22 +1,20 @@
 class_name RetroManager
 extends RefCounted
 
-# Атом «Ретро-бум» из слоя репутации и культуры (карта механик, раздел 5.7).
-# Рубеж 4. Старые игры студии могут пережить ностальгическое возрождение —
-# событие-возможность, идёт через тот же механизм pending_events, что и
-# жизненные события (рубеж 2).
+# Retro-boom events: an old game of the studio gets a nostalgia revival. Goes
+# through the same pending_events pipeline as life events.
 #
-# Триггер (решение E):
-#   - возраст игры ≥ MIN_AGE_YEARS лет (по умолчанию 20),
-#   - rating ≥ MIN_RATING_FOR_BOOM (по умолчанию 65),
-#   - ремастер ещё не был.
-#   - Шанс — CHANCE_PER_YEAR (~8%) — проверяется раз в год.
+# Trigger (rolled once per year):
+#   - game age >= MIN_AGE_YEARS,
+#   - rating >= MIN_RATING_FOR_BOOM,
+#   - no remaster yet,
+#   - CHANCE_PER_YEAR probability.
 #
-# Опции (решение F):
-#   - "remaster": разовая сделка, доход = audience × rating/100 × REVENUE_REMASTER_FACTOR,
-#     +REPUTATION_REMASTER репутации.
-#   - "rerelease": скромный, доход × REVENUE_RERELEASE_FACTOR, +REPUTATION_RERELEASE репутации.
-#   - "ignore": ничего — волна прошла мимо. default outcome через deadline.
+# Options:
+#   - "remaster":  revenue = audience × rating/100 × REVENUE_REMASTER_FACTOR,
+#                  +REPUTATION_REMASTER reputation.
+#   - "rerelease": modest, revenue × REVENUE_RERELEASE_FACTOR, +REPUTATION_RERELEASE.
+#   - "ignore":    nothing happens (default if the player misses the deadline).
 
 const MIN_AGE_YEARS: int = 20
 const MIN_RATING_FOR_BOOM: int = 65
@@ -26,24 +24,23 @@ const DECISION_DEADLINE_WEEKS: int = 4
 const REMASTER_COST: float = 10000.0
 const RERELEASE_COST: float = 3000.0
 
-# Множитель «эффективного дохода» от audience × rating/100.
+# Multiplier on the "effective income" of audience × rating/100.
 const REVENUE_REMASTER_FACTOR: float = 50.0
 const REVENUE_RERELEASE_FACTOR: float = 20.0
 
 const REPUTATION_REMASTER: float = 5.0
 const REPUTATION_RERELEASE: float = 2.0
-const FANBASE_REMASTER_GAIN: float = 100.0  # ностальгия возвращает старых фанов
+const FANBASE_REMASTER_GAIN: float = 100.0  # nostalgia brings back old fans
 const FANBASE_RERELEASE_GAIN: float = 40.0
 
-# По решению PO (ревью рубежа 4): «Пропустить волну» — это кулдаун, не вечный
-# флаг. Тот же релиз может пережить ретро-волну позже (реалистично), но не
-# спамит каждый год.
+# Ignoring a wave is a cooldown, not a permanent flag — the same game can ride
+# another wave later, but not every year.
 const IGNORE_COOLDOWN_YEARS: int = 9
 
 const RNG_OFFSET: int = 0xBA5EBA11
 
 
-# Ежегодная проверка. Зовётся из GameState на смену года.
+# Annual roll. Called from GameState on year change.
 static func annual_check() -> void:
 	if GameState.released_games.is_empty():
 		return
@@ -61,7 +58,7 @@ static func annual_check() -> void:
 		_spawn_event(i, rg)
 
 
-# Применить выбор игрока — вызывается из EventsManager.resolve по типу retro_boom.
+# Apply the player's choice — called from EventsManager.resolve for retro_boom.
 static func apply_choice(ev: Dictionary, choice_key: String) -> void:
 	var released_index: int = int(ev.get("released_index", -1))
 	if released_index < 0 or released_index >= GameState.released_games.size():
@@ -120,8 +117,8 @@ static func _has_pending_retro_for(released_index: int) -> bool:
 static func _spawn_event(released_index: int, rg: ReleasedGame) -> void:
 	GameState._events_counter += 1
 	var age: int = TimeManager.get_year() - (TimeManager.START_YEAR + int(rg.week_released / TimeManager.WEEKS_PER_YEAR))
-	# P7-нарратив: flavor с fallback. Вариация выбирается по released_index —
-	# одна и та же игра при повторной волне получит одну и ту же интонацию.
+	# Flavor text with fallback. Variation index is the released_index, so a game
+	# riding the wave a second time keeps the same voice.
 	var summary: String = "Ретро-волна: «%s» (rating %d, выпущена ~%d лет назад) снова на слуху." % [rg.title, rg.rating, age]
 	var opt_remaster: String = "Полноценный ремастер «%s» — большой всплеск." % rg.title
 	var opt_rerelease: String = "Скромное переиздание «%s»." % rg.title
@@ -184,8 +181,8 @@ static func _fill_retro_placeholders(template: String, title: String, age: int) 
 
 
 static func _log_event(rg: ReleasedGame, kind: String, revenue: float) -> void:
-	# released_index сохраняем явно — иначе _has_epochal_remaster по совпадению title
-	# может ложно сработать на двух играх с одинаковым названием.
+	# Store released_index explicitly — _has_epochal_remaster matches on title,
+	# which would false-positive between two games sharing a name.
 	var released_index: int = GameState.released_games.find(rg)
 	GameState.event_log.append({
 		"week": TimeManager.current_week,

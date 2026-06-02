@@ -1,26 +1,24 @@
 class_name CriticsManager
 extends RefCounted
 
-# Атом «Критики и блогеры» из слоя репутации и культуры (карта механик, раздел 5).
-# Рубеж 3: критики обезличенные («Критик А», «Критик Б»...). Реальные именные
-# (Asmongold и т.п.) — контент-движок Фазы 2+, не здесь (забор рубежа).
+# Critics and bloggers — anonymous archetypes for now (named real-world critics
+# come with the content engine in Phase 2+).
 #
-# По решению PO (C, D):
-# - 4 критика, генерируются детерминированно по seed при reset().
-# - Параметры: genre_bias 0.85..1.15 на каждый жанр, severity 0.8..1.2, mood 0..100.
-# - Оценка одного критика:
-#     score = baseline × genre_bias[genre] × (0.85 + mood/200) × severity
-#     clamp(0..100)
-# - Итоговый рейтинг прессы — среднее оценок 4 критиков.
-# - Mood drift: раз в год лёгкий ход к 50 ±1, плюс эхо от последних релизов
-#   в его «любимом» жанре (rating ≥70 → +5, ≤40 → −5).
+# Setup:
+#   - 4 critics, generated deterministically from seed in reset().
+#   - Parameters per critic: genre_bias 0.85..1.15 per genre, severity 0.8..1.2,
+#     mood 0..100.
+#   - Single-critic score:
+#       score = baseline × genre_bias[genre] × (0.85 + mood/200) × severity,
+#       clamped to 0..100.
+#   - Press rating = mean of all four critic scores.
+#   - Mood drift: annual nudge toward 50 by ±1, plus echo from recent releases
+#     in the critic's favoured genre (rating >= 70 -> +5, <= 40 -> -5).
 
 const CRITICS_COUNT: int = 4
-# P7-нарратив: имена-аллюзии на 4 архетипа критиков-обозревателей 80-х индустрии.
-# Намеренно созвучны архетипам (грубый объективист / академический разборщик /
-# циничный молодой англичанин / ностальгик ретро), но НЕ копируют реальных людей
-# по имени. Fair-use оммаж стилю, не плагиат. TODO(PO Ловчий): подтвердить или
-# заменить, если сходство кажется чрезмерным. См. phase-1-p7-artdir-narrative.md.
+# Names that allude to four archetypes of 80s industry critics (blunt objectivist
+# / academic dissector / cynical young Brit / retro nostalgist). Fair-use homage
+# to the style, not to specific real people.
 const CRITIC_NAMES: Array[String] = ["Хольгер Шмидт", "Григор Калинин", "Найджел Браун", "Гарри Хейзман"]
 const CRITIC_IDS: Array[String] = ["critic_a", "critic_b", "critic_c", "critic_d"]
 
@@ -35,36 +33,32 @@ const MOOD_DRIFT_PER_YEAR: float = 1.0
 const MOOD_ECHO_GOOD: float = 5.0
 const MOOD_ECHO_BAD: float = -5.0
 
-const RNG_OFFSET: int = 0xC2117C5  # отдельная ветка RNG, не конфликтует с events_rng
+const RNG_OFFSET: int = 0xC2117C5  # separate RNG branch from events_rng
 
-# P15-A #7: Genre affinity modifiers. Загружается из data/critic_genre_affinity.json.
-# Runtime-кэш; не хранится в GameState (данные статичны).
+# Genre-affinity modifiers loaded from data/critic_genre_affinity.json.
+# Runtime cache; not persisted in GameState because the data is static.
 static var _affinity_cache: Dictionary = {}
 static var _affinity_loaded: bool = false
 
-# P15-A §3: Runtime-state критиков (publication, history, goodwill, last_reviews).
-# Хранится как словарь critic_id → state Dictionary.
-# Инициализируется в _ensure_publication_state() при первом вызове.
-# Не кладётся в data/critics.json — данные там защищены.
-static var _critic_state: Dictionary = {}  # critic_id → {publication_id, publication_history, goodwill, last_reviews}
+# Per-critic runtime state (publication, history, goodwill, last_reviews).
+# Lazy-initialized in _ensure_publication_state(); not stored in data/critics.json.
+static var _critic_state: Dictionary = {}  # critic_id -> {publication_id, publication_history, goodwill, last_reviews}
 static var _pub_state_initialized: bool = false
 
-# P15-A: данные публикаций. Загружаются из data/publications.json если файл есть.
-# Fallback: детерминированные заглушки по 4 критикам.
+# Publication data, loaded from data/publications.json when present.
+# Fallback: deterministic stubs, one per critic.
 const DEFAULT_PUBLICATIONS: Array[String] = ["pub_igrotechnika", "pub_megapress", "pub_gamebit", "pub_retrovibe"]
 
-# Максимум отзывов в last_reviews на критика.
+# Cap on last_reviews entries per critic.
 const LAST_REVIEWS_CAP: int = 10
 
-# Шанс перехода критика в другое издание (раз в год проверяется). 0..1.
+# Chance per year that a critic moves to another publication (0..1).
 const PUBLICATION_TRANSFER_CHANCE: float = 0.08
 
-# Promo recipients хранятся как дополнительное поле в объектах проектов (runtime).
-# Ключ в project_meta — "_promo_recipients": Array[String].
-# Поскольку Project — RefCounted без произвольных полей, используем параллельный
-# словарь keyed по project title (достаточно для текущего паса — у игрока один
-# проект за раз). Сбрасывается при новом проекте.
-static var _promo_sent: Dictionary = {}  # project_title → Array[String] critic_ids
+# Promo recipients per project. Project is a RefCounted without arbitrary fields,
+# so we keep a parallel dict keyed by project title (one active project at a time
+# is enough for the current pass). Cleared on new project.
+static var _promo_sent: Dictionary = {}  # project_title -> Array[String] critic_ids
 
 
 static func ensure_generated() -> void:
@@ -83,37 +77,33 @@ static func ensure_generated() -> void:
 		GameState.critics.append(critic)
 
 
-# Оценка одного критика — прозрачная формула.
-# Проход 17 / A #19: архетип-модификаторы для сиквелов.
-#   «Циничный ветеран» (archetype == "cynical_veteran") → дополнительно -10
-#     если проект является сиквелом (project.parent_franchise_id != "").
-#   «Слепой поклонник» (archetype == "blind_fan") → игнорирует sequel-penalty
-#     (нет дополнительного штрафа; базовый fatigue_penalty из baseline уже
-#      применён — его убрать нельзя без доступа к PressRating, поэтому
-#      компенсируем +fatigue_penalty для этого критика).
+# Single critic's score — transparent formula. Archetype modifiers for sequels:
+#   "cynical_veteran" -> extra -10 on sequels (on top of base fatigue).
+#   "blind_fan"       -> ignores sequel fatigue (compensates fatigue_penalty,
+#                        since the baseline already deducted it).
 static func critic_score(critic: Dictionary, project: Project, baseline: float) -> float:
 	if critic.is_empty() or project == null:
 		return 0.0
 	var bias_for_genre: float = float(critic.get("genre_bias", {}).get(project.genre_id, 1.0))
 	var mood: float = float(critic.get("mood", STARTING_MOOD))
 	var severity: float = float(critic.get("severity", 1.0))
-	# Mood-фактор центрирован: 0.75..1.25 (при mood=50 → 1.0).
+	# Mood factor centred: 0.75..1.25 (mood=50 -> 1.0).
 	var raw: float = baseline * bias_for_genre * (0.75 + mood / 200.0) * severity
-	# Проход 17 / A #19: архетип-модификатор сиквельного штрафа.
+	# Archetype modifier on sequel penalty.
 	var archetype: String = archetype_for(String(critic.get("id", "")))
 	if project.is_sequel():
 		if archetype == "cynical_veteran":
-			# Дополнительно -10 на сиквел (поверх базового fatigue из baseline).
+			# Additional -10 on sequels (on top of base fatigue from baseline).
 			raw -= 10.0
 		elif archetype == "blind_fan":
-			# Компенсируем fatigue-штраф из baseline для этого критика.
+			# Compensate the fatigue penalty baked into baseline for this critic.
 			var franchise_id: String = String(project.parent_franchise_id)
 			var fatigue: float = float(FranchiseManager.sequel_fatigue_penalty(franchise_id))
 			raw += fatigue
 	return clampf(raw, 0.0, 100.0)
 
 
-# Итоговая оценка прессы — среднее по 4 критикам.
+# Final press rating — mean across the four critics.
 static func final_score(project: Project) -> int:
 	ensure_generated()
 	var baseline: float = PressRating.baseline_score(project)
@@ -124,9 +114,9 @@ static func final_score(project: Project) -> int:
 	return clampi(int(roundf(avg)), 0, 100)
 
 
-# Развёрнутая раскладка для UI/логов: список «Критик X: N».
-# P7-нарратив: каждой строке прикладывается quote/archetype/description из
-# data/critics.json. Если файла нет — поля пустые, UI пропустит.
+# Per-critic breakdown for UI / logs. Each row carries quote/archetype/description
+# from data/critics.json; the UI silently skips empty fields when the file is
+# missing.
 static func evaluate(project: Project) -> Array:
 	ensure_generated()
 	var baseline: float = PressRating.baseline_score(project)
@@ -134,10 +124,10 @@ static func evaluate(project: Project) -> Array:
 	for critic in GameState.critics:
 		var score: int = int(roundf(critic_score(critic, project, baseline)))
 		var q: String = quote_for(String(critic.id), project, score)
-		# P15-A §3: фиксируем обзор в last_reviews критика.
+		# Record this review in the critic's last_reviews.
 		var cid_ev: String = String(critic.id)
 		_push_review(cid_ev, project, score, q)
-		# P20-A5: регистрируем в буфере топ-3.
+		# Register in the top-3 buffer.
 		_register_for_top3(cid_ev, project, score, q)
 		out.append({
 			"id": critic.id,
@@ -152,31 +142,29 @@ static func evaluate(project: Project) -> Array:
 	return out
 
 
-# P7-нарратив: подобрать цитату критика по rating-bucket. Источник — data/critics.json
-# через ContentLoader. Если файла нет или критика нет — возвращаем пустую строку
-# (UI пропустит блок цитаты, ничего не сломается). Бонус: critic_d (ностальгик)
-# даёт remaster_quote если в студии есть хотя бы один remaster в анамнезе.
-# Плейсхолдеры подставляются: {genre}, {theme}, {title}.
+# Pick a critic quote keyed by rating bucket. Source: data/critics.json via
+# ContentLoader. Missing file or unknown critic -> empty string and the UI skips
+# the quote block. critic_d (the nostalgist) gets a remaster_quote when the
+# studio has at least one remaster. Placeholders {genre}, {theme}, {title}.
 #
-# P13-A2: с шансом ANTIGRAVITY_PICK_CHANCE можем взять рецензию из
-# AntigravityContent (400 рецензий, индексированы по genre/era/score_bucket).
-# Это «дополнительный pool», не замена: ностальгик-remaster и data/critics.json
-# остаются первичными источниками. Antigravity-рецензия атрибутируется текущему
-# критику (имя оставляем) — текст обогащает арсенал, не разрушает архетипы.
+# With probability ANTIGRAVITY_PICK_CHANCE we instead pull a review from
+# AntigravityContent (~400 reviews indexed by genre/era/score_bucket). It's an
+# additional pool, not a replacement — the nostalgist-remaster line and
+# data/critics.json remain primary sources. Antigravity text is attributed to
+# the current critic, which enriches voice without breaking archetype.
 static func quote_for(critic_id: String, project: Project, score: int) -> String:
-	# Спец-цитата для ностальгика (critic_d), если был хоть один remaster — приоритет
-	# выше Antigravity: это уникальный нарратив, который нельзя терять.
+	# The nostalgist's remaster line wins over Antigravity — unique narrative.
 	var critic_data: Dictionary = ContentLoader.get_critic(critic_id)
 	if critic_id == "critic_d" and _studio_has_remaster() and not critic_data.is_empty() and critic_data.has("remaster_quote"):
 		return _fill_quote_placeholders(String(critic_data["remaster_quote"]), project)
-	# Antigravity-источник: 50% (детерминированно от critic_id+score+project.title).
-	# Если AntigravityContent не загружен / нет подходящей записи — fallback на
-	# data/critics.json.
+	# Antigravity source: ~50% (deterministic by critic_id + score + project.title).
+	# Falls back to data/critics.json if AntigravityContent isn't loaded or no
+	# entry matches.
 	if _should_use_antigravity_quote(critic_id, project, score):
 		var ag_text: String = _quote_from_antigravity(project, score)
 		if ag_text != "":
 			return _fill_quote_placeholders(ag_text, project)
-	# Fallback: data/critics.json (как было до P13-A2).
+	# Fallback path: data/critics.json.
 	if critic_data.is_empty():
 		return ""
 	var quotes: Dictionary = critic_data.get("quotes", {})
@@ -192,8 +180,8 @@ static func quote_for(critic_id: String, project: Project, score: int) -> String
 	var raw_val: Variant = quotes.get(bucket, "")
 	var raw: String = ""
 	if typeof(raw_val) == TYPE_ARRAY and not (raw_val as Array).is_empty():
-		# Проход 11: bucket-значение может быть массивом вариаций.
-		# Детерминированный выбор по score чтобы один проект давал одну цитату.
+		# Bucket value can be an array of variations. Deterministic pick by
+		# score so a single project always reads the same quote.
 		var arr: Array = raw_val as Array
 		raw = String(arr[score % arr.size()])
 	elif typeof(raw_val) == TYPE_STRING:
@@ -203,15 +191,15 @@ static func quote_for(critic_id: String, project: Project, score: int) -> String
 	return _fill_quote_placeholders(raw, project)
 
 
-# P13-A2: шанс взять цитату из AntigravityContent. ~50% и детерминированно
-# от seed(критик+score+project.title), чтобы тот же критик на том же релизе давал
-# стабильный результат в headless-режиме (sweep).
+# Chance to use an AntigravityContent quote. ~50%, deterministic from
+# critic_id + score + project.title so the same critic on the same release gives
+# a stable result in headless (sweep).
 const ANTIGRAVITY_PICK_CHANCE: float = 0.5
 
 static func _should_use_antigravity_quote(critic_id: String, project: Project, score: int) -> bool:
 	if project == null:
 		return false
-	# Детерминированный выбор: hash(critic_id + title + score) % 100.
+	# Deterministic pick: hash(critic_id + title + score) % 100.
 	var seed_str: String = critic_id + "|" + project.title + "|" + str(score)
 	var h: int = 0
 	for c in seed_str:
@@ -219,8 +207,8 @@ static func _should_use_antigravity_quote(critic_id: String, project: Project, s
 	return float(h % 100) < ANTIGRAVITY_PICK_CHANCE * 100.0
 
 
-# Достать цитату из AntigravityContent по genre/era/score_bucket. Возвращает
-# пустую строку если AntigravityContent не загружен или нет подходящей записи.
+# Pull a quote from AntigravityContent by genre/era/score_bucket. Returns "" if
+# AntigravityContent isn't loaded or no matching entry exists.
 static func _quote_from_antigravity(project: Project, score: int) -> String:
 	if project == null:
 		return ""
@@ -229,24 +217,21 @@ static func _quote_from_antigravity(project: Project, score: int) -> String:
 		return ""
 	if not bool(content.call("is_loaded")):
 		return ""
-	# Маппинг score → numeric bucket (как в AntigravityContent.critic_reviews).
+	# Map score -> numeric bucket (as in AntigravityContent.critic_reviews).
 	var bucket: String = _score_to_antigravity_bucket(score)
-	# Era: текущая эпоха проекта (если у проекта есть era_id_at_release — берём её,
-	# иначе текущая эпоха игры). Проект может ещё не иметь release-метаданных,
-	# поэтому берём EraManager.current_era() как fallback.
+	# Default to the current era; if the project has shipped, use the era at release.
 	var era_id: String = String(EraManager.current_era().get("id", ""))
-	# Если проект релизнут — используем era_id на момент релиза (через год недели).
 	if project != null and project.week_released > 0:
 		var rel_year: int = TimeManager.START_YEAR + int(project.week_released / TimeManager.WEEKS_PER_YEAR)
 		era_id = String(EraManager.era_at_year(rel_year).get("id", era_id))
 	if era_id == "":
 		return ""
-	# AntigravityContent.get_critic_review(genre, era, bucket) → строка или "".
+	# AntigravityContent.get_critic_review(genre, era, bucket) -> String or "".
 	var text: String = String(content.call("get_critic_review", project.genre_id, era_id, bucket))
 	return text
 
 
-# 0..100 score → строка bucket в формате Antigravity.
+# Map a 0..100 score to the Antigravity bucket string.
 static func _score_to_antigravity_bucket(score: int) -> String:
 	if score <= 30:
 		return "1-30"
@@ -259,14 +244,13 @@ static func _score_to_antigravity_bucket(score: int) -> String:
 	return "86-100"
 
 
-# Section 4 (Pass 26): hardened lookup for the AntigravityContent autoload.
-# Earlier passes printed "get_critic_review() not present" when this manager ran
-# before the autoload finished _ready() (autoload race). The race was transient
-# but cost reviewer beats their fallback text. Now we:
-#   1. tolerate missing node (returns null, callers fall back),
-#   2. tolerate not-yet-loaded state (is_loaded() == false → null),
-#   3. only return the node once it is fully loaded so any caller who reaches
-#      get_critic_review() through this path is guaranteed a method+data ready.
+# Hardened lookup for the AntigravityContent autoload. Earlier passes printed
+# "get_critic_review() not present" when this manager ran before the autoload
+# finished _ready() (autoload race). We now:
+#   1. tolerate a missing node (returns null, callers fall back),
+#   2. tolerate the not-yet-loaded state (is_loaded() == false -> null),
+#   3. only return the node once it's fully loaded, so any caller reaching
+#      get_critic_review() through this path is guaranteed method + data ready.
 static func _get_antigravity_content() -> Node:
 	var tree: SceneTree = Engine.get_main_loop() as SceneTree
 	if tree == null or tree.root == null:
@@ -276,32 +260,29 @@ static func _get_antigravity_content() -> Node:
 		return null
 	if not node.has_method("get_critic_review"):
 		return null
-	# Guard against autoload race: if the content pack has not finished parsing
-	# its JSON yet, treat as "not available" so callers fall back to data/critics.json.
+	# Autoload race guard: if the content pack hasn't finished parsing yet,
+	# treat as unavailable so callers fall back to data/critics.json.
 	if node.has_method("is_loaded") and not bool(node.call("is_loaded")):
 		return null
 	return node
 
 
-# Public helper: pull a review text or fall back to a warm canned line.
-# Used by the cinematic release scene where an empty quote would leave the
-# critic card visibly broken. Never returns "" — even if both Antigravity and
-# the data pack are silent, we ship a human one-liner stitched from the genre
-# and the score bucket so the moment keeps its texture.
+# Public helper: pull a review text or fall back to a warm canned line. Used by
+# the cinematic release scene where an empty quote would leave the critic card
+# visibly broken. Never returns "" — when both Antigravity and the data pack are
+# silent we ship a human one-liner stitched from the genre and the score bucket
+# so the moment keeps its texture.
 #
-# Pass 27 / Agent-2 — optional focus_profile angle.
-# When the caller passes the project's focus_profile_summary (from
-# ProjectManager.focus_profile_summary), the fallback review is wrapped with
-# a focus angle so the release scene answers "за что хвалят / за что ругают"
-# the way the player set the focus slider:
-#   - dominant_pct >= 0.40 → preface "За {dominant_human}: хвалят."
-#   - weak_pct    <= 0.10 → suffix  "Жалуются на {weak_human}."
-# Both can trigger together — the player who threw all weight onto art and
-# starved sound earns both halves of the sentence.
-#
-# AntigravityContent reviews are left untouched (writer's voice wins) — the
-# focus angle only shapes the fallback text. focus_profile defaults to an
-# empty dict so legacy call sites keep their current behaviour.
+# Optional focus_profile angle. When the caller passes the project's
+# focus_profile_summary (from ProjectManager.focus_profile_summary), the
+# fallback review gets a focus preface/suffix so the release scene answers
+# "what's being praised / what's being slammed" the way the player set the
+# slider:
+#   - dominant_pct >= 0.40 -> preface "За {dominant_human}: хвалят."
+#   - weak_pct    <= 0.10 -> suffix  "Жалуются на {weak_human}."
+# Both can trigger together. AntigravityContent reviews stay untouched (writer's
+# voice wins) — focus angle only shapes the fallback text. focus_profile
+# defaults to {} so legacy callers are unaffected.
 static func review_or_fallback(genre_id: String, era_id: String, score_bucket: String, focus_profile: Dictionary = {}) -> String:
 	var content: Node = _get_antigravity_content()
 	if content != null:
@@ -312,12 +293,12 @@ static func review_or_fallback(genre_id: String, era_id: String, score_bucket: S
 	return _apply_focus_angle(base, focus_profile)
 
 
-# Pass 27 / Agent-2 — wrap a fallback review with the player's focus angle.
-# Reads dominant / weak stage ids out of focus_profile (see
-# ProjectManager.focus_profile_summary) and stitches a Russian preface +
-# suffix using human stage names from `_focus_human_name`. Returns `base`
-# unchanged when the profile is empty or both thresholds are inactive — so
-# neutral focus profiles (~0.25 across all four stages) don't add noise.
+# Wrap a fallback review with the player's focus angle. Reads dominant / weak
+# stage ids from focus_profile (see ProjectManager.focus_profile_summary) and
+# stitches a Russian preface + suffix using human stage names from
+# _focus_human_name. Returns `base` unchanged when the profile is empty or both
+# thresholds are inactive — neutral profiles (~0.25 across all four stages)
+# don't add noise.
 static func _apply_focus_angle(base: String, focus_profile: Dictionary) -> String:
 	if focus_profile.is_empty():
 		return base
@@ -336,10 +317,10 @@ static func _apply_focus_angle(base: String, focus_profile: Dictionary) -> Strin
 	return "%s%s%s" % [prefix, base, suffix]
 
 
-# Russian human-readable noun phrase for a stage id, in the accusative form
-# the prefix / suffix templates expect ("За {phrase}", "Жалуются на {phrase}").
-# Falls back to the stage id verbatim if it's an unknown string so we never
-# silently swallow a typo'd stage id.
+# Russian noun phrase for a stage id, in the accusative form the prefix /
+# suffix templates expect ("За {phrase}", "Жалуются на {phrase}"). Falls back
+# to the stage id verbatim for an unknown string so we never silently swallow
+# a typo.
 static func _focus_human_name(stage_id: String) -> String:
 	match stage_id:
 		"design": return "продуманную механику"
@@ -349,9 +330,9 @@ static func _focus_human_name(stage_id: String) -> String:
 		_:        return stage_id
 
 
-# Warm fallback text — a one-line review keyed by score bucket and shaped by genre.
-# Tone: matter-of-fact era press, not parody, not memetic. Stays out of the player's way
-# but does not leave the card empty (compass: no stub sections).
+# Warm fallback text — one-line review keyed by score bucket and shaped by genre.
+# Tone is matter-of-fact era press, not parody, not memetic. Keeps the critic
+# card alive even when both content sources are silent.
 static func _warm_fallback_review(genre_id: String, score_bucket: String) -> String:
 	var genre_name: String = String(ContentLoader.get_genre(genre_id).get("name", genre_id)).to_lower()
 	if genre_name == "" or genre_name == genre_id:
@@ -371,7 +352,7 @@ static func _warm_fallback_review(genre_id: String, score_bucket: String) -> Str
 			return "Свежий релиз — рынок ещё не определился, что с ним делать."
 
 
-# P7-нарратив: архетип критика для tooltip / press cover (опциональное поле UI).
+# Critic archetype for tooltip / press cover (optional UI field).
 static func archetype_for(critic_id: String) -> String:
 	var critic_data: Dictionary = ContentLoader.get_critic(critic_id)
 	if critic_data.is_empty():
@@ -398,9 +379,9 @@ static func _fill_quote_placeholders(template: String, project: Project) -> Stri
 	return out
 
 
-# --- P15-A: publication state, goodwill, last_reviews ---
+# --- Publication state, goodwill, last_reviews ---
 
-# Инициализировать runtime-state для критика (если ещё нет).
+# Initialise runtime state for each critic on first call.
 static func _ensure_publication_state() -> void:
 	if _pub_state_initialized:
 		return
@@ -410,8 +391,7 @@ static func _ensure_publication_state() -> void:
 		if _critic_state.has(cid):
 			continue
 		var pub_id: String = DEFAULT_PUBLICATIONS[i]
-		# Если publications.json существует — взяли бы оттуда, но файл создаётся P15-B.
-		# Пробуем загрузить, fallback на детерминированный DEFAULT.
+		# Prefer publications.json when present; fall back to the deterministic stubs.
 		var pubs: Array = _load_publications()
 		if pubs.size() > i:
 			pub_id = String(pubs[i].get("id", DEFAULT_PUBLICATIONS[i]))
@@ -441,7 +421,7 @@ static func _load_publications() -> Array:
 	return []
 
 
-# P15-A §3: Получить текущее издание критика.
+# Critic's current publication id.
 static func get_publication_id(critic_id: String) -> String:
 	_ensure_publication_state()
 	if not _critic_state.has(critic_id):
@@ -449,7 +429,7 @@ static func get_publication_id(critic_id: String) -> String:
 	return String(_critic_state[critic_id].get("publication_id", "unknown"))
 
 
-# P15-A §3: Получить историю переходов критика.
+# Critic's publication transfer history.
 static func get_publication_history(critic_id: String) -> Array:
 	_ensure_publication_state()
 	if not _critic_state.has(critic_id):
@@ -457,7 +437,7 @@ static func get_publication_history(critic_id: String) -> Array:
 	return Array(_critic_state[critic_id].get("publication_history", []))
 
 
-# P15-A §3: Получить goodwill критика по конкретной франшизе.
+# Critic's goodwill toward a specific franchise.
 static func get_goodwill(critic_id: String, franchise_id: String) -> int:
 	_ensure_publication_state()
 	if not _critic_state.has(critic_id):
@@ -466,7 +446,7 @@ static func get_goodwill(critic_id: String, franchise_id: String) -> int:
 	return int(gw.get(franchise_id, 0))
 
 
-# P15-A §3: Изменить goodwill критика к франшизе.
+# Update a critic's goodwill toward a franchise by `delta`.
 static func modify_goodwill(critic_id: String, franchise_id: String, delta: int) -> void:
 	_ensure_publication_state()
 	if not _critic_state.has(critic_id):
@@ -477,7 +457,7 @@ static func modify_goodwill(critic_id: String, franchise_id: String, delta: int)
 	_critic_state[critic_id]["goodwill"] = gw
 
 
-# P15-A §3: Получить последние N обзоров критика.
+# The critic's last N reviews.
 static func get_last_reviews(critic_id: String) -> Array:
 	_ensure_publication_state()
 	if not _critic_state.has(critic_id):
@@ -485,7 +465,7 @@ static func get_last_reviews(critic_id: String) -> Array:
 	return Array(_critic_state[critic_id].get("last_reviews", []))
 
 
-# P15-A: Добавить обзор в last_reviews критика (вызывается из quote_for).
+# Append a review to the critic's last_reviews (called from quote_for).
 static func _push_review(critic_id: String, project: Project, score: int, quote: String) -> void:
 	_ensure_publication_state()
 	if not _critic_state.has(critic_id):
@@ -498,28 +478,27 @@ static func _push_review(critic_id: String, project: Project, score: int, quote:
 		"quote": quote,
 		"week": TimeManager.current_week,
 	})
-	# Держим не более LAST_REVIEWS_CAP записей.
+	# Keep at most LAST_REVIEWS_CAP entries.
 	while reviews.size() > LAST_REVIEWS_CAP:
 		reviews.pop_front()
 	_critic_state[critic_id]["last_reviews"] = reviews
 
 
-# P20-A5: Буфер рецензий по проекту для выбора топ-3 полноэкранного разворота.
-# project_title → Array[{critic_id, score, quote, project}]
-# Используем title как ключ (у игрока один проект за раз — коллизий нет).
-# Сбрасывается после emit'а топ-3 чтобы не засорять память.
+# Per-project review buffer for the top-3 fullscreen reveal.
+# project_title -> Array[{critic_id, score, quote, project}].
+# Keyed by title (one active project at a time, no collisions). Cleared after
+# the top-3 emit so it doesn't leak.
 static var _top3_buffer: Dictionary = {}
-# Сколько рецензий ожидается для проекта (определяется при первом добавлении
-# как min(CRITICS_COUNT, реально написавших рецензии при evaluate).
-# Значение -1 означает «не инициализировано для этого проекта».
-const TOP3_TRIGGER_COUNT: int = 3  # минимум записей перед emit
-# Fallback: если через FALLBACK_WEEKS недель после 1-й рецензии топ-3 не добраны —
-# emit что есть. В секундах через get_tree().create_timer.
-const TOP3_FALLBACK_DELAY: float = 8.0  # 8 секунд реального времени
+# Minimum entries before emitting the top-3.
+const TOP3_TRIGGER_COUNT: int = 3
+# Fallback delay (seconds): if top-3 doesn't fill within this many seconds of
+# the first review, emit whatever we have.
+const TOP3_FALLBACK_DELAY: float = 8.0
 
 
-# Записать рецензию в буфер топ-3 и при необходимости эмитить сигнал.
-# Вызывается из evaluate() / evaluate_with_promo() / evaluate_with_breakdown() ПОСЛЕ _push_review.
+# Record a review into the top-3 buffer and emit the signal when full. Called
+# from evaluate() / evaluate_with_promo() / evaluate_with_breakdown() after
+# _push_review.
 static func _register_for_top3(critic_id: String, project: Project, score: int, quote: String) -> void:
 	if project == null:
 		return
@@ -528,7 +507,7 @@ static func _register_for_top3(critic_id: String, project: Project, score: int, 
 		_top3_buffer[pid] = {"reviews": [], "fallback_set": false, "project": project}
 	var entry: Dictionary = _top3_buffer[pid]
 	var reviews: Array = entry.get("reviews", [])
-	# Не дублируем одного критика.
+	# Don't duplicate a critic.
 	for r in reviews:
 		if String(r.get("critic_id", "")) == critic_id:
 			return
@@ -536,7 +515,7 @@ static func _register_for_top3(critic_id: String, project: Project, score: int, 
 	entry["reviews"] = reviews
 	_top3_buffer[pid] = entry
 
-	# При первой записи — ставим fallback-таймер.
+	# Start the fallback timer on the first entry.
 	if reviews.size() == 1 and not bool(entry.get("fallback_set", false)):
 		_top3_buffer[pid]["fallback_set"] = true
 		var tree: SceneTree = Engine.get_main_loop() as SceneTree
@@ -545,12 +524,12 @@ static func _register_for_top3(critic_id: String, project: Project, score: int, 
 			t.timeout.connect(func():
 				_emit_top3_reviews_for_project(pid))
 
-	# Если собрали достаточно — эмитим сразу.
+	# Emit immediately once we have enough entries.
 	if reviews.size() >= TOP3_TRIGGER_COUNT:
 		_emit_top3_reviews_for_project(pid)
 
 
-# Выбрать топ-3 из буфера по score, эмитить fullscreen_review_requested для каждой.
+# Pick top-3 from the buffer by score and emit fullscreen_review_requested for each.
 static func _emit_top3_reviews_for_project(pid: String) -> void:
 	if not _top3_buffer.has(pid):
 		return
@@ -559,12 +538,12 @@ static func _emit_top3_reviews_for_project(pid: String) -> void:
 	if reviews.is_empty():
 		_top3_buffer.erase(pid)
 		return
-	# Сортировка по убыванию score.
+	# Sort descending by score.
 	reviews.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 		return int(a.get("score", 0)) > int(b.get("score", 0)))
 	var top3: Array = reviews.slice(0, min(3, reviews.size()))
 	_top3_buffer.erase(pid)
-	# Эмитим с задержкой 0.5с между карточками чтобы не спавнить все сразу.
+	# Stagger emissions so cards don't all appear simultaneously.
 	for i in top3.size():
 		var rev: Dictionary = top3[i]
 		var tree: SceneTree = Engine.get_main_loop() as SceneTree
@@ -580,8 +559,8 @@ static func _emit_top3_reviews_for_project(pid: String) -> void:
 			GameState.fullscreen_review_requested.emit(cid, project_ref, sc, qt))
 
 
-# P15-A: Ежегодная проверка переходов критиков между изданиями.
-# Вызывается из annual_mood_drift() (уже вызывается раз в год из GameState._on_week_tick).
+# Annual publication-transfer check. Called from annual_mood_drift() which is
+# invoked once a year from GameState._on_week_tick.
 static func maybe_transfer_publications(rng: RandomNumberGenerator) -> void:
 	_ensure_publication_state()
 	var pubs: Array = _load_publications()
@@ -596,11 +575,11 @@ static func maybe_transfer_publications(rng: RandomNumberGenerator) -> void:
 	for cid in CRITIC_IDS:
 		if not _critic_state.has(cid):
 			continue
-		# PUBLICATION_TRANSFER_CHANCE раз в год — случайный переход.
+		# PUBLICATION_TRANSFER_CHANCE roll per year for a random move.
 		if rng.randf() >= PUBLICATION_TRANSFER_CHANCE:
 			continue
 		var current_pub: String = String(_critic_state[cid].get("publication_id", ""))
-		# Выбрать другое издание.
+		# Pick a different publication.
 		var candidates: Array[String] = []
 		for p in available_pubs:
 			if p != current_pub and p != "":
@@ -608,20 +587,20 @@ static func maybe_transfer_publications(rng: RandomNumberGenerator) -> void:
 		if candidates.is_empty():
 			continue
 		var new_pub: String = candidates[rng.randi() % candidates.size()]
-		# Обновить историю.
+		# Update history.
 		var history: Array = _critic_state[cid].get("publication_history", [])
 		if not history.is_empty():
 			history[-1]["left_week"] = TimeManager.current_week
 		history.append({"pub_id": new_pub, "joined_week": TimeManager.current_week, "left_week": -1})
 		_critic_state[cid]["publication_id"] = new_pub
 		_critic_state[cid]["publication_history"] = history
-		# Сигнал — UI Press Room обновит timeline.
+		# Signal — Press Room UI updates the timeline.
 		GameState.critic_changed_publication.emit(cid, current_pub, new_pub)
 
 
-# --- P15-A #7: Genre affinity и promo-copy ---
+# --- Genre affinity and promo copies ---
 
-# Загрузить affinity из data/critic_genre_affinity.json (кэшируется).
+# Load affinity from data/critic_genre_affinity.json (cached).
 static func _ensure_affinity_loaded() -> void:
 	if _affinity_loaded:
 		return
@@ -642,8 +621,7 @@ static func _ensure_affinity_loaded() -> void:
 		_affinity_cache = aff
 
 
-# P15-A #7: Получить affinity-модификатор для критика и жанра.
-# Возвращает int в диапазоне -15..+15 (0 если данных нет).
+# Affinity modifier for a critic+genre pair. Returns int in -15..+15 (0 when unknown).
 static func get_modifier_for_genre(critic_id: String, genre_id: String) -> int:
 	_ensure_affinity_loaded()
 	if not _affinity_cache.has(critic_id):
@@ -654,9 +632,9 @@ static func get_modifier_for_genre(critic_id: String, genre_id: String) -> int:
 	return int(critic_aff.get(genre_id, 0))
 
 
-# P15-A #7: Записать факт отправки промо-копии критику для данного проекта.
-# Project.promo_recipients реализован как parallel dict (Project — RefCounted без
-# произвольных полей). Ключ — project.title.
+# Record that a promo copy was sent to a critic for a project. Implemented as a
+# parallel dict since Project is a RefCounted without arbitrary fields; keyed by
+# project.title.
 static func send_promo_copy(critic_id: String, project: Project) -> void:
 	if project == null:
 		return
@@ -674,7 +652,7 @@ static func send_promo_copy(critic_id: String, project: Project) -> void:
 	})
 
 
-# P15-A #7: Проверить, получил ли критик промо-копию для данного проекта.
+# Did the critic receive a promo copy for this project?
 static func has_received_promo(critic_id: String, project: Project) -> bool:
 	if project == null:
 		return false
@@ -684,35 +662,35 @@ static func has_received_promo(critic_id: String, project: Project) -> bool:
 	return critic_id in _promo_sent[key]
 
 
-# P15-A #7: Список критиков, получивших промо-копию для данного проекта.
+# Critics who received a promo copy for this project.
 static func promo_recipients_for(project: Project) -> Array:
 	if project == null:
 		return []
 	return Array(_promo_sent.get(project.title, []))
 
 
-# P15-A #7: Очистить промо-данные для проекта (вызывать после релиза).
+# Clear promo data for a project. Call after release.
 static func clear_promo_for(project: Project) -> void:
 	if project == null:
 		return
 	_promo_sent.erase(project.title)
 
 
-# --- P15-A: расширенный evaluate с учётом промо и affinity ---
+# --- Promo + affinity aware evaluate ---
 
-# Расширенный evaluate: если критик получил промо-копию — гарантированно пишет
-# обзор и его score корректируется на affinity modifier.
-# Без промо-копии — 50/50 random (детерминированный от seed).
+# Extended evaluate: a critic with a promo copy always writes a review and gets
+# the affinity modifier baked into the score. Without a promo copy the
+# review-or-not coin flip is deterministic from seed.
 static func evaluate_with_promo(project: Project) -> Array:
 	ensure_generated()
 	var baseline: float = PressRating.baseline_score(project)
 	var out: Array = []
 	for critic in GameState.critics:
 		var cid: String = String(critic.id)
-		# Пишет ли критик обзор?
+		# Does this critic write a review?
 		var writes_review: bool = has_received_promo(cid, project)
 		if not writes_review:
-			# 50/50 детерминированный.
+			# Deterministic coin flip.
 			var seed_str: String = cid + "|" + project.title + "|review_chance"
 			var h: int = 0
 			for c in seed_str:
@@ -720,9 +698,9 @@ static func evaluate_with_promo(project: Project) -> Array:
 			writes_review = (h % 2 == 0)
 		if not writes_review:
 			continue
-		# Базовая оценка.
+		# Base score.
 		var base_score: int = int(roundf(critic_score(critic, project, baseline)))
-		# Affinity modifier если промо-копия.
+		# Affinity modifier when a promo copy was sent.
 		var affinity_mod: int = 0
 		if has_received_promo(cid, project):
 			affinity_mod = get_modifier_for_genre(cid, project.genre_id)
@@ -744,17 +722,17 @@ static func evaluate_with_promo(project: Project) -> Array:
 	return out
 
 
-# P18-C: Расширенный evaluate с полным modifier_breakdown для CinematicReview.
-# Возвращает тот же список что evaluate_with_promo + поле "modifier_breakdown": Array[Dictionary].
-# Каждый элемент breakdown: { "label": String, "value": int, "color": String }
-# color: "green" (положительный) | "red" (отрицательный) | "neutral"
+# Evaluate with full modifier_breakdown for the cinematic review. Returns the
+# same list as evaluate_with_promo plus a "modifier_breakdown": Array[Dictionary]
+# field. Each entry: { "label": String, "value": int, "color": String } where
+# color is "green" (positive), "red" (negative), or "neutral".
 static func evaluate_with_breakdown(project: Project) -> Array:
 	ensure_generated()
 	var baseline: float = PressRating.baseline_score(project)
 	var out: Array = []
 	for critic in GameState.critics:
 		var cid: String = String(critic.id)
-		# Пишет ли критик обзор?
+		# Does this critic write a review?
 		var writes_review: bool = has_received_promo(cid, project)
 		if not writes_review:
 			var seed_str: String = cid + "|" + project.title + "|review_chance"
@@ -764,17 +742,17 @@ static func evaluate_with_breakdown(project: Project) -> Array:
 			writes_review = (h % 2 == 0)
 		if not writes_review:
 			continue
-		# Базовая оценка.
+		# Base score.
 		var base_score: int = int(roundf(critic_score(critic, project, baseline)))
-		# Affinity modifier если промо-копия.
+		# Affinity modifier when a promo copy was sent.
 		var affinity_mod: int = 0
 		if has_received_promo(cid, project):
 			affinity_mod = get_modifier_for_genre(cid, project.genre_id)
 		var final_score: int = clampi(base_score + affinity_mod, 0, 100)
 		var q: String = quote_for(cid, project, final_score)
-		# --- Построить modifier_breakdown ---
+		# --- Build modifier_breakdown ---
 		var breakdown: Array = []
-		# 1. Жанровый bias критика.
+		# 1. Critic's genre bias.
 		var bias: float = float(critic.get("genre_bias", {}).get(project.genre_id, 1.0))
 		var bias_delta: int = int(roundf((bias - 1.0) * 100.0))
 		if bias_delta != 0:
@@ -786,14 +764,14 @@ static func evaluate_with_breakdown(project: Project) -> Array:
 				"value": bias_delta,
 				"color": "green" if bias_delta > 0 else "red",
 			})
-		# 2. Promo-copy.
+		# 2. Promo copy.
 		if has_received_promo(cid, project):
 			breakdown.append({
 				"label": "Промо-копия получена",
 				"value": affinity_mod if affinity_mod != 0 else 5,
 				"color": "green" if (affinity_mod if affinity_mod != 0 else 5) > 0 else "red",
 			})
-		# 3. Sequel fatigue (через franchise).
+		# 3. Sequel fatigue (via franchise).
 		var archetype: String = archetype_for(cid)
 		if project.is_sequel():
 			var fatigue: int = FranchiseManager.sequel_fatigue_penalty(project.parent_franchise_id)
@@ -817,7 +795,7 @@ static func evaluate_with_breakdown(project: Project) -> Array:
 					"value": FranchiseManager.sequel_fatigue_penalty(project.parent_franchise_id),
 					"color": "green",
 				})
-		# 4. Mood отклонение от 50.
+		# 4. Mood deviation from 50.
 		var mood: float = float(critic.get("mood", STARTING_MOOD))
 		var mood_delta: int = int(roundf(mood - STARTING_MOOD))
 		if abs(mood_delta) >= 10:
@@ -826,13 +804,12 @@ static func evaluate_with_breakdown(project: Project) -> Array:
 				"value": mood_delta / 5,
 				"color": "green" if mood_delta > 0 else "red",
 			})
-		# 5. Era-специфика (опционально — если EraManager даёт данные).
+		# 5. Era-specific modifiers when EraManager has data.
 		var era_dict: Dictionary = EraManager.current_era()
 		var era_name: String = String(era_dict.get("name", ""))
 		if era_name != "":
 			var era_penalty: int = 0
-			# Краш рынка: era_8bit / era_crash — если описание содержит "крах"
-			# или era_id == "era_crash".
+			# Market crash penalty on era_crash.
 			var era_id_check: String = String(era_dict.get("id", ""))
 			if era_id_check == "era_crash":
 				era_penalty = -8
@@ -856,31 +833,30 @@ static func evaluate_with_breakdown(project: Project) -> Array:
 			"goodwill": get_goodwill(cid, String(project.parent_franchise_id if project.is_sequel() else "")),
 			"modifier_breakdown": breakdown,
 		})
-		# P20-A5: регистрируем в буфере топ-3.
+		# Register in the top-3 buffer.
 		_register_for_top3(cid, project, final_score, q)
 	return out
 
 
-# P15-A #5: Сериализация publication_state (для SaveManager).
+# Serialize publication_state for SaveManager.
 static func publication_state_to_dict() -> Dictionary:
 	_ensure_publication_state()
 	return _critic_state.duplicate(true)
 
 
-# P15-A #5: Восстановление publication_state из save (для SaveManager).
+# Restore publication_state from a save (for SaveManager).
 static func publication_state_from_dict(d: Dictionary) -> void:
 	_critic_state = d.duplicate(true)
 	_pub_state_initialized = true
 
 
-# P19-B Разрыв 1: реакция критиков на релиз конкурента.
-# Вызывается из CompetitorReleasesJournal._add_to_journal() после emit.
-# entry — словарь из AntigravityContent.competitor_releases.
-# Критики с genre_bias > 1.0 по жанру конкурента реагируют:
-#   rating >= 70 → mood -0.05 (насыщены жанром, строже к следующим)
-#   rating < 50  → mood +0.05 («показали как не надо»)
-# Поле "rating" в Antigravity записях хранится как число 0-100.
-# Если поля нет — считаем 50 (нейтрально, эха нет).
+# Critics react to a competitor release. Called from
+# CompetitorReleasesJournal._add_to_journal() after the emit. `entry` is a row
+# from AntigravityContent.competitor_releases. Critics with genre_bias > 1.0
+# on the competitor's genre react:
+#   rating >= 70 -> mood -0.05 (saturated, stricter toward future entries)
+#   rating < 50  -> mood +0.05 ("at least we know how not to")
+# Missing rating defaults to 50 (no echo).
 static func on_competitor_released(entry: Dictionary) -> void:
 	ensure_generated()
 	if GameState.critics.is_empty():
@@ -892,21 +868,21 @@ static func on_competitor_released(entry: Dictionary) -> void:
 	for critic in GameState.critics:
 		var bias_for_genre: float = float(critic.get("genre_bias", {}).get(genre_id, 1.0))
 		if bias_for_genre <= 1.0:
-			continue  # критик равнодушен или негативен к этому жанру — эха нет
+			continue  # critic is indifferent or negative on the genre — no echo
 		var delta: float = 0.0
 		if comp_rating >= 70:
-			delta = -0.05  # насытились жанром — строже к следующим
+			delta = -0.05  # saturated, stricter toward next entries
 		elif comp_rating < 50:
-			delta = 0.05   # конкурент провалился — критики менее суровы
+			delta = 0.05   # competitor flopped, critics get a little gentler
 		if is_equal_approx(delta, 0.0):
 			continue
 		_set_mood(critic, float(critic["mood"]) + delta,
 			"конкурент-релиз жанр=%s rating=%d" % [genre_id, comp_rating])
 
 
-# После релиза — эхо в mood критика, если жанр совпадает с его уклоном.
-# «Любимый жанр» — тот, где genre_bias > 1.0 (положительный уклон).
-# P19-B Разрыв 2: goodwill обновляется для критиков, писавших рецензии на этот проект.
+# Post-release mood echo for critics whose favoured genre (genre_bias > 1.0)
+# matches the project. Also updates goodwill for critics who wrote a review on
+# this project.
 static func apply_release_echo(project: Project, rating: int) -> void:
 	if project == null or GameState.critics.is_empty():
 		return
@@ -922,17 +898,16 @@ static func apply_release_echo(project: Project, rating: int) -> void:
 		var cid: String = String(critic.get("id", ""))
 		var bias_for_genre: float = float(critic.get("genre_bias", {}).get(project.genre_id, 1.0))
 		if bias_for_genre <= 1.0:
-			continue  # критик к этому жанру равнодушен или негативен — эха нет
+			continue  # critic is indifferent or negative on this genre — no echo
 		var delta: float = 0.0
 		if rating >= 70:
 			delta = MOOD_ECHO_GOOD
 		elif rating <= 40:
 			delta = MOOD_ECHO_BAD
 		_set_mood(critic, float(critic["mood"]) + delta, "релиз %s rating=%d" % [project.genre_id, rating])
-	# P19-B Разрыв 2: goodwill по рецензиям критиков.
-	# Ищем критиков, писавших обзоры на этот проект, и обновляем goodwill.
+	# Goodwill update for critics who reviewed this project.
 	if franchise_id == "":
-		return  # goodwill привязан к франшизе — без неё пропускаем
+		return  # goodwill is franchise-scoped — skip when there's no franchise
 	for cid in CRITIC_IDS:
 		if not _critic_state.has(cid):
 			continue
@@ -943,19 +918,19 @@ static func apply_release_echo(project: Project, rating: int) -> void:
 				review_score = int(rev.get("score", -1))
 				break
 		if review_score < 0:
-			continue  # критик не писал обзор на этот проект
+			continue  # critic didn't review this project
 		var gw_delta: int = 0
 		if review_score >= 70 and rating >= 70:
-			gw_delta = 5   # рецензия совпала с успехом
+			gw_delta = 5   # review aligned with success
 		elif review_score < 50 and rating >= 70:
-			gw_delta = -5  # критик обгадил успешную игру — читатели недовольны
+			gw_delta = -5  # critic trashed a successful game — readers unhappy
 		elif review_score < 50 and rating < 50:
-			gw_delta = 3   # критик был честен в провале — уважение
+			gw_delta = 3   # critic was honest in a flop — earned respect
 		if gw_delta != 0:
 			modify_goodwill(cid, franchise_id, gw_delta)
 
 
-# Ежегодный drift mood к 50.
+# Annual mood drift toward 50.
 static func annual_mood_drift() -> void:
 	for critic in GameState.critics:
 		var current: float = float(critic.get("mood", STARTING_MOOD))
@@ -968,7 +943,7 @@ static func annual_mood_drift() -> void:
 		else:
 			new_value = min(STARTING_MOOD, current + step)
 		_set_mood(critic, new_value, "ежегодный drift")
-	# P15-A §3: ежегодная проверка переходов критиков между изданиями.
+	# Annual publication-transfer check.
 	maybe_transfer_publications(GameState.events_rng)
 
 

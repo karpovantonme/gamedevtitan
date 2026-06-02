@@ -1,27 +1,26 @@
 class_name PrologueManager
 extends RefCounted
 
-# Пролог (рубеж 7 Фазы 1). Игрок — наёмный работяга в чужой студии «Ловчий Games»,
-# несколько месяцев до основания собственной. 4 сцены с выборами; выборы пишутся
-# в GameState.prologue_choices и кормят MoralityTracker. После 4-й сцены —
-# переход в основную игру с лёгким «эхом пролога» (мораль команды и репутация).
+# Prologue: the player is a junior at someone else's studio, a few months
+# before founding their own. Four scenes, each with branching choices that are
+# stored in GameState.prologue_choices and fed to MoralityTracker. After the
+# last scene the main game begins with a light "echo" applied to starting
+# morale and reputation.
 #
-# P7-нарратив: пролог происходит в декабре 1982 — конец «Зари», накануне обвала
-# рынка приставок 1983 года. Тон — медленный, атмосферный, гаражная Калифорния.
-# Тонкие моральные оси без чёрного и белого. См. tribute-manifesto §2-§3:
-# «глубокий лор + ирония + прожарка → любовь». Каждый выбор должен ощущаться
-# как «и в этом, и в том есть правда».
+# Setting: December 1982 — end of the Dawn era, on the eve of the 1983 console
+# crash. Tone is slow and atmospheric. Every choice should read as "both paths
+# carry truth" — no black-and-white morality.
 
 const SCENE_IDS: Array[String] = ["morning", "idea", "witness", "departure"]
 
-# Списанная мораль / репутация старта основной игры по совокупности выборов (D).
-const ECHO_MORALE_DELTA_PUSHY: int = -5    # «продавил настойчиво» — команда насторожена
-const ECHO_MORALE_DELTA_SOFT: int = 5      # «мягко предложил» — команда сочувствует
+# Echo deltas applied to the starting state of the main game.
+const ECHO_MORALE_DELTA_PUSHY: int = -5    # "hard-pushed" — team is wary
+const ECHO_MORALE_DELTA_SOFT: int = 5      # "soft-suggested" — team is sympathetic
 const ECHO_REPUTATION_DELTA_CLEAN: float = 5.0
 const ECHO_REPUTATION_DELTA_PROTOTYPE: float = -5.0
 
 
-# Получить текущую активную сцену (Dictionary с id, title, prompt, options).
+# Currently active scene (Dictionary with id, title, prompt, options).
 static func current_scene() -> Dictionary:
 	if GameState.prologue_state != "in_progress":
 		return {}
@@ -30,7 +29,7 @@ static func current_scene() -> Dictionary:
 	return _scene_data(SCENE_IDS[GameState.prologue_scene_index])
 
 
-# Старт пролога. Зовётся при инициализации новой партии (GameState.reset).
+# Start the prologue. Called on new-game init (GameState.reset).
 static func start() -> void:
 	GameState.prologue_state = "in_progress"
 	GameState.prologue_scene_index = 0
@@ -41,7 +40,7 @@ static func start() -> void:
 	})
 
 
-# Применить выбор игрока в текущей сцене. Перейти к следующей или завершить пролог.
+# Apply the player's choice in the current scene, then advance or end the prologue.
 static func choose(option_key: String) -> bool:
 	if GameState.prologue_state != "in_progress":
 		return false
@@ -50,7 +49,7 @@ static func choose(option_key: String) -> bool:
 		return false
 	var scene_id: String = String(scene.get("id", ""))
 	GameState.prologue_choices[scene_id] = option_key
-	# Записываем «жадные» выборы в MoralityTracker.
+	# Record greed-coded choices in MoralityTracker.
 	_apply_greed_for_choice(scene_id, option_key)
 	GameState.event_log.append({
 		"week": TimeManager.current_week,
@@ -66,17 +65,16 @@ static func choose(option_key: String) -> bool:
 	return true
 
 
-# Проход 2 / Этап 1 — dev flag --skip-prologue. Пропускает пролог
-# программно: применяет echo-effects и переключает state в "completed".
-# Не для production-флоу, только для разработки UI основного экрана,
-# когда нужно мгновенно попасть в main UI для снимка.
+# Dev-only fast-forward for --skip-prologue. Applies echo effects and flips
+# state to "completed". Used when iterating on the main-screen UI; not part of
+# the player-facing flow.
 static func force_complete() -> void:
 	if GameState.prologue_state == "completed":
 		return
 	_complete_prologue()
 
 
-# Завершение пролога — применить «эхо» к старту основной игры.
+# Finish the prologue and apply the echo to the main game's starting state.
 static func _complete_prologue() -> void:
 	_apply_echo_effects()
 	GameState.prologue_state = "completed"
@@ -100,7 +98,7 @@ static func _apply_greed_for_choice(scene_id: String, choice: String) -> void:
 
 
 static func _apply_echo_effects() -> void:
-	# «Идея» — отношение команды.
+	# "Idea" scene — colours the team's attitude.
 	var idea_choice: String = String(GameState.prologue_choices.get("idea", ""))
 	if idea_choice == "push":
 		for emp in GameState.team:
@@ -108,7 +106,7 @@ static func _apply_echo_effects() -> void:
 	elif idea_choice == "soft":
 		for emp in GameState.team:
 			MoraleManager.apply_change(emp, ECHO_MORALE_DELTA_SOFT, "эхо пролога: мягко предложил")
-	# «Уход» — стартовая репутация.
+	# "Departure" scene — sets starting reputation.
 	var dep_choice: String = String(GameState.prologue_choices.get("departure", ""))
 	if dep_choice == "clean":
 		ReputationManager.apply_change(ECHO_REPUTATION_DELTA_CLEAN, "эхо пролога: ушёл красиво")
@@ -116,8 +114,7 @@ static func _apply_echo_effects() -> void:
 		ReputationManager.apply_change(ECHO_REPUTATION_DELTA_PROTOTYPE, "эхо пролога: ушёл с прототипом")
 
 
-# P7-нарратив: 4 сцены пролога. Тон — пост-ирония из tribute-manifesto.
-# Эпоха: декабрь 1982, гаражная Калифорния. Структура (id, keys) — read-only.
+# Static prologue script: four scenes, read-only.
 static func _scene_data(id: String) -> Dictionary:
 	match id:
 		"morning":

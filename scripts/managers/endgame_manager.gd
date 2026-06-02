@@ -1,26 +1,26 @@
 class_name EndgameManager
 extends RefCounted
 
-# Эндгейм-режим (рубеж 6 Фазы 1). Пост-кампанийный режим повышенных ставок.
-# Карта механик, раздел 2 — атом «Эндгейм»; раздел 4 — ось «богатство → давление».
+# Endgame mode — post-campaign play with raised stakes.
 #
-# Структура (по решениям PO рубежа 6):
-#   A) Переход в эндгейм автоматический при наступлении ENDGAME_START_YEAR (1996).
-#   B) Событие campaign_complete через pending_events.
-#   C) pressure_level 0..4 от money/reputation/fanbase, пересчёт каждые 26 недель.
-#   D) В эндгейме escalation повышен, кулдаун впрысков сокращён, больше кризисов.
-#   E-G) 3 петли: prestige-очки (счётчик прогресса), 5 эндгейм-целей, эндгейм-вызовы.
+# Structure:
+#   A) Endgame triggers automatically when ENDGAME_START_YEAR (1996) is reached.
+#   B) campaign_complete event arrives through pending_events.
+#   C) pressure_level 0..4 derived from money/reputation/fanbase, rechecked
+#      every 26 weeks.
+#   D) Director escalation is raised, injection cooldown shortened, more crises.
+#   E-G) Three loops: prestige counter, five endgame goals, endgame challenges.
 
 const ENDGAME_START_YEAR: int = 1996
 const PRESSURE_RECHECK_WEEKS: int = 26
 
-# Pressure thresholds (решение C).
+# Pressure thresholds.
 const PRESSURE_MONEY_TIER_1: float = 500_000.0
 const PRESSURE_MONEY_TIER_2: float = 2_000_000.0
 const PRESSURE_REPUTATION_TIER: float = 80.0
 const PRESSURE_FANBASE_TIER: float = 1000.0
 
-# Эндгейм-цели (решение F).
+# Endgame goals.
 const GOAL_HALL_OF_FAME_COUNT: int = 5
 const GOAL_HALL_OF_FAME_RATING: int = 90
 const GOAL_FRANCHISE_PARTS: int = 5
@@ -30,17 +30,17 @@ const GOAL_CULT_FANBASE: float = 2000.0
 const GOAL_REMASTER_RATING: int = 90
 
 const GOAL_PRESTIGE_AWARD: int = 15
-const PRESTIGE_GREAT_RELEASE: int = 5    # rating ≥ 85
-const PRESTIGE_LEGENDARY_RELEASE: int = 10  # rating ≥ 95
+const PRESTIGE_GREAT_RELEASE: int = 5    # rating >= 85
+const PRESTIGE_LEGENDARY_RELEASE: int = 10  # rating >= 95
 const PRESTIGE_REMASTER: int = 5
 
 const GOAL_IDS: Array[String] = ["hall_of_fame", "franchise_grand", "tycoon", "cult", "epochal_remaster"]
 
 
-# --- переход ---
+# --- Transition ---
 
-# Зовётся из GameState._on_week_tick: если кампания должна закончиться, создаём
-# событие перехода (один раз).
+# Called from GameState._on_week_tick. Creates the transition event exactly once
+# when the campaign should end.
 static func maybe_trigger_endgame() -> void:
 	if GameState.endgame_active:
 		return
@@ -48,9 +48,9 @@ static func maybe_trigger_endgame() -> void:
 		return
 	if TimeManager.get_year() < ENDGAME_START_YEAR:
 		return
-	# Создаём campaign_complete событие.
+	# Spawn the campaign_complete event.
 	GameState._events_counter += 1
-	# Тёплый итог кампании — не отчётность, а зарисовка.
+	# Warm campaign wrap-up — a sketch, not a report.
 	var summary: String = "Кампания подошла к концу. %d г., %d релизов за плечами, репутация %.0f, фанбаза %.0f, %d франшиз, в кассе %.0f$. Это не конец — это переход в режим повышенных ставок: вас знают, и теперь индустрия будет проверять, что вы с этим сделаете." % [
 		TimeManager.get_year(),
 		GameState.released_games.size(),
@@ -82,7 +82,7 @@ static func maybe_trigger_endgame() -> void:
 	GameState.endgame_offered = true
 
 
-# Применить выбор перехода.
+# Apply the transition choice.
 static func apply_campaign_complete(_choice_key: String) -> void:
 	GameState.endgame_active = true
 	GameState.endgame_pressure = compute_pressure()
@@ -94,7 +94,7 @@ static func apply_campaign_complete(_choice_key: String) -> void:
 	GameState.endgame_started.emit(GameState.endgame_pressure)
 
 
-# --- давление ---
+# --- Pressure ---
 
 static func compute_pressure() -> int:
 	var p: int = 0
@@ -105,7 +105,7 @@ static func compute_pressure() -> int:
 	return clampi(p, 0, 4)
 
 
-# Пересчёт давления раз в PRESSURE_RECHECK_WEEKS недель в эндгейме.
+# Recompute pressure every PRESSURE_RECHECK_WEEKS weeks while in endgame.
 static func maybe_recheck_pressure() -> void:
 	if not GameState.endgame_active:
 		return
@@ -127,7 +127,7 @@ static func maybe_recheck_pressure() -> void:
 		})
 
 
-# --- петли: prestige и цели ---
+# --- Prestige and goals ---
 
 static func award_prestige(amount: int, reason: String) -> void:
 	if amount <= 0:
@@ -142,7 +142,7 @@ static func award_prestige(amount: int, reason: String) -> void:
 	})
 
 
-# Эффект релиза на эндгейм-прогресс. Зовётся из ReleaseManager после release.
+# Release effect on endgame progress. Called from ReleaseManager post-release.
 static func on_release(released_index: int) -> void:
 	if not GameState.endgame_active:
 		return
@@ -156,7 +156,7 @@ static func on_release(released_index: int) -> void:
 	check_goals()
 
 
-# Эффект ремастера на эндгейм. Зовётся из RetroManager.
+# Remaster effect on the endgame. Called from RetroManager.
 static func on_remaster(rg: ReleasedGame) -> void:
 	if not GameState.endgame_active:
 		return
@@ -164,9 +164,9 @@ static func on_remaster(rg: ReleasedGame) -> void:
 	check_goals()
 
 
-# Проверка целей — раз в неделю в эндгейме. Каждая цель срабатывает один раз.
-# Ранний выход, если все 5 закрыты — иначе холостые проходы по релизам/франшизам
-# каждый тик (правка из ревью рубежа 6).
+# Goal check, weekly during the endgame. Each goal triggers once. Early-exits
+# once all five are completed to avoid pointless iteration over releases /
+# franchises every tick.
 static func check_goals() -> void:
 	if not GameState.endgame_active:
 		return
@@ -240,9 +240,9 @@ static func _has_grand_franchise() -> bool:
 
 
 static func _has_epochal_remaster() -> bool:
-	# Проходим event_log в поисках retro_release типа remaster, проверяем
-	# rating оригинальной игры по released_index (надёжнее, чем по title —
-	# два релиза могут совпадать по имени, особенно после франшиз).
+	# Walk event_log for retro_release "remaster" entries and check the rating
+	# of the original game via released_index (safer than matching by title —
+	# two releases can share a name, especially in franchises).
 	for entry in GameState.event_log:
 		if String(entry.get("type", "")) != "retro_release":
 			continue

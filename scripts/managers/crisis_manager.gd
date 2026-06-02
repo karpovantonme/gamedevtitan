@@ -1,77 +1,63 @@
 class_name CrisisManager
 extends RefCounted
 
-# P4: Мягкое банкротство (Артдир P4, Задача 3Б).
-# Триггер: money < 0 после payroll-tick + cooldown 8 недель с последнего КРИЗИС'а.
-# Событие "crisis" встаёт в стандартный pending_events pipeline. 4 варианта:
-#   - layoff       — уволить самого дорогого (sub-modal с выбором, в UI)
-#   - sell_project — продать незаконченный проект за половину ожидаемой выручки
-#   - investor     — деньги взамен репутации + жадности (одна из дорог в negative финал)
-#   - endure       — терпеть (мораль каждую неделю −5, default если игрок не решает)
+# Soft bankruptcy. Triggers when money < 0 after a payroll tick, gated by an
+# 8-week cooldown since the last crisis. A "crisis" event enters the regular
+# pending_events pipeline with four options:
+#   - layoff       — fire someone (UI shows a sub-modal to pick whom).
+#   - sell_project — sell the in-progress project for half its expected revenue.
+#   - investor     — money in exchange for reputation + greed (a road to the
+#                    negative finale).
+#   - endure       — wait it out (morale drops weekly; default if the player
+#                    doesn't choose in time).
 #
-# Не плодим новый модал — переиспользуем EventModal через events_manager.resolve
-# pipeline (ветка в _apply_choice). UI окрашивает modal magenta.
+# Reuses EventModal via events_manager.resolve — the UI just tints it magenta.
 
-const COOLDOWN_WEEKS: int = 8   # P4-ревью Редактора: 12→8. Спека была 8; sweep-tuning поднял до 12,
-                                # но это делает КРИЗИС редчайшим событием за партию (3-4 модала). 8 нед —
-                                # как в спеке, баланс держим через UNPAID/ENDURE а не через cooldown.
+const COOLDOWN_WEEKS: int = 8
 const CRISIS_DEADLINE_WEEKS: int = 2
 
-# Минимум недель в минусе перед спавном кризиса. Спека: «КРИЗИС при money<0».
-# Балансировка sweep'а после P4 показала: единичный недельный минус (касса
-# нырнула за payroll до релиза, поднимется через 1 неделю продажи) не должен
-# триггерить полноценный КРИЗИС-модал. Спавн срабатывает после 2 недель в
-# минусе подряд — это даёт игроку modal раньше, чем команда начнёт уходить
-# (UNPAID_WAGES_THRESHOLD = 8), и времени принять решение «инвестор/продать».
+# Minimum weeks in the red before a crisis modal can spawn. A single-week dip
+# (cash dropped below payroll the week before a release lands) shouldn't fire
+# the full modal. Two weeks gives the player the modal before the team starts
+# leaving over unpaid wages (UNPAID_WAGES_THRESHOLD), with enough room to pick
+# "investor" or "sell project".
 const MIN_RED_WEEKS_FOR_CRISIS: int = 2
 
-# Веса/штрафы по спеке Артдира P4:
-const LAYOFF_PROJECT_PROGRESS_LOSS: float = 0.15  # как departure shock, но через специальный путь
-const LAYOFF_TEAM_MORALE_PENALTY: float = 10.0    # мягче чем добровольный уход (20.0)
-const LAYOFF_REPUTATION_PENALTY: float = 5.0      # «студия как ненадёжный работодатель»
+# Weights / penalties per option.
+const LAYOFF_PROJECT_PROGRESS_LOSS: float = 0.15  # matches departure shock
+const LAYOFF_TEAM_MORALE_PENALTY: float = 10.0    # softer than a voluntary quit (20.0)
+const LAYOFF_REPUTATION_PENALTY: float = 5.0      # "studio is an unreliable employer"
 const LAYOFF_GREED: int = 2                       # MoralityTracker.WEIGHT_LAYOFF
 
-const SELL_REVENUE_FACTOR: float = 0.5            # половина ожидаемой выручки
-const SELL_PROJECT_RATING_ESTIMATE: int = 50      # грубая оценка незаконченного
-const SELL_REPUTATION_PENALTY: float = 10.0       # бросил проект
-const SELL_TEAM_MORALE_PENALTY: float = 5.0       # «зря работали»
+const SELL_REVENUE_FACTOR: float = 0.5            # half of expected revenue
+const SELL_PROJECT_RATING_ESTIMATE: int = 50      # rough rating for an unfinished game
+const SELL_REPUTATION_PENALTY: float = 10.0       # for abandoning the project
+const SELL_TEAM_MORALE_PENALTY: float = 5.0       # "all that work for nothing"
 
 const INVESTOR_MIN_AMOUNT: int = 10000
 const INVESTOR_MAX_AMOUNT: int = 15000
-const INVESTOR_REPUTATION_PENALTY: float = 12.0   # P4-ревью Редактора: 2.0→12.0. «Продал душу» должно
-                                                  # серьёзно бить по репутации В МОМЕНТЕ, не только через
-                                                  # greed-score → negative финал. Спека была 20.0; 12.0 —
-                                                  # компромисс между «выхолощено» и «каскадом валит».
-const INVESTOR_GREED: int = 5                     # MoralityTracker.WEIGHT_INVESTOR — главная дорога в negative финал
+# Investor must hit reputation hard right now, not only via greed -> negative
+# finale. 12 is the balance between "feels empty" and "cascades into collapse".
+const INVESTOR_REPUTATION_PENALTY: float = 12.0
+const INVESTOR_GREED: int = 5                     # the main road to the negative finale
 
-const ENDURE_MORALE_PENALTY: float = 2.5          # P4-ревью Редактора + повторная балансировка:
-                                                  # 0.5 (Внук) → 4.0 (ревью) → 2.5 (компромисс). При 4.0
-                                                  # sweep падал до avg=-73k (1/10 в плюс) — двойной удар
-                                                  # с UNPAID=6. 2.5/нед даёт мораль 50→0 за 20 недель —
-                                                  # видимая деградация, но не катастрофа. Спека была 5.0.
+# Endure morale tick. Calibrated to 2.5: morale 50 -> 0 in ~20 weeks — visible
+# decay without a catastrophic cascade alongside UNPAID_WAGES_THRESHOLD.
+const ENDURE_MORALE_PENALTY: float = 2.5
 
-# P4 Задача 6: после N недель в минусе самый дорогой уходит.
-# Спека Артдир: 3 недели как анти-чит «играю в минус и ничего не теряю».
-# Балансировка: 3 (спека) → 16 (Внук, выхолощено) → 6 (ревью) → 10 (компромисс).
-# При 6 sweep падал до avg=-73k — все команды уходили за 18-24 недели.
-# 10 нед = 2.5 месяца: достаточно для 2 кризис-модалов (cooldown 8), не катастрофа.
-#
-# Проход 6 / Этап 1 (2026-05-25): 10 → 14 нед. После STARTING_MONEY +50% и
-# PRICE_PER_COPY +17% порог 10 недель срабатывал слишком рано на seed'ах с
-# неудачным первым релизом (rating ~30 → доход маленький → касса минус 2-3
-# недели → ещё несколько недель → -10 → уход звезды). 14 недель = ~3 месяца:
-# даёт игроку прожить 1.5 КРИЗИС-модала с cooldown=8 + дополнительное время на
-# второй проект. Совокупно с STARTING_MONEY и PRICE_PER_COPY — «осторожная
-# игра выживает» цель Антона.
+# Weeks of unpaid wages before the most expensive employee leaves. 14 weeks
+# (~3 months) gives the player room for ~1.5 crisis modals with cooldown=8
+# and time to ship a second project — matches the "careful play survives"
+# design goal.
 const UNPAID_WAGES_THRESHOLD: int = 14
 
 
-# Спавн КРИЗИС-события. Вызывается из GameState._on_week_tick после payroll.
-# Условия: money < 0 + cooldown прошёл + событие не висит в pending.
+# Spawn a crisis event. Called from GameState._on_week_tick after payroll.
+# Preconditions: money < 0, cooldown elapsed, no crisis already pending.
 static func maybe_spawn_crisis() -> bool:
 	if GameState.money >= 0.0:
 		return false
-	# Минимум N недель в минусе — короткие просадки не триггерят модал.
+	# Short dips don't trigger the modal — need a sustained run in the red.
 	if GameState.consecutive_weeks_in_red < MIN_RED_WEEKS_FOR_CRISIS:
 		return false
 	if GameState.last_crisis_week >= 0 and TimeManager.current_week - GameState.last_crisis_week < COOLDOWN_WEEKS:
@@ -96,9 +82,8 @@ static func _spawn_crisis_event() -> void:
 	var abs_money: int = int(absf(GameState.money))
 	var has_project: bool = GameState.has_active_project()
 	var has_team: bool = not GameState.team.is_empty()
-	# P7-нарратив: тёплый тон в кризисе (manifesto §6: «не удар по слабому»,
-	# а кризис — момент, когда игрок слабый). Текст и summary вариантов
-	# берутся из data/event_flavor.json с fallback на in-code default.
+	# Warm tone — a crisis is the moment the player is weak. Summary/options
+	# come from data/event_flavor.json with the in-code defaults as fallback.
 	var summary: String = "КРИЗИС. Касса в минусе на $ %d. Это не конец — это узел. У вас есть выбор, и каждый из них — не катастрофа." % abs_money
 	var opt_layoff: String = "Уволили звезду команды — payroll упал, проект просел."
 	var opt_sell: String = "Проект продан за половину ожидаемой выручки."
@@ -160,22 +145,23 @@ static func _spawn_crisis_event() -> void:
 	GameState.life_event_pending.emit(ev)
 
 
-# Точка входа из EventsManager._apply_choice (ветка "crisis").
-# Для layoff игрок должен сам выбрать кого; UI открывает sub-modal и зовёт
-# apply_layoff(emp_id). На headless'е default => endure (по полю default).
+# Entry point from EventsManager._apply_choice ("crisis" branch).
+# For "layoff" the UI opens a sub-modal so the player picks the victim and then
+# calls apply_layoff(emp_id) explicitly. Headless falls back to the default
+# below (most expensive employee).
 static func apply_choice(ev: Dictionary, choice_key: String) -> void:
-	# Фиксируем «КРИЗИС был» для cooldown.
+	# Mark the crisis week for the cooldown.
 	GameState.last_crisis_week = TimeManager.current_week
-	# Любой активный выбор кроме endure отменяет ранее установленный endure-флаг.
-	# Семантика: «игрок решил действовать, мораль больше не падает за пассивность».
+	# Any active choice clears the endure flag — "player decided to act, morale
+	# stops bleeding from passivity".
 	if choice_key != "endure":
 		GameState.crisis_endure_active = false
 	match choice_key:
 		"layoff":
-			# Headless резолвится напрямую: выбираем самого дорогого.
-			# UI на live-игре открывает sub-modal до resolve — там зовётся
-			# apply_layoff(emp_id) явно. Если sub-modal не открыт, fallback —
-			# увольняем самого дорогого (так же как unpaid_wages, но через crisis).
+			# Headless path — pick the most expensive automatically. UI opens
+			# the sub-modal before resolve and calls apply_layoff explicitly.
+			# When the sub-modal isn't open we fall back to firing the most
+			# expensive employee (same path as unpaid_wages, but flagged crisis).
 			var victim: Employee = TeamManager.most_expensive_employee(GameState.team)
 			if victim != null:
 				apply_layoff(victim.id)
@@ -187,38 +173,34 @@ static func apply_choice(ev: Dictionary, choice_key: String) -> void:
 			GameState.crisis_endure_active = true
 
 
-# Уволить выбранного сотрудника как реакция на КРИЗИС.
-# Public — UI sub-modal зовёт это после выбора игрока.
+# Fire the chosen employee as the crisis response. Public — the UI sub-modal
+# calls this after the player picks.
 static func apply_layoff(employee_id: String) -> void:
 	var emp: Employee = GameState.find_employee(employee_id)
 	if emp == null:
 		return
-	# Прогресс активного проекта −15% по всем стадиям (мягче чем departure shock,
-	# который уже работает на DEPARTURE_PROJECT_PROGRESS_LOSS = 0.15 — совпадает,
-	# но идёт через remove_employee. Здесь мы делаем то же самое без двойного
-	# учёта: remove_employee сам вызовет _apply_departure_shock с reason "layoff_crisis").
+	# remove_employee already runs _apply_departure_shock (project progress
+	# −15%, team morale −10) tagged with reason "layoff_crisis"; we only add
+	# the extra reputation hit and greed here to avoid double-counting.
 	GameState.remove_employee(emp.id, "layoff_crisis")
-	# Дополнительные штрафы поверх (departure shock уже снизил мораль команды на 10,
-	# тут добавляем только репутацию + greed).
 	ReputationManager.apply_change(-LAYOFF_REPUTATION_PENALTY, "layoff во время КРИЗИС'а")
 	MoralityTracker.record(LAYOFF_GREED, "layoff_crisis: уволили %s" % emp.employee_name)
 
 
 static func _apply_sell_project() -> void:
 	if not GameState.has_active_project():
-		# Опция была disabled, но на всякий случай — на endure.
+		# Option was disabled, but guard anyway — fall back to endure.
 		GameState.crisis_endure_active = true
 		return
 	var project: Project = GameState.current_project
 	var revenue: float = SalesManager.compute_revenue(project, SELL_PROJECT_RATING_ESTIMATE)
 	var payout: float = revenue * SELL_REVENUE_FACTOR
 	GameState.add_money(payout)
-	# Команда: −5 морали («зря работали»).
+	# Team morale hit — "all that work for nothing".
 	for emp in GameState.team:
 		MoraleManager.apply_change(emp, -SELL_TEAM_MORALE_PENALTY, "продали наш проект")
-	# Репутация −10.
 	ReputationManager.apply_change(-SELL_REPUTATION_PENALTY, "бросили проект «%s»" % project.title)
-	# Журналим в event_log + reset проекта.
+	# Log to event_log and reset the project state.
 	GameState.event_log.append({
 		"week": TimeManager.current_week,
 		"type": "project_cancelled",
@@ -227,8 +209,8 @@ static func _apply_sell_project() -> void:
 		"reason": "crisis_sell",
 	})
 	GameState.current_project = null
-	GameState.hype = 0.0  # хайп тухнет с отменённым проектом
-	GameState.team_changed.emit()  # UI обновит панели
+	GameState.hype = 0.0  # hype dies with the cancelled project
+	GameState.team_changed.emit()  # UI refreshes its panels
 
 
 static func _apply_investor() -> void:

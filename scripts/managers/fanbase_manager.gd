@@ -1,16 +1,15 @@
 class_name FanbaseManager
 extends RefCounted
 
-# Атом «Хайп и фанбаза» (фанбаза-сторона) из слоя репутации и культуры.
-# Шкала — целое число «преданных покупателей» (хранится во float для точности
-# при умножении × 0.85 / 0.7).
+# Loyal-buyer pool. Stored as float to keep precision through repeated 0.85 / 0.7
+# multiplications.
 #
-# По решению PO (H):
-#   - Старт: 0.
-#   - Успех (rating ≥ 70): fanbase += audience × FAN_GAIN_FACTOR × rating/100.
-#   - Провал (rating ≤ 40): fanbase × FAN_FAIL_MULT (теряется ~15%).
-#   - Пузырь: fanbase × FAN_BUBBLE_MULT (теряется ~30%) — поверх provala если был.
-#   - Доход: revenue += fanbase × FAN_PRICE — лояльные покупатели вне зависимости от рейтинга.
+# Rules:
+#   - Start at 0.
+#   - rating >= 70 grows it by audience * FAN_GAIN_FACTOR * rating/100.
+#   - rating <= 40 multiplies it by FAN_FAIL_MULT (~15% loss).
+#   - Bubble burst multiplies by FAN_BUBBLE_MULT (~30% loss), stacks with a flop.
+#   - Each tick they contribute revenue += fanbase * FAN_PRICE regardless of rating.
 
 const FAN_GAIN_FACTOR: float = 0.02
 const FAN_FAIL_MULT: float = 0.85
@@ -18,7 +17,7 @@ const FAN_BUBBLE_MULT: float = 0.7
 const FAN_PRICE: float = 4.0
 
 
-# Применить эффект релиза. Возвращает delta фанбазы (для лога).
+# Returns the fanbase delta produced by this release (used for logging).
 static func apply_release_effect(project: Project, rating: int, was_bubble: bool) -> float:
 	var before: float = GameState.fanbase
 	var audience: float = float(ContentLoader.get_console(project.console_id).get("audience", 0.0))
@@ -35,12 +34,12 @@ static func apply_release_effect(project: Project, rating: int, was_bubble: bool
 	return GameState.fanbase - before
 
 
-# Доход от фанбазы (лояльные покупатели). Добавляется к продажам в SalesManager.
+# Per-tick revenue contribution from loyal buyers (added by SalesManager).
 static func revenue_from_fanbase() -> float:
 	return GameState.fanbase * FAN_PRICE
 
 
-# Прирост фанбазы от ретро-события (ремастер/re-release вернули старых фанов).
+# Old fans returning from a remaster / re-release event.
 static func apply_remaster_gain(gain: float, reason: String) -> void:
 	if gain <= 0.0:
 		return

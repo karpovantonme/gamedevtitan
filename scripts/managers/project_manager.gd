@@ -1,51 +1,47 @@
 class_name ProjectManager
 extends RefCounted
 
-# Атом 1 карты механик: «Проект».
-# Вход: решение игрока (жанр + тема + консоль + фокус), команда, технологии.
-# Выход: готовая игра → Релиз.
-# Не Node — статический помощник.
+# Project entry point: takes the player's selection (genre + theme + console +
+# focus), the team and the tech state and produces a Released game.
 
-# Preload required so that static _resolve_platforms can reference PlatformsManager
-# before the class_name registry is fully populated (headless / test mode load order).
+# Preload so static _resolve_platforms can reach PlatformsManager before the
+# class_name registry is fully populated (headless / test mode load order).
 const _PlatformsManagerRef = preload("res://scripts/managers/platforms_manager.gd")
 
-# P4: символическая цена старта проекта — «дизайн-концепт, прототип, пейпер-работы».
-# Не зависит от слайдеров/жанра — единый регулятор стоимости остаётся через
-# payroll × weeks (см. EconomyForecast.predict_total_cost). Артдир P4, Задача 4:
-# «$ 1000 — это символическая сумма (≈0.5-1 неделя payroll маленькой команды)».
+# Symbolic start cost — design concept, prototype, paperwork. Roughly half a
+# week of payroll for a small team. The real cost regulator is payroll × weeks
+# (see EconomyForecast.predict_total_cost); this just gates trivially-broke starts.
 const PROJECT_START_COST: float = 1000.0
 
 
 static func can_start(genre_id: String, theme_id: String, console_id: String) -> bool:
 	if not ContentLoader.is_loaded():
 		return false
-	# Пролог (рубеж 7) должен быть завершён, иначе студия ещё не основана.
+	# The studio doesn't exist until the prologue is over.
 	if GameState.prologue_state == "in_progress":
 		return false
-	# Финал не разрешает новые проекты — игра идёт по своему руслу.
-	# Reads canonical finale_layer via FinaleManager (legacy String mirror is gone).
+	# Finale state freezes new projects — the game is on its rails by then.
 	if FinaleManager.is_finale_active():
 		return false
 	if not (ContentLoader.genres.has(genre_id) and ContentLoader.themes.has(theme_id) and ContentLoader.consoles.has(console_id)):
 		return false
-	# Платформа должна быть доступна в текущем году (release_year ≤ now ≤ obsolete_year).
+	# Platform must be available in the current year (release_year ≤ now ≤ obsolete_year).
 	if not EraManager.is_console_available(console_id, TimeManager.get_year()):
 		return false
-	# P4: денег должно хватить на стартовый взнос.
+	# Need at least the start fee.
 	if GameState.money < PROJECT_START_COST:
 		return false
 	return true
 
 
-# focus_weights — словарь stage -> вес. Сырые (не нормированные) значения,
-# нормировку делает Project._init. Пустой словарь → равные доли.
-# parent_franchise_id — если задан, проект стартует как сиквел: жанр и имя
-# берутся из франшизы, тема и консоль остаются на выбор игрока.
-# selected_platforms — list of platform ids chosen for this project (Pass 22).
-#   Must include at least one id from PlatformsManager.available_platforms_for_era
-#   or OWN_CONSOLE_ID (when GameState.has_own_console). If empty on call, a
-#   sensible single-platform default is resolved from the current era.
+# focus_weights — Dictionary[stage -> weight]. Raw (un-normalized) values;
+# Project._init normalizes them. An empty dict means equal shares.
+# parent_franchise_id — when set, this project starts as a sequel: genre and
+# title are inherited from the franchise; theme and console stay player choice.
+# selected_platforms — list of platform ids chosen for the project. Must include
+# at least one id from PlatformsManager.available_platforms_for_era, or
+# OWN_CONSOLE_ID (when GameState.has_own_console). An empty array falls back to
+# a sensible single-platform default for the current era.
 static func start_project(title: String, genre_id: String, theme_id: String, console_id: String, focus_weights: Dictionary = {}, parent_franchise_id: String = "", selected_platforms: Array = []) -> Project:
 	var effective_genre: String = genre_id
 	var effective_title: String = title
@@ -53,17 +49,17 @@ static func start_project(title: String, genre_id: String, theme_id: String, con
 		if not GameState.franchises.has(parent_franchise_id):
 			push_error("ProjectManager.start_project: франшиза '%s' не найдена" % parent_franchise_id)
 			return null
-		# Сиквел наследует жанр серии и автоматически именуется следующей частью.
+		# Sequel inherits the series genre and auto-names itself as the next entry.
 		effective_genre = FranchiseManager.genre_for_franchise(parent_franchise_id)
 		effective_title = FranchiseManager.next_sequel_title(parent_franchise_id)
 	if not can_start(effective_genre, theme_id, console_id):
 		push_error("ProjectManager.start_project: invalid selection (genre=%s theme=%s console=%s)" % [effective_genre, theme_id, console_id])
 		return null
-	# Resolve final platform list; guarantee at least one entry.
+	# Resolve the final platform list; guaranteed non-empty.
 	var final_platforms: Array = _resolve_platforms(selected_platforms, console_id)
-	# P4: списываем стартовый взнос ДО создания проекта. spend_money может уйти
-	# в минус, но can_start уже проверил GameState.money >= PROJECT_START_COST,
-	# поэтому реально баланс упадёт максимум до 0.
+	# Deduct the start fee BEFORE creating the project. spend_money can go
+	# negative, but can_start already verified money >= PROJECT_START_COST so
+	# in practice the balance bottoms at 0.
 	GameState.spend_money(PROJECT_START_COST)
 	var week: int = TimeManager.current_week
 	var project := Project.new(effective_title, effective_genre, theme_id, console_id, week, focus_weights, parent_franchise_id)
@@ -85,7 +81,7 @@ static func start_project(title: String, genre_id: String, theme_id: String, con
 				"platform": final_platforms[0],
 				"amount": advance,
 			})
-	# Сиквел получает стартовый хайп от веса франшизы (рубеж 4, решение D).
+	# Sequel gets a hype bonus from the franchise weight.
 	if parent_franchise_id != "":
 		var weight: float = FranchiseManager.compute_weight(parent_franchise_id)
 		var bonus: float = clampf((weight - 50.0) * 0.5, 0.0, 100.0)
@@ -139,8 +135,8 @@ static func _resolve_platforms(requested: Array, fallback_console_id: String) ->
 	return deduped
 
 
-# Утилита для UI и headless: дать списки выборов для меню.
-# Консоли отфильтрованы по текущему году — нельзя выбрать ещё не вышедшую или устаревшую.
+# Choice lists for menus / headless. Consoles are filtered by year so the
+# player can't pick something not yet released or already obsolete.
 static func available_choices() -> Dictionary:
 	return {
 		"genres": ContentLoader.genre_ids(),
@@ -149,15 +145,16 @@ static func available_choices() -> Dictionary:
 	}
 
 
-# Pass 27 / Agent-2 — focus profile helpers.
-# Section 3 ("Development as experience"): the player's focus slider must
-# visibly shape the released game. These helpers expose the focus_weights
-# profile for the room visuals (hot-focus glow, reactive prose line, task
-# bubbles) and for CriticsManager.review_or_fallback (focus-bias preface).
+# Focus profile helpers.
 #
-# focus_weights is a Dictionary[String stage_id → float 0..1] kept normalized
-# (sum == 1.0) by Project._init / set_focus. The helpers below assume that
-# normalization and do not re-normalize; pass a fresh project, not a draft.
+# The player's focus slider must visibly shape the released game. These helpers
+# expose the focus_weights profile for room visuals (hot-focus glow, reactive
+# prose line, task bubbles) and for CriticsManager.review_or_fallback (the
+# focus-bias preface).
+#
+# focus_weights is a Dictionary[String stage_id -> float 0..1] kept normalized
+# (sum == 1.0) by Project._init / set_focus. These helpers assume that
+# normalization and don't re-normalize; pass a real project, not a draft.
 # All three are no-cost lookups — safe to call from per-tick UI code.
 
 # Stage id with the largest focus weight. Ties are broken by Project.STAGES

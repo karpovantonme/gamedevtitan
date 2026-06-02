@@ -1,23 +1,19 @@
 class_name ReputationManager
 extends RefCounted
 
-# Атом «Репутация студии» из слоя репутации и культуры (карта механик, раздел 5).
-# Шкала 0..100, старт STARTING_REPUTATION (молодая безымянная студия).
-# По решению PO (рубеж 3, A) дрейфа нет — двигают только события:
-# релизы (B) и хайп-пузыри (G). Репутация — «вес имени», не настроение.
-#
-# Все изменения пишутся в GameState.event_log с указанием причины.
+# Studio reputation, 0..100. No passive drift — only events move it (releases and
+# bubble bursts). Every change is logged to GameState.event_log with a reason.
 
 const STARTING_REPUTATION: float = 30.0
 const REPUTATION_MIN: float = 0.0
 const REPUTATION_MAX: float = 100.0
 
-# Дельты от релиза (решение B).
+# Release deltas, keyed off rating buckets.
 const RELEASE_GREAT_DELTA: float = 8.0        # rating >= 85
 const RELEASE_GOOD_DELTA: float = 4.0         # rating >= 70
 const RELEASE_OK_DELTA: float = 0.0           # 41..69
 const RELEASE_FAIL_DELTA: float = -6.0        # rating <= 40
-const BUBBLE_EXTRA_DELTA: float = -10.0       # дополнительно при хайп-пузыре
+const BUBBLE_EXTRA_DELTA: float = -10.0       # extra hit when a hype bubble bursts
 
 const RELEASE_GREAT_THRESHOLD: int = 85
 const RELEASE_GOOD_THRESHOLD: int = 70
@@ -42,8 +38,7 @@ static func apply_change(delta: float, reason: String) -> void:
 	GameState.reputation_changed.emit(GameState.reputation, GameState.reputation - before, reason)
 
 
-# Эффект релиза на репутацию.
-# was_bubble — лопнул ли хайп-пузырь (блок 3).
+# Apply the reputation effect of a release. `was_bubble` adds the burst penalty.
 static func apply_release_effect(rating: int, was_bubble: bool) -> void:
 	var delta: float = _delta_for_rating(rating)
 	if delta != 0.0:
@@ -52,10 +47,10 @@ static func apply_release_effect(rating: int, was_bubble: bool) -> void:
 		apply_change(BUBBLE_EXTRA_DELTA, "лопнул хайп-пузырь")
 
 
-# Множитель «стартового хайпа» новых проектов — от репутации.
-# Используется HypeManager (блок 3): чем выше репутация, тем быстрее копится хайп.
+# Multiplier on new-project hype accumulation. Higher reputation -> hype grows
+# faster (used by HypeManager).
 static func hype_accumulation_factor() -> float:
-	return GameState.reputation / 50.0  # 0 при 0 репутации, 2.0 при максимуме
+	return GameState.reputation / 50.0  # 0.0 at zero reputation, 2.0 at max
 
 
 # --- internals ---

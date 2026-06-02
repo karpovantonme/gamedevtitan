@@ -1,19 +1,13 @@
 class_name MoraleManager
 extends RefCounted
 
-# Атом «Мораль» из слоя людей (карта механик, раздел 5.6).
-# Вход: события (релизы, перегрузка фокуса, отношения, жизнь).
-# Выход: morale[0..100] у каждого сотрудника → quality через Employee.morale_mult.
+# Per-employee morale (0..100). Events apply discrete changes; a weekly drift
+# pulls morale back toward TARGET_DRIFT (50) so extremes don't stick once the
+# cause is gone. A focus skew above FOCUS_OVERLOAD_THRESHOLD on any stage costs
+# −1 morale/week to everyone on the active project — labelled "focus overload"
+# in UI/logs (not "crunch", which is a different mechanic).
 #
-# Принципы:
-#   - Дискретные сдвиги от событий (apply_change с причиной — для event_log).
-#   - Еженедельный drift к TARGET_DRIFT (50). Экстремумы не закрепляются навсегда —
-#     если перестали бить, мораль возвращается к нейтральной.
-#   - «Перегрузка фокуса» (фокус-перекос > FOCUS_OVERLOAD_THRESHOLD на любую стадию)
-#     даёт −1 морали в неделю всем сотрудникам активного проекта. По решению PO
-#     в UI/логах это «перегрузка фокуса», не «кранч» (кранч — переработки, иное).
-#
-# Прозрачность: каждое изменение оставляет запись в GameState.event_log.
+# Every change is recorded in GameState.event_log with a reason.
 
 const TARGET_DRIFT: float = 50.0
 const DRIFT_PER_WEEK: float = 1.0
@@ -21,7 +15,7 @@ const FOCUS_OVERLOAD_THRESHOLD: float = 0.5
 const FOCUS_OVERLOAD_PENALTY: float = 1.0
 
 
-# Изменить мораль конкретному сотруднику. Запись пойдёт в журнал.
+# Apply a morale change to one employee; the journal entry is created automatically.
 static func apply_change(emp: Employee, delta: float, reason: String) -> void:
 	if emp == null:
 		return
@@ -30,7 +24,7 @@ static func apply_change(emp: Employee, delta: float, reason: String) -> void:
 	_log_change(emp, before, emp.morale, reason)
 
 
-# Один шаг drift к 50 на 1. Не пересекает 50 — если рядом, останавливается.
+# One drift step toward 50, capped so it never overshoots.
 static func weekly_drift(emp: Employee) -> void:
 	if emp == null:
 		return
@@ -42,9 +36,9 @@ static func weekly_drift(emp: Employee) -> void:
 		emp.morale = min(TARGET_DRIFT, emp.morale + DRIFT_PER_WEEK)
 
 
-# Усреднённый множитель морали по команде — применяется к quality в DevSim.
-# Это «настроение коллектива в среднем»: средняя 70 → mult 1.2 (буст качества).
-# Считаются только доступные сотрудники (не в отпуске/декрете).
+# Mean morale multiplier across available teammates, applied to quality in
+# DevSim. Average 70 -> ~1.2x quality boost. Unavailable employees (leave) are
+# excluded.
 static func team_morale_mult(team: Array[Employee]) -> float:
 	var sum: float = 0.0
 	var n: int = 0
@@ -58,8 +52,7 @@ static func team_morale_mult(team: Array[Employee]) -> float:
 	return sum / float(n)
 
 
-# Проверка «перегрузки фокуса»: если хоть один stage в focus_weights выше порога,
-# фокус перегружен.
+# A project is in "focus overload" if any stage weight exceeds the threshold.
 static func is_focus_overloaded(project: Project) -> bool:
 	if project == null:
 		return false
@@ -69,7 +62,7 @@ static func is_focus_overloaded(project: Project) -> bool:
 	return false
 
 
-# Снимок морали команды — для UI и логов.
+# Team morale snapshot for UI and logs.
 static func team_morale_breakdown(team: Array[Employee]) -> Array:
 	var out: Array = []
 	for emp in team:

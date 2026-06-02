@@ -1,23 +1,23 @@
 class_name EventsManager
 extends RefCounted
 
-# Атом «Жизнь сотрудников» из слоя людей (карта механик, раздел 5.6).
-# Три типа жизненных событий рубежа 2:
-#   - burnout: выгорание (мораль < 20 четыре недели подряд) — сотрудник «выпадает»
-#     на 8-16 недель, payroll идёт; UI/headless получает развилку до момента выпадения.
-#   - parental_leave: декрет (случайный шанс PARENTAL_CHANCE_PER_YEAR раз в год на сотрудника).
-#     20-40 недель отсутствия, payroll идёт.
-#   - quit_offer: уход с предложением. Низкая мораль или активный конфликт → ежегодная
-#     проверка. Игрок может удержать бонусом или отпустить (удар по проекту — блок 4).
+# Life events for employees. Three types:
+#   - burnout: morale below threshold for four weeks running. Employee disappears
+#     for 8-16 weeks while payroll keeps ticking; the UI gets the branch before
+#     the absence kicks in.
+#   - parental_leave: PARENTAL_CHANCE_PER_YEAR roll per employee per year. Leave
+#     lasts 20-40 weeks, payroll keeps ticking.
+#   - quit_offer: low morale or an active conflict triggers an annual check.
+#     Player can retain with a bonus or let them go (which hurts the project).
 #
-# Жизненный цикл:
-#   1) `check_triggers` каждый tick (зовётся из GameState._weekly_morale_pass).
-#   2) Найденное событие записывается в `GameState.pending_events` как Dictionary
-#      и в `event_log` как «event_pending».
-#   3) Игрок (UI) или headless-«игрок» вызывают `resolve(event_id, choice_key)`.
-#   4) Если до `deadline_week` не разрешено — применяется option `default`.
+# Lifecycle:
+#   1. check_triggers() runs each tick (from GameState._weekly_morale_pass).
+#   2. The spawned event lands in GameState.pending_events and event_log
+#      ("event_pending").
+#   3. UI (or the headless harness) calls resolve(event_id, choice_key).
+#   4. If deadline_week passes unresolved the `default` option is applied.
 #
-# Все случайности проходят через RNG (`GameState.events_rng`) — детерминизм для headless.
+# All randomness uses GameState.events_rng for headless reproducibility.
 
 const BURNOUT_LOW_STREAK_THRESHOLD: int = 4
 const BURNOUT_LEAVE_MIN_WEEKS: int = 8
@@ -37,66 +37,63 @@ const QUIT_RETENTION_MORALE_BOOST: float = 30.0
 const COST_BURNOUT_REST: float = 5000.0
 const COST_PARENTAL_FULL_PAY: float = 10000.0
 
-# Проход 13 / A2 — мировые события Antigravity (events.json, 600 шт.).
-# Источник — AntigravityContent.events. Работает поверх life-events (рубеж 2)
-# и dev-events (P10-S2), не вытесняет их.
+# World events from Antigravity (events.json, ~600 entries). Runs alongside
+# life and dev events, doesn't replace them.
 #
-# Поля события (Antigravity schema):
-#   id (String)             — уникальный id, например "evt_dawn_001"
-#   type (String)           — категория события (expo, tech, life, society...)
-#   era (String)            — era_dawn / era_8bit / era_16bit / ... или "any"
-#   voice (String)          — system / press / world / critic / investor
-#   title, text             — заголовок и тело
-#   cta_options (Array)     — варианты выбора [{label, effect}]
-#   context_tags (Array)    — фильтр по составу студии (any_studio / small / large)
-#   weight (int, опц.)      — 1-10, выше = чаще; если нет — считаем 5
-#   cooldown_weeks (int, опц.) — индивидуальный кулдаун; если нет — 0
+# Antigravity event fields:
+#   id (String)               — unique, e.g. "evt_dawn_001"
+#   type (String)             — category (expo, tech, life, society, ...)
+#   era (String)              — era_dawn / era_8bit / ... or "any"
+#   voice (String)            — system / press / world / critic / investor
+#   title, text               — heading and body
+#   cta_options (Array)       — choices [{label, effect}]
+#   context_tags (Array)      — studio composition filter (any_studio / small / large)
+#   weight (int, optional)    — 1-10, higher = more likely (default 5)
+#   cooldown_weeks (int, opt) — per-event cooldown (default 0)
 #
-# Тек балансировка:
-#   - Раз в WORLD_EVENT_MIN_GAP_WEEKS недель шанс спавна WORLD_EVENT_BASE_RATE.
-#   - Если в pending_events уже 3+ — пропускаем (не дублируем спам).
-#   - cooldown_weeks уважается через GameState.world_event_cooldowns.
+# Spawn balance:
+#   - WORLD_EVENT_BASE_RATE roll every WORLD_EVENT_MIN_GAP_WEEKS.
+#   - Skip if 3+ events are already pending (no modal spam).
+#   - cooldown_weeks is honoured via GameState.world_event_cooldowns.
 const WORLD_EVENT_MIN_GAP_WEEKS: int = 6
 const WORLD_EVENT_BASE_RATE: float = 0.45
 const WORLD_EVENT_PENDING_CAP: int = 3
 const WORLD_EVENT_DECISION_DEADLINE_WEEKS: int = 4
 
-# Проход 21 / A2 — Слой 0 финала «Просачивание».
-# Безымянные уведомления из data/finale/layer_0_notifications.json.
-# Спавнятся раз в LAYER_0_SPAWN_INTERVAL_WEEKS при FinaleState.LAYER_0_BLEEDING.
-# Не конфликтуют с обычными world/life events (параллельный поток).
+# Layer 0 finale notifications ("bleeding"). Anonymous notes from
+# data/finale/layer_0_notifications.json. Spawn every LAYER_0_SPAWN_INTERVAL_WEEKS
+# while in FinaleState.LAYER_0_BLEEDING. Independent of the regular event streams.
 const LAYER_0_NOTIFICATIONS_PATH: String = "res://data/finale/layer_0_notifications.json"
 const LAYER_0_SPAWN_INTERVAL_WEEKS: int = 2
 
-# Pass 30 / Stream A — "era arrived" + "platform retired" moments.
-# When the year flips into a new era, fire a one-shot notification so the player
-# feels the world shift instead of silently moving on. Likewise, when a console
-# enters its obsolete tail, announce it ("the era moved on, this hardware didn't").
-# Debounce on retire to avoid spamming if several consoles age out the same year.
+# "Era arrived" + "platform retired" moments. When the year flips into a new
+# era, fire a one-shot notification so the player feels the world shift. When
+# a console enters its obsolete tail, announce it. Debounce on retire to avoid
+# spamming if multiple consoles age out the same year.
 const CONSOLE_RETIRE_DEBOUNCE_WEEKS: int = 8
 const ERA_TRANSITION_DECISION_DEADLINE_WEEKS: int = 6
 const CONSOLE_RETIRE_DECISION_DEADLINE_WEEKS: int = 4
 
-# Cached era id between week ticks. Empty string before the first observation —
-# we don't fire a transition on the very first tick of a fresh game.
+# Cached era id between ticks. Empty before the first observation so we don't
+# fire a transition on the very first tick of a fresh game.
 static var _last_observed_era_id: String = ""
-# Week of last console-retire spawn (debounce).
+# Week of the last console-retire spawn (debounce key).
 static var _last_console_retire_week: int = -10_000
-# Console ids we've already announced as retiring, to avoid re-firing if the
-# week-equality check is hit twice (e.g. headless advance reruns).
+# Console ids we've already announced as retiring, so we don't refire if the
+# week-equality check hits twice (e.g. headless advance reruns).
 static var _announced_retired_consoles: Dictionary = {}
 
 
-# Pass 30 / Stream A — reset transient era/retire trackers on a new game.
-# Called from headless harnesses + SaveManager fresh-game flow.
+# Reset transient era/retire trackers on a new game. Called from headless
+# harnesses and SaveManager's fresh-game flow.
 static func reset_era_trackers() -> void:
 	_last_observed_era_id = ""
 	_last_console_retire_week = -10_000
 	_announced_retired_consoles.clear()
 
 
-# Главный вход: проверка триггеров для всех сотрудников в команде.
-# Возвращает список новых событий, добавленных в pending.
+# Main entry: check triggers for every team member. Returns the list of newly
+# spawned pending events.
 static func check_triggers(team: Array[Employee]) -> Array:
 	var spawned: Array = []
 	for emp in team:
@@ -118,22 +115,22 @@ static func check_triggers(team: Array[Employee]) -> Array:
 	return spawned
 
 
-# Проверка просроченных событий (deadline прошёл) — применяем default-выбор.
-# resolve() сама удаляет событие из GameState.pending_events.
+# Drain overdue events: deadline passed -> apply the default option.
+# resolve() removes the event from GameState.pending_events.
 static func apply_default_outcomes() -> void:
 	var now: int = TimeManager.current_week
-	# Копия — resolve мутирует исходный список во время итерации.
+	# Iterate over a copy — resolve mutates the original list.
 	for ev in GameState.pending_events.duplicate():
 		if int(ev.get("deadline_week", now + 1)) <= now:
 			resolve(int(ev.get("id", -1)), String(ev.get("default", "")))
-	# Pass 30 / Stream A — piggy-back on the existing weekly sweep so we don't
-	# need a fresh hook in GameState. Order matters only loosely: era arrival
-	# first (the world shifted), then console retire (a casualty of that shift).
+	# Piggy-back on the weekly sweep so we don't need a fresh hook in GameState.
+	# Order: era arrival first (the world shifted), then console retire
+	# (a casualty of that shift).
 	maybe_spawn_era_transition_event(now)
 	maybe_spawn_console_retire_event(now)
 
 
-# Применить выбор игрока.
+# Apply the player's choice.
 static func resolve(event_id: int, choice_key: String) -> bool:
 	var idx: int = -1
 	for i in GameState.pending_events.size():
@@ -161,7 +158,7 @@ static func resolve(event_id: int, choice_key: String) -> bool:
 	return true
 
 
-# --- триггеры ---
+# --- Triggers ---
 
 static func _check_burnout(emp: Employee) -> Dictionary:
 	if not emp.is_available():
@@ -172,14 +169,13 @@ static func _check_burnout(emp: Employee) -> Dictionary:
 		emp.low_morale_streak = 0
 	if emp.low_morale_streak < BURNOUT_LOW_STREAK_THRESHOLD:
 		return {}
-	# By design: сбрасываем streak при спавне события. Если игрок выбрал "talk",
-	# а мораль ниже LOW_MORALE_THRESHOLD удерживается — выгорание триггернётся
-	# заново через BURNOUT_LOW_STREAK_THRESHOLD недель. Это не баг: «поговорил,
-	# но корневая проблема осталась» — естественный сюжет.
+	# By design: reset streak when an event spawns. If the player picks "talk"
+	# and morale stays below LOW_MORALE_THRESHOLD, burnout re-triggers after
+	# another BURNOUT_LOW_STREAK_THRESHOLD weeks. That's the intended story
+	# ("we talked but the root cause is still there").
 	emp.low_morale_streak = 0
-	# P7-нарратив: пытаемся достать вариацию из data/event_flavor.json (через
-	# детерминированный _hash(emp.id) % variations). Если файла нет или поля
-	# отсутствуют — fallback на сухой текст («медицинская карточка»).
+	# Try a variation from data/event_flavor.json (deterministic by
+	# _hash(emp.id) % variations). Falls back to plain text if missing.
 	var flavor: Dictionary = _pick_variation_flavor("burnout", emp.id)
 	var summary: String = "%s выгорает: четвёртая неделя на низкой морали." % emp.employee_name
 	var opt_summaries: Dictionary = {
@@ -224,15 +220,15 @@ static func _check_burnout(emp: Employee) -> Dictionary:
 static func _check_parental(emp: Employee) -> Dictionary:
 	if not emp.is_available():
 		return {}
-	# Проверяем раз в год — на «годовщину» сотрудника по неделям года.
-	# Привязка через emp.id для воспроизводимости.
+	# Checked once a year on the employee's "anniversary" week, derived from
+	# emp.id so it's reproducible.
 	var year_anchor: int = int(_hash(emp.id) % TimeManager.WEEKS_PER_YEAR)
 	if int(TimeManager.current_week % TimeManager.WEEKS_PER_YEAR) != year_anchor:
 		return {}
 	if GameState.events_rng.randf() >= PARENTAL_CHANCE_PER_YEAR:
 		return {}
 	var weeks: int = GameState.events_rng.randi_range(PARENTAL_LEAVE_MIN_WEEKS, PARENTAL_LEAVE_MAX_WEEKS)
-	# P7-нарратив: flavor + fallback на сухой текст.
+	# Flavor variation with plain-text fallback.
 	var flavor: Dictionary = _pick_variation_flavor("parental_leave", emp.id)
 	var summary: String = "%s уходит в декрет/семейный отпуск на ~%d недель." % [emp.employee_name, weeks]
 	var opt_summaries: Dictionary = {
@@ -272,7 +268,7 @@ static func _check_parental(emp: Employee) -> Dictionary:
 static func _check_quit(emp: Employee, team: Array[Employee]) -> Dictionary:
 	if not emp.is_available():
 		return {}
-	# Ежегодная проверка (тот же anchor, что у декрета, но смещённый, чтобы не совпадали).
+	# Annual check — same anchor as parental but shifted so they don't collide.
 	var year_anchor: int = int((_hash(emp.id) + 26) % TimeManager.WEEKS_PER_YEAR)
 	if int(TimeManager.current_week % TimeManager.WEEKS_PER_YEAR) != year_anchor:
 		return {}
@@ -284,7 +280,7 @@ static func _check_quit(emp: Employee, team: Array[Employee]) -> Dictionary:
 	if emp.morale >= QUIT_LOW_MORALE_THRESHOLD and not in_conflict:
 		return {}
 	var trigger_reason: String = "конфликт с коллегой" if in_conflict else "низкая мораль"
-	# P7-нарратив: flavor + fallback на сухой текст.
+	# Flavor variation with plain-text fallback.
 	var flavor: Dictionary = _pick_variation_flavor("quit_offer", emp.id)
 	var summary: String = "%s хочет уволиться (%s)." % [emp.employee_name, trigger_reason]
 	var opt_summaries: Dictionary = {
@@ -321,20 +317,18 @@ static func _check_quit(emp: Employee, team: Array[Employee]) -> Dictionary:
 	}
 
 
-# --- применение выбора ---
+# --- Choice application ---
 
 static func _apply_choice(ev: Dictionary, choice: Dictionary) -> void:
-	# P10-S2 — dev-events приоритетно: они отличаются от life-events флагом
-	# ev["dev_event"]=true и имеют свой набор типов из data/dev_events.json.
-	# Диспатч идёт первым, чтобы не зависеть от точного списка типов.
+	# Dev-events first — flagged by ev["dev_event"]=true with their own type set
+	# from data/dev_events.json. Dispatching here keeps us decoupled from the
+	# exact list of types.
 	if bool(ev.get("dev_event", false)):
 		DirectorEvents.apply_dev_choice(ev, String(choice.get("key", "")))
 		return
-	# P13-A2 — world-events Antigravity: маркер ev["world_event"]=true.
-	# Текущий слой — минимально-инвазивный: применяем effect только если он
-	# знакомый (invest_time_and_money / ignore и т.д.). Эффекты — числа из
-	# WORLD_EVENT_EFFECT_MAP; неизвестные effect'ы остаются «нарративом без
-	# механики» (запись в event_log, без изменения денег/морали).
+	# World events (ev["world_event"]=true). Minimal layer: numeric effects from
+	# WORLD_EVENT_EFFECT_MAP; unknown effects stay narrative-only (log entry,
+	# no money / morale change).
 	if bool(ev.get("world_event", false)):
 		_apply_world_choice(ev, choice)
 		return
@@ -347,19 +341,19 @@ static func _apply_choice(ev: Dictionary, choice: Dictionary) -> void:
 			_apply_quit(ev, choice, GameState.find_employee(String(ev.get("employee_id", ""))))
 		"retro_boom":
 			RetroManager.apply_choice(ev, String(choice.get("key", "")))
-		# Дирижёрские события — рубеж 5.
+		# Director events.
 		"market_downturn", "lawsuit", "talent_poach", "angel_investor", "genre_hype_wave", "expo_opportunity":
 			DirectorEvents.apply_choice(ev, String(choice.get("key", "")))
-		# Эндгейм — рубеж 6.
+		# Endgame.
 		"campaign_complete":
 			EndgameManager.apply_campaign_complete(String(choice.get("key", "")))
-		# Мета-финал — рубеж 7.
+		# Meta finale.
 		"meta_finale_started":
 			FinaleManager.apply_choice(ev, String(choice.get("key", "")))
-		# P4: мягкое банкротство.
+		# Soft bankruptcy.
 		"crisis":
 			CrisisManager.apply_choice(ev, String(choice.get("key", "")))
-		# Проход 17 / A #17 — контракты издателей.
+		# Publisher contracts.
 		"publisher_offer":
 			var choice_key: String = String(choice.get("key", ""))
 			if choice_key == "accept":
@@ -407,7 +401,8 @@ static func _apply_quit(_ev: Dictionary, choice: Dictionary, emp: Employee) -> v
 			GameState.spend_money(QUIT_RETENTION_BONUS)
 			MoraleManager.apply_change(emp, QUIT_RETENTION_MORALE_BOOST, "удержан бонусом")
 		"let_go", _:
-			# Уход из студии. Дополнительные эффекты (удар по проекту, мораль команды) — блок 4.
+			# Leaving the studio. Extra effects (project hit, team morale) are
+			# handled inside remove_employee's departure shock.
 			GameState.remove_employee(emp.id, "уволился")
 			MoralityTracker.record(MoralityTracker.WEIGHT_LET_GO, "let_go: ушедший сотрудник %s" % emp.employee_name)
 
@@ -444,20 +439,19 @@ static func _find_choice(ev: Dictionary, key: String) -> Dictionary:
 
 
 static func _hash(s: String) -> int:
-	# Простая стабильная хеш-функция для year_anchor сотрудника.
-	# Используем текущий символ, а не первый — иначе starter_1 и starter_2
-	# (отличаются последним символом) ловят одинаковый anchor.
+	# Simple stable hash for the employee's year_anchor. Folds every character
+	# so close ids like starter_1 / starter_2 don't collide on the anchor.
 	var h: int = 0
 	for c in s:
 		h = (h * 31 + c.unicode_at(0)) % 0x7FFFFFFF
 	return h
 
 
-# --- P7-нарратив: flavor-вариации событий ---
-# Стратегия: для life-events (burnout/parental/quit) выбор вариации
-# детерминистично от employee_id, чтобы один и тот же Алекс получал стабильный
-# тон, но разные сотрудники — разный. Если data/event_flavor.json не загружен
-# или ключ отсутствует — возвращаем {} и in-code fallback используется.
+# --- Flavor variations ---
+# For life events the variation is picked deterministically from employee_id —
+# the same employee always gets the same voice across runs, different employees
+# get different voices. Returns {} when the flavor file or key is missing so
+# the in-code fallback kicks in.
 static func _pick_variation_flavor(event_type: String, employee_id: String) -> Dictionary:
 	var flavor_root: Dictionary = ContentLoader.get_event_flavor(event_type)
 	if flavor_root.is_empty():
@@ -482,41 +476,38 @@ static func _apply_parental_placeholders(template: String, name: String, weeks: 
 	return out
 
 
-# =============================================================================
-# Проход 21 / A2 — Слой 0 финала: просачивание (bleeding_1..bleeding_7).
-# Вызывается из GameState._on_week_tick каждые LAYER_0_SPAWN_INTERVAL_WEEKS.
-# Читает data/finale/layer_0_notifications.json через FileAccess напрямую
-# (ContentLoader не подгружает data/finale/* в P21 — TODO интеграция в P22).
-# =============================================================================
+# ---------------------------------------------------------------------------
+# Layer 0 finale notifications ("bleeding"). Called from GameState._on_week_tick
+# every LAYER_0_SPAWN_INTERVAL_WEEKS. Reads data/finale/layer_0_notifications.json
+# directly via FileAccess. TODO: bring this into ContentLoader.
+# ---------------------------------------------------------------------------
 
-# Кэш загруженных уведомлений (lazy-load, инициализируется при первом вызове).
+# Lazy-loaded cache of notifications.
 static var _layer_0_notifications: Array = []
 static var _layer_0_notifications_loaded: bool = false
 
-# Вызывать из GameState._on_week_tick когда FinaleManager в состоянии LAYER_0_BLEEDING.
-# GameState.finale_layer == 1 означает LAYER_0_BLEEDING (FinaleStateConst.FinaleState.LAYER_0_BLEEDING).
+# Called from GameState._on_week_tick while finale_layer == LAYER_0_BLEEDING.
+# finale_layer is the canonical layered enum; LAYER_0_BLEEDING == 1.
 static func maybe_spawn_layer_0_notification() -> void:
-	# finale_layer: int — canonical layered model. LAYER_0_BLEEDING = 1.
-	# The legacy String mirror finale_state has been removed.
 	if GameState.finale_layer != 1:  # 1 = FinaleStateConst.FinaleState.LAYER_0_BLEEDING
 		return
 
-	# Раз в LAYER_0_SPAWN_INTERVAL_WEEKS.
+	# Once per LAYER_0_SPAWN_INTERVAL_WEEKS.
 	if TimeManager.current_week % LAYER_0_SPAWN_INTERVAL_WEEKS != 0:
 		return
 
 	_spawn_layer_0_notification()
 
 
-# Выбирает случайный bleeding_N из JSON и пушит в pending_events.
+# Pick a random bleeding_N entry and push it into pending_events.
 static func _spawn_layer_0_notification() -> void:
 	var items: Array = _load_layer_0_notifications()
 	if items.is_empty():
 		return
 	var idx: int = GameState.events_rng.randi() % items.size()
 	var item: Dictionary = items[idx]
-	# Собираем event-словарь совместимый с pending_events pipeline.
-	# voice_anon: true — UI не показывает иконку источника.
+	# Build an event dict compatible with the pending_events pipeline.
+	# voice_anon: true — UI hides the source icon.
 	GameState._events_counter += 1
 	var ev: Dictionary = {
 		"id": GameState._events_counter,
@@ -545,7 +536,7 @@ static func _spawn_layer_0_notification() -> void:
 	GameState.life_event_pending.emit(ev)
 
 
-# Lazy-load + кэш уведомлений из data/finale/layer_0_notifications.json.
+# Lazy-load and cache notifications from data/finale/layer_0_notifications.json.
 static func _load_layer_0_notifications() -> Array:
 	if _layer_0_notifications_loaded:
 		return _layer_0_notifications
@@ -575,20 +566,20 @@ static func _apply_quit_placeholders(template: String, name: String, trigger: St
 	return out
 
 
-# =============================================================================
-# Pass 30 / Stream A — era arrival moments + console retire flavor.
-# Both spawn lightweight "click to acknowledge" events. The player isn't deciding
-# anything — these exist so the world doesn't silently roll over a meaningful
-# threshold. Hooked from GameState._on_week_tick alongside other maybe_spawn_*.
-# =============================================================================
+# ---------------------------------------------------------------------------
+# Era arrival moments + console retire flavor. Both spawn lightweight
+# "click to acknowledge" events — the player isn't deciding anything, these
+# exist so the world doesn't silently roll over a meaningful threshold.
+# Hooked from GameState._on_week_tick alongside the other maybe_spawn_* calls.
+# ---------------------------------------------------------------------------
 
-# Watch the current year for an era flip. The very first observation in a
-# session just records the era — we don't fire a transition for the starting
-# epoch (the player already knows what era they're in).
+# Watch the current year for an era flip. The first observation in a session
+# only anchors the era — we don't fire a transition for the starting epoch
+# (HUD already shows it).
 static func maybe_spawn_era_transition_event(_week: int) -> void:
 	var year: int = TimeManager.get_year()
 	if _last_observed_era_id == "":
-		# First observation: silently anchor. Era info already shown by HUD.
+		# First observation: silently anchor.
 		_last_observed_era_id = String(EraManager.current_era().get("id", ""))
 		return
 	var observed: Dictionary = EraManager.observe_era_transition(year, _last_observed_era_id)
@@ -601,8 +592,8 @@ static func maybe_spawn_era_transition_event(_week: int) -> void:
 
 
 # Spawn one "the new era arrived" notification. Plain prose, single OK button —
-# this is a moment, not a choice. Tagline from data/eras.json carries the era
-# voice, so the copy reads natural even though the wrapper is procedural.
+# this is a moment, not a choice. The tagline from data/eras.json carries the
+# era voice so the copy reads natural even though the wrapper is procedural.
 static func _spawn_era_transition_event(new_era: Dictionary, prev_era_id: String) -> void:
 	var new_name: String = String(new_era.get("name", ""))
 	var new_id: String = String(new_era.get("id", ""))
@@ -648,15 +639,15 @@ static func _spawn_era_transition_event(new_era: Dictionary, prev_era_id: String
 	GameState.life_event_pending.emit(ev)
 
 
-# Walk the console roster; for any console that has just entered its first year
-# past obsolete_year, fire a "platform retired" note. Debounce across weeks so
-# multiple consoles aging the same year don't double-toast.
+# Walk the console roster; for any console that just entered its first year
+# past obsolete_year, fire a "platform retired" note. Debounced across weeks so
+# multiple consoles aging out the same year don't double-toast.
 static func maybe_spawn_console_retire_event(_week: int) -> void:
 	var current_year: int = TimeManager.get_year()
 	var current_week: int = TimeManager.current_week
 	if current_week - _last_console_retire_week < CONSOLE_RETIRE_DEBOUNCE_WEEKS:
 		return
-	# Cap pending so we don't pile on top of life/world events.
+	# Don't pile on top of life/world events.
 	if GameState.pending_events.size() >= WORLD_EVENT_PENDING_CAP:
 		return
 	for console_id in ContentLoader.console_ids():
@@ -671,13 +662,13 @@ static func maybe_spawn_console_retire_event(_week: int) -> void:
 		if current_year != obsolete_year + 1:
 			continue
 		var release_year: int = int(console.get("release_year", 0))
-		# Skip consoles the player never lived through (released after current year).
+		# Skip consoles the player never lived through.
 		if release_year > current_year:
 			continue
 		_announced_retired_consoles[id_str] = current_week
 		_last_console_retire_week = current_week
 		_spawn_console_retire_event(id_str, console)
-		# One retire toast per debounce window — don't stack.
+		# One retire toast per debounce window.
 		return
 
 
@@ -713,28 +704,26 @@ static func _spawn_console_retire_event(console_id: String, console: Dictionary)
 
 
 # ---------------------------------------------------------------------------
-# Проход 13 / A2 — мировые события Antigravity (events.json, 600 шт.).
+# Antigravity world events (events.json, ~600 entries).
 # ---------------------------------------------------------------------------
 
-# Эффекты «известных» CTA: ключ — поле effect из cta_options, значение —
-# Dictionary с числовыми бонусами/штрафами. Любой неизвестный effect
-# применяется как «нарратив без механики» (только лог + summary).
-# Это сознательный минимально-инвазивный слой: 600 событий с произвольной
-# семантикой effect'ов нельзя пере-механизировать руками — все эффекты идут
-# через короткий список знакомых ключей.
+# Known CTA effects: key = effect field from cta_options, value = dict of numeric
+# bonuses/penalties. Unknown effects fall through as "narrative only" — log entry
+# without changing money / morale. A short list of known keys keeps the layer
+# minimally invasive across hundreds of events.
 const WORLD_EVENT_EFFECT_MAP: Dictionary = {
-	# Деньги
+	# Money
 	"invest_time_and_money":  {"money": -100.0,  "reputation": 0.5,  "log": "вложили время и деньги"},
 	"use_db_tech":            {"money": -300.0,  "tech_bonus": true, "log": "внедрили базу"},
 	"buy_console_license":    {"money": -400.0,  "log": "лицензия консоли"},
 	"localize_europe":        {"money": -150.0,  "reputation": 1.0,  "log": "перевод на европейские"},
 	"discount_offer":         {"money": -200.0,  "log": "оптовая скидка"},
 	"sell_parts":             {"money": 200.0,   "log": "продали излишки"},
-	# Репутация
+	# Reputation
 	"share_scheme":           {"reputation": 1.5, "log": "поделились схемой"},
 	"demo_game":              {"reputation": 1.0, "hype": 3.0, "log": "публичная демонстрация"},
 	"support_tabletop":       {"money": -100.0, "reputation": 0.5, "log": "поддержали энтузиастов"},
-	# Игнор / отказ
+	# Ignore / decline
 	"ignore":                 {"log": "проигнорировали"},
 	"skip_db_tech":           {"log": "посчитали избыточным"},
 	"stay_arcade":            {"log": "остались на аркадах"},
@@ -743,35 +732,34 @@ const WORLD_EVENT_EFFECT_MAP: Dictionary = {
 }
 
 
-# Главный вход: ищет подходящее world-событие в AntigravityContent и
-# спавнит его в pending_events. Зовётся раз в week tick из GameState.
-# Не делает ничего если:
-#   - AntigravityContent не загружен;
+# Main entry. Picks a world event from AntigravityContent and spawns it.
+# Called every week tick from GameState. No-ops when:
+#   - AntigravityContent isn't ready;
 #   - pending_events.size() >= WORLD_EVENT_PENDING_CAP;
-#   - с прошлого world-event прошло < WORLD_EVENT_MIN_GAP_WEEKS;
-#   - бросок RNG < WORLD_EVENT_BASE_RATE.
+#   - less than WORLD_EVENT_MIN_GAP_WEEKS since the last world event;
+#   - RNG roll < WORLD_EVENT_BASE_RATE.
 static func maybe_spawn_world_event() -> void:
-	# AntigravityContent — autoload. Доступ через root (autoload — узел /root/<name>).
-	# Если AntigravityContent ещё не готов или сломан — тихо пропускаем тик.
+	# AntigravityContent is an autoload (/root/<name>); silently skip if it's
+	# not ready or unhealthy.
 	var content: Node = _get_antigravity_content()
 	if content == null:
 		return
 	if not bool(content.call("is_loaded")):
 		return
-	# Cap на pending — не спамим.
+	# Pending cap.
 	if GameState.pending_events.size() >= WORLD_EVENT_PENDING_CAP:
 		return
-	# Глобальный gap между world-event'ами.
+	# Global gap between world events.
 	var weeks_since: int = TimeManager.current_week - GameState.last_world_event_week
 	if weeks_since < WORLD_EVENT_MIN_GAP_WEEKS:
 		return
-	# Шанс спавна.
+	# Spawn chance.
 	var rng_seed_offset: int = 0x4076E7
 	var rng := RandomNumberGenerator.new()
 	rng.seed = GameState.events_rng.seed ^ rng_seed_offset ^ TimeManager.current_week
 	if rng.randf() >= WORLD_EVENT_BASE_RATE:
 		return
-	# Выбираем событие из эпохи. Уважаем cooldown через _pick_world_event.
+	# Pick from the current era. _pick_world_event honours cooldowns.
 	var era_id: String = String(EraManager.current_era().get("id", ""))
 	var picked: Dictionary = _pick_world_event(content, era_id, rng)
 	if picked.is_empty():
@@ -779,8 +767,7 @@ static func maybe_spawn_world_event() -> void:
 	_spawn_world_event(picked)
 
 
-# Получить AntigravityContent autoload-узел. Возвращает null если ещё не готов
-# или autoload удалён.
+# Get the AntigravityContent autoload node. Null if it's not ready or absent.
 static func _get_antigravity_content() -> Node:
 	var tree: SceneTree = Engine.get_main_loop() as SceneTree
 	if tree == null or tree.root == null:
@@ -793,15 +780,14 @@ static func _get_antigravity_content() -> Node:
 	return node
 
 
-# Выбор события: фильтрация по era + cooldown_weeks + weight (RNG-вес).
-# Возвращает {} если пул пуст.
+# Pick an event: filtered by era + cooldown_weeks, weighted by RNG.
+# Returns {} on an empty pool.
 static func _pick_world_event(content: Node, era_id: String, rng: RandomNumberGenerator) -> Dictionary:
 	var events_arr: Array = content.get("events")
 	if events_arr.is_empty():
 		return {}
 	var current_week: int = TimeManager.current_week
-	# Сбор кандидатов с учётом эпохи, cooldown, и формирование weighted-пула.
-	# weight: 1-10 (по умолчанию 5). Вероятность выбора = w / total_w.
+	# Build weighted candidate pool. weight: 1-10 (default 5); probability = w / total_w.
 	var candidates: Array = []
 	var total_w: int = 0
 	for ev in events_arr:
@@ -828,16 +814,16 @@ static func _pick_world_event(content: Node, era_id: String, rng: RandomNumberGe
 	return candidates[candidates.size() - 1]["ev"]
 
 
-# Спавн world-event в GameState.pending_events. Поля приводятся к формату
-# remaining менеджера (id, options, default, deadline_week, summary).
-# Маркер world_event:true → _apply_choice диспатчит в _apply_world_choice.
+# Spawn a world event into GameState.pending_events, normalizing the fields to
+# the rest of the manager's format (id, options, default, deadline_week, summary).
+# The world_event:true marker makes _apply_choice dispatch to _apply_world_choice.
 static func _spawn_world_event(ev: Dictionary) -> void:
 	var current_week: int = TimeManager.current_week
 	var ag_id: String = String(ev.get("id", ""))
 	var title: String = String(ev.get("title", ""))
 	var text: String = String(ev.get("text", ""))
 	var voice: String = String(ev.get("voice", "world"))
-	# Подстановки placeholder'ов (наша студия динамически — пока заглушка).
+	# Placeholder substitution (studio name dynamic, others static for now).
 	var placeholders: Dictionary = {
 		"title": title,
 		"cost": "",
@@ -845,7 +831,7 @@ static func _spawn_world_event(ev: Dictionary) -> void:
 		"studio": GameState.studio_name,
 	}
 	text = _substitute_world_placeholders(text, placeholders)
-	# Преобразуем cta_options в наш формат options. Минимум 2, иначе автогенерируем.
+	# Convert cta_options to our options format. Auto-generate one if missing.
 	var raw_options: Array = ev.get("cta_options", [])
 	var options_out: Array = []
 	for raw in raw_options:
@@ -855,7 +841,7 @@ static func _spawn_world_event(ev: Dictionary) -> void:
 		var effect_raw: Variant = raw.get("effect", "ignore")
 		var label: String = "" if label_raw == null else _substitute_world_placeholders(str(label_raw), placeholders)
 		var effect: String = "ignore" if effect_raw == null else String(effect_raw)
-		# key = effect (стабилен между запусками)
+		# key = effect (stable across runs)
 		options_out.append({
 			"key": effect,
 			"label": label,
@@ -867,7 +853,7 @@ static func _spawn_world_event(ev: Dictionary) -> void:
 			{"key": "ignore", "label": "Принять к сведению", "effect": "ignore", "summary": ""},
 		]
 	var default_key: String = String(options_out[options_out.size() - 1].get("key", "ignore"))
-	# Формируем итоговое событие.
+	# Build the final event dict.
 	GameState._events_counter += 1
 	var packaged: Dictionary = {
 		"id": GameState._events_counter,
@@ -894,20 +880,19 @@ static func _spawn_world_event(ev: Dictionary) -> void:
 	})
 	GameState.life_event_pending.emit(packaged)
 	GameState.last_world_event_week = current_week
-	# Регистрируем cooldown: следующая возможность — current + cooldown_weeks.
+	# Register cooldown: next opportunity at current_week + cooldown_weeks.
 	var cooldown: int = int(ev.get("cooldown_weeks", 0))
 	if ag_id != "" and cooldown > 0:
 		GameState.world_event_cooldowns[ag_id] = current_week + cooldown
 
 
-# Применить выбор игрока по world-event. Эффект ищется по effect-ключу
-# в WORLD_EVENT_EFFECT_MAP. Неизвестные effect'ы оставляют событие
-# «нарративом без механики» (только лог).
+# Apply the player's world-event choice. Effects come from WORLD_EVENT_EFFECT_MAP
+# keyed by effect; unknown effects stay narrative-only (log entry, no mutation).
 static func _apply_world_choice(ev: Dictionary, choice: Dictionary) -> void:
 	var effect_key: String = String(choice.get("effect", choice.get("key", "ignore")))
 	var ag_id: String = String(ev.get("world_event_id", ""))
 	var effects: Dictionary = WORLD_EVENT_EFFECT_MAP.get(effect_key, {})
-	# Применяем числовые эффекты.
+	# Numeric effects.
 	if effects.has("money"):
 		var dm: float = float(effects["money"])
 		if dm < 0.0:
@@ -919,14 +904,14 @@ static func _apply_world_choice(ev: Dictionary, choice: Dictionary) -> void:
 		if not is_zero_approx(dr):
 			ReputationManager.apply_change(dr, "мировое событие %s" % ag_id)
 	if effects.has("hype"):
-		# HypeManager имеет только private _set_hype. Минимально-инвазивно:
-		# двигаем GameState.hype через прямой emit (не плодим публичные API
-		# ради 600 событий с произвольной семантикой).
+		# HypeManager only exposes a private _set_hype. Minimally invasive:
+		# move GameState.hype directly and emit, rather than expanding the public
+		# API for hundreds of events with ad-hoc semantics.
 		var dh: float = float(effects["hype"])
 		if not is_zero_approx(dh):
 			GameState.hype = clampf(GameState.hype + dh, 0.0, 100.0)
 			GameState.hype_changed.emit(GameState.hype, dh, "мировое событие %s" % ag_id)
-	# Лог исхода (для UI/event_log).
+	# Outcome log for UI / event_log.
 	GameState.event_log.append({
 		"week": TimeManager.current_week,
 		"type": "event_resolved",
@@ -937,7 +922,7 @@ static func _apply_world_choice(ev: Dictionary, choice: Dictionary) -> void:
 	})
 
 
-# Подстановка плейсхолдеров {title}/{cost}/{employee}/{studio}.
+# Substitute the {title}/{cost}/{employee}/{studio} placeholders.
 static func _substitute_world_placeholders(text: String, placeholders: Dictionary) -> String:
 	var out: String = text
 	for key in placeholders.keys():

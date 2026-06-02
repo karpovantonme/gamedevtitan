@@ -139,8 +139,8 @@ func _build_layout() -> void:
 		else:
 			continue_tooltip = "Нет сохранённой партии"
 
-	var btn_new   := _make_button("Новая игра",   true)
-	var btn_cont  := _make_button("Продолжить",   has_save, continue_tooltip)
+	var btn_new   := _make_button("Новая игра",   true,     "",               "Accent")
+	var btn_cont  := _make_button("Продолжить",   has_save, continue_tooltip, "Primary")
 
 	# Bottom row: Settings + Saves side by side.
 	var bottom_row := HBoxContainer.new()
@@ -170,8 +170,9 @@ func _build_layout() -> void:
 
 # Builds a ghost-card style button (paper-2 bg, ink border, sticker shadow).
 # enabled=false yields a dashed border, 0.45 opacity, and tooltip text.
+# variation maps to a theme_type_variation ("Accent", "Primary", or "" for default ghost).
 func _make_button(label_text: String, enabled: bool,
-		tooltip_text: String = "") -> Button:
+		tooltip_text: String = "", variation: String = "") -> Button:
 	var btn := Button.new()
 	btn.text = label_text
 	btn.disabled = not enabled
@@ -179,6 +180,8 @@ func _make_button(label_text: String, enabled: bool,
 	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	btn.tooltip_text = tooltip_text
 	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	if not variation.is_empty():
+		btn.theme_type_variation = variation
 
 	# Normal StyleBox.
 	var sn := StyleBoxFlat.new()

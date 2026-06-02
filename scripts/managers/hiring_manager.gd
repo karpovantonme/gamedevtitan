@@ -14,58 +14,67 @@ const CANDIDATES_POOL: Array = [
 	# Juniors — cheap and weak. The safety net for an early-game studio with no cash.
 	{
 		"id": "hire_junior_a",
-		"name": "Зиновий (джуниор)",
+		"name": "Поля Сантьяго (джуниор)",
+		"canon_id": "polya",
 		"skills": {"design": 0.30, "code": 0.30, "art": 0.30, "sound": 0.30},
 		"salary": 500.0,
 	},
 	{
 		"id": "hire_junior_b",
-		"name": "Ия (джуниор)",
+		"name": "Ким Свифт (джуниор)",
+		"canon_id": "kim",
 		"skills": {"design": 0.25, "code": 0.40, "art": 0.30, "sound": 0.25},
 		"salary": 520.0,
 	},
 	# Specialists — strong in one stage.
 	{
 		"id": "hire_designer_a",
-		"name": "Влад (дизайнер)",
+		"name": "Марк Райт (дизайнер)",
+		"canon_id": "mark",
 		"skills": {"design": 0.70, "code": 0.30, "art": 0.40, "sound": 0.20},
 		"salary": 950.0,
 	},
 	{
 		"id": "hire_coder_a",
-		"name": "Гена (программист)",
+		"name": "Глеб Ньюэлл (программист)",
+		"canon_id": "gleb",
 		"skills": {"design": 0.30, "code": 0.75, "art": 0.20, "sound": 0.30},
 		"salary": 1000.0,
 	},
 	{
 		"id": "hire_artist_a",
-		"name": "Дина (художница)",
+		"name": "Нина Кодама (художница)",
+		"canon_id": "nina",
 		"skills": {"design": 0.40, "code": 0.20, "art": 0.75, "sound": 0.45},
 		"salary": 900.0,
 	},
 	{
 		"id": "hire_sound_a",
-		"name": "Ева (звукорежиссёр)",
+		"name": "Дина Шимомура (звукорежиссёр)",
+		"canon_id": "dina",
 		"skills": {"design": 0.30, "code": 0.30, "art": 0.45, "sound": 0.80},
 		"salary": 850.0,
 	},
 	# Generalist — solid all-rounder.
 	{
 		"id": "hire_generalist_a",
-		"name": "Жора (универсал)",
+		"name": "Рекс Ромеро (универсал)",
+		"canon_id": "rex",
 		"skills": {"design": 0.50, "code": 0.50, "art": 0.50, "sound": 0.50},
 		"salary": 1100.0,
 	},
 	# Seniors — expensive but elite at their stage. Reachable once the studio matures.
 	{
 		"id": "hire_senior_design",
-		"name": "Кира (ведущий дизайнер)",
+		"name": "Аня Хённиг (ведущий дизайнер)",
+		"canon_id": "anya",
 		"skills": {"design": 0.90, "code": 0.40, "art": 0.50, "sound": 0.30},
 		"salary": 1800.0,
 	},
 	{
 		"id": "hire_senior_code",
-		"name": "Лев (тимлид-программист)",
+		"name": "Феликс Молинё (тимлид-программист)",
+		"canon_id": "felix",
 		"skills": {"design": 0.40, "code": 0.90, "art": 0.30, "sound": 0.40},
 		"salary": 1900.0,
 	},
@@ -113,6 +122,8 @@ static func hire(candidate_id: String) -> Employee:
 		candidate.get("skills", {}) as Dictionary,
 		float(candidate.get("salary", 0.0)),
 	)
+	# Canon roster pointer (polya, mark, gleb, …) — empty when candidate has no entry.
+	employee.canon_id = String(candidate.get("canon_id", ""))
 	# Onboarding window — first ONBOARDING_WEEKS weeks no contribution to the project.
 	employee.unavailable_until_week = TimeManager.current_week + ONBOARDING_WEEKS
 	# Random psychotype on hire via the weighted pool; uses events_rng so headless

@@ -45,6 +45,10 @@ var absent_until_week: int = 0  # 0 = not on sick leave; > 0 = returns this week
 # tenure (eras survived → veteran aging marks). Empty on legacy saves; readers
 # must treat that as "unknown era" → age stage 0.
 var hired_era_id: String = ""
+# Canon roster id (igor, kim, polya, …) — pointer into assets/characters/<id>
+# used by EraPortrait lookup. Empty on legacy saves; readers fall back to
+# placeholder portrait.
+var canon_id: String = ""
 
 
 func _init(p_id: String, p_name: String, p_skills: Dictionary, p_salary: float) -> void:
@@ -71,6 +75,7 @@ func to_dict() -> Dictionary:
 		"burnout_active": burnout_active,
 		"absent_until_week": absent_until_week,
 		"hired_era_id": hired_era_id,
+		"canon_id": canon_id,
 	}
 
 
@@ -92,6 +97,8 @@ static func from_dict(d: Dictionary) -> Employee:
 	emp.absent_until_week = int(d.get("absent_until_week", 0))
 	# Legacy saves predate the tenure field — fall back to "" (no aging).
 	emp.hired_era_id = String(d.get("hired_era_id", ""))
+	# Legacy saves predate the canon roster pointer — fall back to "".
+	emp.canon_id = String(d.get("canon_id", ""))
 	return emp
 
 

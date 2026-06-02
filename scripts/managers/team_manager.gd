@@ -53,7 +53,8 @@ const PSYCHOTYPE_POOL: Array = [
 const STARTER_EMPLOYEES: Array = [
 	{
 		"id": "starter_1",
-		"name": "Алекс",
+		"name": "Игорь Кармак",
+		"canon_id": "igor",
 		"skills": {"design": 0.55, "code": 0.45, "art": 0.30, "sound": 0.25},
 		"salary": 400.0,
 		# Loner — quiet, focused coder.
@@ -61,7 +62,8 @@ const STARTER_EMPLOYEES: Array = [
 	},
 	{
 		"id": "starter_2",
-		"name": "Бора",
+		"name": "Костя Барон",
+		"canon_id": "kostya",
 		"skills": {"design": 0.30, "code": 0.55, "art": 0.55, "sound": 0.40},
 		"salary": 350.0,
 		# Optimist — cheerful artist. Contrast with the loner founder; the
@@ -91,6 +93,8 @@ static func _make_employee(spec: Dictionary) -> Employee:
 	# Pick up psychotype from spec when provided.
 	if spec.has("psychotype"):
 		emp.psychotype = String(spec["psychotype"])
+	# Canon roster pointer (igor, kostya, …) — empty when spec has no entry.
+	emp.canon_id = String(spec.get("canon_id", ""))
 	return emp
 
 

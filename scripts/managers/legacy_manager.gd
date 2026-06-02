@@ -67,6 +67,12 @@ static func record_milestone(game_title: String, milestone_idx: int) -> void:
 	existing.append(milestone_idx)
 	existing.sort()
 	_passed_milestones[game_title] = existing
+	# Audible cue on a milestone / achievement unlock. Audio is an autoload but
+	# this static method may be called from headless contexts (tests / sweep) —
+	# guard the singleton lookup so behavior stays headless-clean.
+	var tree: SceneTree = Engine.get_main_loop() as SceneTree
+	if tree != null and tree.root != null and tree.root.has_node("/root/Audio"):
+		(tree.root.get_node("/root/Audio") as Node).call("play_sfx", "achievement")
 
 
 # Return the list of milestone indices a specific game has crossed.

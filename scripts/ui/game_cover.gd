@@ -49,11 +49,14 @@ const ERA_TO_SKIN_KEY: Dictionary = {
 # Pool size per skin key — every era folder ships indices 01..17.
 const COVERS_PER_ERA: int = 17
 
-# Skin-key → array of 1-based indices excluded from rotation for legal reasons.
-# `bit/cover_bit_01.png` carries an explicit Nintendo logo; other covers may
-# surface as PO reviews the batch and the list will grow then.
-const DIRTY_INDICES: Dictionary = {
-	"bit": [1],
+# Skin-key → array of 1-based indices considered clean enough to ship.
+# PO audit (2026-06-03) found ~80% of the 153 covers broken (Pollinations
+# IMAGE API errors) or carrying third-party logos (Nintendo on bit, real
+# PlayStation on cd). New strategy: opt-in whitelist instead of blacklist.
+# Eras absent from this map fall through to legacy templates / placeholder.
+# Whitelist grows as clean regenerations land under the same filenames.
+const CLEAN_WHITELIST: Dictionary = {
+	"dawn": [1, 2, 3, 4, 5, 6, 7, 8, 9, 16, 17],
 }
 
 # Legacy template paths kept as a safety net: per-era headless tests and a
@@ -173,19 +176,18 @@ func _project_hash(p_title: String, p_genre: String, p_theme: String) -> int:
 	return absi(hash("%s|%s|%s" % [p_title, p_genre, p_theme]))
 
 
-# Pick a 1..17 index inside the era pool, skipping dirty entries. If every
-# index is flagged (defensive — currently impossible since only one is dirty),
-# return 0 and the caller falls through to legacy / procedural fallback.
+# Pick a deterministic index from the era's whitelist. Returns 0 when the
+# skin key has no whitelist entry (era pool not cleared yet) or the list is
+# empty — caller falls through to legacy template / procedural placeholder.
 func _pick_clean_index(skin_key: String, p_title: String, p_genre: String, p_theme: String) -> int:
-	var dirty: Array = DIRTY_INDICES.get(skin_key, [])
-	if dirty.size() >= COVERS_PER_ERA:
+	var whitelist_v: Variant = CLEAN_WHITELIST.get(skin_key, null)
+	if whitelist_v == null:
 		return 0
-	var base: int = _project_hash(p_title, p_genre, p_theme) % COVERS_PER_ERA
-	for offset in COVERS_PER_ERA:
-		var idx: int = ((base + offset) % COVERS_PER_ERA) + 1
-		if not dirty.has(idx):
-			return idx
-	return 0
+	var whitelist: Array = whitelist_v as Array
+	if whitelist.is_empty():
+		return 0
+	var slot: int = _project_hash(p_title, p_genre, p_theme) % whitelist.size()
+	return int(whitelist[slot])
 
 
 # Single entry point. era_id is derived from console_id via ContentLoader.

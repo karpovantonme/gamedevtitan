@@ -1,49 +1,49 @@
 class_name FullscreenReview
 extends Control
 
-# P20-A5: Полноэкранный газетный разворот рецензии.
-# Показывается для топ-3 рецензий каждого релиза (по score).
-# Обычные рецензии (не топ-3) используют CinematicReview (ModalBase 30/40/30).
+# Fullscreen newspaper-style review spread.
+# Used for the top-3 reviews of each release (by score). Lower-ranked reviews
+# use CinematicReview (the 30/40/30 ModalBase layout).
 #
-# Триггер: GameState.fullscreen_review_requested(critic_id, project, score, full_text)
-#           ← emit'ится из CriticsManager._emit_top3_reviews_for_project()
-#           после того как пришли все ожидаемые рецензии ИЛИ сработал fallback-таймер.
+# Trigger: GameState.fullscreen_review_requested(critic_id, project, score, full_text)
+#           emitted by CriticsManager._emit_top3_reviews_for_project() once all
+#           expected reviews arrive OR the fallback timer fires.
 #
-# Layout — газетный stretch:
+# Layout:
 #   Backdrop (dark scrim)
-#   PaperBg (PanelContainer, cream #F5EFDC тон)
-#     Header (publication name, логотип-монограмма, дата)
+#   PaperBg (PanelContainer, cream #F5EFDC tone)
+#     Header (publication name, monogram logo, date)
 #     HSeparator
-#     Title (RichTextLabel, typewriter, большой жирный)
+#     Title (RichTextLabel, typewriter, large bold)
 #     IllustrationRow (GameCover | ReviewBody | CriticAvatar)
 #     HSeparator
-#     Footer (ScoreLabel цветной, кнопка «Закрыть»)
+#     Footer (coloured ScoreLabel, Close button)
 #
-# BBcode-эффекты: rainbow / shake / wave на эмоциональные слова.
-# Era-зависимый размер шрифта заголовка.
-# Fade-in 0.4s при появлении, fade-out 0.2s при закрытии.
+# BBcode effects: rainbow / shake / wave on charged words.
+# Era-dependent title font size.
+# Fade-in 0.4s on appear, fade-out 0.2s on close.
 
-const TYPEWRITER_SPEED: float = 0.025  # секунд на символ
+const TYPEWRITER_SPEED: float = 0.025  # seconds per character
 
-# Бумажный тон — тёплый кремовый (газетный placeholder).
+# Paper tone — warm cream (newsprint placeholder).
 const PAPER_CREAM: Color    = Color("#F5EFDC")
-const PAPER_CREAM_DARK: Color = Color("#E8DFC4")  # для header bg
+const PAPER_CREAM_DARK: Color = Color("#E8DFC4")  # header bg
 const INK_DARK: Color       = Color("#1A1A1A")
 const INK_MEDIUM: Color     = Color("#3D3020")
 const BACKDROP_COLOR: Color = Color(0.05, 0.04, 0.03, 0.88)
 
-# Размеры шрифта заголовка по эре.
+# Title font sizes per era.
 const TITLE_FONT_SIZE_DEFAULT: int = 32
 const TITLE_FONT_SIZE_DAWN: int    = 36
 
-# Геометрия.
+# Geometry.
 const PAPER_SIDE_MARGIN: int   = 56
 const PAPER_TOP_MARGIN: int    = 40
 const PAPER_BOTTOM_MARGIN: int = 32
 const COVER_SIZE: Vector2      = Vector2(200, 260)
 const AVATAR_SIZE: Vector2     = Vector2(100, 100)
 
-# Пары слов для BBcode-украшений (eng/rus — оба варианта на случай mixed контента).
+# Word lists for BBcode decoration (EN/RU pairs to handle mixed content).
 const RAINBOW_WORDS: Array[String] = [
 	"впечатляюще", "гениально", "шедевр", "блестяще", "великолепно",
 	"masterpiece", "brilliant", "stunning",
@@ -62,19 +62,19 @@ var _displayed_chars: int   = 0
 var _typewriter_timer: float = 0.0
 var _typewriter_running: bool = false
 
-# Нода строится программно через _build_layout() — сцена .tscn содержит только
-# корневой Control и загружает этот скрипт. Все узлы создаются здесь.
-# Это избегает проблем с .uid и binary .tscn в git.
+# Built programmatically in _build_layout() — the .tscn only contains the
+# root Control with this script attached. Building nodes from code keeps
+# binary .tscn and .uid files out of git.
 
-# Refs созданных узлов (устанавливаются в _build_layout).
+# Refs created in _build_layout.
 var _title_rl: RichTextLabel
 var _body_rl: RichTextLabel
 var _score_lbl: Label
 var _pub_name_lbl: Label
 var _date_lbl: Label
 var _pub_mono_lbl: Label
-var _game_cover_ctrl: Control    # placeholder прямоугольник
-var _critic_avatar_lbl: Label    # инициалы критика
+var _game_cover_ctrl: Control    # placeholder rectangle
+var _critic_avatar_lbl: Label    # critic's initials
 var _close_btn: Button
 
 
@@ -88,14 +88,14 @@ func _ready() -> void:
 
 
 func _build_layout() -> void:
-	# --- Backdrop (полупрозрачный тёмный фон) ---
+	# --- Backdrop (translucent dark) ---
 	var backdrop := ColorRect.new()
 	backdrop.name = "Backdrop"
 	backdrop.color = BACKDROP_COLOR
 	backdrop.set_anchors_preset(Control.PRESET_FULL_RECT)
 	backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(backdrop)
-	# Клик по backdrop = закрытие.
+	# Backdrop click closes the spread.
 	var backdrop_btn := Button.new()
 	backdrop_btn.flat = true
 	backdrop_btn.focus_mode = Control.FOCUS_NONE
@@ -104,7 +104,7 @@ func _build_layout() -> void:
 	backdrop_btn.pressed.connect(_on_close_pressed)
 	backdrop.add_child(backdrop_btn)
 
-	# --- CenterContainer для paper ---
+	# --- Paper wrapper ---
 	var center := CenterContainer.new()
 	center.set_anchors_preset(Control.PRESET_FULL_RECT)
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -146,7 +146,7 @@ func _build_layout() -> void:
 	header.add_theme_constant_override("separation", 12)
 	vbox.add_child(header)
 
-	# Publication logo — монограмма-квадрат.
+	# Publication logo — square monogram.
 	_pub_mono_lbl = Label.new()
 	_pub_mono_lbl.name = "PublicationMono"
 	_pub_mono_lbl.custom_minimum_size = Vector2(52, 52)
@@ -192,7 +192,7 @@ func _build_layout() -> void:
 	sep_top.add_theme_constant_override("separation", 2)
 	vbox.add_child(sep_top)
 
-	# --- Title (RichTextLabel, typewriter позже) ---
+	# --- Title (RichTextLabel; typewriter applied later) ---
 	_title_rl = RichTextLabel.new()
 	_title_rl.name = "Title"
 	_title_rl.bbcode_enabled = true
@@ -284,7 +284,7 @@ func _build_layout() -> void:
 	footer.add_child(_close_btn)
 
 
-# Заглушка-коробка для GameCover (процедурный прямоугольник).
+# Procedural placeholder rectangle for the game cover.
 func _make_cover_placeholder() -> Control:
 	var wrap := PanelContainer.new()
 	wrap.name = "GameCover"
@@ -310,19 +310,19 @@ func _make_cover_placeholder() -> Control:
 
 # === PUBLIC API ===
 
-# Заполнить разворот данными из системы рецензий.
-# critic_data — словарь критика из CriticsManager (_critic_state или GameState.critics).
-# project     — объект Project (для названия, жанра и т.д.).
-# score       — итоговый балл рецензии (0..100).
-# full_text   — полный текст рецензии (quote) — прогоняется через _enhance_with_bbcode.
+# Populate the spread with review data.
+# critic_data — critic dictionary from CriticsManager (_critic_state or GameState.critics).
+# project     — Project object (title, genre, etc).
+# score       — final review score (0..100).
+# full_text   — full review quote; piped through _enhance_with_bbcode.
 func populate(critic_data: Dictionary, project: Project, score: int, full_text: String) -> void:
 	if _pub_name_lbl == null:
-		return  # _build_layout не завершён — защита
+		return  # _build_layout hasn't run yet
 
 	# Header.
 	var pub_name: String = String(critic_data.get("publication_name", ""))
 	if pub_name == "":
-		# Запасной путь: ищем publication_id в state.
+		# Fallback path: look up publication_id from state.
 		var cid: String = String(critic_data.get("id", ""))
 		var pub_id: String = CriticsManager.get_publication_id(cid)
 		pub_name = _publication_display_name(pub_id)
@@ -332,12 +332,12 @@ func populate(critic_data: Dictionary, project: Project, score: int, full_text: 
 	if _pub_mono_lbl != null:
 		_pub_mono_lbl.text = pub_initials.left(2)
 
-	# Дата — текущий год из TimeManager.
+	# Date — current year from TimeManager.
 	if _date_lbl != null:
 		var year: int = TimeManager.START_YEAR + int(TimeManager.current_week / TimeManager.WEEKS_PER_YEAR)
 		_date_lbl.text = "Выпуск %d" % year
 
-	# Заголовок — имя критика + «рецензирует» + название игры.
+	# Title — "<critic> рецензирует <game>".
 	var critic_name: String = String(critic_data.get("name", ""))
 	var project_title: String = project.title if project != null else "игра"
 	var review_title: String
@@ -349,7 +349,7 @@ func populate(critic_data: Dictionary, project: Project, score: int, full_text: 
 		_title_rl.text = review_title
 		_apply_era_title_font()
 
-	# Avatar — инициалы критика.
+	# Avatar — critic's initials.
 	if _critic_avatar_lbl != null:
 		_critic_avatar_lbl.text = _make_initials(critic_name if critic_name != "" else "К").left(2)
 
@@ -358,7 +358,7 @@ func populate(critic_data: Dictionary, project: Project, score: int, full_text: 
 		_score_lbl.text = "%d/100" % score
 		_score_lbl.add_theme_color_override("font_color", _color_for_score(score))
 
-	# Body text — BBcode-обогащение + typewriter-старт.
+	# Body text — BBcode enhancement and typewriter start.
 	var raw_text: String = full_text
 	if raw_text == "":
 		raw_text = "Эта игра произвела неоднозначное впечатление. Команда явно вложила душу, но результат говорит сам за себя — %d баллов из 100." % score
@@ -371,7 +371,7 @@ func populate(critic_data: Dictionary, project: Project, score: int, full_text: 
 		_body_rl.text = ""
 
 
-# Запустить fade-in анимацию.
+# Run the fade-in animation.
 func appear() -> void:
 	modulate.a = 0.0
 	var tw := create_tween()
@@ -390,7 +390,8 @@ func _process(delta: float) -> void:
 		_body_rl.text = _full_body_text.substr(0, _displayed_chars)
 		if _displayed_chars >= _full_body_text.length():
 			_typewriter_running = false
-			# Показать всё полностью через visible_characters=-1 (bbcode-safe).
+			# Reveal everything (bbcode-safe — set the full text rather
+			# than toggling visible_characters).
 			_body_rl.text = _full_body_text
 
 
@@ -398,21 +399,21 @@ func _process(delta: float) -> void:
 
 func _enhance_with_bbcode(text: String, _critic_data: Dictionary) -> String:
 	var enhanced: String = text
-	# [rainbow] для восторженных слов.
+	# [rainbow] for ecstatic words.
 	for word in RAINBOW_WORDS:
 		if enhanced.findn(word) >= 0:
 			enhanced = _replace_word_case_insensitive(
 				enhanced, word,
 				"[rainbow freq=0.5 sat=0.8 val=0.8]%s[/rainbow]" % word
 			)
-	# [shake] для катастрофических слов.
+	# [shake] for disaster words.
 	for word in SHAKE_WORDS:
 		if enhanced.findn(word) >= 0:
 			enhanced = _replace_word_case_insensitive(
 				enhanced, word,
 				"[shake rate=10 level=4]%s[/shake]" % word
 			)
-	# [wave] для волшебных слов.
+	# [wave] for magical words.
 	for word in WAVE_WORDS:
 		if enhanced.findn(word) >= 0:
 			enhanced = _replace_word_case_insensitive(
@@ -422,12 +423,12 @@ func _enhance_with_bbcode(text: String, _critic_data: Dictionary) -> String:
 	return enhanced
 
 
-# Замена слова без учёта регистра (первое вхождение).
+# Case-insensitive single-occurrence word replacement.
 func _replace_word_case_insensitive(source: String, word: String, replacement: String) -> String:
 	var idx: int = source.findn(word)
 	if idx < 0:
 		return source
-	# Берём оригинальный кусок (сохраняет регистр) и заменяем.
+	# Use the original casing of the matched slice and replace.
 	return source.left(idx) + replacement + source.right(source.length() - idx - word.length())
 
 
@@ -435,12 +436,12 @@ func _replace_word_case_insensitive(source: String, word: String, replacement: S
 
 func _color_for_score(score: int) -> Color:
 	if score >= 80:
-		return Color(0.25, 0.70, 0.25, 1.0)   # зелёный
+		return Color(0.25, 0.70, 0.25, 1.0)   # green
 	elif score >= 60:
-		return Colors.MUSTARD                   # жёлтый
+		return Colors.MUSTARD                   # yellow
 	elif score >= 40:
-		return Color(0.85, 0.55, 0.15, 1.0)   # оранжевый
-	return Color(0.80, 0.22, 0.18, 1.0)        # красный
+		return Color(0.85, 0.55, 0.15, 1.0)   # orange
+	return Color(0.80, 0.22, 0.18, 1.0)        # red
 
 
 func _make_initials(name: String) -> String:
@@ -452,22 +453,21 @@ func _make_initials(name: String) -> String:
 	return result
 
 
-# Привести publication_id к читаемому названию.
-# Если publications.json загружен — берём оттуда. Иначе — capitalize id.
+# Resolve a publication_id to a readable display name. publications.json wins
+# when ContentLoader exposes the data; otherwise we capitalise the id.
 func _publication_display_name(pub_id: String) -> String:
 	if pub_id == "" or pub_id == "unknown":
 		return "Редакция"
-	# Попытаться получить из ContentLoader если метод есть.
 	if ContentLoader.has_method("get_publication"):
 		var pub_data: Dictionary = ContentLoader.call("get_publication", pub_id)
 		var name_val: String = String(pub_data.get("name", ""))
 		if name_val != "":
 			return name_val
-	# Fallback — читаемый вид id (pub_megapress → Megapress).
+	# Fallback — readable id form (pub_megapress -> Megapress).
 	return pub_id.replace("pub_", "").capitalize()
 
 
-# Era-зависимый стиль заголовка.
+# Era-dependent title styling.
 func _apply_era_title_font() -> void:
 	if _title_rl == null:
 		return
@@ -493,7 +493,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		var key_event := event as InputEventKey
 		if key_event.keycode == KEY_ESCAPE:
 			if _typewriter_running:
-				# Первое ESC — мгновенно завершить typewriter.
+				# First ESC instantly finishes the typewriter.
 				_typewriter_running = false
 				if _body_rl != null:
 					_body_rl.text = _full_body_text

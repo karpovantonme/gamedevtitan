@@ -1,18 +1,13 @@
 class_name EmployeeModal
 extends ModalBase
 
-# Модал сотрудника (HANDOFF §9.4): аватар, имя, навыки, мораль, отношения,
-# последние тики, кнопки. Реализован как layout-вариация EventModal'а
-# (та же сетка scrim + paper card + pop-in).
+# Employee modal: avatar, name, skills, mood, relationships, recent ticks
+# and the train/fire buttons. Layout variation of the EventModal grid
+# (scrim + paper card + pop-in).
 #
-# Проход 3 / Этап 1 (UX-доводка): ESC закрывает модал; клик по scrim снаружи
-# карточки тоже закрывает (через прозрачную кнопку на scrim — уже работает).
-# Сырые числа навыков (0.30, 0.55) и морали (♥61/100) убраны — игрок видит
-# полоски и сердечко без чисел, как и в карточках кандидатов.
-#
-# Проход 4 / Этап 1: переехал на ModalBase — ESC, scrim-click, full-rect+deferred
-# теперь общие. Сам файл оставляет только специфический layout (avatar, skills,
-# morale, relationships, train/fire).
+# Player-facing numbers (raw skill values, mood/100) are intentionally absent —
+# only bars and a single mood line. Inherits ModalBase for ESC handling,
+# scrim-click dismissal and the full-rect + deferred-size lifecycle.
 
 signal train_pressed(employee_id: String, stage: String)
 signal fire_pressed(employee_id: String)
@@ -26,7 +21,7 @@ var _employee_id: String = ""
 
 func _ready() -> void:
 	super._ready()  # mouse_filter + theme inherit
-	_attach_full_rect()  # FULL_RECT + deferred size (фикс employee Прохода 3)
+	_attach_full_rect()  # FULL_RECT + deferred size to keep CenterContainer measurable on first frame
 	_build_layout()
 
 
@@ -36,10 +31,10 @@ func _build_layout() -> void:
 	_scrim.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_scrim.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(_scrim)
-	# Проход 4 / Этап 1: scrim-click через общий helper из ModalBase.
+	# Scrim-click dismissal via ModalBase helper.
 	_install_scrim_click(_scrim)
-	# Проход 2 / Этап 1: CenterContainer-обёртка вместо PRESET_CENTER +
-	# position offset (баг центрирования на auto-grow Control).
+	# CenterContainer wrapper instead of PRESET_CENTER + position offset
+	# (avoids the centring bug on auto-grow Controls).
 	var card_wrap := CenterContainer.new()
 	card_wrap.set_anchors_preset(Control.PRESET_FULL_RECT)
 	card_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -52,13 +47,13 @@ func _build_layout() -> void:
 
 func populate(emp: Employee) -> void:
 	_employee_id = emp.id
-	# Удаляем старый контент карточки (если populate вызвали повторно).
+	# Clear the card content when populate() is called again.
 	for child in _card.get_children():
 		child.queue_free()
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", Spacing.SPACE_3)
 	_card.add_child(box)
-	# Заголовок: аватар + имя.
+	# Header: avatar + name.
 	var header := HBoxContainer.new()
 	header.add_theme_constant_override("separation", Spacing.SPACE_3)
 	header.add_child(_make_avatar(emp))
@@ -75,9 +70,8 @@ func populate(emp: Employee) -> void:
 	header.add_child(name_box)
 	box.add_child(header)
 	box.add_child(HSeparator.new())
-	# Навыки — 4 progress-bar по стадиям. Проход 3 / Этап 1: убрали сырые
-	# значения (0.30, 0.55) — игрок видит только полоску, как в карточках
-	# кандидатов после Этапа 3 Прохода 2.
+	# Skills — four progress bars (one per stage). No raw numbers shown to
+	# the player; the bar is the read.
 	var skills_label := Label.new()
 	skills_label.text = "Навыки"
 	skills_label.theme_type_variation = "caps"
@@ -98,12 +92,10 @@ func populate(emp: Employee) -> void:
 		bar.add_theme_stylebox_override("fill", UIThemeBuilder.stage_fill(stage))
 		row.add_child(bar)
 		box.add_child(row)
-	# Pass 26 / Agent-1 — mood is no longer a 0..100 bar. The previous version
-	# still leaked the raw number (`morale_bar.value = emp.morale`), so the
-	# screen carried "настроение 50" visually even after removing the text.
-	# The replacement is a label + one short prose sentence — the same prose
-	# the studio-room mood glyph tooltip uses, kept in sync via the helper
-	# below. No numbers, no bar, no implicit progress reading.
+	# Mood is rendered as a single prose line, never a 0..100 bar. The bar
+	# variant leaked the raw value visually; the prose mirrors the studio
+	# room's mood-glyph tooltip and stays in sync via _mood_prose_for /
+	# _mood_color_for below.
 	var morale_row := HBoxContainer.new()
 	morale_row.add_theme_constant_override("separation", Spacing.SPACE_3)
 	morale_row.alignment = BoxContainer.ALIGNMENT_BEGIN
@@ -121,7 +113,7 @@ func populate(emp: Employee) -> void:
 	morale_prose.add_theme_color_override("font_color", _mood_color_for(emp.morale))
 	morale_row.add_child(morale_prose)
 	box.add_child(morale_row)
-	# Отношения.
+	# Relationships.
 	var rel_label := Label.new()
 	rel_label.theme_type_variation = "caps"
 	rel_label.text = "Отношения"
@@ -136,10 +128,8 @@ func populate(emp: Employee) -> void:
 	rels_value.theme_type_variation = "small"
 	rels_value.text = ", ".join(rels_text) if rels_text.size() > 0 else "—"
 	box.add_child(rels_value)
-	# Кнопки: тренировки.
-	# P9 Этап 4 — UX-вылизывание:
-	#   • train-кнопки disabled получают tooltip с объяснением причины;
-	#   • «Закрыть» — отдельной строкой с tooltip (ESC тоже работает).
+	# Training buttons. Disabled buttons carry tooltips that explain why; the
+	# "Close" button has its own tooltip noting ESC also works.
 	box.add_child(HSeparator.new())
 	var btns_box := VBoxContainer.new()
 	btns_box.add_theme_constant_override("separation", Spacing.SPACE_2)
@@ -162,8 +152,8 @@ func populate(emp: Employee) -> void:
 		btn.pressed.connect(_on_train_button.bind(stage))
 		train_row.add_child(btn)
 	btns_box.add_child(train_row)
-	# Проход 20.2 / S5 — Задача 13: кнопка «Уволить» → эмитит fire_pressed.
-	# Размещаем отдельной строкой после train-кнопок, визуально ниже разделителя.
+	# Fire button: emits fire_pressed and sits on its own row below the
+	# train buttons.
 	var action_sep := HSeparator.new()
 	btns_box.add_child(action_sep)
 	var fire_row := HBoxContainer.new()
@@ -198,16 +188,16 @@ func _make_avatar(emp: Employee) -> Control:
 		tex.texture = load(png_path)
 		tex.expand_mode = TextureRect.EXPAND_FIT_WIDTH_PROPORTIONAL
 		tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		# Урок CLAUDE.md §27: не использовать set_anchors_preset(FULL_RECT) на
-		# TextureRect с явным размером — preset перебивает size.
+		# Do NOT set_anchors_preset(FULL_RECT) on a TextureRect with an
+		# explicit size — the preset overrides the size in Godot 4.
 		tex.size = Vector2(size_px, size_px)
 		tex.custom_minimum_size = Vector2(size_px, size_px)
 		wrap.add_child(tex)
 	return wrap
 
 
-# Маппинг emp.id → PNG аватар. Идентичен studio_room.gd::_avatar_svg_for —
-# синхронизирован с Opus-A (studio_room). При изменении — менять в обоих файлах.
+# Maps emp.id -> avatar PNG. Kept in sync with studio_room.gd::_avatar_svg_for —
+# change both files together.
 func _avatar_png_for(employee_id: String) -> String:
 	const STARTER_OVERRIDES: Dictionary = {
 		"starter_1": "res://assets/generated/characters/avatar_designer_m_01.png",
@@ -236,34 +226,33 @@ func _avatar_png_for(employee_id: String) -> String:
 		"res://assets/characters/dima.svg",
 		"res://assets/characters/igor.svg",
 	]
-	# 1) Override для стартовой команды.
+	# 1) Override the starter team.
 	if STARTER_OVERRIDES.has(employee_id):
 		var override_path: String = String(STARTER_OVERRIDES[employee_id])
 		if ResourceLoader.exists(override_path):
 			return override_path
-	# Детерминированный hash по emp.id.
+	# Deterministic hash from emp.id.
 	var h: int = 0
 	for c in employee_id:
 		h = (h * 31 + c.unicode_at(0)) % 0x7FFFFFFF
-	# 2) Кандидаты найма (id начинается с "hire_") → пул _staff_ портретов.
+	# 2) Hired candidates (id starts with "hire_") use the staff portrait pool.
 	if employee_id.begins_with("hire_"):
 		for i in HIRE_POOL.size():
 			var p: String = HIRE_POOL[(h + i) % HIRE_POOL.size()]
 			if ResourceLoader.exists(p):
 				return p
-	# 3) Остальные → TEAM_POOL по hash.
+	# 3) Everyone else gets a TEAM_POOL slot.
 	else:
 		for i in TEAM_POOL.size():
 			var p: String = TEAM_POOL[(h + i) % TEAM_POOL.size()]
 			if ResourceLoader.exists(p):
 				return p
-	# 4) SVG-fallback если PNG не импортированы.
+	# 4) SVG fallback when the PNGs are not imported.
 	return SVG_FALLBACK[h % SVG_FALLBACK.size()]
 
 
-# Pass 26 / Agent-1 — mood prose mirrors the studio-room glyph tooltip.
-# If the bands here change, mirror them in `_MoodGlyph.kind_from_morale` so the
-# room glyph and the modal prose never disagree about what the player sees.
+# Mood prose mirrors the studio-room glyph tooltip. Mirror any band changes in
+# `_MoodGlyph.kind_from_morale` so the room glyph and modal prose stay in sync.
 func _mood_prose_for(morale: float) -> String:
 	if morale >= 80.0:
 		return "Сейчас он вдохновлён — идеи сами идут."
@@ -281,7 +270,7 @@ func _mood_color_for(morale: float) -> Color:
 	return Colors.MAGENTA
 
 
-# Проход 20.2 / S5 — Задача 13: кнопка «Уволить» → эмитит fire_pressed и закрывает модал.
+# Fire button: emit fire_pressed and dismiss the modal.
 func _on_fire_pressed() -> void:
 	fire_pressed.emit(_employee_id)
 	_dismiss()
@@ -289,7 +278,7 @@ func _on_fire_pressed() -> void:
 
 func _on_train_button(stage: String) -> void:
 	train_pressed.emit(_employee_id, stage)
-	# Перерисуем — навыки обновились.
+	# Repopulate — skills updated.
 	var emp: Employee = GameState.find_employee(_employee_id)
 	if emp != null:
 		populate(emp)
@@ -307,4 +296,4 @@ func appear() -> void:
 	tw2.tween_property(_scrim, "modulate:a", 1.0, Spacing.MOTION_BASE * 0.7)
 
 
-# _dismiss наследуется из ModalBase (тот же fade + free). Override не нужен.
+# _dismiss is inherited from ModalBase (fade + free) — no override needed.

@@ -1,35 +1,35 @@
 class_name StudioRoomV3
 extends Control
 
-# Проход 14 / Поток B — Studio Room v3 fullscreen.
+# Studio Room v3 fullscreen.
 #
-# Концепт-источник: design/artdir-v2-handoff/preview/studio-room-v3.html.
-# Open: phase_0_ui создаёт StudioRoomV3, add_child, show() — стандартный паттерн
-# fullscreen-overlay (как PressRoom, P15-B).
-# Close: ESC / клик по scrim / кнопка ✕ → dismissed.emit() → phase_0_ui убирает.
+# Open: phase_0_ui creates a StudioRoomV3, add_childs it, and calls show() —
+# standard fullscreen-overlay pattern (mirrors PressRoom).
+# Close: ESC / scrim click / ✕ button -> dismissed.emit() so phase_0_ui can
+# remove it.
 #
-# Layout (3-column grid поверх scrim):
-#   ┌── Header (title «Студия · комнатка» + close ✕) ────────────┐
-#   ├── 360px ──┬── 1fr (scene) ──┬── 380px ──────────────────┤
-#   │ дόсье    │ StudioRoom        │ Прогресс + Отношения        │
-#   │ сотруд.  │ (compact instance) │                            │
-#   └──────────┴───────────────────┴────────────────────────────┘
+# Layout (3-column grid over a scrim):
+#   ┌── Header (title + close ✕) ───────────────────────────────┐
+#   ├── 360px ──┬── 1fr (scene) ──┬── 380px ───────────────────┤
+#   │ person   │ StudioRoom        │ Progress + Relationships   │
+#   │ cards    │ (compact instance) │                           │
+#   └──────────┴───────────────────┴───────────────────────────┘
 #
-# Левая колонка — person-cards:
-#   avatar | имя | psychotype-badge | скиллы Д/К/А/З | мораль bar | stress bar
-#   + флажок «На больничном» при is_on_sick_leave.
+# Left column — person cards:
+#   avatar | name | psychotype badge | D/C/A/S skills | mood bar | stress bar
+#   + sick-leave flag when is_on_sick_leave.
 #
-# Центр — embedded StudioRoom (новый экземпляр, compact mode = текущий код).
-# Все speech bubbles / work-ticks / era-overlays переиспользуются как есть.
+# Centre — embedded StudioRoom (separate instance, compact mode = current
+# code path). Speech bubbles / work ticks / era overlays are reused as-is.
 #
-# Правая колонка — две карточки:
-#   1) В работе: 4 stage-bars + неделя X/Y
-#   2) Отношения: попарные значения synergy + флаг конфликта (active_conflicts)
+# Right column — two cards:
+#   1) In progress: 4 stage bars + week X/Y.
+#   2) Relationships: per-pair synergy values + conflict flags.
 #
-# Backward-compat:
-# - Старый studio_room.gd в центре main UI не трогается — он работает в compact mode.
-# - V3 = ОТДЕЛЬНЫЙ instance StudioRoom в центральной панели.
-# - При закрытии V3 — instance уничтожается, основной studio_room в main UI остаётся.
+# Backwards-compat:
+# - The old studio_room.gd in main UI is untouched (compact mode).
+# - V3 spawns its OWN StudioRoom instance for the central panel.
+# - Closing V3 destroys that instance; the main studio_room stays alive.
 
 signal dismissed()
 
@@ -44,7 +44,8 @@ const STAGE_LABELS: Dictionary = {
 	"sound":  "Звук",
 }
 
-# P14-A: маппинг psychotype → отображаемая метка (вне default Dictionary).
+# Psychotype id -> display label (kept outside default Dictionary so the UI
+# wording is editable in one place).
 const PSYCHOTYPE_LABELS: Dictionary = {
 	"loner":         "одиночка",
 	"talker":        "говорун",
@@ -54,10 +55,10 @@ const PSYCHOTYPE_LABELS: Dictionary = {
 	"sprinter":      "спринтер",
 }
 
-# Stress индикация:
-# < 50  → LIME (норма)
-# 50..89 → MUSTARD (предупреждение)
-# >= 90 → MAGENTA (красный + пульсация — обработана отдельным tween'ом)
+# Stress indication:
+# < 50    -> LIME (normal)
+# 50..89  -> MUSTARD (warning)
+# >= 90   -> MAGENTA (red + pulse, driven by a separate tween)
 const STRESS_WARN_THRESHOLD: int = 50
 const STRESS_DANGER_THRESHOLD: int = 90
 
@@ -69,38 +70,38 @@ var _center_panel: PanelContainer
 var _right_box: VBoxContainer
 var _embedded_room: StudioRoom
 
-# Per-employee card refs (для refresh без полного rebuild).
-# emp_id → Dictionary { card, mood_bar, stress_bar, stress_label, sick_pill, stats_line }
+# Per-employee card refs — used to refresh without a full rebuild.
+# emp_id -> Dictionary { card, mood_bar, stress_bar, stress_label, sick_pill, stats_line }
 var _person_cards: Dictionary = {}
 
-# Right column cached labels (для тиков).
+# Right column cached labels (refreshed every tick).
 var _project_title_label: Label
 var _project_meta_label: Label
-var _stage_bar_fills: Dictionary = {}  # stage → ColorRect (заполнение в bar)
-var _stage_pct_labels: Dictionary = {} # stage → Label
+var _stage_bar_fills: Dictionary = {}  # stage -> ColorRect (bar fill)
+var _stage_pct_labels: Dictionary = {} # stage -> Label
 var _relations_box: VBoxContainer
 var _no_project_label: Label
-# Synergy summary row («Синергия команды: +0.3» и т.п.).
+# Synergy summary row (e.g. "Synergy: +0.3").
 var _synergy_summary_label: Label
 
-# P14-A pulsing tween for stress >= 90.
+# Pulsing tween for stress >= 90.
 var _stress_pulse_tween: Tween = null
 
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
-	# Полное растягивание по родителю (phase_0_ui).
+	# Stretch fully to the parent (phase_0_ui).
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_build_layout()
 	_refresh_all()
-	# Подписки — обновляем UI на сигналах от GameState/TimeManager.
+	# Subscribe to GameState / TimeManager signals.
 	GameState.team_changed.connect(_on_team_changed)
 	GameState.project_started.connect(_on_project_event)
 	GameState.project_progressed.connect(_on_project_event)
 	GameState.project_released.connect(_on_project_event_no_arg)
 	GameState.morale_changed.connect(_on_morale_changed)
 	TimeManager.tick.connect(_on_week_tick)
-	# Запускаем pulsing для stress >= 90 (если есть кого-то).
+	# Start the stress >= 90 pulse if anyone qualifies.
 	_start_stress_pulse_if_needed()
 
 
@@ -109,7 +110,7 @@ func _exit_tree() -> void:
 		_stress_pulse_tween.kill()
 
 
-# ESC закрывает overlay. Не trapим Space / Enter — пусть проходят дальше.
+# ESC closes the overlay. Space / Enter pass through.
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventKey:
 		var key := event as InputEventKey
@@ -119,14 +120,15 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _build_layout() -> void:
-	# Scrim — paper фон поверх HUD. Не прозрачный (как требует fullscreen v3).
+	# Scrim — paper background over the HUD. Opaque because v3 is fullscreen,
+	# not a modal.
 	_scrim = ColorRect.new()
-	_scrim.color = Colors.PAPER  # paper не ink — v3 это **fullscreen**, не модал
+	_scrim.color = Colors.PAPER
 	_scrim.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_scrim.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(_scrim)
 
-	# Top-margin контейнер для всего layout (отступы от краёв экрана).
+	# Outer margin around the whole layout.
 	var outer_margin := MarginContainer.new()
 	outer_margin.set_anchors_preset(Control.PRESET_FULL_RECT)
 	outer_margin.add_theme_constant_override("margin_top",    Spacing.SPACE_6)
@@ -136,7 +138,7 @@ func _build_layout() -> void:
 	outer_margin.mouse_filter = Control.MOUSE_FILTER_PASS
 	add_child(outer_margin)
 
-	# Главный VBox: header сверху, body снизу.
+	# Main VBox: header on top, body beneath.
 	var root_vbox := VBoxContainer.new()
 	root_vbox.add_theme_constant_override("separation", Spacing.SPACE_5)
 	root_vbox.mouse_filter = Control.MOUSE_FILTER_PASS
@@ -158,7 +160,7 @@ func _build_layout() -> void:
 	var hdr_hbox := HBoxContainer.new()
 	hdr_hbox.add_theme_constant_override("separation", Spacing.SPACE_4)
 	hdr_margin.add_child(hdr_hbox)
-	# Title-блок (имя + sub).
+	# Title block (name + subtitle).
 	var hdr_titles := VBoxContainer.new()
 	hdr_titles.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hdr_titles.add_theme_constant_override("separation", 2)
@@ -174,7 +176,7 @@ func _build_layout() -> void:
 	sub_lbl.add_theme_color_override("font_color", Colors.INK_SOFT)
 	sub_lbl.name = "SubLabel"
 	hdr_titles.add_child(sub_lbl)
-	# Close ✕ — справа.
+	# Close ✕ — right side.
 	var close_btn := Button.new()
 	close_btn.text = "✕"
 	close_btn.add_theme_font_size_override("font_size", Spacing.FS_H2)
@@ -191,7 +193,7 @@ func _build_layout() -> void:
 	body_hbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	root_vbox.add_child(body_hbox)
 
-	# --- LEFT — досье (vertical scroll) -----------------------------
+	# --- LEFT — person dossier (vertical scroll) -----------------------
 	_left_scroll = ScrollContainer.new()
 	_left_scroll.custom_minimum_size = Vector2(LEFT_COL_W, 0)
 	_left_scroll.size_flags_horizontal = Control.SIZE_FILL
@@ -213,11 +215,11 @@ func _build_layout() -> void:
 	_embedded_room = StudioRoom.new()
 	_embedded_room.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_embedded_room.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	# Embedded room эмиттит свой employee_clicked — пробрасываем дальше.
+	# Embedded room emits its own employee_clicked — propagate upward.
 	_embedded_room.employee_clicked.connect(_on_embedded_employee_clicked)
 	_center_panel.add_child(_embedded_room)
 
-	# --- RIGHT — прогресс + отношения ----------------------------------
+	# --- RIGHT — progress + relationships ------------------------------
 	_right_box = VBoxContainer.new()
 	_right_box.custom_minimum_size = Vector2(RIGHT_COL_W, 0)
 	_right_box.size_flags_horizontal = Control.SIZE_FILL
@@ -227,10 +229,10 @@ func _build_layout() -> void:
 	_build_right_column()
 
 
-# --- Сборка карточек ---------------------------------------------------------
+# --- Card assembly -----------------------------------------------------------
 
 func _make_card_panel() -> PanelContainer:
-	# Paper card в стиле Артдира v3: PAPER_2 bg, INK border 2.5px, тень.
+	# Paper card: PAPER_2 bg, INK border 2.5px, shadow.
 	var card := PanelContainer.new()
 	var style := StyleBoxFlat.new()
 	style.bg_color = Colors.PAPER_2
@@ -282,7 +284,7 @@ func _make_person_card(emp: Employee) -> Dictionary:
 	hbox.add_theme_constant_override("separation", Spacing.SPACE_4)
 	margin.add_child(hbox)
 
-	# --- Avatar 80×80 (как в концепте Артдира) --------------------------------
+	# --- Avatar 80×80 ---------------------------------------------------------
 	var avatar_wrap := PanelContainer.new()
 	avatar_wrap.custom_minimum_size = Vector2(80, 80)
 	var av_style := StyleBoxFlat.new()
@@ -318,7 +320,7 @@ func _make_person_card(emp: Employee) -> Dictionary:
 	info_vbox.add_theme_constant_override("separation", 4)
 	hbox.add_child(info_vbox)
 
-	# Имя + psychotype-pill в одной строке.
+	# Name + psychotype pill on one row.
 	var name_row := HBoxContainer.new()
 	name_row.add_theme_constant_override("separation", Spacing.SPACE_2)
 	info_vbox.add_child(name_row)
@@ -333,11 +335,11 @@ func _make_person_card(emp: Employee) -> Dictionary:
 		var pill := _make_psycho_pill(emp.psychotype)
 		name_row.add_child(pill)
 
-	# Скиллы Д/К/А/З.
+	# Skills D/C/A/S.
 	var stats_line := _make_stats_line(emp)
 	info_vbox.add_child(stats_line)
 
-	# Мораль bar.
+	# Mood bar.
 	var mood_label_row := HBoxContainer.new()
 	mood_label_row.add_theme_constant_override("separation", Spacing.SPACE_1)
 	info_vbox.add_child(mood_label_row)
@@ -358,7 +360,7 @@ func _make_person_card(emp: Employee) -> Dictionary:
 	mood_val.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	mood_label_row.add_child(mood_val)
 
-	# Stress bar (P14-A).
+	# Stress bar.
 	var stress_label_row := HBoxContainer.new()
 	stress_label_row.add_theme_constant_override("separation", Spacing.SPACE_1)
 	info_vbox.add_child(stress_label_row)
@@ -382,7 +384,7 @@ func _make_person_card(emp: Employee) -> Dictionary:
 	stress_val.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	stress_label_row.add_child(stress_val)
 
-	# Sick-leave flag (P14-A).
+	# Sick-leave flag.
 	var sick_pill: Label = null
 	if emp.is_on_sick_leave():
 		sick_pill = _make_sick_pill(emp)
@@ -476,10 +478,10 @@ func _stage_glyph(stage: String) -> String:
 		_:        return "·"
 
 
-# Прогресс-полоска (max=100), как mini-bar. value уже в 0..100 шкале.
+# Progress mini-bar (max=100). value is already in the 0..100 range.
 func _make_progress_bar(value: int, fill_color: Color, _fill_dark: Color) -> Control:
-	# Используем PanelContainer + ColorRect внутри MarginContainer.
-	# Не используем ProgressBar — нет fine-control над color/border.
+	# PanelContainer + ColorRect inside a MarginContainer. ProgressBar would
+	# not give us fine control over colour/border.
 	var wrap := Control.new()
 	wrap.custom_minimum_size = Vector2(0, 8)
 	# Background.
@@ -535,12 +537,11 @@ func _stress_color_dark_for(stress: int) -> Color:
 	return Colors.LIME_2
 
 
-# Avatar path — используем helper из StudioRoom (он уже public-ish, оба классы
-# понимают одинаковый ассет-маппинг). Мы вызываем через _embedded_room — это
-# instance StudioRoom, но методы _avatar_svg_for / _avatar_png_for приватные.
-# Дублируем минимальную копию здесь, чтобы не зависеть от приватного API.
+# Avatar path — StudioRoom's _avatar_svg_for / _avatar_png_for helpers are
+# private, so we mirror the minimal logic here instead of depending on its
+# private API.
 func _avatar_path_for(emp: Employee) -> String:
-	# Сначала пробуем era-PNG (если hire_*).
+	# Try the era PNG first (for hire_* ids).
 	if emp.id.begins_with("hire_"):
 		var era_data: Dictionary = EraManager.current_era()
 		var era_id: String = String(era_data.get("id", "era_dawn"))
@@ -550,7 +551,7 @@ func _avatar_path_for(emp: Employee) -> String:
 			var direct: String = "res://assets/generated/evolution/avatars/avatar_%s_era%d.png" % [spec, era_n]
 			if ResourceLoader.exists(direct):
 				return direct
-	# Стартёры — фиксированные.
+	# Starters — fixed mapping.
 	const STARTER_OVERRIDES: Dictionary = {
 		"starter_1": "res://assets/generated/characters/avatar_designer_m_01.png",
 		"starter_2": "res://assets/generated/characters/avatar_coder_m_01.png",
@@ -603,7 +604,7 @@ func _dominant_spec(emp: Employee) -> String:
 # --- Right column (прогресс + отношения) -------------------------------------
 
 func _build_right_column() -> void:
-	# 1) Card «В работе» (проект + 4 stage-bars).
+	# 1) "In progress" card (project + 4 stage bars).
 	var proj_card := _make_card_panel()
 	proj_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_right_box.add_child(proj_card)
@@ -641,7 +642,7 @@ func _build_right_column() -> void:
 		var row: HBoxContainer = _make_stage_bar_row(stage)
 		stage_bars_vbox.add_child(row)
 
-	# 2) Card «Отношения».
+	# 2) "Relationships" card.
 	var rel_card := _make_card_panel()
 	rel_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_right_box.add_child(rel_card)
@@ -731,11 +732,11 @@ func _find_label_by_name(node: Node, name_match: String) -> Label:
 
 func _refresh_person_card(emp: Employee) -> void:
 	if not _person_cards.has(emp.id):
-		# Новый сотрудник — пересобираем колонку.
+		# New employee — rebuild the column.
 		_rebuild_left_column()
 		return
 	var card: Dictionary = _person_cards[emp.id]
-	# Мораль.
+	# Mood.
 	var mood_bar: Control = card.get("mood_bar", null) as Control
 	if mood_bar != null and is_instance_valid(mood_bar):
 		var fill: ColorRect = mood_bar.get_node_or_null("Fill") as ColorRect
@@ -774,7 +775,7 @@ func _refresh_person_card(emp: Employee) -> void:
 
 
 func _refresh_right_column() -> void:
-	# Проект.
+	# Project.
 	if GameState.has_active_project():
 		var project: Project = GameState.current_project
 		_project_title_label.text = String(project.title) if project.title != "" else "—"
@@ -815,7 +816,7 @@ func _refresh_right_column() -> void:
 			if lbl != null and is_instance_valid(lbl):
 				lbl.text = "0%"
 
-	# Отношения.
+	# Relationships.
 	_refresh_relations()
 
 
@@ -831,7 +832,7 @@ func _refresh_relations() -> void:
 	_synergy_summary_label.text = "синергия команды: %s%.2f" % [sign_text, synergy_sum]
 	_synergy_summary_label.add_theme_color_override("font_color", synergy_color)
 
-	# Активные конфликты (relationships < CONFLICT_THRESHOLD) — RelationshipsManager.
+	# Active conflicts (relationships < CONFLICT_THRESHOLD) from RelationshipsManager.
 	var conflicts: Array = RelationshipsManager.active_conflicts(team)
 	var conflict_pairs: Dictionary = {}  # key "id_a|id_b" sorted → score
 	for c in conflicts:
@@ -841,7 +842,7 @@ func _refresh_relations() -> void:
 		var key: String = "%s|%s" % [id_a, id_b] if id_a < id_b else "%s|%s" % [id_b, id_a]
 		conflict_pairs[key] = s
 
-	# Все пары — выводим synergy_modifier для каждой пары.
+	# All pairs — render synergy_modifier per pair.
 	if team.size() < 2:
 		var empty := Label.new()
 		empty.text = "Пара нужна, чтобы появились отношения."
@@ -911,7 +912,7 @@ func _make_relation_row(emp_a: Employee, emp_b: Employee, synergy_mod: float, is
 	return card
 
 
-# Stress >= 90 → pulsing tween (P14-A визуал). Сохраняем один tween для всех
+# Stress >= 90 -> pulsing tween. One tween covers every qualifying card.
 # карточек с danger-уровнем — modulate.a от 1.0 до 0.6 и обратно.
 func _start_stress_pulse_if_needed() -> void:
 	if _stress_pulse_tween != null and _stress_pulse_tween.is_running():
@@ -965,7 +966,7 @@ func _on_morale_changed(emp: Employee, _delta: float, _reason: String) -> void:
 
 
 func _on_week_tick(_week: int) -> void:
-	# Раз в тик: подобновим stress + sub-label (week/year).
+	# Once per tick refresh stress and the sub-label (week/year).
 	_refresh_sub_label()
 	for emp in GameState.team:
 		_refresh_person_card(emp)
@@ -974,12 +975,7 @@ func _on_week_tick(_week: int) -> void:
 
 
 func _on_embedded_employee_clicked(employee_id: String) -> void:
-	# Пробрасываем во внешний мир — phase_0_ui подписан на dismissed + employee_clicked.
-	# Для простоты — заворачиваем в общий dismissed flow: открыть employee modal
-	# в существующем UI потребует доступа к phase_0_ui, но клик через embedded
-	# уже эмиттит сигнал. Здесь просто закрываем v3 и тригерим employee modal
-	# через GameState-event? Нет — GameState не имеет такого сигнала.
-	# Минимально: добавляем external signal employee_clicked.
+	# Forward the click — phase_0_ui listens to employee_clicked.
 	employee_clicked.emit(employee_id)
 
 
@@ -995,7 +991,7 @@ func _dismiss() -> void:
 
 # --- Inner classes -----------------------------------------------------------
 
-# Простая обводка-rect через _draw — для рамки progress-bar'а.
+# Simple outline rectangle drawn via _draw — used as the progress-bar frame.
 class _BorderRect extends Control:
 	func _draw() -> void:
 		var rect := Rect2(Vector2.ZERO, size)

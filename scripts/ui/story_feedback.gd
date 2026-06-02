@@ -1,33 +1,33 @@
 extends Node
 
-# StoryFeedback — Проход 10 / Этап 3 (эмерджентные истории видимые).
-# Autoload "StoryFeedback". Подписывается на сигналы GameState/TimeManager
-# и эмитирует Feedback.toast() когда история «случилась в данных».
+# StoryFeedback — autoload "StoryFeedback".
+# Subscribes to GameState / TimeManager signals and emits Feedback.toast()
+# when an emergent story actually happens in the data.
 #
-# Принципы:
-#   - Каждая история = один _detect_*() метод.
-#   - Cooldown: большинство историй — не чаще 1 раза в N недель.
-#   - Не дублирует toast'ы из phase_0_ui / feedback_layer (P9-S3).
-#   - Используем Feedback.toast(text, kind). Добавлен kind "warning" (оранжевый).
+# Principles:
+#   - Each story is a single _detect_*() method.
+#   - Cooldowns: most stories fire at most once every N weeks.
+#   - Does not duplicate toasts from phase_0_ui / feedback_layer.
+#   - Uses Feedback.toast(text, kind); adds the "warning" kind (orange).
 #
-# Закрытые истории (11 из 13):
-#   1.  Уход звезды          — employee_left, top-skill сотрудник
-#   2.  Война с критиком     — 3 низких оценки подряд от одного критика
-#   3.  Ретро-возрождение    — life_event_pending type=retro_boom
-#   4.  Тёмная лошадка       — rating>80 при reputation<40
-#   5.  Sequel fatigue        — release_count>=3 в серии, следующая игра получает штраф
-#   6.  Franchise hype hit   — сиквел при weight>70 взрывает хайп
-#   7.  Виральный успех      — fanbase_changed delta>=300
-#   8.  Кризис финансов      — money < LOW_CASH_THRESHOLD
-#   9.  Хайп-пузырь лопнул  — was_bubble при релизе
-#   10. Эра кончается        — за 2 года до end_year эпохи
-#   11. Гаражное выживание   — comeback: после low-cash релиз с rating>=70
+# Implemented stories:
+#   1.  Star leaving        — employee_left for a high-skill employee
+#   2.  Critic war          — 3 low scores in a row from the same critic
+#   3.  Retro revival       — life_event_pending type=retro_boom
+#   4.  Dark horse          — rating>80 while reputation<DARK_HORSE_MAX_REP
+#   5.  Sequel fatigue      — series release_count >= SEQUEL_FATIGUE_THRESHOLD
+#   6.  Franchise hype hit  — sequel with weight > FRANCHISE_HIT_WEIGHT
+#   7.  Viral hit           — fanbase_changed delta >= VIRAL_FANBASE_DELTA
+#   8.  Cash crisis         — money < LOW_CASH_THRESHOLD
+#   9.  Hype bubble popped  — was_bubble entry in event_log at release
+#   10. Era ending          — within ERA_ENDING_YEARS_BEFORE of era.end_year
+#   11. Garage comeback     — release with rating>=70 after a low-cash spell
 #
-# НЕ закрыты (нет в данных Фазы 1):
-#   12. Жанровая усталость   — genre trend decay не реализован (Phase 2)
-#   13. Поглощение / Мета-расплата — финальные ветки, не детектируются здесь
+# Stories without backing data (not detected here):
+#   12. Genre fatigue            — genre trend decay not implemented yet
+#   13. Buyout / meta payback    — final branches, owned elsewhere
 
-# --- Константы ---
+# --- Constants ---
 
 const LOW_CASH_THRESHOLD: float = 8000.0
 const LOW_CASH_COMEBACK_THRESHOLD: float = 12000.0
@@ -37,27 +37,27 @@ const VIRAL_TOAST_COOLDOWN_WEEKS: int = 24
 const DARK_HORSE_RATING: int = 80
 const DARK_HORSE_MAX_REP: float = 42.0
 const DARK_HORSE_TOAST_COOLDOWN_WEEKS: int = 52
-const CRITIC_WAR_STREAK: int = 3          # N подряд плохих оценок от одного критика
+const CRITIC_WAR_STREAK: int = 3          # consecutive bad scores from one critic to trigger
 const CRITIC_BAD_SCORE: int = 45
 const CRITIC_WAR_COOLDOWN_WEEKS: int = 52
 const ERA_ENDING_YEARS_BEFORE: int = 2
 const ERA_ENDING_TOAST_COOLDOWN_WEEKS: int = 52
 const FRANCHISE_HIT_WEIGHT: float = 70.0
 const FRANCHISE_HIT_COOLDOWN_WEEKS: int = 26
-const STAR_SKILL_THRESHOLD: float = 0.60  # средний skill «звезды» >= 0.6 (шкала 0..1)
+const STAR_SKILL_THRESHOLD: float = 0.60  # avg skill threshold for a "star" (0..1 scale)
 
-# --- Состояние (всё локальное, не в GameState) ---
+# --- State (all local, never in GameState) ---
 
-# Cooldown-трекеры: ключ → неделя последнего toast'а
+# Cooldown trackers: key -> week of the last toast.
 var _last_toast_week: Dictionary = {}
 
-# Война с критиком: critic_id → Array последних N оценок
+# Critic war: critic_id -> Array of the last N scores.
 var _critic_recent_scores: Dictionary = {}
 
-# Эра: id эпохи для которой уже показали предупреждение «заканчивается»
+# Era ending: era_id -> already warned?
 var _era_ending_warned: Dictionary = {}
 
-# Гаражное выживание: был ли период low-cash
+# Garage comeback: was there a low-cash spell?
 var _had_low_cash: bool = false
 var _low_cash_week: int = -999
 var _comeback_cooldown_week: int = -999
@@ -68,7 +68,7 @@ var _comeback_cooldown_week: int = -999
 # ===========================================================================
 
 func _ready() -> void:
-	# Все сигналы через guard — headless может не иметь tree к моменту _ready.
+	# Subscribe to GameState/TimeManager signals.
 	GameState.employee_left.connect(_on_employee_left)
 	GameState.project_released.connect(_on_project_released)
 	GameState.life_event_pending.connect(_on_life_event_pending)
@@ -78,13 +78,13 @@ func _ready() -> void:
 
 
 # ===========================================================================
-# История 1 — Уход звезды
+# Story 1 — Star leaving
 # ===========================================================================
 
 func _on_employee_left(employee: Employee, reason: String) -> void:
 	if employee == null:
 		return
-	# «Звезда» — сотрудник со средним навыком >= STAR_SKILL_THRESHOLD (шкала 0..1).
+	# A "star" employee has avg skill >= STAR_SKILL_THRESHOLD (0..1 scale).
 	var skill_sum: float = 0.0
 	var skill_count: int = 0
 	for key in employee.skills.keys():
@@ -109,24 +109,22 @@ func _on_employee_left(employee: Employee, reason: String) -> void:
 
 
 # ===========================================================================
-# История 2 — Война с критиком
-# (трекинг оценок: обновляется из _on_project_released через _track_critic_scores)
+# Story 2 — Critic war
+# (score tracking is updated from _on_project_released via _track_critic_scores)
 # ===========================================================================
 
 func _track_critic_scores(project_genre_id: String, rating: int) -> void:
-	# Собираем оценки каждого критика при релизе и детектируем streak плохих.
+	# Collect per-critic scores at release time and detect bad streaks.
 	if GameState.critics.is_empty():
 		return
-	var baseline: float = float(rating)  # используем итоговый как прокси — у нас нет per-critic на released
-	# Реальные per-critic оценки пересчитываем здесь через CriticsManager.
-	# Нам нужен объект проекта — его уже нет после release(). Используем released_games.last().
+	var baseline: float = float(rating)  # final rating as proxy — no per-critic field on ReleasedGame
+	# Recompute per-critic scores here without going through CriticsManager,
+	# which would require the live Project object. ReleasedGame stores
+	# genre_id/theme_id/console_id, so we apply critic genre_bias directly.
 	var idx: int = GameState.released_games.size() - 1
 	if idx < 0:
 		return
 	var released: ReleasedGame = GameState.released_games[idx]
-	# Строим временный прокси-проект для critic_score через данные ReleasedGame.
-	# Прямой вызов CriticsManager требует Project-объект. Поскольку released хранит
-	# genre_id/theme_id/console_id, создаём минимальный proxy только для жанр-биаса критиков.
 	for critic in GameState.critics:
 		var bias: float = float(critic.get("genre_bias", {}).get(released.genre_id, 1.0))
 		var mood: float = float(critic.get("mood", 50.0))
@@ -140,7 +138,7 @@ func _track_critic_scores(project_genre_id: String, rating: int) -> void:
 			_critic_recent_scores[critic_id] = []
 		var arr: Array = _critic_recent_scores[critic_id]
 		arr.append(int(roundf(critic_score)))
-		# Храним последние 5 для streak-детекции.
+		# Keep the last 5 for streak detection.
 		if arr.size() > 5:
 			arr = arr.slice(arr.size() - 5)
 		_critic_recent_scores[critic_id] = arr
@@ -154,7 +152,7 @@ func _detect_critic_war(critic: Dictionary) -> void:
 	var arr: Array = _critic_recent_scores.get(critic_id, [])
 	if arr.size() < CRITIC_WAR_STREAK:
 		return
-	# Последние CRITIC_WAR_STREAK оценок — все плохие?
+	# Last CRITIC_WAR_STREAK scores — all bad?
 	var streak_start: int = arr.size() - CRITIC_WAR_STREAK
 	var all_bad: bool = true
 	for i in range(streak_start, arr.size()):
@@ -172,8 +170,7 @@ func _detect_critic_war(critic: Dictionary) -> void:
 
 
 # ===========================================================================
-# История 3 — Ретро-возрождение
-# (детектируется через life_event_pending)
+# Story 3 — Retro revival (detected via life_event_pending)
 # ===========================================================================
 
 func _on_life_event_pending(event: Dictionary) -> void:
@@ -186,7 +183,7 @@ func _on_life_event_pending(event: Dictionary) -> void:
 
 
 # ===========================================================================
-# Истории 4-6, 9, 11 — при релизе
+# Stories 4-6, 9, 11 — fired on release
 # ===========================================================================
 
 func _on_project_released(released_game: ReleasedGame) -> void:
@@ -196,33 +193,32 @@ func _on_project_released(released_game: ReleasedGame) -> void:
 	var title: String = released_game.title
 	var franchise_id: String = _get_franchise_id(released_game)
 
-	# История 9 — Хайп-пузырь лопнул
+	# Story 9 — Hype bubble popped.
 	_detect_hype_bubble(title)
 
-	# История 4 — Тёмная лошадка
+	# Story 4 — Dark horse.
 	_detect_dark_horse(title, rating)
 
-	# История 5 — Sequel fatigue
+	# Story 5 — Sequel fatigue.
 	_detect_sequel_fatigue(title, franchise_id, rating)
 
-	# История 6 — Franchise hype hit
+	# Story 6 — Franchise hype hit.
 	_detect_franchise_hit(title, franchise_id)
 
-	# История 11 — Гаражное выживание (comeback после low-cash)
+	# Story 11 — Garage comeback (low-cash spell -> good release).
 	_detect_garage_comeback(title, rating)
 
-	# История 2 — трекинг оценок критиков
+	# Story 2 — critic score tracking.
 	_track_critic_scores(released_game.genre_id, rating)
 
 
 func _get_franchise_id(released_game: ReleasedGame) -> String:
-	# ReleasedGame.franchise_id — нормальный var-поле класса.
 	if released_game == null:
 		return ""
 	return released_game.franchise_id
 
 
-# История 4 — Тёмная лошадка
+# Story 4 — Dark horse.
 func _detect_dark_horse(title: String, rating: int) -> void:
 	if rating < DARK_HORSE_RATING:
 		return
@@ -234,7 +230,7 @@ func _detect_dark_horse(title: String, rating: int) -> void:
 	Feedback.toast("Тёмная лошадка: «%s» получила %d/100 — никто не ждал" % [title, rating], "good")
 
 
-# История 5 — Sequel fatigue
+# Story 5 — Sequel fatigue.
 func _detect_sequel_fatigue(title: String, franchise_id: String, rating: int) -> void:
 	if franchise_id == "":
 		return
@@ -242,8 +238,8 @@ func _detect_sequel_fatigue(title: String, franchise_id: String, rating: int) ->
 	if record.is_empty():
 		return
 	var count: int = int(record.get("release_count", 0))
-	# Sequel fatigue активен при release_count >= SEQUEL_FATIGUE_THRESHOLD (3).
-	# Флаг «это сиквел» — count >= 2 (вторая часть и далее).
+	# Sequel fatigue activates at release_count >= SEQUEL_FATIGUE_THRESHOLD (3).
+	# "Is a sequel" — count >= 2 (second instalment or later).
 	if count < FranchiseManager.SEQUEL_FATIGUE_THRESHOLD:
 		return
 	if _is_on_cooldown("sequel_fatigue_%s" % franchise_id, 52):
@@ -253,14 +249,14 @@ func _detect_sequel_fatigue(title: String, franchise_id: String, rating: int) ->
 	Feedback.toast("Серия «%s» устала — критики разочарованы %d-й частью" % [series_name, count], "bad")
 
 
-# История 6 — Franchise hype hit
+# Story 6 — Franchise hype hit.
 func _detect_franchise_hit(title: String, franchise_id: String) -> void:
 	if franchise_id == "":
 		return
 	var weight: float = FranchiseManager.compute_weight(franchise_id)
 	if weight < FRANCHISE_HIT_WEIGHT:
 		return
-	# Проверяем что это сиквел (не первая часть).
+	# Require a sequel (not the first entry).
 	var record: Dictionary = GameState.franchises.get(franchise_id, {})
 	if record.is_empty():
 		return
@@ -274,11 +270,12 @@ func _detect_franchise_hit(title: String, franchise_id: String) -> void:
 	Feedback.toast("Фанаты ждали «%s» — хайп оправдан, серия живёт" % series_name, "good")
 
 
-# История 9 — Хайп-пузырь лопнул
+# Story 9 — Hype bubble popped.
 func _detect_hype_bubble(title: String) -> void:
-	# Ищем запись hype_bubble в event_log для последнего релиза.
+	# Look for a hype_bubble entry near the tail of event_log for this release.
 	var log_size: int = GameState.event_log.size()
-	# Смотрим последние 3 записи (bubble-лог добавляется в _apply_reception_effects).
+	# Check the last few entries — bubble events are appended in
+	# _apply_reception_effects.
 	var check_from: int = max(0, log_size - 5)
 	for i in range(log_size - 1, check_from - 1, -1):
 		var entry: Dictionary = GameState.event_log[i]
@@ -289,7 +286,7 @@ func _detect_hype_bubble(title: String) -> void:
 				return
 
 
-# История 11 — Гаражное выживание (comeback)
+# Story 11 — Garage comeback.
 func _detect_garage_comeback(title: String, rating: int) -> void:
 	if rating < 70:
 		return
@@ -297,14 +294,14 @@ func _detect_garage_comeback(title: String, rating: int) -> void:
 		return
 	if TimeManager.current_week <= _comeback_cooldown_week:
 		return
-	# Comeback: был low-cash период, теперь хороший релиз.
+	# Comeback: low-cash spell preceded a strong release.
 	_had_low_cash = false
-	_comeback_cooldown_week = TimeManager.current_week + 104  # 2 года cooldown
+	_comeback_cooldown_week = TimeManager.current_week + 104  # 2-year cooldown
 	Feedback.toast("Гаражное выживание: «%s» вытащила студию — история на века" % title, "good")
 
 
 # ===========================================================================
-# История 7 — Виральный успех
+# Story 7 — Viral hit
 # ===========================================================================
 
 func _on_fanbase_changed(new_value: float, delta: float, reason: String) -> void:
@@ -313,8 +310,8 @@ func _on_fanbase_changed(new_value: float, delta: float, reason: String) -> void
 	if _is_on_cooldown("viral", VIRAL_TOAST_COOLDOWN_WEEKS):
 		return
 	_mark_cooldown("viral")
-	# Извлекаем название из reason (формат "успешный релиз rating=N (+XXXX)")
-	# или просто показываем общий toast.
+	# Try to extract a title from reason ("успешный релиз rating=N (+XXXX)"),
+	# otherwise show a generic toast.
 	var title_hint: String = _extract_title_from_reason(reason)
 	if title_hint != "":
 		Feedback.toast("Виральный успех: фанбаза взлетела на %.0f — «%s» зацепила всех" % [delta, title_hint], "good")
@@ -323,8 +320,8 @@ func _on_fanbase_changed(new_value: float, delta: float, reason: String) -> void
 
 
 func _extract_title_from_reason(reason: String) -> String:
-	# FanbaseManager reason формат: "успешный релиз rating=N (+XXXX)"
-	# Попробуем взять из последнего released_game.
+	# FanbaseManager reason format: "успешный релиз rating=N (+XXXX)".
+	# Fall back to the last released game.
 	if GameState.released_games.is_empty():
 		return ""
 	var last: ReleasedGame = GameState.released_games[GameState.released_games.size() - 1]
@@ -334,20 +331,20 @@ func _extract_title_from_reason(reason: String) -> String:
 
 
 # ===========================================================================
-# История 8 — Кризис финансов
+# Story 8 — Cash crisis
 # ===========================================================================
 
 func _on_money_changed(new_value: float) -> void:
-	# Трекаем low-cash для истории 11 (гаражное выживание).
+	# Track the low-cash spell for story 11 (garage comeback).
 	if new_value < LOW_CASH_THRESHOLD and not _had_low_cash:
 		_had_low_cash = true
 		_low_cash_week = TimeManager.current_week
 
-	# Toast «касса критически низка» — но только если уже не идёт КРИЗИС-событие.
+	# Toast "cash critically low" — but stay silent during the actual CRISIS event.
 	if new_value >= LOW_CASH_THRESHOLD:
 		return
 	if new_value < 0.0:
-		return  # CrisisManager уже показывает событие при money<0 (мягкое банкротство)
+		return  # CrisisManager already shows the soft-bankruptcy event when money<0
 	if _is_on_cooldown("low_cash", CASH_TOAST_COOLDOWN_WEEKS):
 		return
 	_mark_cooldown("low_cash")
@@ -355,7 +352,7 @@ func _on_money_changed(new_value: float) -> void:
 
 
 # ===========================================================================
-# История 10 — Эра кончается
+# Story 10 — Era ending
 # ===========================================================================
 
 func _on_week_tick(_week: int) -> void:
@@ -369,7 +366,7 @@ func _detect_era_ending() -> void:
 	var era_id: String = String(era.get("id", ""))
 	if era_id == "":
 		return
-	# Уже предупреждали об этой эпохе?
+	# Already warned about this era?
 	if _era_ending_warned.get(era_id, false):
 		return
 	var end_year: int = int(era.get("end_year", 9999))
@@ -377,10 +374,10 @@ func _detect_era_ending() -> void:
 	var years_left: int = end_year - current_year
 	if years_left < 0 or years_left > ERA_ENDING_YEARS_BEFORE:
 		return
-	# Ещё не предупреждали, и эра заканчивается в течение ERA_ENDING_YEARS_BEFORE лет.
+	# Not yet warned, and the era ends within ERA_ENDING_YEARS_BEFORE years.
 	_era_ending_warned[era_id] = true
 	var era_name: String = String(era.get("name", era_id))
-	# Найдём следующую эпоху.
+	# Find the next era's name.
 	var next_era_name: String = _find_next_era_name(end_year)
 	if next_era_name != "":
 		Feedback.toast("Эпоха «%s» близится к концу — готовься к %s" % [era_name, next_era_name], "warning")
@@ -401,7 +398,7 @@ func _find_next_era_name(current_end_year: int) -> String:
 
 
 # ===========================================================================
-# Утилиты cooldown
+# Cooldown helpers
 # ===========================================================================
 
 func _is_on_cooldown(key: String, cooldown_weeks: int) -> bool:

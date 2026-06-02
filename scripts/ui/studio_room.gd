@@ -1,33 +1,28 @@
 class_name StudioRoom
 extends Control
 
-# P20-A3: preload hiring drop zone для DnD.
+# Preload hiring drop zone for drag-and-drop.
 const HiringDropZoneScript := preload("res://scripts/ui/hiring/hiring_drop_zone.gd")
 
-# Изометрическая комната студии (HANDOFF §9). 2:1 projection,
-# tile_width=80px, tile_depth=40px.
+# Isometric studio room. 2:1 projection, tile_width=80px, tile_depth=40px.
 #
-# Этот рубеж D8 — структура и рабочий первый проход. Спрайт-шиты сотрудников
-# (idle / typing / coffee-sip) не присланы — используем круглые SVG-аватары как
-# фолбэк (HANDOFF §9.2: «корректный фолбэк, не недоделка»).
+# Employee sprite sheets (idle / typing / coffee-sip) are not yet shipped —
+# the fallback uses circular SVG avatars (a correct fallback, not a stub).
 #
-# Work-ticks (HANDOFF §9.3) — главная фича: над сотрудником каждые ~2 сек
-# появляется круг с глифом + ×N, цвет = текущая стадия проекта.
+# Work ticks — the headline feature: every game tick a coloured glyph + ×N
+# bubble pops above each employee, colour = the current project stage.
 #
-# Клик по сотруднику → emit signal employee_clicked(emp_id) — родительский
-# UI открывает модал сотрудника.
+# Clicking an employee emits employee_clicked(emp_id); the parent UI opens
+# the employee modal.
 
 signal employee_clicked(employee_id: String)
-# Проход 2 / Этап 2 (Артдир правило 8): клик по плакату проекта → открыть
-# project-modal с детальной информацией о проекте.
+# Clicking the project poster opens the project modal.
 signal project_poster_clicked()
 
-# Проход 3 / Этап 2 (Внук, продолжение): сцена резиновая — TILE_W/TILE_D и
-# WALL_HEIGHT теперь не const, а dynamic var, пересчитываются в _draw из
-# _compute_scale(). BASE_* — минимальные значения при крошечном Control. IDEAL_*
-# — целевой размер Control'а, при котором scale=1.0. Гибрид: 9×6 клеток + scale
-# upper-bound 2.2 → при панели 1280×900 сцена занимает ~85% площади (бриф «80-90%
-# заполненности»). Раньше: фикс 7×5 × 80px = 480×420 в 1280×900 — 18% площади.
+# Scene is fluid: TILE_W/TILE_D/WALL_HEIGHT are dynamic vars recomputed in
+# _draw from _compute_scale(). BASE_* are the minimum values when the Control
+# is tiny; IDEAL_* is the target Control size at scale = 1.0. Hybrid: an 11×6
+# grid with scale upper-bound 2.2 fills ~85% of a 1280×900 panel.
 const BASE_TILE_W: float = 80.0
 const BASE_TILE_D: float = 40.0
 const BASE_WALL_HEIGHT: float = 180.0
@@ -37,14 +32,12 @@ const SCALE_MIN: float = 1.0
 const SCALE_MAX: float = 2.2
 const FLOOR_TILES_X: int = 11
 const FLOOR_TILES_Y: int = 6
-# Текущие отрисовочные размеры (пересчитываются в _draw / iso_point).
+# Current draw-time dimensions (recomputed in _draw / iso_point).
 var TILE_W: float = BASE_TILE_W
 var TILE_D: float = BASE_TILE_D
 var WALL_HEIGHT: float = BASE_WALL_HEIGHT
-# Проход 3 / Этап 2: 6 SEAT на 11×6 сетке. Раньше (на 7×5): X∈{1,3,5}, Y∈{1,3}.
-# Теперь раздвинули: X∈{1, 5, 9} (3 ряда по 2 = 6), Y∈{1, 4} — между рядами есть
-# свободные тайлы для будущей мебели/прохода, мебель не «слипается» в центре,
-# wide-формат panel'а лучше заполняется.
+# 6 SEATs on the 11×6 grid. X ∈ {1, 5, 9} gives three lanes of two seats with
+# free tiles between rows so furniture and walkways have room.
 const SEAT_POSITIONS_DEFAULT: Array[Vector2] = [
 	Vector2(1, 1),
 	Vector2(5, 1),
@@ -72,56 +65,57 @@ const SEAT_POSITIONS: Array[Vector2] = SEAT_POSITIONS_DEFAULT
 # because PackedByteArray() is not a constant expression in Godot 4.6 (the
 # GUI parser rejects it even though --check-only / --test let it slip).
 static var _footprint_mask_per_era: Dictionary = {}
-const WORK_TICK_INTERVAL_WEEKS: int = 1  # каждый игровой тик
+const WORK_TICK_INTERVAL_WEEKS: int = 1  # one per game tick
 const WORK_TICK_LIFETIME: float = 1.4
 const WORK_TICK_RISE: float = 60.0
 
-# Стороны экрана для render origin (центр верха комнаты в screen-space).
+# Render origin (centre of the room top in screen space).
 var _origin: Vector2 = Vector2.ZERO
 
-# Текущие avatar-controls по employee_id для клика и привязки тиков.
+# Avatar controls keyed by employee_id (for click handling and tick anchoring).
 var _avatars: Dictionary = {}
 
-# Spawned work-tick controls (для очистки и анимации).
+# Spawned work-tick controls (for cleanup and animation).
 var _ticks: Array = []
 
-# Random для разнообразия типа тика и позиции.
+# RNG for tick variety and position jitter.
 var _rng := RandomNumberGenerator.new()
 
-# P2: постоянные маркеры `!` над аватарами с unresolved life events.
-# emp_id -> Control. Очищаются по life_event_resolved.
+# Persistent "!" markers above avatars with unresolved life events.
+# emp_id -> Control. Cleared on life_event_resolved.
 var _life_event_markers: Dictionary = {}
 
-# P2: трекинг ID-ов команды для детекта найма/увольнения в _on_team_changed.
-# Без него _rebuild_seats тупо пересоздаёт всех, и pop-in происходит у всех.
+# Tracks team ids so _on_team_changed can distinguish hire/fire from a
+# wholesale rebuild — otherwise pop-in fires on everybody on every refresh.
 var _seen_emp_ids: Array[String] = []
 
-# P3: stage-бэйджи 16×16 слева-сверху над каждым аватаром (постоянный статус
-# «команда сейчас на стадии X»). emp_id -> Control. Цвет = Colors.for_stage().
+# 16×16 stage badges in the top-left of each avatar — persistent "team is in
+# stage X" indicator. emp_id -> Control, colour = Colors.for_stage().
 var _stage_badges: Dictionary = {}
-# P3: последний нарисованный dominant_stage (для детекта смены и fade-анимации).
+# Last drawn dominant_stage (used to detect change and trigger a fade).
 var _last_drawn_stage: String = ""
 
-# P3: era-specific furniture overlay (телетайп / 8-bit CRT / 16-bit color CRT).
-# Отдельный Control поверх StudioRoom рисует натюрморт на каждом столе.
-# При смене эры — второй overlay, cross-fade 0.8с, старый queue_free.
+# Era-specific furniture overlay (teletype / 8-bit CRT / 16-bit colour CRT).
+# Drawn as a separate Control over StudioRoom that paints a still-life on
+# each desk. On era switch a second overlay is built and cross-faded over
+# 0.8s, then the old one is queue_freed.
 var _furniture_overlay: Control = null
-var _furniture_overlay_next: Control = null  # активен только во время cross-fade
+var _furniture_overlay_next: Control = null  # only active during the cross-fade
 var _drawn_era_id: String = ""
 
-# P3: плакат проекта на правой стене. Появляется на project_started (fade-in 0.4с),
-# исчезает через 1.5с после релиз-celebration (fade-out 0.6с).
+# Project poster on the right wall. Fades in on project_started (0.4s) and
+# fades out 1.5s after the release celebration (0.6s).
 var _project_poster: Control = null
 
-# P9 / Этапы 1+2: ambient animation variables.
-# Один таймер _ambient_timer обновляет все мерцающие переменные раз в ~0.1с.
-# Все значения используются в _draw — queue_redraw() вызывается там же.
-# Не создаёт отдельные Timer'ы под каждый элемент.
-var _ambient_time: float = 0.0          # глобальное время ambient (накапливается)
-var _sun_flicker_alpha: float = 1.0     # alpha блика солнца в окне (0.85..1.0)
-var _plant_sway_angle: float = 0.0      # угол качания растения (рад, ±0.035)
-var _window_light_alpha: float = 0.0    # alpha дневного блика на полу (0.0..0.08)
-var _monitor_flicker: float = 1.0       # modulate-множитель мониторов (0.95..1.05)
+# Ambient animation variables.
+# A single _ambient_timer updates every flickering value every ~0.1s. Values
+# are read in _draw, where queue_redraw() is also called. No per-element
+# Timers.
+var _ambient_time: float = 0.0          # accumulating ambient time
+var _sun_flicker_alpha: float = 1.0     # window-sun alpha (0.85..1.0)
+var _plant_sway_angle: float = 0.0      # plant sway angle in radians (±0.035)
+var _window_light_alpha: float = 0.0    # floor daylight alpha (0.0..0.08)
+var _monitor_flicker: float = 1.0       # monitor modulate multiplier (0.95..1.05)
 
 # Pass 24 / A — sharp ambient flicker (lamp/cloud blink). Drops _sun_flicker_alpha
 # briefly every 8..15 seconds for 0.2s. Sits on top of the slow sin-based
@@ -143,17 +137,17 @@ var _lamp_flicker_multiplier: float = 1.0   # 1.0 = no flicker, dips to 1.0-DEPT
 # unsupported (see ContextAnimations comment).
 var _coffee_steam: CPUParticles2D = null
 
-# Проход 13 / A3: TeamBubbles — speech overlay над персонажами.
-# Источник: AntigravityContent.get_team_reply(trigger, era).
-# _speech_bubbles: emp_id → Control (активный bubble). Макс 1 на сотрудника.
-# _last_idle_week: неделя последнего idle-тригера (раз в 4 недели).
-# _last_salary_bubble_week: неделя последнего salary_paid bubble.
+# TeamBubbles — speech overlay above team members.
+# Source: AntigravityContent.get_team_reply(trigger, era).
+# _speech_bubbles: emp_id -> Control (active bubble, max one per employee).
+# _last_idle_week: week of the last idle trigger (one bubble per 4 weeks).
+# _last_salary_bubble_week: week of the last salary_paid bubble.
 var _speech_bubbles: Dictionary = {}
 var _last_idle_week: int = -99
 var _last_salary_bubble_week: int = -99
 
-# P20-A3: Drop zone для drag-and-drop найма. Создаётся в _ready(), размещается
-# в нижней части студии. Не задевает AnimationPlayer (A2).
+# Drop zone for drag-and-drop hiring. Created in _ready() and positioned at
+# the bottom of the studio. Does not interfere with the avatar AnimationPlayer.
 var _hire_drop_zone: Control = null  # HiringDropZone instance
 
 # Pass 27 / Agent-2 — focus-shaped development visuals (Section 3 "Development
@@ -180,33 +174,32 @@ const FOCUS_GLOW_ALPHA_MAX: float = 0.55
 const FOCUS_GLOW_DIAMETER: int = 28         # circle drawn behind the 16px badge
 const TASK_BUBBLE_CHANCE: float = 0.55      # roll inside _fire_idle_chatter when project is active
 
-# P20-Hotfix-A: Зум комнаты. Пользователь меняет через Ctrl+=/−/0 и колесо мыши.
-# _user_zoom умножается на результат _compute_scale() — весь iso-рендер масштабируется.
-# Лимиты: 0.5x..2.5x. Шаг: 0.1x (клавиши), 0.15x (колесо).
+# Room zoom. The player adjusts it via Ctrl+=/-/0 and the mouse wheel.
+# _user_zoom multiplies the result of _compute_scale() so the entire iso
+# render scales with it. Limits 0.5x..2.5x, step 0.1x (keys) and 0.15x (wheel).
 const ZOOM_MIN: float = 0.5
 const ZOOM_MAX: float = 2.5
 const ZOOM_STEP_KEY: float = 0.1
 const ZOOM_STEP_WHEEL: float = 0.15
 var _user_zoom: float = 1.0
-# Индикатор зума — Label в правом верхнем углу, появляется на 1.5 сек.
+# Zoom indicator — Label in the top-right corner, visible for 1.5s.
 var _zoom_indicator: Label = null
 var _zoom_indicator_tween: Tween = null
-# Проход 20.2 / S4: дебаунс записи зума на диск.
-# Каждый тик колеса/клавиши вызывает timer.start() (рестарт). Реальный
-# SettingsManager.save_settings() происходит только через 0.5с после последнего
-# изменения — устраняет десятки disk-writes при быстром скролле.
+# Debounce disk-write of the zoom value. Every wheel/key tick restarts the
+# timer; the real SettingsManager.save_settings() runs 0.5s after the last
+# change, avoiding dozens of disk writes during rapid scroll.
 var _zoom_save_timer: Timer = null
 const ZOOM_SAVE_DEBOUNCE: float = 0.5
 
-# Проход 21 / A2 — Слой 0: анимация «кот поворачивает голову к игроку».
-# Триггер: раз в 30-60 секунд при FinaleManager.LAYER_0_BLEEDING.
-# Реализация: Tween rotation на процедурно нарисованном кот-Control'е.
-# _cat_control — Control-заглушка (обёртка для rotation через pivot_offset).
-# _cat_look_active — защита от повторного запуска пока анимация идёт.
+# Layer-0 finale animation: "the cat turns its head toward the player".
+# Trigger: every 30-60s while FinaleManager is at LAYER_0_BLEEDING.
+# Implementation: Tween rotation on the procedurally drawn cat Control.
+# _cat_control is a pivoted Control wrapper; _cat_look_active guards against
+# re-entrant triggers while the animation plays.
 const CAT_LOOK_MIN_INTERVAL: float = 30.0
 const CAT_LOOK_MAX_INTERVAL: float = 60.0
-const CAT_LOOK_DURATION: float = 2.5       # полный цикл: поворот + пауза + обратно
-const CAT_LOOK_ANGLE: float = -0.4         # радианы (примерно 23°) поворот «к игроку»
+const CAT_LOOK_DURATION: float = 2.5       # full cycle: rotate + pause + return
+const CAT_LOOK_ANGLE: float = -0.4         # radians (~23°), "toward player"
 # Pass 24 / A — casual "lived-in studio" cat glances. Outside the finale the cat
 # also peeks at the camera, just rarer and shorter, so the room feels inhabited.
 # Finale-mode (LAYER_0_BLEEDING) keeps the longer, slower beat from P21.
@@ -214,10 +207,10 @@ const CAT_LOOK_CASUAL_MIN_INTERVAL: float = 180.0  # 3 minutes
 const CAT_LOOK_CASUAL_MAX_INTERVAL: float = 360.0  # 6 minutes
 const CAT_LOOK_CASUAL_HOLD: float = 1.2            # short glance, then turns away
 const CAT_LOOK_FINALE_HOLD: float = 3.0            # longer, ominous stare
-var _cat_look_timer: float = 0.0           # сколько реального времени до следующего тика
-var _cat_look_next_interval: float = 40.0  # интервал до следующей анимации
-var _cat_look_active: bool = false         # идёт ли анимация прямо сейчас
-var _cat_head_rotation: float = 0.0        # текущий угол поворота головы (для _draw)
+var _cat_look_timer: float = 0.0           # real seconds until the next trigger
+var _cat_look_next_interval: float = 40.0  # interval until the next animation
+var _cat_look_active: bool = false         # is the animation currently playing?
+var _cat_head_rotation: float = 0.0        # current head rotation angle (for _draw)
 var _cat_look_in_finale_mode: bool = false # set when LAYER_0_BLEEDING is active
 
 

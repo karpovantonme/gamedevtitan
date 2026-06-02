@@ -1,20 +1,20 @@
 class_name HardwareLab
 extends Control
 
-# Hardware Lab — Tier 5 endgame конструктор консолей (Проход 18 / A).
-# Открывается кнопкой «⚙ Железо» в HUD при tier5_unlocked.
-# Fullscreen overlay поверх основного UI.
+# Hardware Lab — Tier 5 endgame console builder.
+# Opened from the "Железо" HUD button when tier5_unlocked.
+# Fullscreen overlay over the main UI.
 #
-# Layout (3 колонки):
-#   LEFT:   8 OptionButton'ов по категориям компонентов (фильтр по эпохе).
-#   CENTER: LivePreview (Sprite2D-style процедурный draw) + stats + performance bar.
-#   RIGHT:  цена/себестоимость/маржа + конкурентные доли рынка + verdict аналитика + кнопка.
+# Layout (3 columns):
+#   LEFT:   8 OptionButtons keyed by component category (era-filtered).
+#   CENTER: LivePreview (Sprite2D-style procedural draw) + stats + performance bar.
+#   RIGHT:  price/cost/margin + competitor market share + analyst verdict + launch button.
 
 signal dismissed()
 
 const _LAB_SCRIPT: String = "res://scripts/ui/hardware_lab.gd"
 
-# Категории в порядке отображения.
+# Categories in display order.
 const CATEGORIES: Array[String] = [
 	"cpu", "ram", "gpu", "sound",
 	"storage", "cartridge_format", "cooling", "video_output"
@@ -40,21 +40,20 @@ const CATEGORY_ICONS: Dictionary = {
 	"video_output": "📺",
 }
 
-# Ценовой слайдер.
+# Price slider.
 const PRICE_MIN: float = 99.99
 const PRICE_MAX: float = 499.99
 const PRICE_DEFAULT: float = 199.99
 
-# Pass 22 / A2 — Own console identity (name + form factor + design).
-# Default name keeps the legacy "TIGER PRO" feel for first-time launch.
+# Own console identity (name + form factor + design).
+# Default name keeps the legacy "TIGER PRO" feel for a first launch.
 const DEFAULT_CONSOLE_NAME: String = "TIGER PRO"
 const DEFAULT_FORM_FACTOR: String = "home"
 const DEFAULT_DESIGN_ID: String = "classic_box"
 
-# Form factors shown to the player in Phase 1. Mobile is intentionally hidden
-# here (Phase 2 gate); the PlatformsManager profile still exists for the data
-# model but the UI never offers it. Order matters — first becomes the leftmost
-# button in the OptionButton.
+# Form factors offered in the UI. Mobile is intentionally hidden until a later
+# phase gate — PlatformsManager keeps the profile for the data model but the
+# UI never offers it. Order matters: first entry becomes the leftmost button.
 const VISIBLE_FORM_FACTORS: Array[String] = ["home", "handheld", "arcade"]
 
 # Design library — placeholder silhouettes drawn procedurally. Each entry:
@@ -84,13 +83,13 @@ const ERA_LABELS: Dictionary = {
 	"era_hd":    "HD-эпохи",
 }
 
-# Состояние.
+# State.
 var _components_data: Dictionary = {}   # category → Array[Dict]
 var _analysts_templates: Array = []
 var _option_buttons: Dictionary = {}    # category → OptionButton
 var _current_price: float = PRICE_DEFAULT
-var _preview_draw: Control              # рисует LivePreview консоли
-var _stats_labels: Dictionary = {}      # category → Label (RIGHT мини-таблица)
+var _preview_draw: Control              # draws the LivePreview
+var _stats_labels: Dictionary = {}      # category → Label (right-side mini table)
 var _perf_label: Label
 var _cost_label: Label
 var _margin_label: Label
@@ -98,14 +97,14 @@ var _revenue_forecast_label: Label
 var _verdict_label: Label
 var _market_bars: Dictionary = {}       # name → {bar: ColorRect, pct_label: Label}
 var _launch_btn: Button
-var _price_label_display: Label         # текущая цена под слайдером
+var _price_label_display: Label         # current price beneath the slider
 var _scrim: ColorRect
-# Индекс последнего шаблона аналитика (для ротации).
+# Last analyst template index (used to rotate verdict templates).
 var _last_analyst_idx: int = -1
 
-# Pass 22 / A2 — Own console identity state.
+# Own console identity state.
 # Loaded from GameState via defensive .get() so we never touch fields that
-# might not exist yet. Saved back through .set() on launch.
+# might not exist yet. Saved back via .set() on launch.
 var _console_name: String = DEFAULT_CONSOLE_NAME
 var _form_factor_id: String = DEFAULT_FORM_FACTOR
 var _design_id: String = DEFAULT_DESIGN_ID
@@ -125,10 +124,10 @@ func _ready() -> void:
 	_build_preview()
 
 
-# Pass 22 / A2 — Pull saved identity (name + form factor + design) from
-# GameState. Defensive: if the field does not exist (older save / first run),
-# fall back to the constant default. Uses .get() with a default value so we
-# never call a non-existent property.
+# Pull saved identity (name + form factor + design) from GameState.
+# Defensive: if a field does not exist (older save or first run), fall back
+# to the constant default. Uses .get() with a default so we never read a
+# non-existent property.
 func _load_identity_from_state() -> void:
 	var saved_name: Variant = GameState.get("own_console_name")
 	if typeof(saved_name) == TYPE_STRING and String(saved_name) != "":
@@ -265,9 +264,9 @@ func _build_left_column(parent: HBoxContainer) -> void:
 	vbox.add_theme_constant_override("separation", Spacing.SPACE_2)
 	parent.add_child(vbox)
 
-	# Pass 22 / A2 — Console identity (name + form factor + design library) on
-	# top of the components stack: the player decides what the console looks
-	# like before tuning the silicon inside.
+	# Console identity (name + form factor + design library) sits on top of
+	# the components stack: the player decides what the console looks like
+	# before tuning the silicon inside.
 	_build_identity_section(vbox)
 
 	var comp_sec_label := Label.new()
@@ -279,7 +278,7 @@ func _build_left_column(parent: HBoxContainer) -> void:
 	for cat in CATEGORIES:
 		_build_component_row(vbox, cat)
 
-	# Бюджет разработки консоли.
+	# Console development budget.
 	var budget_sep := HSeparator.new()
 	vbox.add_child(budget_sep)
 
@@ -297,9 +296,9 @@ func _build_left_column(parent: HBoxContainer) -> void:
 	budget_row.add_child(_cost_label)
 
 
-# Pass 22 / A2 — Identity section: name LineEdit + form-factor radio bar +
-# design library carousel. Layout is a single PanelContainer card so it reads
-# as one block visually distinct from components.
+# Identity section: name LineEdit + form-factor radio bar + design library
+# carousel. Laid out as a single PanelContainer card so it reads as a block
+# visually distinct from components.
 func _build_identity_section(parent: VBoxContainer) -> void:
 	var sec_label := Label.new()
 	sec_label.text = "ОБЛИК КОНСОЛИ"
@@ -451,13 +450,13 @@ func _build_component_row(parent: VBoxContainer, category: String) -> void:
 	row.add_theme_constant_override("separation", Spacing.SPACE_2)
 	card.add_child(row)
 
-	# Иконка.
+	# Icon.
 	var icon_lbl := Label.new()
 	icon_lbl.text = CATEGORY_ICONS.get(category, "○")
 	icon_lbl.custom_minimum_size = Vector2(24, 0)
 	row.add_child(icon_lbl)
 
-	# Название категории.
+	# Category label.
 	var cat_lbl := Label.new()
 	cat_lbl.text = CATEGORY_LABELS.get(category, category)
 	cat_lbl.theme_type_variation = "caption"
@@ -503,13 +502,13 @@ func _fill_option_button(opt: OptionButton, category: String) -> void:
 
 
 func _apply_defaults() -> void:
-	# Выбираем последний (самый сильный) вариант в каждой категории как дефолт.
+	# Pick the last (strongest) option in each category as the default.
 	for cat in CATEGORIES:
 		var opt: OptionButton = _option_buttons.get(cat) as OptionButton
 		if opt == null or opt.item_count == 0:
 			continue
 		opt.selected = opt.item_count - 1
-	# Синхронизируем console_config.
+	# Sync console_config.
 	_sync_config_from_ui()
 
 
@@ -532,7 +531,7 @@ func _on_component_selected(_idx: int, _category: String) -> void:
 	_build_preview()
 
 
-# Pass 22 / A2 — Identity event handlers.
+# Identity event handlers.
 
 func _on_name_changed(new_text: String) -> void:
 	_console_name = new_text
@@ -649,7 +648,7 @@ func _build_center_column(parent: HBoxContainer) -> void:
 	preview_card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	vbox.add_child(preview_card)
 
-	# Имя консоли — Pass 22 / A2 reads from _console_name so the live preview
+	# Console name — reads from _console_name so the live preview
 	# reflects whatever the player types into the LineEdit on the left.
 	_preview_name_label = Label.new()
 	_preview_name_label.text = _console_name
@@ -662,7 +661,7 @@ func _build_center_column(parent: HBoxContainer) -> void:
 	_preview_draw = _make_preview_draw_control()
 	preview_card.add_child(_preview_draw)
 
-	# Компактная таблица характеристик.
+	# Compact stats table.
 	var stats_card := PanelContainer.new()
 	var sb_s := StyleBoxFlat.new()
 	sb_s.bg_color = Colors.PAPER_2
@@ -944,7 +943,7 @@ func _build_right_column(parent: HBoxContainer) -> void:
 	vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(vbox)
 
-	# === Стратегия цены ===
+	# === Pricing strategy ===
 	var price_sec := Label.new()
 	price_sec.text = "СТРАТЕГИЯ ЦЕНЫ"
 	price_sec.theme_type_variation = "caption"
@@ -968,7 +967,7 @@ func _build_right_column(parent: HBoxContainer) -> void:
 	price_vbox.add_theme_constant_override("separation", Spacing.SPACE_2)
 	price_card.add_child(price_vbox)
 
-	# Слайдер цены.
+	# Price slider.
 	var slider_row := HBoxContainer.new()
 	price_vbox.add_child(slider_row)
 	var slider_lbl := Label.new()
@@ -990,11 +989,11 @@ func _build_right_column(parent: HBoxContainer) -> void:
 	slider.value_changed.connect(_on_price_changed)
 	price_vbox.add_child(slider)
 
-	# Строки расчёта.
+	# Computation rows.
 	_margin_label = _add_price_row(price_vbox, "Маржа:", "—", Colors.LIME if Colors.get("LIME", null) != null else Color("#BCD942"))
 	_revenue_forecast_label = _add_price_row(price_vbox, "Прогноз выручки/год:", "—", Colors.MUSTARD)
 
-	# === Конкуренция ===
+	# === Competition ===
 	var mkt_sec := Label.new()
 	mkt_sec.text = "КОНКУРЕНЦИЯ"
 	mkt_sec.theme_type_variation = "caption"
@@ -1049,7 +1048,7 @@ func _build_right_column(parent: HBoxContainer) -> void:
 	_verdict_label.text = "Настройте конфигурацию, чтобы получить прогноз."
 	verdict_card.add_child(_verdict_label)
 
-	# === Кнопка запуска ===
+	# === Launch button ===
 	_launch_btn = Button.new()
 	_launch_btn.text = "⚙ Запустить производство"
 	_launch_btn.tooltip_text = "Запустить консоль в производство. Необратимо!"
@@ -1171,7 +1170,7 @@ func _refresh_economics() -> void:
 	var margin_pct: float = 0.0
 	if _current_price > 0.0:
 		margin_pct = (margin / _current_price) * 100.0
-	# Прогноз продаж: performance × marketing × некоторый множитель.
+	# Sales forecast: performance × marketing × tuning multiplier.
 	var total_perf: int = GameState._compute_console_performance()
 	var marketing_factor: float = 0.5 + (GameState.reputation / 100.0)
 	var estimated_units: float = float(total_perf) * marketing_factor * 200000.0
@@ -1194,7 +1193,7 @@ func _refresh_market_bars() -> void:
 		if pct_lbl != null:
 			pct_lbl.text = "%.0f%%" % share
 		if bar_fill != null and bar_bg != null:
-			# Ждём один кадр, чтобы bar_bg получил size — используем anchor.
+			# Wait one frame so bar_bg has a real size — use anchors meanwhile.
 			bar_fill.anchor_right = clampf(share / 100.0, 0.0, 1.0)
 			bar_fill.offset_right = 0.0
 
@@ -1204,11 +1203,11 @@ func _refresh_verdict() -> void:
 		return
 	if GameState.console_config.is_empty():
 		return
-	# Ротация шаблона.
+	# Rotate the template.
 	_last_analyst_idx = (_last_analyst_idx + 1) % _analysts_templates.size()
 	var template: Dictionary = _analysts_templates[_last_analyst_idx] as Dictionary
 	var text: String = String(template.get("text", ""))
-	# Заполняем плейсхолдеры.
+	# Fill placeholders.
 	var total_perf: int = GameState._compute_console_performance()
 	var perf_label: String = _performance_label(total_perf)
 	var cost: float = GameState.compute_console_cost()
@@ -1218,7 +1217,7 @@ func _refresh_verdict() -> void:
 		margin_pct = (margin / _current_price) * 100.0
 	var market_share_est: float = float(total_perf) * (0.3 + GameState.reputation / 100.0 * 0.7)
 	market_share_est = clampf(market_share_est, 1.0, 35.0)
-	# Pass 22 / A2 — Use the live console name so analyst quotes match the
+	# Use the live console name so analyst quotes match the
 	# label the player sees in the preview header.
 	var display_name: String = _console_name.strip_edges()
 	if display_name == "":
@@ -1250,7 +1249,7 @@ func _on_launch_pressed() -> void:
 		return
 	if GameState.console_config.is_empty():
 		return
-	# Pass 22 / A2 — Persist the identity tuple {name, form_factor, design_id}
+	# Persist the identity tuple {name, form_factor, design_id}
 	# plus a has_own_console flag. Defensive .set(): GameState may not declare
 	# these as typed properties yet; dynamic set lets release / sales code
 	# read them via GameState.get(field, default) without breaking older runs.
@@ -1295,7 +1294,7 @@ func _input(event: InputEvent) -> void:
 			_on_close()
 
 
-# --- Pass 22 / A2 helpers ---
+# --- Identity helpers ---
 
 # Current era id used to gate form factors. Reads from EraManager to stay in
 # sync with the rest of the game; defaults to "era_dawn" if EraManager is not

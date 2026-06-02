@@ -1,20 +1,21 @@
 class_name GamesBrowser
 extends Control
 
-# Проход 17 / B — Games Browser.
-# Fullscreen overlay поверх main game. ESC / scrim-клик / повторная кнопка — закрыть.
+# Games Browser — fullscreen overlay over the main game.
+# Dismissed by ESC, scrim click, or pressing the source button again.
 #
 # Layout:
-#   top bar: фильтры (genre, era, год-диапазон) + сортировка (rating/year/sales)
-#   main area: VirtualizedGrid слева | деталь-pane справа (DETAIL_W)
+#   top bar: filters (genre, era, year range) + sort (rating/year/sales).
+#   main area: VirtualizedGrid on the left, detail pane on the right (DETAIL_W).
 #
-# VirtualizedGrid: pool POOL_SIZE _GameCardNode-узлов. При scroll — только видимые
-# получают данные (data-binding). Остальные hidden. Canvas-size = полная высота grid.
+# VirtualizedGrid: a POOL_SIZE pool of _GameCardNode nodes. On scroll only the
+# visible ones receive data bindings; the rest stay hidden. Canvas size is the
+# full grid height.
 #
-# Карточка: 200×280 px. GameCover (150px) + title + studio+year + rating-chip +
-# sparkline. Magenta-badge «ВЫ» для игроковых игр.
+# Card: 200×280 px. GameCover (150px) + title + studio/year + rating chip +
+# sparkline. Magenta "ВЫ" badge for the player's own games.
 #
-# Деталь-pane: cover 96×128, 4 stat-card, sparkline, 3 review-строки.
+# Detail pane: cover 96×128, four stat cards, sparkline, three review lines.
 
 signal dismissed()
 
@@ -563,12 +564,12 @@ func _refresh_visible_cards() -> void:
 	var first_idx: int = first_row * cols
 	var last_idx: int  = min(_filtered.size() - 1, (last_row + 1) * cols - 1)
 
-	# Прячем все.
+	# Hide all pool cards first.
 	for i: int in _pool.size():
 		_pool_data_idx[i] = -1
 		_pool[i].visible = false
 
-	# Раздаём pool-слоты.
+	# Hand out pool slots.
 	var pool_ptr: int = 0
 	for data_idx: int in range(first_idx, last_idx + 1):
 		if pool_ptr >= _pool.size():
@@ -743,7 +744,7 @@ class _GameCardNode extends Control:
 		_hovered = false
 		queue_redraw()
 
-	# Детерминированная sparkline peak+decay.
+	# Deterministic sparkline (peak + decay).
 	static func _gen_sparkline(game_id: String, peak: float, length: int) -> Array:
 		var rng := RandomNumberGenerator.new()
 		rng.seed = abs(hash(game_id))
@@ -865,7 +866,7 @@ func _draw_detail_sparkline() -> void:
 
 
 func _get_review(game, idx: int) -> String:
-	# Пытаемся взять из AntigravityContent.
+	# Try AntigravityContent first.
 	var ac: Node = _get_node_in_tree("AntigravityContent")
 	if ac != null and ac.has_method("get_critic_review"):
 		var bucket: String

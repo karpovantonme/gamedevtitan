@@ -1,7 +1,7 @@
 class_name StudioAtmosphere
 extends Control
 
-# Pass 23 / Layer 3 — atmospheric overlay driven by data/art/atmo_spec.json.
+# Atmospheric overlay driven by data/art/atmo_spec.json.
 #
 # Renders four post-processing-style passes on top of the procedural studio:
 #   1. Key light  — radial gradient at light.pos with light.tint colour.
@@ -13,14 +13,14 @@ extends Control
 # below. Switches per-era via apply_era(era_id), with graceful fallback when the
 # game era is outside the three live eras (Phase 2 placeholders).
 #
-# screenGlow is exposed via current_screen_glow() so the props layer (and
-# future P24 additive glow pass) can read it without re-parsing the spec.
+# screenGlow is exposed via current_screen_glow() so the props layer can read
+# it without re-parsing the spec.
 
 const ATMO_SPEC_PATH: String = "res://data/art/atmo_spec.json"
 
 # Game-era id (eras.json) -> art-pack era id (atmo_spec.json).
-# Phase 2 eras (e4_cd ... e89_future) are not in data/eras.json yet — listed
-# here so that future era ids resolve cleanly without touching the loader.
+# Late-game eras (e4_cd ... e89_future) live here so future era ids resolve
+# cleanly without touching the loader.
 const ERA_ID_TO_ARTDIR: Dictionary = {
 	"era_dawn":   "e1_dawn",
 	"era_8bit":   "e2_8bit",
@@ -33,7 +33,7 @@ const ERA_ID_TO_ARTDIR: Dictionary = {
 }
 
 # Fallback chain: when an era is missing, walk this list and pick the first
-# entry that has spec data. Keeps Phase 2 placeholders visually quiet without
+# entry that has spec data. Keeps placeholder eras visually quiet without
 # crashing.
 const FALLBACK_ART_ERAS: Array[String] = ["e1_dawn", "e2_8bit", "e3_16bit"]
 
@@ -86,8 +86,8 @@ func apply_era(era_id: String) -> void:
 
 
 func current_screen_glow() -> Color:
-	# Used by the props layer (P24 will use it for additive glow). Returns
-	# white when the spec is missing the field so callers can multiply safely.
+	# Used by the props layer for additive glow. Returns white when the spec
+	# is missing the field so callers can multiply safely.
 	var hex: String = String(_current_data.get("screenGlow", "#FFFFFF"))
 	return _hex_to_color(hex, Color.WHITE)
 
@@ -125,7 +125,7 @@ func _draw_key_light() -> void:
 	# Radial gradient implemented as 14 concentric ellipses with falling alpha.
 	# Simple, dependency-free, and reads as a warm light wash. The shader path
 	# would be cheaper at runtime but we are nowhere near pixel budget on this
-	# overlay and ColorRect+shader has its own setup cost (P24 will revisit).
+	# overlay and ColorRect+shader has its own setup cost.
 	var light: Dictionary = _current_data.get("light", {})
 	var pos_arr = light.get("pos", [0.5, 0.2])
 	var px: float = float(pos_arr[0]) * size.x if pos_arr is Array and pos_arr.size() >= 1 else size.x * 0.5
@@ -177,9 +177,9 @@ func _draw_grain() -> void:
 	var grain: float = float(_current_data.get("grain", 0.0))
 	if grain <= 0.02:
 		return
-	# Deterministic per-era noise field. We do not animate the grain in P23
-	# (P24 might) so a seeded RNG is enough. Alpha capped at ~5% so the grain
-	# stays as texture, not as a separate visible layer.
+	# Deterministic per-era noise field. The grain is static — a seeded RNG
+	# is enough. Alpha capped at ~5% so the grain reads as texture rather
+	# than a separate visible layer.
 	var rng := RandomNumberGenerator.new()
 	rng.seed = _grain_seed + hash(_current_era_artdir)
 	var cell_w: float = size.x / float(GRAIN_GRID)

@@ -1,30 +1,31 @@
 class_name EventModal
 extends ModalBase
 
-# Полноэкранный модал с painted vignette сверху + paper info-strip снизу.
-# Дизайн-агент HANDOFF §5: scrim + PanelContainer (vignette + info paper).
-# Pop-in анимация при появлении (TRANS_BACK, EASE_OUT — см. §6.4).
+# Fullscreen event modal: painted vignette on top, paper info strip beneath.
+# Scrim + PanelContainer with vignette overlay. Pop-in animation on appear
+# (TRANS_BACK, EASE_OUT).
 #
-# Проход 4 / Этап 1: переехал на ModalBase. ESC + scrim-click работают из базы;
-# выбор опции (`choice_selected.emit + _dismiss`) — это auto-close-after-action.
+# Inherits ModalBase — ESC and scrim-click come from the base; picking an
+# option emits choice_selected and immediately dismisses (auto-close-after-
+# action pattern).
 #
-# Использование:
+# Usage:
 #   var modal := EventModal.new()
 #   modal.populate(event_dict)
 #   modal.choice_selected.connect(_on_modal_choice)
 #   parent.add_child(modal)
-#   modal.appear()  # запустит анимацию
+#   modal.appear()
 
 signal choice_selected(event_id: int, choice_key: String)
 
 const VIGNETTE_HEIGHT: int = 180
 const MODAL_MAX_WIDTH: int = 640
 
-# P15-B D5: цвета виньетки по эпохе. Затемнение по краям + цветовой акцент.
+# Vignette tint per era — edge darkening with an era-specific accent.
 const ERA_VIGNETTE_COLOR: Dictionary = {
-	"era_dawn":  Color(0.30, 0.18, 0.08, 0.45),  # коричневый
-	"era_8bit":  Color(0.55, 0.45, 0.05, 0.45),  # жёлтый / горчичный
-	"era_16bit": Color(0.35, 0.05, 0.40, 0.45),  # пурпурный
+	"era_dawn":  Color(0.30, 0.18, 0.08, 0.45),  # brown
+	"era_8bit":  Color(0.55, 0.45, 0.05, 0.45),  # yellow / mustard
+	"era_16bit": Color(0.35, 0.05, 0.40, 0.45),  # purple
 }
 const ERA_VIGNETTE_DEFAULT: Color = Color(0.0, 0.0, 0.0, 0.45)
 
@@ -37,16 +38,15 @@ var _meta_label: Label
 var _title_label: Label
 var _description_label: Label
 var _options_box: HBoxContainer
-# P15-B D5: виньетка-оверлей (затемнение по краям экрана с цветовым акцентом эпохи).
+# Vignette overlay — edge darkening with the era-specific colour accent.
 var _vignette_overlay: ColorRect
-# Pass 30.1 — era transition events spawn a fullscreen banner on dismiss so
-# the moment is not just a line in the feed. _pending_era_id is captured in
-# populate() and consumed in _on_choice_pressed().
+# Era-transition events spawn a fullscreen banner on dismiss so the moment is
+# not just a line in the feed. _pending_era_id is captured in populate() and
+# consumed in _on_choice_pressed().
 var _pending_era_id: String = ""
 
 
-# Соответствие типов событий → имеющимся виньеткам в assets/vignettes/.
-# Когда нарративный дизайнер пришлёт новые SVG — расширь.
+# Event type -> vignette SVG mapping. Extend when narrative ships new artwork.
 const VIGNETTE_MAP: Dictionary = {
 	"burnout":           "res://assets/vignettes/cat-in-studio.svg",
 	"parental_leave":    "res://assets/vignettes/cat-in-studio.svg",
@@ -70,28 +70,27 @@ func _ready() -> void:
 
 
 func _build_layout() -> void:
-	# Scrim — ink 40% (HANDOFF §5).
+	# Scrim — ink at 40% opacity.
 	_scrim = ColorRect.new()
 	_scrim.color = Color(Colors.INK.r, Colors.INK.g, Colors.INK.b, 0.4)
 	_scrim.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_scrim.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(_scrim)
-	# Проход 4 / Этап 1: scrim-click — клик в пустое место закрывает модал.
+	# Scrim-click dismisses the modal.
 	_install_scrim_click(_scrim)
 
-	# P15-B D5: виньетка-оверлей — затемнение по краям + цветовой акцент эпохи.
-	# Рисуется поверх scrim, под card-wrap, через CanvasTexture с радиальным gradient.
-	# Используем градиентный ColorRect: custom draw через shader-lite (просто ColorRect
-	# с прозрачным центром через GradientTexture2D).
+	# Vignette overlay — edge darkening with the era accent. Drawn above the
+	# scrim and below the card-wrap, via a radial GradientTexture2D on a
+	# ColorRect (transparent centre, accent at edges; modulate carries the
+	# era tint).
 	_vignette_overlay = ColorRect.new()
 	_vignette_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_vignette_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	# Цвет по текущей эпохе — применяется в populate() когда эпоха известна.
-	_vignette_overlay.color = Color(0.0, 0.0, 0.0, 0.0)  # прозрачный до populate
-	# GradientTexture2D: прозрачный центр → акцент по краям (радиальный).
+	# Transparent until populate() pulls the current era.
+	_vignette_overlay.color = Color(0.0, 0.0, 0.0, 0.0)
 	var grad := Gradient.new()
-	grad.set_color(0, Color(0, 0, 0, 0))      # центр прозрачный
-	grad.set_color(1, Color(0, 0, 0, 1))      # край (цвет будет модулирован)
+	grad.set_color(0, Color(0, 0, 0, 0))      # transparent centre
+	grad.set_color(1, Color(0, 0, 0, 1))      # opaque edge (modulated by era)
 	var grad_tex := GradientTexture2D.new()
 	grad_tex.gradient = grad
 	grad_tex.fill = GradientTexture2D.FILL_RADIAL
@@ -105,10 +104,8 @@ func _build_layout() -> void:
 	tex_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_vignette_overlay.add_child(tex_rect)
 	add_child(_vignette_overlay)
-	# Card — центр экрана, max-width 640px.
-	# Проход 2 / Этап 1: было `PRESET_CENTER + position = -size/2` —
-	# баг центрирования (переписывает абсолютную координату вместо
-	# offset от anchor 0.5). CenterContainer-обёртка надёжна.
+	# Card — centred, max-width 640px. CenterContainer wrapper avoids the
+	# PRESET_CENTER + position = -size/2 centring bug on auto-grow Controls.
 	var card_wrap := CenterContainer.new()
 	card_wrap.set_anchors_preset(Control.PRESET_FULL_RECT)
 	card_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -117,7 +114,7 @@ func _build_layout() -> void:
 	_card.theme_type_variation = "CardLg"
 	_card.custom_minimum_size = Vector2(MODAL_MAX_WIDTH, 0)
 	card_wrap.add_child(_card)
-	# Контент — vignette сверху + paper info снизу.
+	# Content — vignette on top, paper info beneath.
 	_content = VBoxContainer.new()
 	_content.add_theme_constant_override("separation", Spacing.SPACE_3)
 	_card.add_child(_content)
@@ -148,12 +145,12 @@ func _build_layout() -> void:
 	_content.add_child(_options_box)
 
 
-# Наполнить контентом из event Dictionary (стиль рубежей 2-7).
+# Populate from an event Dictionary.
 func populate(event: Dictionary) -> void:
 	_event_id = int(event.get("id", -1))
 	var event_type: String = String(event.get("type", ""))
-	# Pass 30.1 — remember the era id for the dismiss banner. Empty for all
-	# other event types so the helper stays a no-op.
+	# Remember the era id for the dismiss banner — empty for non era-transition
+	# events so the helper stays a no-op.
 	_pending_era_id = ""
 	if event_type == "era_transition":
 		_pending_era_id = String(event.get("new_era_id", ""))
@@ -164,9 +161,8 @@ func populate(event: Dictionary) -> void:
 	var vignette_path: String = String(VIGNETTE_MAP.get(event_type, "res://assets/vignettes/cat-in-studio.svg"))
 	if ResourceLoader.exists(vignette_path):
 		_vignette_rect.texture = load(vignette_path)
-	# P15-B D5: применяем цветовой акцент виньетки по эпохе текущей игры.
 	_apply_era_vignette()
-	# Опции — кнопки.
+	# Option buttons.
 	for child in _options_box.get_children():
 		child.queue_free()
 	for opt in event.get("options", []):
@@ -177,26 +173,26 @@ func populate(event: Dictionary) -> void:
 		_options_box.add_child(btn)
 
 
-# P15-B D5: выставляем modulate виньетки по текущей эпохе.
+# Modulate the vignette overlay with the current era's tint.
 func _apply_era_vignette() -> void:
 	if _vignette_overlay == null:
 		return
-	# EraManager.current_era() возвращает текущую эпоху (safe — always returns dict).
+	# EraManager.current_era() always returns a dict.
 	var era_id: String = String(EraManager.current_era().get("id", ""))
 	var vignette_color: Color = ERA_VIGNETTE_COLOR.get(era_id, ERA_VIGNETTE_DEFAULT)
 	_vignette_overlay.modulate = vignette_color
 
 
 func _on_choice_pressed(choice_key: String) -> void:
-	# Проход 4 / Этап 1: auto-close-after-action — нажатие опции закрывает модал.
+	# Auto-close-after-action — selecting an option dismisses the modal.
 	choice_selected.emit(_event_id, choice_key)
 	_maybe_show_era_transition_banner()
 	_dismiss()
 
 
-# Pass 30.1 — when the dismissed event was an era_transition, drop the
-# fullscreen "year + era + tagline" banner on top of the scene tree so the
-# generation change reads as a moment, not just an entry in the feed.
+# For an era_transition event, drop the fullscreen "year + era + tagline"
+# banner on top of the scene tree so the generation change reads as a moment
+# rather than another line in the feed.
 func _maybe_show_era_transition_banner() -> void:
 	if _pending_era_id == "":
 		return
@@ -221,22 +217,22 @@ func _maybe_show_era_transition_banner() -> void:
 	)
 
 
-# Pop-in анимация (HANDOFF §6.4).
+# Pop-in animation.
 func appear() -> void:
 	_card.modulate.a = 0.0
 	_card.scale = Vector2(0.92, 0.92)
-	# pivot_offset откладываем на первый layout-кадр — до layout size == Vector2.ZERO,
-	# и анимация из угла вместо центра. После process_frame size уже посчитан.
+	# Defer pivot_offset to the first layout frame — before that size is 0×0
+	# and the tween scales from a corner instead of the centre.
 	await get_tree().process_frame
 	_card.pivot_offset = _card.size / 2.0
 	var tw := create_tween().set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	tw.tween_property(_card, "modulate:a", 1.0, Spacing.MOTION_BASE)
 	tw.parallel().tween_property(_card, "scale", Vector2.ONE, Spacing.MOTION_BASE)
-	# Scrim фейдится мягче.
+	# Scrim fades a touch softer.
 	_scrim.modulate.a = 0.0
 	var tw2 := create_tween().set_trans(Tween.TRANS_LINEAR)
 	tw2.tween_property(_scrim, "modulate:a", 1.0, Spacing.MOTION_BASE * 0.7)
 
 
-# _dismiss наследуется из ModalBase. EventModal не делает modal_pause — это
-# зона ответственности parent'а (phase_0_ui pushes/pops при show_event_modal).
+# _dismiss is inherited from ModalBase. EventModal does not call modal_pause —
+# that's the parent's responsibility (phase_0_ui pushes/pops around show_event_modal).

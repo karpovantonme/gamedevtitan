@@ -63,20 +63,20 @@ static var _component_sheet: Texture2D = null
 
 signal confirmed(selected_editions: Array, edition_components_map: Dictionary)
 
-# Эстимат — нужны для прогноза тиража. Передаются в populate().
+# Estimates needed for print-run forecast. Set via populate().
 var _base_audience: float = 1000.0
 var _projected_rating: int = 60
 var _current_era_id: String = "era_dawn"
 
-# Состояние UI.
-var _editions_data: Array = []                # копия EditionsManager.get_editions()
-var _components_data: Array = []              # копия EditionsManager.get_components()
+# UI state.
+var _editions_data: Array = []                # copy of EditionsManager.get_editions()
+var _components_data: Array = []              # copy of EditionsManager.get_components()
 var _edition_active: Dictionary = {}          # edition_id -> bool
 var _edition_components_state: Dictionary = {} # edition_id -> Array of component_id
-var _edition_price_override: Dictionary = {}  # edition_id -> float (после ↕)
-var _focused_edition: String = ""             # какое издание сейчас в центре
+var _edition_price_override: Dictionary = {}  # edition_id -> float (after stepper)
+var _focused_edition: String = ""             # edition currently displayed in the centre
 
-# Узлы UI.
+# UI nodes.
 var _scrim: ColorRect
 var _editions_table_container: VBoxContainer
 var _box_visualization: Control
@@ -84,11 +84,11 @@ var _components_columns: HBoxContainer
 var _confirm_btn: Button
 var _skip_btn: Button
 
-# Анимации компонентов в коробке.
-var _box_components_layer: Control  # сюда летят SVG компонентов
+# Component animation inside the box.
+var _box_components_layer: Control  # destination for component SVGs
 var _box_base_texture: TextureRect
 
-# Кэш для UI обновлений.
+# UI-update cache.
 var _edition_row_widgets: Dictionary = {}  # edition_id -> {row, cost_label, profit_label, copies_label, checkbox}
 
 
@@ -102,7 +102,7 @@ func _ready() -> void:
 func _load_data() -> void:
 	_editions_data = EditionsManager.get_editions()
 	_components_data = EditionsManager.get_components()
-	# Инициализируем state из default_active.
+	# Initialise state from default_active.
 	for ed in _editions_data:
 		var ed_id: String = String(ed.get("id", ""))
 		var available: bool = EditionsManager.is_edition_available_for_era(ed_id, _current_era_id)
@@ -120,14 +120,14 @@ func _load_data() -> void:
 		_focused_edition = String(_editions_data[0].get("id", ""))
 
 
-# Главный entry-point: вызывается до show().
+# Main entry point — call before show().
 func populate(era_id: String, base_audience: float, projected_rating: int) -> void:
 	_current_era_id = era_id
 	_base_audience = base_audience
 	_projected_rating = projected_rating
-	# Перенакатать data чтобы применить новый era_id к default_active.
+	# Reload data so the new era_id updates default_active.
 	_load_data()
-	# Если уже построено — перерисовать.
+	# If layout is already built — refresh it.
 	if _editions_table_container != null:
 		_refresh_editions_table()
 	if _components_columns != null:
@@ -161,7 +161,7 @@ func _build_layout() -> void:
 	vroot.add_theme_constant_override("separation", Spacing.SPACE_3)
 	card.add_child(vroot)
 
-	# Заголовок
+	# Title.
 	var title := Label.new()
 	title.theme_type_variation = "h2"
 	title.text = "Упаковка"
@@ -182,7 +182,7 @@ func _build_layout() -> void:
 	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	vroot.add_child(row)
 
-	# Левая 30% — таблица изданий.
+	# Left column 30% — editions table.
 	var left_panel := PanelContainer.new()
 	left_panel.theme_type_variation = "Card"
 	left_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -193,7 +193,7 @@ func _build_layout() -> void:
 	left_panel.add_child(_editions_table_container)
 	_refresh_editions_table()
 
-	# Центр 40% — визуализация коробки.
+	# Centre 40% — box visualisation.
 	var center_panel := PanelContainer.new()
 	center_panel.theme_type_variation = "Card"
 	center_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -205,12 +205,12 @@ func _build_layout() -> void:
 	_box_visualization.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_box_visualization.custom_minimum_size = Vector2(360, 480)
 	_box_visualization.mouse_filter = Control.MOUSE_FILTER_PASS
-	# Drag-and-drop drop-zone — переопределяем _can_drop_data/_drop_data через
-	# Object.set_meta + проксирование через скрипт visualization-control'а ниже.
+	# Drag-and-drop drop zone — _can_drop_data / _drop_data are wired up via
+	# the visualisation control script below.
 	center_panel.add_child(_box_visualization)
 	_setup_box_visualization()
 
-	# Правая 30% — компоненты.
+	# Right 30% — components.
 	var right_panel := PanelContainer.new()
 	right_panel.theme_type_variation = "Card"
 	right_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -221,7 +221,7 @@ func _build_layout() -> void:
 	right_panel.add_child(_components_columns)
 	_refresh_components_columns()
 
-	# Кнопки внизу.
+	# Bottom buttons.
 	vroot.add_child(HSeparator.new())
 	var btn_row := HBoxContainer.new()
 	btn_row.add_theme_constant_override("separation", Spacing.SPACE_3)
@@ -242,7 +242,7 @@ func _build_layout() -> void:
 	btn_row.add_child(_confirm_btn)
 
 
-# --- Левая колонка: таблица изданий ---
+# --- Left column: editions table ---
 
 func _refresh_editions_table() -> void:
 	if _editions_table_container == null:
@@ -251,7 +251,7 @@ func _refresh_editions_table() -> void:
 		child.queue_free()
 	_edition_row_widgets.clear()
 
-	# Шапка таблицы.
+	# Table header.
 	var header_label := Label.new()
 	header_label.theme_type_variation = "h3"
 	header_label.text = "Издания"
@@ -288,7 +288,7 @@ func _build_edition_row(ed: Dictionary) -> Control:
 	checkbox.disabled = not available
 	if available:
 		checkbox.toggled.connect(_on_edition_toggled.bind(ed_id))
-	# Клик по строке (вне чекбокса) — фокус на это издание в центре.
+	# Clicking the row (outside the checkbox) focuses this edition.
 	checkbox.gui_input.connect(func(ev: InputEvent):
 		if ev is InputEventMouseButton and (ev as InputEventMouseButton).pressed:
 			_focus_edition(ed_id)
@@ -342,7 +342,7 @@ func _build_edition_row(ed: Dictionary) -> Control:
 		lock_lbl.add_theme_color_override("font_color", Colors.INK_SOFT)
 		vb.add_child(lock_lbl)
 
-	# Сохраняем widgets для refresh.
+	# Cache widgets for refresh.
 	panel.set_meta("widgets", {
 		"checkbox": checkbox,
 		"price_label": price_lbl,
@@ -371,7 +371,7 @@ func _on_price_step(ed_id: String, direction: float, price_lbl: Label) -> void:
 	_recalculate_edition_stats(ed_id)
 
 
-# Расчёт cost/profit/copies для одной строки таблицы.
+# Compute cost / profit / copies for a single table row.
 func _recalculate_edition_stats(ed_id: String) -> void:
 	var widgets: Dictionary = _edition_row_widgets.get(ed_id, {})
 	if widgets.is_empty():
@@ -380,7 +380,7 @@ func _recalculate_edition_stats(ed_id: String) -> void:
 	var per_copy_cost: float = EditionsManager.compute_edition_cost(ed_id, components)
 	var price: float = float(_edition_price_override.get(ed_id, 0.0))
 	var profit_per_copy: float = price - per_copy_cost
-	# Прогноз тиража (приблизительно как EditionsManager.compute_edition_revenue copies).
+	# Print-run forecast (approximation of EditionsManager.compute_edition_revenue copies).
 	var ed: Dictionary = EditionsManager.get_edition(ed_id)
 	var copies_multiplier: float = float(ed.get("copies_multiplier", 1.0))
 	var rating_factor: float = pow(clampf(float(_projected_rating) / 100.0, 0.0, 1.0), EditionsManager.RATING_EXPONENT_FOR_EDITIONS)
@@ -427,7 +427,7 @@ func _edition_box_atlas(edition_id: String, era_id: String) -> AtlasTexture:
 	return atlas
 
 
-# --- Центр: визуализация коробки ---
+# --- Centre: box visualisation ---
 
 func _setup_box_visualization() -> void:
 	# Background paper colour
@@ -450,7 +450,7 @@ func _setup_box_visualization() -> void:
 	# Initial texture set by _refresh_box_visualization after edition state is known.
 	_box_visualization.add_child(_box_base_texture)
 
-	# Components layer — поверх коробки.
+	# Components layer — sits on top of the box.
 	_box_components_layer = Control.new()
 	_box_components_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_box_components_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -466,9 +466,9 @@ func _setup_box_visualization() -> void:
 	name_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_box_visualization.add_child(name_lbl)
 
-	# Drop-zone behavior: проксируем через скрипт через set_drag_forwarding.
+	# Drop-zone behaviour: forwarded via set_drag_forwarding.
 	_box_visualization.set_drag_forwarding(
-		Callable(),  # _get_drag_data — центр не источник drag
+		Callable(),  # _get_drag_data — centre is not a drag source
 		Callable(self, "_box_can_drop"),
 		Callable(self, "_box_drop")
 	)
@@ -492,7 +492,7 @@ func _refresh_box_visualization() -> void:
 	for child in _box_components_layer.get_children():
 		child.queue_free()
 	var comps: Array = _edition_components_state.get(_focused_edition, [])
-	# Раскладываем компоненты вдоль низа коробки + два ряда выше.
+	# Lay components out along the bottom of the box, two rows up.
 	var ix: int = 0
 	for cid in comps:
 		var cid_s: String = String(cid)
@@ -506,7 +506,7 @@ func _make_component_icon(component_id: String, slot_index: int) -> Control:
 	var holder := Control.new()
 	holder.custom_minimum_size = Vector2(48, 48)
 	holder.size = Vector2(48, 48)
-	# Раскладываем 2 ряда по 5 — снизу-вверх.
+	# 2 rows of 5, bottom-up.
 	var col: int = slot_index % 5
 	var row_i: int = slot_index / 5
 	var base_x: float = _box_visualization.size.x * 0.5 - 120.0 + 40.0
@@ -517,8 +517,8 @@ func _make_component_icon(component_id: String, slot_index: int) -> Control:
 	tex_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	tex_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
 	tex_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	# Pass 30.1 — prefer the painted components.png atlas over the placeholder
-	# SVG. Falls back to the SVG when the atlas region cannot be resolved.
+	# Prefer the painted components.png atlas; fall back to the placeholder
+	# SVG when the atlas region cannot be resolved.
 	var atlas: AtlasTexture = _component_atlas_for(component_id)
 	if atlas != null:
 		tex_rect.texture = atlas
@@ -578,14 +578,14 @@ func _focus_edition(ed_id: String) -> void:
 	_refresh_components_columns()
 
 
-# --- Drop-zone callbacks для центра ---
+# --- Centre drop-zone callbacks ---
 
 func _box_can_drop(_pos: Vector2, data: Variant) -> bool:
 	if typeof(data) != TYPE_DICTIONARY:
 		return false
 	if String((data as Dictionary).get("kind", "")) != "edition_component":
 		return false
-	# Должно быть активное издание выбрано.
+	# An active edition must be selected.
 	if _focused_edition == "" or not bool(_edition_active.get(_focused_edition, false)):
 		return false
 	return true
@@ -597,7 +597,7 @@ func _box_drop(_pos: Vector2, data: Variant) -> void:
 	var component_id: String = String((data as Dictionary).get("component_id", ""))
 	if component_id == "":
 		return
-	# Добавляем компонент в фокусное издание (только если ещё нет).
+	# Add the component to the focused edition (no duplicates).
 	var comps: Array = _edition_components_state.get(_focused_edition, []).duplicate()
 	if not comps.has(component_id):
 		comps.append(component_id)
@@ -607,14 +607,14 @@ func _box_drop(_pos: Vector2, data: Variant) -> void:
 		_refresh_components_columns()
 
 
-# --- Правая колонка: компоненты ---
+# --- Right column: components ---
 
 func _refresh_components_columns() -> void:
 	if _components_columns == null:
 		return
 	for child in _components_columns.get_children():
 		child.queue_free()
-	# 3 категории.
+	# Three categories.
 	for cat in ["print", "physical", "media"]:
 		var col := _build_category_column(cat)
 		_components_columns.add_child(col)
@@ -646,7 +646,7 @@ func _build_component_row(comp: Dictionary) -> Control:
 	var comp_id: String = String(comp.get("id", ""))
 	var hb := HBoxContainer.new()
 	hb.add_theme_constant_override("separation", Spacing.SPACE_2)
-	# Чекбокс активности для фокусного издания.
+	# Activity checkbox for the focused edition.
 	var cb := CheckBox.new()
 	cb.focus_mode = Control.FOCUS_NONE
 	var current_comps: Array = _edition_components_state.get(_focused_edition, [])
@@ -673,14 +673,14 @@ func _build_component_row(comp: Dictionary) -> Control:
 	lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hb.add_child(lbl)
 
-	# Drag source: вешаем skin'у на сам ряд (через subclass — не overrideable on Control без subclass).
-	# Используем set_drag_forwarding на hb (forwarding в _get_drag_data callable).
+	# Drag source: set_drag_forwarding on the row routes drag start through
+	# _component_get_drag_data callable.
 	hb.set_drag_forwarding(
 		Callable(self, "_component_get_drag_data").bind(comp_id),
 		Callable(),
 		Callable()
 	)
-	# Иконка тоже draggable.
+	# Icon is also draggable.
 	icon.set_drag_forwarding(
 		Callable(self, "_component_get_drag_data").bind(comp_id),
 		Callable(),
@@ -703,7 +703,7 @@ func _on_component_toggled(pressed: bool, comp_id: String) -> void:
 	_refresh_box_visualization()
 
 
-# Возвращает данные drag из правой колонки. comp_id — bind-захваченный id.
+# Drag data for the right column. comp_id is bind-captured.
 func _component_get_drag_data(_pos: Vector2, comp_id: String) -> Variant:
 	if _focused_edition == "" or not bool(_edition_active.get(_focused_edition, false)):
 		return null
@@ -724,7 +724,8 @@ func _component_get_drag_data(_pos: Vector2, comp_id: String) -> Variant:
 # --- Confirm/skip ---
 
 func _update_confirm_state() -> void:
-	# Кнопка confirm доступна если выбрано ≥1 издание (стандарт — fallback на digital+standard).
+	# Confirm button is enabled when at least one edition is selected;
+	# defaults fall back to digital + standard if nothing is.
 	var any_active: bool = false
 	for ed_id in _edition_active.keys():
 		if bool(_edition_active[ed_id]):
@@ -737,7 +738,7 @@ func _update_confirm_state() -> void:
 func _on_confirm_pressed() -> void:
 	var selected: Array = _collect_selected()
 	if selected.is_empty():
-		# fallback на defaults.
+		# Fall back to defaults.
 		selected = _default_selection()
 	var components_map: Dictionary = {}
 	for ed_id in selected:
@@ -748,7 +749,7 @@ func _on_confirm_pressed() -> void:
 
 
 func _on_skip_pressed() -> void:
-	# Пропустить → defaults: digital (если доступно) + standard, без компонентов.
+	# Skip -> defaults: digital (if available) + standard, no components.
 	var selected: Array = _default_selection()
 	confirmed.emit(selected, {})
 	_dismiss()
@@ -775,7 +776,7 @@ func _default_selection() -> Array:
 		var available: bool = EditionsManager.is_edition_available_for_era(ed_id, _current_era_id)
 		if default_active and available:
 			out.append(ed_id)
-	# Гарантируем хотя бы один — standard fallback.
+	# Guarantee at least one — standard fallback.
 	if out.is_empty():
 		out.append("standard")
 	return out

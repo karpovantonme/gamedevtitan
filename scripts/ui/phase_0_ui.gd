@@ -1,26 +1,25 @@
 extends Control
 
-# P20-A3: preload hiring pile для DnD-стопки карточек.
+# Preload hiring pile for the DnD card stack.
 const HiringPileScript := preload("res://scripts/ui/hiring/hiring_pile.gd")
-# P21 / A1: enum'ы финала (FinaleState / Ending). Preload вместо global
-# class_name — стабильнее при горячей перезагрузке и параллельных pass'ах.
+# Finale enums (FinaleState / Ending). preload is more stable than global
+# class_name when hot-reloading and running parallel passes.
 const FinaleStateConst = preload("res://scripts/finale/finale_state.gd")
 
-# UI-заглушка Фазы 1 рубежа 1. Прямоугольники, подписи, минимум сцен.
-# Весь интерфейс собирается программно.
+# Main Phase-1 UI. Rectangles, captions, minimum scenes — the whole interface
+# is built programmatically.
 #
-# Что показывает:
-#   - выбор жанра/темы/консоли + ползунки фокуса;
-#   - параллельный прогресс 4 стадий и их quality;
-#   - кнопка «следующая неделя» (двигает TimeManager — GameState сам тикает
-#     симуляцию и списывает payroll);
-#   - кандидаты на найм с понятным эффектом;
-#   - журнал с breakdown'ами рейтинга и продаж, и историей релизов.
+# Surfaces:
+#   - Genre/theme/console pickers + focus sliders.
+#   - Parallel progress + quality of the four stages.
+#   - "Next week" button (advances TimeManager — GameState ticks the sim and
+#     pays payroll).
+#   - Hire candidates with a readable effect line.
+#   - Log with rating/sales breakdowns and the history of releases.
 
 const STAGES: Array[String] = ["design", "code", "art", "sound"]
-# Проход 4 / Этап 2: максимальная длина названия игры (символов).
-# 32 хватает для большинства реальных игровых названий и не рвёт kicker-strip
-# в release_modal (720px при h1 + «РЕЛИЗ: «» 8 символов = 24 символа контента).
+# Max game-title length in characters. 32 fits real-world titles without
+# breaking the release_modal kicker (720px width).
 const MAX_TITLE_LENGTH: int = 32
 const STAGE_LABEL: Dictionary = {
 	"design": "Дизайн",
@@ -29,21 +28,18 @@ const STAGE_LABEL: Dictionary = {
 	"sound": "Звук",
 }
 
-# Проход 2 / Этап 5 (Артдир): TIER 0 — узкий старт по модели GDT. До 1-го релиза
-# picker'ы фильтруются этими whitelists. После 1-го релиза 4 флага открываются и
-# фильтры снимаются (см. _on_release_modal_dismissed). Источник истины — спека
-# `studio/phase-1-p2-stage5-artdir-onboarding.md`.
+# TIER 0 — narrow GDT-style onboarding. Until the first release the pickers
+# are filtered by these whitelists. After the first release four flags open
+# up and the filters are removed (see _on_release_modal_dismissed).
 const TIER0_GENRES: Array[String] = ["action", "rpg", "puzzle"]
 const TIER0_THEMES: Array[String] = ["sci_fi", "fantasy", "mystery"]
 const TIER0_CONSOLES: Array[String] = ["home_pc"]
 
-# P10-C2: var _status_label удалён (declared-but-unused).
 var _log_text: TextEdit
-# P5: speed-control state. 4 кнопки соответствуют SPEED_VALUES.
-# Проход 2 / Этап 1 (Антон F5 фидбек): время на x1 (1 неделя в секунду)
-# слишком быстро для начала игры — игрок не успевает прочитать события.
-# Все скорости поделены на 2: x1 → x0.5 default, x2 → x1, x3 → x2.
-# Если игрок захочет ещё быстрее — нажмёт ▶▶▶. Базовая скорость комфортная.
+# Speed-control state. Four buttons map to SPEED_VALUES.
+# All speeds are halved relative to the spec: x1 became x0.5 default, x2
+# became x1, x3 became x2. The original cadence ran a week per real second,
+# which felt too fast for new players to read events.
 const SPEED_VALUES: Array[float] = [0.0, 0.5, 1.0, 2.0]
 const SPEED_GLYPHS: Array[String] = ["⏸", "▶", "▶▶", "▶▶▶"]
 const SPEED_TOOLTIPS: Array[String] = [
@@ -52,50 +48,45 @@ const SPEED_TOOLTIPS: Array[String] = [
 	"Обычная скорость (×1)\n1 секунда на неделю.",
 	"Быстро (×2)\n0.5 секунды на неделю.",
 ]
-# Проход 2 / Этап 1 (Артдир): caption под speed-кнопками — словесная подпись
-# текущей скорости. Под кластером в HUD.
+# Caption under the speed buttons — a verbal label for the current speed,
+# rendered under the HUD cluster.
 const SPEED_CAPTIONS: Array[String] = [
 	"пауза",
 	"×0.5",
 	"×1",
 	"×2",
 ]
-var _saved_speed_idx: int = 1  # Проход 2 / Этап 1 (Антон F5 фидбек 2026-05-25):
-								# дефолт = ×0.5 (▶), не pause. SPEED_VALUES[1]=0.5.
-								# Бриф Артдира писал «x1», но F5 показал что x1 (1 нед/сек)
-								# слишком быстро для начала игры — игрок не успевает
-								# прочитать события. Поэтому ВСЕ скорости поделены на 2:
-								# x1→×0.5 (default), x2→×1, x3→×2.
-								# Pause доступна — но не дефолт. Анти-паттерн GDT.
-# P5 Задача 2: полка выпущенных. Hbox внутри scrollcontainer между StudioRoom и caption.
+var _saved_speed_idx: int = 1  # Default = x0.5 (▶), not pause. SPEED_VALUES[1] = 0.5.
+								# Pause is available but not the default — that
+								# would be a GDT anti-pattern.
+# Released-games shelf — HBox inside a ScrollContainer between StudioRoom
+# and the caption.
 var _studio_shelf: HBoxContainer
 var _studio_shelf_scroll: ScrollContainer
-# P5 Задача 6: onboarding-toast после первого релиза показывается один раз.
+# Onboarding toast shown once after the first release.
 var _onboarding_first_release_shown: bool = false
-var _onboarding_speed_shown: bool = false  # P5-ревью P1-1: показать «нажми ▶» раз после пролога
-# Проход 2 / Этап 5 (Артдир): splash «это пролог» — single-shot за сессию (не за
-# партию). Если игрок начнёт новую партию из меню (Phase 2) — splash покажется
-# снова. Это намеренно: новая партия = новый игрок (даже если за компом тот же).
+var _onboarding_speed_shown: bool = false  # one-shot "press ▶" after the prologue
+# "Это пролог" splash — single-shot per session (not per run). Starting a new
+# run from the menu shows it again, on purpose: a new run is a fresh player.
 var _prologue_splash_shown: bool = false
-# Проход 2 / Этап 5 (Артдир): tutorial-unlocks toast'ы — single-shot после 1-го
-# релиза. Каскад 1.5/4/7/10 секунд из _on_release_modal_dismissed. Флаг —
-# чтобы при restart'е партии не дёргался повторно если первый релиз уже был.
+# Tier-1 unlock toasts — single-shot after the first release. Cascade of
+# 1.5/4/7/10 seconds from _on_release_modal_dismissed.
 var _onboarding_tier1_unlocks_shown: bool = false
-# Проход 2 / Этап 5 (Артдир): Game Report — обычная карточка в правой ленте
-# между ЭНДГЕЙМ и СОБЫТИЯ. Не модал. Auto-dismiss через 3 week-tick'а или клик
-# «Понял →». _game_report_dismiss_ticks_left == 0 — карточка не активна.
+# Game Report card in the right-hand feed — not a modal. Auto-dismisses after
+# three week ticks or when the player clicks "Понял →". Inactive while
+# _game_report_dismiss_ticks_left == 0.
 var _game_report_panel_card: PanelContainer
 var _game_report_panel: VBoxContainer
 var _game_report_dismiss_ticks_left: int = 0
-# Проход 2 / Этап 1: пролог паузит время через TimeManager.push_modal_pause.
-# Флаг чтобы не push'ить дважды при reentry в _show_prologue_mode и поп нуть
-# в _finalize_prologue_to_main / _on_dev_skip_to_main_ui.
+# Prologue pauses time via TimeManager.push_modal_pause; this flag prevents
+# double-pushing on reentry into _show_prologue_mode and double-popping in
+# _finalize_prologue_to_main / _on_dev_skip_to_main_ui.
 var _prologue_pause_pushed: bool = false
-# P9 Задача 4 — этапы 2/3/4 онбординга. Single-shot флаги.
-var _onboarding_setup_shown: bool = false                    # этап 2 — первое касание setup
-var _onboarding_hire_hover_shown: bool = false               # этап 3 — первый hover/click на кандидата
-var _onboarding_first_week_after_start_shown: bool = false   # этап 4 — первый week-tick после старта проекта
-# Content containers — VBoxContainer внутри PanelContainer-обёртки.
+# Onboarding stages 2/3/4 — single-shot flags.
+var _onboarding_setup_shown: bool = false                    # first touch of setup
+var _onboarding_hire_hover_shown: bool = false               # first hover/click on a candidate
+var _onboarding_first_week_after_start_shown: bool = false   # first week tick after a project starts
+# Content containers — VBoxContainer inside a PanelContainer wrapper.
 var _setup_panel: VBoxContainer
 var _dev_panel: VBoxContainer
 # Card обёртки — для visible.

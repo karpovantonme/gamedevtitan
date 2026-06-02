@@ -1,30 +1,31 @@
 class_name PressDistributionModal
 extends ModalBase
 
-# P15-B / P15-A #7: модал «Распределить промо-копии» перед релизом игры.
-# Открывается из phase_0_ui._on_release_pressed — после клика «Выпустить игру»,
-# до вызова ReleaseManager.release(project).
+# "Distribute promo copies" modal shown before releasing a game.
+# Opened from phase_0_ui._on_release_pressed — after the player clicks
+# "Выпустить игру", before ReleaseManager.release(project) runs.
 #
-# Игровая механика:
-#   - каждая эпоха даёт N промо-копий (era_dawn=3, era_8bit=5, era_16bit=8).
-#   - Игрок выбирает кому отправить промо через checkbox.
-#   - «Подтвердить» → передаёт promo_recipients в confirmed сигнале.
-#   - «Пропустить» → random distribute.
-#   - ModalBase даёт ESC + scrim-click (dismiss без recipients → treated как skip).
+# Mechanics:
+#   - Each era grants a fixed number of promo copies (see COPIES_PER_ERA).
+#   - Player assigns copies to critics via checkbox or drag-and-drop.
+#   - "Подтвердить" emits confirmed(promo_recipients).
+#   - "Пропустить" performs a random distribution.
+#   - ModalBase handles ESC + scrim click (dismiss without recipients == skip).
 #
-# P20-A4: Drag-and-drop расширение.
-#   - Слева — стек DraggableCopy объектов (по одному на копию).
-#   - Каждая строка критика — drop zone: отпустил копию → копия назначена.
-#   - Обратный drag: кнопка «−» или drag из заголовка строки → возвращает в стек.
-#   - Кнопки «+/−» остаются как альтернатива.
-#   - Кнопка «Распределить автоматически» — top-tier first, потом genre_affinity.
-#   - Checkboxes продолжают работать параллельно DnD (sync через _sync_from_assignments).
+# Drag-and-drop layout:
+#   - Left column — stack of DraggableCopy nodes (one per copy).
+#   - Each critic row is a drop zone — drop a copy to assign it.
+#   - Reverse: the "−" button (or dragging the critic row header) returns the
+#     copy to the stack.
+#   - "+/−" buttons remain as an alternative input.
+#   - "Распределить автоматически" — top-tier first, then genre_affinity.
+#   - Checkboxes stay in sync via _sync_from_assignments.
 #
-# Интеграция: phase_0_ui слушает confirmed(recipients) и затем вызывает release.
+# Integration: phase_0_ui listens to confirmed(recipients) and then runs release.
 
 signal confirmed(promo_recipients: Array)
 
-# Количество копий по эпохе.
+# Promo copies per era.
 const COPIES_PER_ERA: Dictionary = {
 	"era_dawn": 3,
 	"era_8bit": 5,
@@ -37,23 +38,23 @@ var _copies_total: int = COPIES_DEFAULT
 var _checkboxes: Dictionary = {}     # critic_id -> CheckBox
 var _critics_data: Array = []
 var _selected_count: int = 0
-# P19-B Разрыв 2: franchise_id для goodwill при подтверждении.
+# Franchise id, used to bump goodwill when confirming.
 var _franchise_id: String = ""
 
-# P20-A4: drag-and-drop state.
-# _available_copies: сколько копий ещё можно назначить (не в стеке и не через checkbox).
+# Drag-and-drop state.
+# Copies still available to assign (not in the stack and not bound to a check).
 var _available_copies: int = 0
-# _publication_assignments: critic_id → кол-во назначенных копий через DnD.
+# critic_id -> number of copies currently assigned via DnD.
 var _publication_assignments: Dictionary = {}
-# _copy_nodes: массив DraggableCopy нод (по _copies_total штук).
+# Array of DraggableCopy nodes (one per copy in _copies_total).
 var _copy_nodes: Array[DraggableCopy] = []
-# _drop_rows: critic_id → DropZoneRow node.
+# critic_id -> drop-zone row node.
 var _drop_rows: Dictionary = {}
-# _stack_container: VBoxContainer для стека копий.
+# VBoxContainer that holds the copy stack.
 var _stack_container: VBoxContainer
-# _auto_btn: кнопка «Распределить автоматически».
+# "Distribute automatically" button.
 var _auto_btn: Button
-# _genre_id: жанр текущей игры (для affinity-сортировки).
+# Current game genre (used for affinity sorting).
 var _genre_id: String = ""
 
 var _scrim: ColorRect
@@ -83,13 +84,13 @@ func _build_layout() -> void:
 	wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(wrap)
 
-	# P20-A4: Основной HBox — левый стек + правая карточка с критиками.
+	# Main HBox — left stack + right card with critics.
 	var outer_hbox := HBoxContainer.new()
 	outer_hbox.add_theme_constant_override("separation", Spacing.SPACE_3)
 	outer_hbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	wrap.add_child(outer_hbox)
 
-	# --- Левая колонка: стек копий ---
+	# --- Left column: copy stack ---
 	var stack_panel := PanelContainer.new()
 	stack_panel.theme_type_variation = "CardLg"
 	stack_panel.custom_minimum_size = Vector2(90, 0)
@@ -111,10 +112,10 @@ func _build_layout() -> void:
 	_stack_container.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	stack_vbox.add_child(_stack_container)
 
-	# Stack drop zone — чтобы тащить обратно из критика в стек.
+	# Stack drop zone — to drag copies back from a critic to the stack.
 	_stack_container.set_drag_forwarding(_stack_drag_data_fwd, _stack_can_drop_fwd, _stack_drop_fwd)
 
-	# --- Правая колонка: основная карточка ---
+	# --- Right column: main card ---
 	var card := PanelContainer.new()
 	card.theme_type_variation = "CardLg"
 	card.custom_minimum_size = Vector2(520, 0)
@@ -125,7 +126,7 @@ func _build_layout() -> void:
 	vbox.add_theme_constant_override("separation", Spacing.SPACE_3)
 	card.add_child(vbox)
 
-	# Заголовок.
+	# Title.
 	_title_label = Label.new()
 	_title_label.theme_type_variation = "h2"
 	_title_label.text = "Распределить промо-копии"
@@ -138,7 +139,7 @@ func _build_layout() -> void:
 	desc_lbl.add_theme_color_override("font_color", Colors.INK_SOFT)
 	vbox.add_child(desc_lbl)
 
-	# Счётчик копий.
+	# Copies counter.
 	_copies_label = Label.new()
 	_copies_label.theme_type_variation = "mono"
 	vbox.add_child(_copies_label)
@@ -146,7 +147,7 @@ func _build_layout() -> void:
 	var sep := HSeparator.new()
 	vbox.add_child(sep)
 
-	# Список критиков.
+	# Critics list.
 	var scroll := ScrollContainer.new()
 	scroll.custom_minimum_size = Vector2(0, 200)
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -159,13 +160,13 @@ func _build_layout() -> void:
 	var sep2 := HSeparator.new()
 	vbox.add_child(sep2)
 
-	# Кнопки.
+	# Buttons.
 	var btn_row := HBoxContainer.new()
 	btn_row.add_theme_constant_override("separation", Spacing.SPACE_3)
 	btn_row.alignment = BoxContainer.ALIGNMENT_END
 	vbox.add_child(btn_row)
 
-	# P20-A4: Кнопка «Распределить автоматически».
+	# "Distribute automatically" button.
 	_auto_btn = Button.new()
 	_auto_btn.text = "Авто-распределить"
 	_auto_btn.focus_mode = Control.FOCUS_NONE
@@ -186,9 +187,9 @@ func _build_layout() -> void:
 	btn_row.add_child(_confirm_btn)
 
 
-# Заполняем модал данными проекта.
-# P19-B Разрыв 2: franchise_id опционален — нужен для goodwill при confirm.
-# P20-A4: genre_id опционален — нужен для affinity-сортировки в авто-распределении.
+# Populate the modal with project data.
+# franchise_id is optional — needed to bump goodwill on confirm.
+# genre_id is optional — needed for affinity-based auto-distribution.
 func populate(era_id: String, franchise_id: String = "", genre_id: String = "") -> void:
 	_era_id = era_id
 	_franchise_id = franchise_id
@@ -222,14 +223,14 @@ func _rebuild_critics_list() -> void:
 func _build_critic_row(critic: Dictionary) -> Control:
 	var cid: String = String(critic.get("id", ""))
 
-	# P20-A4: Обёртка строки — является drop zone.
+	# Row wrapper is the drop zone.
 	var drop_zone := _DropZoneRow.new()
 	drop_zone.critic_id = cid
 	drop_zone.modal_ref = self
 	drop_zone.add_theme_constant_override("separation", Spacing.SPACE_2)
 	_drop_rows[cid] = drop_zone
 
-	# Checkbox строка.
+	# Checkbox row.
 	var hbox := HBoxContainer.new()
 	hbox.add_theme_constant_override("separation", Spacing.SPACE_3)
 	drop_zone.add_child(hbox)
@@ -260,7 +261,7 @@ func _build_critic_row(critic: Dictionary) -> Control:
 	archetype_lbl.add_theme_color_override("font_color", Colors.INK_SOFT)
 	info_vbox.add_child(archetype_lbl)
 
-	# P20-A4: счётчик + кнопки +/− справа.
+	# Counter + ± buttons on the right.
 	var counter_hbox := HBoxContainer.new()
 	counter_hbox.add_theme_constant_override("separation", 4)
 	hbox.add_child(counter_hbox)
@@ -292,7 +293,7 @@ func _build_critic_row(critic: Dictionary) -> Control:
 	return drop_zone
 
 
-# --- P20-A4: Стек копий ---
+# --- Copy stack ---
 func _rebuild_copy_stack() -> void:
 	for child in _stack_container.get_children():
 		child.queue_free()
@@ -328,13 +329,13 @@ func _get_current_game_title() -> String:
 
 
 func _get_genre_color() -> Color:
-	# Простой hash-цвет жанра.
+	# Simple hash-based genre colour.
 	var colors_palette: Array[Color] = [
-		Color(0.4, 0.6, 0.85),   # RPG-синий
-		Color(0.85, 0.4, 0.4),   # Action-красный
-		Color(0.4, 0.8, 0.5),    # Adventure-зелёный
-		Color(0.85, 0.7, 0.3),   # Strategy-золотой
-		Color(0.6, 0.4, 0.85),   # Puzzle-фиолетовый
+		Color(0.4, 0.6, 0.85),   # RPG blue
+		Color(0.85, 0.4, 0.4),   # Action red
+		Color(0.4, 0.8, 0.5),    # Adventure green
+		Color(0.85, 0.7, 0.3),   # Strategy gold
+		Color(0.6, 0.4, 0.85),   # Puzzle violet
 	]
 	if _genre_id == "":
 		return colors_palette[0]
@@ -344,13 +345,13 @@ func _get_genre_color() -> Color:
 	return colors_palette[idx]
 
 
-# --- P20-A4: Drop zone callbacks (вызываются из _DropZoneRow) ---
+# --- Drop-zone callbacks (called from _DropZoneRow) ---
 func _on_drop_on_critic(critic_id: String) -> void:
 	if _available_copies <= 0:
 		return
 	_available_copies -= 1
 	_publication_assignments[critic_id] = _publication_assignments.get(critic_id, 0) + 1
-	# Синхронизируем checkbox (первая копия = checkbox отмечен).
+	# Sync the checkbox (first copy assigned = checkbox checked).
 	_sync_checkbox_from_assignment(critic_id)
 	_refresh_row_visual(critic_id)
 	_refresh_stack_visual()
@@ -359,7 +360,7 @@ func _on_drop_on_critic(critic_id: String) -> void:
 	_animate_copy_into_critic(critic_id)
 
 
-# --- P20-A4: Кнопки +/− ---
+# --- +/- buttons ---
 func _on_plus_pressed(cid: String) -> void:
 	if _available_copies <= 0:
 		return
@@ -385,14 +386,14 @@ func _on_minus_pressed(cid: String) -> void:
 	_update_checkbox_disabled_states()
 
 
-# --- P20-A4: Sync helpers ---
+# --- Sync helpers ---
 func _sync_checkbox_from_assignment(cid: String) -> void:
 	var cb: CheckBox = _checkboxes.get(cid)
 	if cb == null:
 		return
 	var assigned: int = _publication_assignments.get(cid, 0)
 	cb.set_pressed_no_signal(assigned > 0)
-	# Пересчитать _selected_count по всем.
+	# Recount _selected_count across all checkboxes.
 	_selected_count = 0
 	for k in _checkboxes:
 		if (_checkboxes[k] as CheckBox).button_pressed:
@@ -408,13 +409,13 @@ func _refresh_row_visual(cid: String) -> void:
 		return
 	var n: int = _publication_assignments.get(cid, 0)
 	count_lbl.text = str(n)
-	# Подсветка строки если есть назначение.
+	# Highlight the row when at least one copy is assigned.
 	drop_zone.has_copy_assigned = (n > 0)
 
 
 func _refresh_stack_visual() -> void:
-	# Помечаем DraggableCopy ноды: первые _available_copies — свободны,
-	# остальные (_copies_total - _available_copies) — назначены (серые).
+	# Mark DraggableCopy nodes: the first _available_copies are free, the rest
+	# (_copies_total - _available_copies) are assigned (greyed out).
 	var assigned_count: int = _copies_total - _available_copies
 	for i in range(_copy_nodes.size()):
 		var dc: DraggableCopy = _copy_nodes[i]
@@ -423,7 +424,7 @@ func _refresh_stack_visual() -> void:
 		dc.is_assigned = (i < assigned_count)
 
 
-# --- P20-A4: Stack drop zone (обратное перетаскивание из журнала) ---
+# --- Stack drop zone (reverse drag from a critic back to the stack) ---
 func _stack_drag_data_fwd(_at: Vector2) -> Variant:
 	return null
 
@@ -454,14 +455,14 @@ func _stack_drop_fwd(_at: Vector2, data: Variant) -> void:
 	_update_checkbox_disabled_states()
 
 
-# --- P20-A4: Анимация «коробка влетает в строку критика» ---
+# --- "Box flies into the critic row" animation ---
 func _animate_copy_into_critic(critic_id: String) -> void:
-	# Находим визуальные позиции в глобальных координатах.
+	# Resolve the visual positions in global coordinates.
 	var drop_zone = _drop_rows.get(critic_id)
 	if drop_zone == null or not is_instance_valid(drop_zone):
 		return
 
-	# Последняя назначенная копия (последний is_assigned).
+	# Last assigned copy (last is_assigned == true entry).
 	var last_dc: DraggableCopy = null
 	for i in range(_copy_nodes.size() - 1, -1, -1):
 		var dc: DraggableCopy = _copy_nodes[i]
@@ -492,17 +493,17 @@ func _animate_copy_into_critic(critic_id: String) -> void:
 	tw.tween_callback(ghost.queue_free)
 
 
-# --- P20-A4: Авто-распределение ---
+# --- Auto-distribution ---
 func _on_auto_distribute_pressed() -> void:
-	# Сбрасываем текущие назначения DnD.
+	# Reset current DnD assignments.
 	_available_copies = _copies_total
 	_publication_assignments.clear()
-	# Сбрасываем чекбоксы.
+	# Reset checkboxes.
 	for cid in _checkboxes:
 		(_checkboxes[cid] as CheckBox).set_pressed_no_signal(false)
 	_selected_count = 0
 
-	# Сортируем критиков: top-tier (archetype "enthusiast" + genre_affinity) первые.
+	# Sort critics: top-tier ("enthusiast" archetype + genre_affinity) first.
 	var sorted: Array = _critics_data.duplicate()
 	sorted.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 		var score_a: float = _affinity_score(a)
@@ -510,7 +511,7 @@ func _on_auto_distribute_pressed() -> void:
 		return score_a > score_b
 	)
 
-	# Раздаём по одной копии топ-критикам пока не кончатся копии.
+	# Hand out one copy at a time to the top critics until copies run out.
 	var i: int = 0
 	while _available_copies > 0 and i < sorted.size():
 		var cid: String = String(sorted[i].get("id", ""))
@@ -539,11 +540,11 @@ func _affinity_score(critic: Dictionary) -> float:
 	return base * bias
 
 
-# --- Оригинальная checkbox логика (P15) ---
+# --- Original checkbox logic ---
 func _on_checkbox_toggled(pressed: bool, cid: String) -> void:
 	if pressed:
 		if _available_copies <= 0 and _publication_assignments.get(cid, 0) == 0:
-			# Лимит — отжать.
+			# Limit hit — bounce back.
 			var cb: CheckBox = _checkboxes.get(cid)
 			if cb != null:
 				cb.set_pressed_no_signal(false)
@@ -553,7 +554,7 @@ func _on_checkbox_toggled(pressed: bool, cid: String) -> void:
 			_available_copies -= 1
 			_publication_assignments[cid] = 1
 			_selected_count += 1
-		# Если уже назначена через DnD — checkbox просто визуально отражает.
+		# If already assigned via DnD, the checkbox just reflects state.
 	else:
 		var prev: int = _publication_assignments.get(cid, 0)
 		if prev > 0:
@@ -574,7 +575,7 @@ func _update_checkbox_disabled_states() -> void:
 		var cb: CheckBox = _checkboxes[cid]
 		if cb == null:
 			continue
-		# Дисейблим незаотмеченные если лимит достигнут.
+		# Disable unchecked checkboxes once the cap is hit.
 		var can_assign: bool = _available_copies > 0
 		if not cb.button_pressed:
 			cb.disabled = not can_assign
@@ -589,32 +590,32 @@ func _update_copies_label() -> void:
 
 func _on_confirm_pressed() -> void:
 	var recipients: Array[String] = []
-	# Собираем из DnD assignments (может быть несколько копий одному).
+	# Gather from DnD assignments (a critic may receive multiple copies).
 	for cid in _publication_assignments:
 		if _publication_assignments[cid] > 0:
 			recipients.append(cid)
-	# Fallback: также чекбоксы если DnD не использовался.
+	# Fallback: include checked critics in case DnD was not used.
 	for cid in _checkboxes:
 		var cb: CheckBox = _checkboxes.get(cid)
 		if cb != null and cb.button_pressed and not (cid in recipients):
 			recipients.append(cid)
-	# Проход 20.2 / S5 — Задача 14: goodwill применяется ВСЕГДА (первый релиз тоже).
-	# Для сиквела используем franchise_id; для первого релиза — studio-level ключ "".
+	# Goodwill is ALWAYS applied — including on the very first release.
+	# Sequels key goodwill on franchise_id; first releases key it on "".
 	_apply_promo_goodwill(recipients)
 	confirmed.emit(recipients)
 	_dismiss()
 
 
-# Проход 20.2 / S5 — Задача 14: goodwill при подтверждении промо-рассылки.
-# Критики, получившие промо в их любимый жанр → +2 goodwill.
-# Критики, пропущенные игроком (не выбраны) → -1 goodwill (обиделись).
+# Apply goodwill changes when the promo distribution is confirmed.
+# Critics who received a promo aligned with their favourite genre gain
+# +2 goodwill. Critics skipped by the player lose 1 goodwill.
 #
-# Для сиквела (franchise_id != "") — goodwill привязан к конкретной франшизе.
-# Для первого релиза (franchise_id == "") — goodwill накапливается под ключом ""
-# (studio-level репутация с прессой, стартует с первой игры).
+# For sequels (franchise_id != ""), goodwill is bound to that franchise.
+# For first releases (franchise_id == ""), goodwill accumulates under the ""
+# key (studio-level reputation with the press, seeded from the first game).
 func _apply_promo_goodwill(recipients: Array) -> void:
-	# Определяем жанр: для сиквела — из данных франшизы; для первого релиза — _genre_id.
-	var goodwill_key: String = _franchise_id  # "" для первого релиза, franchise_id для сиквела
+	# Sequel: use franchise data. First release: fall back to _genre_id.
+	var goodwill_key: String = _franchise_id  # "" for first release, franchise_id for sequel
 	var genre_for_bias: String = _genre_id
 	if _franchise_id != "" and not GameState.franchises.get(_franchise_id, {}).is_empty():
 		genre_for_bias = String(GameState.franchises[_franchise_id].get("genre_id", _genre_id))
@@ -632,7 +633,7 @@ func _apply_promo_goodwill(recipients: Array) -> void:
 
 
 func _on_skip_pressed() -> void:
-	# Случайное распределение — выбираем _copies_total случайных критиков.
+	# Random distribution — pick _copies_total critics at random.
 	var all_ids: Array[String] = []
 	for critic in _critics_data:
 		all_ids.append(String(critic.get("id", "")))
@@ -655,7 +656,7 @@ func appear() -> void:
 
 
 # ===========================================================================
-# P20-A4: Внутренний класс Drop Zone Row — строка критика принимает drag.
+# Inner Drop Zone Row class — critic row accepts the drag payload.
 # ===========================================================================
 class _DropZoneRow extends HBoxContainer:
 	var critic_id: String = ""
@@ -669,7 +670,7 @@ class _DropZoneRow extends HBoxContainer:
 		has_copy_assigned = val
 		queue_redraw()
 
-	# Подсветка drop zone при ховере drag.
+	# Highlight the drop zone while a drag hovers over it.
 	func _draw() -> void:
 		if has_copy_assigned:
 			var r := Rect2(Vector2.ZERO, size)
@@ -693,7 +694,7 @@ class _DropZoneRow extends HBoxContainer:
 			return
 		modal_ref._on_drop_on_critic(critic_id)
 
-	# Обратный drag: тащить из строки критика обратно в стек.
+	# Reverse drag — drag from a critic row back to the stack.
 	func _get_drag_data(_at: Vector2) -> Variant:
 		if modal_ref == null:
 			return null

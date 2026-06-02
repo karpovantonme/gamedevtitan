@@ -1,36 +1,34 @@
 class_name EndgameAnnouncementModal
 extends ModalBase
 
-# P8 Артдир — Задача 1, «звон эпохи».
-# Полноэкранный takeover-модал на ~4.8 секунд при входе в эндгейм
-# (pending_event type=`campaign_complete`). Era-stamp display
-# «%d · ЭПОХА ИТОГОВ» + intro lines + sequenced reveal 5 целей + кнопка
-# «Начать эндгейм →».
+# Fullscreen takeover modal on entering the endgame
+# (pending_event.type = `campaign_complete`). Lives for ~4.8 seconds and
+# shows the era stamp "<year> · ЭПОХА ИТОГОВ", intro lines, the sequenced
+# reveal of five endgame goals, and the "Начать эндгейм" button.
 #
-# НЕ event_modal: эндгейм — не «ещё одно событие», а смена эпохи. У этого модала
-# собственный layout (era-stamp + 5-row reveal + одиночная кнопка), плотнее
-# scrim (0.7 vs 0.5 event_modal), длиннее sequence.
+# Distinct from event_modal: the endgame is an era change, not "another
+# event". This modal has its own layout (era stamp + 5-row reveal + single
+# button), a denser scrim (0.7 vs 0.5), and a longer reveal sequence.
 #
-# Pause via TimeManager.push_modal_pause / pop_modal_pause — паттерн из
-# ReleaseModal (release_modal.gd:73, 693).
+# Pause via TimeManager.push_modal_pause / pop_modal_pause, same pattern as
+# ReleaseModal.
 #
-# Использование:
+# Usage:
 #   var modal := EndgameAnnouncementModal.new()
 #   modal.populate(event, goal_labels)
 #   modal.choice_selected.connect(_on_endgame_announcement_choice)
 #   parent.add_child(modal)
 #   modal.appear()
 #
-# Где goal_labels = Array[String] из 5 русских названий целей по порядку
-# EndgameManager.GOAL_IDS. Тексты берутся из EndgameManager — P7 уже наполнил.
+# goal_labels — Array[String] with 5 labels in EndgameManager.GOAL_IDS order;
+# texts are owned by EndgameManager.
 
 signal choice_selected(event_id: int, choice_key: String)
 
 const MODAL_W: float = 640.0
-const SCRIM_ALPHA: float = 0.7    # плотнее event_modal — это главный момент
+const SCRIM_ALPHA: float = 0.7    # denser than event_modal — this is THE moment
 
-# Тайминги reveal-секвенции (длительности через Spacing.MOTION_*).
-# Общая структура — см. phase-1-p8-artdir-endgame-finale.md §«Полная анимация».
+# Reveal-sequence timings (durations expressed via Spacing.MOTION_*).
 const POP_IN_DURATION: float = 0.42       # MOTION_SLOW
 const INTRO_LINE_FADE: float = 0.40
 const INTRO_DELAY_STEP: float = 0.30
@@ -65,7 +63,7 @@ var _ready_done: bool = false
 
 func _ready() -> void:
 	super._ready()  # mouse_filter + theme inherit
-	# Проход 4 / Этап 1: ESC двухтактный (skip-then-close) — стартуем в режиме skip.
+	# ESC is two-step (skip-then-close) — start in skip mode.
 	_escape_arms_close = false
 	_attach_full_rect()
 	_build_layout()
@@ -74,17 +72,17 @@ func _ready() -> void:
 
 
 func _build_layout() -> void:
-	# Scrim — INK 70% (плотнее event_modal).
+	# Scrim — INK 70% (denser than event_modal).
 	_scrim = ColorRect.new()
 	_scrim.color = Color(Colors.INK.r, Colors.INK.g, Colors.INK.b, SCRIM_ALPHA)
 	_scrim.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_scrim.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(_scrim)
-	# Проход 4 / Этап 1: scrim-click тоже закрывает.
+	# Scrim-click also dismisses.
 	_install_scrim_click(_scrim)
-	# Card — центр экрана, MODAL_W min-width (высота auto).
-	# Проход 2 / Этап 1: CenterContainer-обёртка вместо PRESET_CENTER +
-	# position offset (баг центрирования на auto-grow Control).
+	# Card — centred, MODAL_W min width, auto height.
+	# CenterContainer wrapper avoids the PRESET_CENTER centring bug on
+	# auto-grow Controls.
 	var card_wrap := CenterContainer.new()
 	card_wrap.set_anchors_preset(Control.PRESET_FULL_RECT)
 	card_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -98,23 +96,21 @@ func _build_layout() -> void:
 	_card.add_child(_content)
 
 
-# Populate — заполняет содержимое. goal_labels — 5 строк по порядку
-# EndgameManager.GOAL_IDS. Если P7 в endgame_manager переписал цели как
-# нарратив — этот modal просто отображает их в чек-боксах.
+# Populate the modal content. goal_labels — 5 strings in EndgameManager.GOAL_IDS
+# order. The modal just displays them as checkbox rows.
 func populate(event: Dictionary, goal_labels: Array) -> void:
 	_event_id = int(event.get("id", -1))
-	# Опция: берём первую (по спеке campaign_complete — единственная «begin»).
+	# Only the first option is used (campaign_complete defines a single "begin").
 	var options: Array = event.get("options", [])
 	if not options.is_empty():
 		_option_key = String(options[0].get("key", "begin"))
-	# Очищаем content.
 	for child in _content.get_children():
 		child.queue_free()
 	_intro_lines.clear()
 	_goal_rows.clear()
-	# 1. Era-stamp.
+	# 1. Era stamp.
 	_build_era_stamp()
-	# 2. Intro lines (2 строки).
+	# 2. Two intro lines.
 	_build_intro_lines(event)
 	# 3. Divider.
 	_divider = HSeparator.new()
@@ -138,13 +134,13 @@ func populate(event: Dictionary, goal_labels: Array) -> void:
 		row.modulate.a = 0.0
 		_content.add_child(row)
 		_goal_rows.append(row)
-	# 6. Кнопка «Начать эндгейм →» — invisible на старте.
+	# 6. Close button — invisible at start.
 	_build_close_button(options)
 
 
 func _build_era_stamp() -> void:
-	# Era-stamp — «1996 · ЭПОХА ИТОГОВ», display + caps + mustard.
-	# Лёгкий paper-stamp shake при first frame (см. _animate_era_stamp).
+	# Era stamp — display + caps + mustard with a paper-stamp shake on
+	# the first frame (see _animate_era_stamp_shake).
 	_era_stamp_label = Label.new()
 	_era_stamp_label.text = "%d · ЭПОХА ИТОГОВ" % TimeManager.get_year()
 	_era_stamp_label.theme_type_variation = "h1"
@@ -154,15 +150,14 @@ func _build_era_stamp() -> void:
 
 
 func _build_intro_lines(event: Dictionary) -> void:
-	# 2 строки intro. Если P7 наполнил summary с переводом строки — split.
-	# Иначе fallback на placeholder из спеки Артдира P8.
+	# Two intro lines. If event.summary contains a newline we split; otherwise
+	# fall back to the placeholder pair below.
 	var lines: PackedStringArray = PackedStringArray()
 	var summary: String = String(event.get("summary", ""))
 	if summary.contains("\n"):
 		for s in summary.split("\n", false):
 			lines.append(String(s).strip_edges())
 	else:
-		# Используем summary как одну строку + дополнительный intro fallback.
 		if summary.is_empty():
 			lines.append("Двадцать четыре года студии позади.")
 			lines.append("Время подвести итоги.")
@@ -180,20 +175,18 @@ func _build_intro_lines(event: Dictionary) -> void:
 		_intro_lines.append(lbl)
 
 
-# Goal row — пустой чекбокс (14×14 border INK 2px) + body Label.
-# По спеке Артдира П8 §«Структура announcement-модала эндгейма».
-# Все 5 чек-боксов на этом экране показываются ПУСТЫМИ — это объявление того,
-# что ВПЕРЕДИ; реальный прогресс показывается уже в endgame-card в правой
-# колонке после dismiss.
+# Goal row — an empty 14x14 INK-border checkbox plus a body Label.
+# All 5 checkboxes here render EMPTY: this screen announces what lies ahead;
+# real progress is shown in the endgame card in the right column after
+# dismissal.
 func _make_goal_row(text: String) -> Control:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", Spacing.SPACE_3)
-	# Чекбокс — Control 14×14, нарисуем через ColorRect-border (4 полоски).
+	# Checkbox — a 14x14 Control with four ColorRect bars for the 2px frame.
 	var checkbox := Control.new()
 	checkbox.custom_minimum_size = Vector2(14, 14)
 	checkbox.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	checkbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	# 4 ColorRect для рамки 2px (top/bottom/left/right).
 	for edge in ["top", "bottom", "left", "right"]:
 		var bar := ColorRect.new()
 		bar.color = Colors.INK
@@ -213,7 +206,7 @@ func _make_goal_row(text: String) -> Control:
 				bar.position = Vector2(12, 0)
 		checkbox.add_child(bar)
 	row.add_child(checkbox)
-	# Label цели.
+	# Goal label.
 	var lbl := Label.new()
 	lbl.text = text
 	lbl.theme_type_variation = "body"
@@ -267,19 +260,19 @@ func appear() -> void:
 	_animate_close_button()
 
 
-# «Paper-stamp» эффект: лёгкое scale-bump + горизонтальный shake.
-# Запускается параллельно с pop-in card'а, видим сразу.
+# Paper-stamp effect: light scale bump and horizontal shake. Runs in parallel
+# with the card pop-in, visible immediately.
 func _animate_era_stamp_shake() -> void:
 	if _era_stamp_label == null:
 		return
 	_era_stamp_label.pivot_offset = _era_stamp_label.size / 2.0
-	# Сначала bump scale 1.0 → 1.04 → 1.0 (легкий «штамп прокатился»).
+	# Scale bump 1.0 -> 1.04 -> 1.0 — "the stamp lands".
 	var tw_scale := create_tween().set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	tw_scale.tween_interval(POP_IN_DURATION * 0.5)
 	tw_scale.tween_property(_era_stamp_label, "scale", Vector2(1.04, 1.04), STAMP_SHAKE_DURATION)
 	tw_scale.tween_property(_era_stamp_label, "scale", Vector2.ONE, STAMP_SHAKE_DURATION)
 	_reveal_tweens.append(tw_scale)
-	# И мелкий горизонтальный shake.
+	# Subtle horizontal shake.
 	var origin: Vector2 = _era_stamp_label.position
 	var tw_shake := create_tween()
 	tw_shake.tween_interval(POP_IN_DURATION * 0.5)
@@ -336,8 +329,8 @@ func _animate_close_button() -> void:
 	_reveal_tweens.append(tw)
 
 
-# Skip — ESC прокатывает все tween'ы. Кнопка появляется через 0.2с после skip.
-# Тот же приём что в ReleaseModal (release_modal.gd:634).
+# ESC kills every reveal tween. The close button appears ~0.2s after skip.
+# Same pattern as ReleaseModal.
 func _skip_reveal() -> void:
 	if _skipped:
 		return
@@ -367,8 +360,7 @@ func _skip_reveal() -> void:
 		_close_button.modulate.a = 1.0
 
 
-# Проход 4 / Этап 1: ESC двухтактный. Первое нажатие скипает reveal;
-# второе — закрытие.
+# Two-step ESC: first skips the reveal, second dismisses.
 func _handle_escape() -> void:
 	if not _skipped:
 		_skip_reveal()
@@ -393,7 +385,7 @@ func _dismiss() -> void:
 		queue_free())
 
 
-# Защитный pop modal pause если node free'ится до dismiss.
+# Safety pop in case the node is freed before _dismiss runs.
 func _exit_tree() -> void:
 	if _ready_done:
 		TimeManager.pop_modal_pause()

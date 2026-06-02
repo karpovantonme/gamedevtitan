@@ -1,36 +1,35 @@
 class_name PrologueScene
 extends Control
 
-# Prologue visual scene — P18 / Поток B.
+# Prologue visual scene.
 #
-# «Декабрь 1971. Гараж в пригороде Калифорнии.»
+# "December 1971. A garage in suburban California."
 #
-# Независима от PrologueManager (prologue_manager.gd управляет
-# геймплейным туториалом внутри партии). Эта сцена — повествовательное
-# вступление до начала партии.
+# Independent from PrologueManager (prologue_manager.gd handles the in-game
+# tutorial). This scene is the narrative intro shown before the run starts.
 #
 # State machine:
-#   STAGE_BLACK_TEXT   → чёрный экран, амбер-текст (1.0 с + кнопка →)
-#   STAGE_FADE_IN      → проявление гаражной сцены (2.5 с)
-#   STAGE_INTRO_TEXT   → вступительный текст (typewriter-эффект)
-#   STAGE_STUDIO_NAME  → ввод имени студии (LineEdit)
-#   STAGE_CONSOLE_CHOICE → выбор первой цели (3 варианта)
-#   STAGE_STINGER      → тёплый stinger (3 с)
-#   STAGE_FADE_OUT     → fade в чёрный (1.2 с)
-#   EXIT               → эмит prologue_completed + queue_free
+#   STAGE_BLACK_TEXT     -> black screen + amber text (1.0s + next button)
+#   STAGE_FADE_IN        -> garage scene reveals (2.5s)
+#   STAGE_INTRO_TEXT     -> intro line with typewriter effect
+#   STAGE_STUDIO_NAME    -> studio name input (LineEdit)
+#   STAGE_CONSOLE_CHOICE -> first-target picker (3 options)
+#   STAGE_STINGER        -> warm stinger (3s)
+#   STAGE_FADE_OUT       -> fade to black (1.2s)
+#   EXIT                 -> emit prologue_completed + queue_free
 #
 # Signal:
 #   prologue_completed(studio_name: String, console_choice: String)
 
 signal prologue_completed(studio_name: String, console_choice: String)
 
-# Цвета стиля.
+# Style palette.
 const AMBER       := Color("#FFA040")
 const AMBER_DIM   := Color("#7A4010")
 const AMBER_FAINT := Color("#3A2000")
 const BG_BLACK    := Color("#0A0800")
 
-# Вступительные тексты — рандомный выбор для replayability.
+# Intro variants — random pick for replayability.
 const INTRO_VARIANTS: Array[String] = [
 	"Ты — молодой инженер с идеей.\nУ тебя есть паяльник, $5 000 и желание\nсоздать игру, в которую захотят играть.",
 	"Декабрь. Гараж почти пустой.\nНа верстаке — паяльник и чашка кофе.\nВ кармане — $5 000 и одна большая идея.",
@@ -38,17 +37,17 @@ const INTRO_VARIANTS: Array[String] = [
 	"Здесь никто ещё не знает слово «геймдев».\nИндустрии ещё нет.\nНо у тебя есть гараж, паяльник и идея.",
 ]
 
-# Текст stinger.
+# Stinger text.
 const STINGER_TEXT := "Удачи.\nИндустрии ещё нет —\nты её создаёшь."
 
-# Варианты выбора первой консоли-цели.
+# First-target picker options.
 const CONSOLE_OPTIONS: Array[Dictionary] = [
 	{"key": "magnavox", "label": "Magnavox-совместимая", "desc": "Войти в существующий рынок аркадных приставок"},
 	{"key": "custom_board", "label": "Собственная плата",   "desc": "Разработать свою архитектуру с нуля"},
 	{"key": "arcade_only",  "label": "Только аркадные автоматы", "desc": "Монетные автоматы — самый надёжный рынок сейчас"},
 ]
 
-# Этапы.
+# Stages.
 enum Stage {
 	BLACK_TEXT,
 	FADE_IN,
@@ -60,59 +59,59 @@ enum Stage {
 	EXIT,
 }
 
-# Длительности в секундах (без учёта интерактивного ожидания).
+# Durations in seconds (excluding interactive waits).
 const DURATION_BLACK_TEXT    := 1.0
 const DURATION_FADE_IN       := 2.5
 const DURATION_STINGER       := 3.5
 const DURATION_FADE_OUT      := 1.2
 
-# Шрифт и размеры.
+# Fonts and sizes.
 const FONT_SIZE_MAIN  := 22
 const FONT_SIZE_SMALL := 16
 const FONT_SIZE_TITLE := 14
 
-# Сцена гаража — window_dawn как параллакс-фон.
+# Garage scene — window_dawn as the parallax background.
 const GARAGE_BG_PATH := "res://assets/generated/office_dawn/window_dawn.png"
 const DESK_PATH      := "res://assets/generated/office_dawn/desk_dawn_pc.png"
 
 var _stage: Stage = Stage.BLACK_TEXT
-var _stage_alpha: float = 0.0   # 0..1 fade текущего этапа
-var _garage_alpha: float = 0.0  # 0..1 для гаражной сцены
+var _stage_alpha: float = 0.0   # 0..1 fade for the current stage
+var _garage_alpha: float = 0.0  # 0..1 for the garage scene
 var _snow_time: float = 0.0
 
 # Typewriter.
 var _full_intro_text: String = ""
 var _displayed_chars: int = 0
 var _typewriter_timer: float = 0.0
-const TYPEWRITER_SPEED := 0.04  # секунд на символ
+const TYPEWRITER_SPEED := 0.04  # seconds per character
 
-# Ввод.
+# Input.
 var _studio_input: LineEdit
 var _console_btns: Array[Button] = []
 var _selected_console: String = "magnavox"
 
-# UI-слои.
-var _text_layer: Control      # амбер текст этапа BLACK_TEXT / INTRO / STINGER
+# UI layers.
+var _text_layer: Control      # amber text for BLACK_TEXT / INTRO / STINGER
 var _input_layer: Control     # STUDIO_NAME
 var _choice_layer: Control    # CONSOLE_CHOICE
-var _next_btn: Button         # кнопка → для перехода вперёд
-var _skip_btn: Button         # пропустить Prologue
+var _next_btn: Button         # forward button
+var _skip_btn: Button         # skip prologue
 
-# Garage assets (загружаются лениво).
+# Garage assets (lazy-loaded).
 var _garage_tex: Texture2D
 var _desk_tex: Texture2D
 
-# Снежинки (draw_* слой).
+# Snowflakes (drawn via _draw).
 var _snowflakes: Array[Vector2] = []
 const SNOW_COUNT := 60
 
-# Overlay-fade (чёрный прямоугольник поверх для fade in/out).
+# Overlay fade (black ColorRect drawn over the scene).
 var _fade_overlay: ColorRect
 
-# Текущий tween.
+# Current tween.
 var _tween: Tween
 
-# Данные результата.
+# Result data.
 var _studio_name_result: String = ""
 var _console_choice_result: String = "magnavox"
 
@@ -124,26 +123,26 @@ func _ready() -> void:
 	set_deferred("size", get_parent_area_size())
 	mouse_filter = MOUSE_FILTER_STOP
 
-	# Генерируем снежинки.
+	# Generate snowflakes.
 	_gen_snowflakes()
 
-	# Загружаем garage assets.
+	# Load garage assets.
 	if ResourceLoader.exists(GARAGE_BG_PATH):
 		_garage_tex = load(GARAGE_BG_PATH)
 	if ResourceLoader.exists(DESK_PATH):
 		_desk_tex = load(DESK_PATH)
 
-	# Fade overlay — самый верхний слой.
+	# Fade overlay — topmost layer.
 	_fade_overlay = ColorRect.new()
 	_fade_overlay.color = BG_BLACK
 	_fade_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_fade_overlay.mouse_filter = MOUSE_FILTER_IGNORE
 	add_child(_fade_overlay)
 
-	# Кнопка «Пропустить» — внизу справа, доступна всегда до STAGE_FADE_OUT.
+	# Skip button — bottom-right, available until STAGE_FADE_OUT.
 	_build_skip_btn()
 
-	# Начинаем с первого этапа.
+	# Start at the first stage.
 	_enter_stage(Stage.BLACK_TEXT)
 
 
@@ -162,18 +161,18 @@ func _draw() -> void:
 	if sz == Vector2.ZERO:
 		sz = get_viewport_rect().size
 
-	# Чёрный фон.
+	# Black background.
 	draw_rect(Rect2(Vector2.ZERO, sz), BG_BLACK)
 
-	# Гаражный фон — fade in на STAGE_FADE_IN+.
+	# Garage background — fades in starting from STAGE_FADE_IN.
 	if _garage_alpha > 0.001:
 		_draw_garage(sz)
 
-	# Снег — только при garage_alpha > 0.
+	# Snow — only while garage_alpha > 0.
 	if _garage_alpha > 0.1:
 		_draw_snow(sz)
 
-	# Текст — зависит от этапа.
+	# Stage-specific text.
 	match _stage:
 		Stage.BLACK_TEXT:
 			_draw_black_text(sz)
@@ -185,17 +184,17 @@ func _draw() -> void:
 
 func _draw_garage(sz: Vector2) -> void:
 	var alpha: float = clamp(_garage_alpha, 0.0, 1.0)
-	var col := Color(1, 1, 1, alpha * 0.35)  # полупрозрачный
+	var col := Color(1, 1, 1, alpha * 0.35)  # translucent
 
 	if _garage_tex != null:
-		# Растягиваем на весь экран.
+		# Stretched to fill the screen.
 		draw_texture_rect(_garage_tex, Rect2(Vector2.ZERO, sz), false, col)
 	else:
-		# Fallback: простой силуэт гаража через draw_*.
+		# Fallback: a simple garage silhouette via draw_*.
 		_draw_garage_primitive(sz, alpha)
 
 	if _desk_tex != null:
-		# Верстак в нижней трети.
+		# Bench in the bottom third.
 		var desk_w: float = sz.x * 0.4
 		var desk_h: float = desk_w * 0.6
 		var desk_pos := Vector2((sz.x - desk_w) * 0.5, sz.y * 0.62)
@@ -204,23 +203,23 @@ func _draw_garage(sz: Vector2) -> void:
 
 
 func _draw_garage_primitive(sz: Vector2, alpha: float) -> void:
-	# Окно — светлый прямоугольник с рамкой.
+	# Window — translucent rectangle with a frame.
 	var win_col := Color(AMBER.r, AMBER.g, AMBER.b, alpha * 0.12)
 	var win_border := Color(AMBER.r, AMBER.g, AMBER.b, alpha * 0.25)
 	var win_rect := Rect2(sz.x * 0.38, sz.y * 0.12, sz.x * 0.24, sz.y * 0.22)
 	draw_rect(win_rect, win_col)
 	draw_rect(win_rect, win_border, false, 2.0)
-	# Крест оконной рамы.
+	# Window cross-frame.
 	var wc := win_rect.get_center()
 	draw_line(Vector2(wc.x, win_rect.position.y), Vector2(wc.x, win_rect.end.y),
 		win_border, 1.5)
 	draw_line(Vector2(win_rect.position.x, wc.y), Vector2(win_rect.end.x, wc.y),
 		win_border, 1.5)
-	# Верстак.
+	# Bench.
 	var bench_col := Color(AMBER.r, AMBER.g, AMBER.b, alpha * 0.15)
 	var bench_rect := Rect2(sz.x * 0.1, sz.y * 0.65, sz.x * 0.8, sz.y * 0.06)
 	draw_rect(bench_rect, bench_col)
-	# Паяльник — линия на верстаке.
+	# Soldering iron — line on the bench.
 	var sol_col := Color(AMBER.r, AMBER.g, AMBER.b, alpha * 0.4)
 	draw_line(
 		Vector2(sz.x * 0.35, sz.y * 0.63),
@@ -247,7 +246,7 @@ func _draw_black_text(sz: Vector2) -> void:
 	var font := ThemeDB.fallback_font
 	var col := Color(AMBER.r, AMBER.g, AMBER.b, _stage_alpha)
 	var text := "Декабрь 1971.\nГараж в пригороде Калифорнии."
-	# Разбиваем на строки.
+	# Split into lines.
 	var lines := text.split("\n")
 	var line_h: float = FONT_SIZE_MAIN + 8.0
 	var total_h: float = lines.size() * line_h
@@ -267,7 +266,7 @@ func _draw_intro_text(sz: Vector2) -> void:
 	var visible: String = _full_intro_text.substr(0, _displayed_chars)
 	var lines := visible.split("\n")
 	var line_h: float = FONT_SIZE_MAIN + 10.0
-	var total_h: float = 3.0 * line_h  # резервируем 3 строки
+	var total_h: float = 3.0 * line_h  # reserve three lines
 	var start_y: float = sz.y * 0.38 - total_h * 0.5 + FONT_SIZE_MAIN
 	var col := Color(AMBER.r, AMBER.g, AMBER.b, _stage_alpha)
 	for li in lines.size():
@@ -296,7 +295,7 @@ func _draw_stinger_text(sz: Vector2) -> void:
 # ─── PROCESS ──────────────────────────────────────────────────────────────────
 
 func _process(delta: float) -> void:
-	# Снег всегда движется пока garage_alpha > 0.
+	# Snow drifts whenever garage_alpha > 0.
 	if _garage_alpha > 0.01:
 		_snow_time += delta
 		queue_redraw()
@@ -308,7 +307,7 @@ func _process(delta: float) -> void:
 		if chars_to_show > _displayed_chars:
 			_displayed_chars = min(chars_to_show, _full_intro_text.length())
 			queue_redraw()
-			# Активируем кнопку → как только весь текст показан.
+			# Enable the forward button as soon as the full text is visible.
 			if _displayed_chars >= _full_intro_text.length() and _next_btn != null:
 				_next_btn.visible = true
 
@@ -320,7 +319,7 @@ func _enter_stage(stage: Stage) -> void:
 	_hide_all_layers()
 	_set_next_btn_text(stage)
 
-	# Останавливаем предыдущий tween.
+	# Kill any previous tween.
 	if _tween != null and _tween.is_valid():
 		_tween.kill()
 
@@ -330,7 +329,7 @@ func _enter_stage(stage: Stage) -> void:
 			_garage_alpha = 0.0
 			_fade_overlay.modulate.a = 1.0
 			queue_redraw()
-			# Fade in текста за 0.8 с, потом показываем кнопку →.
+			# Fade the text in over 0.8s, then reveal the forward button.
 			_tween = create_tween().set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_OUT)
 			_tween.tween_method(_set_stage_alpha, 0.0, 1.0, 0.8)
 			_tween.tween_callback(func():
@@ -341,7 +340,7 @@ func _enter_stage(stage: Stage) -> void:
 			_stage_alpha = 0.0
 			if _next_btn != null:
 				_next_btn.visible = false
-			# Fade-in гаражной сцены + fade-out fade_overlay.
+			# Fade the garage scene in and the fade overlay out together.
 			_tween = create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 			_tween.set_parallel(true)
 			_tween.tween_method(_set_garage_alpha, 0.0, 1.0, DURATION_FADE_IN)
@@ -354,12 +353,12 @@ func _enter_stage(stage: Stage) -> void:
 			_stage_alpha = 1.0
 			_displayed_chars = 0
 			_typewriter_timer = 0.0
-			# Случайный вариант текста.
+			# Random intro variant.
 			var rng := RandomNumberGenerator.new()
 			rng.randomize()
 			_full_intro_text = INTRO_VARIANTS[rng.randi() % INTRO_VARIANTS.size()]
 			if _next_btn != null:
-				_next_btn.visible = false  # покажется после полного текста
+				_next_btn.visible = false  # revealed once the typewriter finishes
 			queue_redraw()
 
 		Stage.STUDIO_NAME:
@@ -417,7 +416,7 @@ func _enter_stage(stage: Stage) -> void:
 
 
 func _hide_all_layers() -> void:
-	# Сразу убираем из дерева, чтобы избежать наезда на следующий этап.
+	# Remove from tree immediately so the next stage does not overlap.
 	if _text_layer != null and is_instance_valid(_text_layer):
 		if _text_layer.is_inside_tree():
 			remove_child(_text_layer)
@@ -450,7 +449,7 @@ func _collect_results() -> void:
 	_console_choice_result = _selected_console
 
 
-# ─── SETTERS для tween ────────────────────────────────────────────────────────
+# ─── Tween setters ───────────────────────────────────────────────────────────
 
 func _set_stage_alpha(v: float) -> void:
 	_stage_alpha = v
@@ -469,7 +468,7 @@ func _build_skip_btn() -> void:
 	_skip_btn.text = "Пропустить пролог"
 	_skip_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 
-	# Стиль — амбер с подложкой против beige-on-beige.
+	# Amber style with a dark backing to avoid beige-on-beige.
 	var sn := StyleBoxFlat.new()
 	sn.bg_color = Color(0, 0, 0, 0.55)
 	sn.border_color = AMBER_DIM
@@ -510,7 +509,7 @@ func _build_skip_btn() -> void:
 	_skip_btn.pressed.connect(_on_skip_pressed)
 	add_child(_skip_btn)
 
-	# Кнопка «Дальше» (Next stage) — снизу по центру.
+	# "Next stage" button — bottom centre.
 	_next_btn = Button.new()
 	_next_btn.text = "Дальше →"
 	_next_btn.visible = false
@@ -576,7 +575,7 @@ func _build_studio_name_layer() -> Control:
 	layer.set_anchors_preset(Control.PRESET_FULL_RECT)
 	layer.mouse_filter = MOUSE_FILTER_IGNORE
 
-	# Подпись.
+	# Prompt label.
 	var lbl_prompt := Label.new()
 	lbl_prompt.text = "Как назовёшь студию?"
 	lbl_prompt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -596,7 +595,8 @@ func _build_studio_name_layer() -> Control:
 	_studio_input.caret_blink = true
 	_studio_input.caret_blink_interval = 0.55
 
-	# Стиль LineEdit (урок 33 из CLAUDE.md).
+	# LineEdit style — explicit StyleBox so it does not look like a default
+	# system widget against the warm-paper UI.
 	var le_style := StyleBoxFlat.new()
 	le_style.bg_color = Color(0.05, 0.025, 0.0, 0.85)
 	le_style.border_color = AMBER_DIM
@@ -641,10 +641,10 @@ func _build_console_choice_layer() -> Control:
 	layer.set_anchors_preset(Control.PRESET_FULL_RECT)
 	layer.mouse_filter = MOUSE_FILTER_IGNORE
 
-	# Раскладка: подпись сверху, ниже 3 кнопки с отступом, всё центром.
+	# Layout: prompt on top, three buttons beneath, vertically centred.
 	const BTN_HEIGHT: float = 76.0
 	const BTN_SPACING: float = 14.0
-	const PROMPT_GAP: float = 30.0  # между подписью и первой кнопкой
+	const PROMPT_GAP: float = 30.0  # gap between prompt and first button
 	const PROMPT_HEIGHT: float = 28.0
 
 	var btn_count := CONSOLE_OPTIONS.size()
@@ -652,7 +652,7 @@ func _build_console_choice_layer() -> Control:
 	var total_height: float = PROMPT_HEIGHT + PROMPT_GAP + stack_height
 	var top: float = -total_height * 0.5
 
-	# Подпись.
+	# Prompt label.
 	var lbl_prompt := Label.new()
 	lbl_prompt.text = "На какую платформу будешь делать первую игру?"
 	lbl_prompt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -667,7 +667,7 @@ func _build_console_choice_layer() -> Control:
 
 	_console_btns.clear()
 
-	# 3 кнопки-карточки c явным spacing.
+	# Three card-buttons with explicit spacing.
 	var btn_top: float = top + PROMPT_HEIGHT + PROMPT_GAP
 	for i in CONSOLE_OPTIONS.size():
 		var opt: Dictionary = CONSOLE_OPTIONS[i]
@@ -718,7 +718,7 @@ func _build_choice_btn(label_text: String, desc_text: String, selected: bool) ->
 	btn.add_theme_color_override("font_hover_color", AMBER)
 	btn.add_theme_font_size_override("font_size", FONT_SIZE_MAIN)
 
-	# Текст кнопки: label + desc.
+	# Button text: label + description.
 	btn.text = label_text + "\n" + desc_text
 	btn.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
 	btn.clip_text = false
@@ -739,7 +739,7 @@ func _on_next_pressed() -> void:
 			queue_redraw()
 			_enter_stage(Stage.FADE_IN)
 		Stage.INTRO_TEXT:
-			# Если текст не дописан — пропускаем typewriter.
+			# Skip the typewriter if the text is not yet fully shown.
 			if _displayed_chars < _full_intro_text.length():
 				_displayed_chars = _full_intro_text.length()
 				queue_redraw()
@@ -752,16 +752,16 @@ func _on_next_pressed() -> void:
 
 
 func _on_skip_pressed() -> void:
-	# Сохраняем что введено (если вдруг уже был на Studio_Name).
+	# Preserve whatever has been typed if we were already on STUDIO_NAME.
 	_collect_results()
-	# Прыгаем в FADE_OUT.
+	# Jump to FADE_OUT.
 	if _stage != Stage.FADE_OUT and _stage != Stage.EXIT:
 		_enter_stage(Stage.FADE_OUT)
 
 
 func _on_console_btn_pressed(idx: int) -> void:
 	_selected_console = CONSOLE_OPTIONS[idx].key
-	# Обновляем визуал кнопок.
+	# Refresh button visuals.
 	for i in _console_btns.size():
 		var selected: bool = (i == idx)
 		var btn: Button = _console_btns[i]
@@ -783,11 +783,11 @@ func _on_console_btn_pressed(idx: int) -> void:
 
 # ─── DEV HELPER ────────────────────────────────────────────────────────────────
 
-# P18B dev-флаг: инстанцируем с callback для быстрого прыжка к нужному этапу.
+# Dev helper — used by the dev flag to jump straight to a stage.
 func dev_jump_to_stage(stage: Stage) -> void:
 	_selected_console = "magnavox"
 	_studio_name_result = "Dev Studio"
-	# Для стадий после FADE_IN — гараж уже должен быть проявлен.
+	# Past FADE_IN the garage must already be revealed.
 	if stage == Stage.INTRO_TEXT or stage == Stage.STUDIO_NAME or stage == Stage.CONSOLE_CHOICE:
 		_garage_alpha = 1.0
 		if _fade_overlay != null:

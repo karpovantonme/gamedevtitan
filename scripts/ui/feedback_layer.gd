@@ -1,60 +1,61 @@
 extends CanvasLayer
 
-# FeedbackLayer — Проход 9 / Этап 3 (визуальный отклик).
-# Autoload "Feedback". Добавляет пропущенные визуальные откликов которых не было
-# в phase_0_ui: era-toast и morale-milestone-toast.
+# FeedbackLayer — autoload "Feedback".
+# Adds visual feedback that did not fit in phase_0_ui: era toasts and morale
+# milestone toasts.
 #
-# НЕ дублирует:
-#   - pulse chip + floating delta (реализованы в phase_0_ui._pulse_chip + _spawn_floating_delta)
-#   - money/rep/hype/fan signal handlers (уже в phase_0_ui)
-#   - unlock_acquired toast (уже в phase_0_ui._on_unlock_acquired)
-#   - release sparkle (уже в studio_room._play_release_celebration)
-#   - audio (уже в audio.gd P8-S2)
-#   - onboarding toast'ы (уже в phase_0_ui P2-S5)
+# Does NOT duplicate:
+#   - pulse chip + floating delta (live in phase_0_ui._pulse_chip + _spawn_floating_delta)
+#   - money/rep/hype/fan signal handlers (already in phase_0_ui)
+#   - unlock_acquired toast (already in phase_0_ui._on_unlock_acquired)
+#   - release sparkle (already in studio_room._play_release_celebration)
+#   - audio (already in audio.gd)
+#   - onboarding toasts (already in phase_0_ui)
 #
-# Публичный API:
-#   Feedback.toast(text, kind)        — показать toast. kind: "info"/"good"/"bad"/"era"
-#   Feedback.set_chip_refs(refs)      — принять refs от phase_0_ui (для будущих cross-layer
-#                                       интеграций; сейчас не используется — pulse уже в phase_0_ui)
+# Public API:
+#   Feedback.toast(text, kind)   — show a toast. kind: "info"/"good"/"bad"/"era"/"warning"/"trend"
+#   Feedback.set_chip_refs(refs) — accept chip refs from phase_0_ui (reserved
+#                                  for future cross-layer integration; pulse
+#                                  currently lives in phase_0_ui).
 #
-# Регистрация сигналов в _ready:
-#   TimeManager.tick         → _on_week_tick (era polling)
-#   GameState.morale_changed → _on_morale_changed (high/low threshold toast'ы)
+# Signal subscriptions in _ready:
+#   TimeManager.tick         -> _on_week_tick (era polling)
+#   GameState.morale_changed -> _on_morale_changed (high/low milestone toasts)
 
-# --- Константы ---
+# --- Constants ---
 
-# Toast-геометрия — та же позиция что и в phase_0_ui._build_toast_stack.
-const TOAST_OFFSET_TOP:  float = 76.0   # сразу под HUD-баром
-const TOAST_WIDTH:       float = 480.0  # немного шире phase_0_ui (480 vs 480) — те же 240 left+right
-const TOAST_DURATION:    float = 3.0    # секунды до fade-out
-const TOAST_MAX_STACK:   int   = 2      # max одновременных toast'ов (своих, не считая phase_0_ui)
-const TOAST_DEBOUNCE_MS: int   = 500    # дебаунс на одинаковый текст
+# Toast geometry — same position as phase_0_ui._build_toast_stack.
+const TOAST_OFFSET_TOP:  float = 76.0   # directly under the HUD bar
+const TOAST_WIDTH:       float = 480.0
+const TOAST_DURATION:    float = 3.0    # seconds before fade-out
+const TOAST_MAX_STACK:   int   = 2      # max simultaneous toasts (ours, not counting phase_0_ui)
+const TOAST_DEBOUNCE_MS: int   = 500    # debounce identical text
 
-# Morale thresholds для milestone toast'ов.
+# Morale thresholds for milestone toasts.
 const MORALE_HIGH_THRESHOLD: float = 90.0
 const MORALE_LOW_THRESHOLD:  float = 20.0
-# Cooldown между повторными milestone toast'ами для одного сотрудника (в неделях).
+# Cooldown between repeat milestone toasts for the same employee (in weeks).
 const MORALE_MILESTONE_COOLDOWN_WEEKS: int = 8
 
-# --- Состояние ---
+# --- State ---
 
 var _toast_stack: VBoxContainer
 var _toasts: Array[Control] = []
 var _last_toast_text: String = ""
 var _last_toast_ms:   int   = 0
 
-# Era tracking — детектируем смену эры для toast'а.
-# phase_0_ui уже показывает EraWash + звук. Мы только добавляем текстовый toast.
+# Era tracking — detect era changes for the toast. phase_0_ui already triggers
+# EraWash + sound; this layer adds only the textual toast.
 var _last_era_id: String = ""
 
-# Morale milestones: emp_id → {high_last_week, low_last_week}
-# Предотвращает спам при каждом тике если мораль колеблется у порога.
+# Morale milestones: emp_id -> {high_last_week, low_last_week}.
+# Prevents spam when morale hovers near a threshold.
 var _morale_milestone_state: Dictionary = {}
 
-# chip refs от phase_0_ui (сейчас не используются — pulse уже там)
+# chip refs from phase_0_ui (reserved; pulse currently lives there).
 var _chip_refs: Dictionary = {}
 
-# Проход 13 / MediaTrends — последний показанный media event id (дедупликация).
+# Last shown media-event id, for deduplication.
 var _last_media_event_id: String = ""
 
 
@@ -63,34 +64,33 @@ var _last_media_event_id: String = ""
 # ===========================================================================
 
 func _ready() -> void:
-	# CanvasLayer поверх всего UI — layer 10 (выше standard UI layer 0..5).
+	# CanvasLayer on top of all UI — layer 10, above the standard 0..5 range.
 	layer = 10
 	_build_toast_stack()
 
-	# Подписки — через has_signal guard для безопасности при headless.
+	# Subscribe with autoload guards so headless smoke tests stay safe.
 	if Engine.has_singleton("TimeManager") or TimeManager != null:
 		TimeManager.tick.connect(_on_week_tick)
 	if Engine.has_singleton("GameState") or GameState != null:
 		GameState.morale_changed.connect(_on_morale_changed)
 
-	# Проход 13 / MediaTrends — подписка на MediaMultipliers сигналы.
-	# MediaMultipliers регистрируется как autoload после AntigravityContent.
+	# MediaMultipliers is registered as an autoload after AntigravityContent.
 	if Engine.has_singleton("MediaMultipliers") or MediaMultipliers != null:
 		MediaMultipliers.media_event_started.connect(_on_media_event_started)
 		MediaMultipliers.decade_trend_changed.connect(_on_decade_trend_changed)
 
 
 # ===========================================================================
-# Публичный API
+# Public API
 # ===========================================================================
 
-# Показать toast. kind: "info" / "good" / "bad" / "era".
+# Show a toast. kind: "info" / "good" / "bad" / "era" / "warning" / "trend".
 func toast(text: String, kind: String = "info") -> void:
 	_show_toast(text, kind)
 
 
-# Принять chip refs от phase_0_ui. Сейчас pulse реализован внутри phase_0_ui,
-# поэтому метод — no-op. Оставлен для будущей интеграции.
+# Accept chip refs from phase_0_ui. Currently a no-op because pulse is owned
+# by phase_0_ui — reserved for future cross-layer use.
 func set_chip_refs(refs: Dictionary) -> void:
 	_chip_refs = refs
 
@@ -99,15 +99,14 @@ func set_chip_refs(refs: Dictionary) -> void:
 # Signal handlers
 # ===========================================================================
 
-# Еженедельный тик — проверяем смену эры для toast'а.
-# phase_0_ui делает то же самое (_on_week_tick → _play_era_wash) и показывает
-# визуальный wash + звук. Мы добавляем текстовый toast «Новая эпоха: X».
+# Weekly tick — detect era change and add a textual toast. phase_0_ui already
+# fires EraWash + sound; this is only the "Новая эпоха: X" line.
 func _on_week_tick(_week: int) -> void:
 	var era: Dictionary = EraManager.current_era()
 	var era_id: String  = String(era.get("id", ""))
 	if era_id == "":
 		return
-	# Инициализация при первом тике — не показывать toast для стартовой эпохи.
+	# First tick — initialise without toasting the starting era.
 	if _last_era_id == "":
 		_last_era_id = era_id
 		return
@@ -117,9 +116,9 @@ func _on_week_tick(_week: int) -> void:
 		_last_era_id = era_id
 
 
-# Мораль сотрудника изменилась — проверяем milestone порог ≥90 / ≤20.
-# phase_0_ui показывает pulse + toast только при absf(delta) >= 10.
-# Мы дополняем: toast когда мораль ПЕРЕСЕКАЕТ порог (не при каждом тике).
+# Employee morale changed — check the milestone thresholds (>=90 / <=20).
+# phase_0_ui already toasts/pulses on absf(delta) >= 10; this layer only
+# toasts when morale CROSSES a threshold, not every tick.
 func _on_morale_changed(employee: Employee, _delta: float, _reason: String) -> void:
 	if employee == null:
 		return
@@ -127,13 +126,13 @@ func _on_morale_changed(employee: Employee, _delta: float, _reason: String) -> v
 	var morale: float   = employee.morale
 	var cur_week: int   = TimeManager.current_week
 
-	# Инициализация записи для нового сотрудника.
+	# Initialise the record for a new employee.
 	if not _morale_milestone_state.has(emp_id):
 		_morale_milestone_state[emp_id] = {"high_last_week": -999, "low_last_week": -999}
 
 	var state: Dictionary = _morale_milestone_state[emp_id]
 
-	# High morale milestone: мораль >= 90.
+	# High morale milestone: morale >= 90.
 	if morale >= MORALE_HIGH_THRESHOLD:
 		var last_high: int = int(state.get("high_last_week", -999))
 		if (cur_week - last_high) >= MORALE_MILESTONE_COOLDOWN_WEEKS:
@@ -141,7 +140,7 @@ func _on_morale_changed(employee: Employee, _delta: float, _reason: String) -> v
 			state["high_last_week"] = cur_week
 			_morale_milestone_state[emp_id] = state
 
-	# Low morale milestone: мораль <= 20.
+	# Low morale milestone: morale <= 20.
 	if morale <= MORALE_LOW_THRESHOLD:
 		var last_low: int = int(state.get("low_last_week", -999))
 		if (cur_week - last_low) >= MORALE_MILESTONE_COOLDOWN_WEEKS:
@@ -151,14 +150,14 @@ func _on_morale_changed(employee: Employee, _delta: float, _reason: String) -> v
 
 
 # ===========================================================================
-# Проход 13 / MediaTrends signal handlers
+# MediaTrends signal handlers
 # ===========================================================================
 
-# Новое media event активировано — показываем «warning» toast.
-# kind="warning" = оранжевая граница (между bad и era), ненавязчивый но заметный.
+# A new media event went live — show a "warning" toast (orange border —
+# unobtrusive but visible).
 func _on_media_event_started(event_data: Dictionary) -> void:
 	var event_id: String = str(event_data.get("id", ""))
-	# Дедупликация — один toast на событие.
+	# One toast per event.
 	if event_id != "" and event_id == _last_media_event_id:
 		return
 	_last_media_event_id = event_id
@@ -167,12 +166,12 @@ func _on_media_event_started(event_data: Dictionary) -> void:
 	if name_str.is_empty():
 		return
 
-	# Формируем список жанров для toast'а.
+	# Compose the genre hint for the toast.
 	var multipliers: Dictionary = event_data.get("multipliers", {})
 	var genre_hint: String = ""
 	if not multipliers.is_empty():
 		var genres: Array = multipliers.keys()
-		genre_hint = ", ".join(genres.slice(0, 2))  # max 2 жанра, не перегружать строку
+		genre_hint = ", ".join(genres.slice(0, 2))  # max 2 genres to keep the line short
 		if multipliers.size() > 2:
 			genre_hint += " и др."
 
@@ -183,19 +182,19 @@ func _on_media_event_started(event_data: Dictionary) -> void:
 	_show_toast(text, "warning")
 
 
-# Смена тренда десятилетия — низкоприоритетный «trend» toast (приглушённый).
+# Decade trend changed — low-priority "trend" toast (muted style).
 func _on_decade_trend_changed(trend_data: Dictionary) -> void:
 	var trend_text: String = str(trend_data.get("text", ""))
 	if trend_text.is_empty():
 		return
-	# Обрезаем до первого предложения для toast'а — не перегружать.
+	# Trim to the first sentence so the toast stays compact.
 	var dot_idx: int = trend_text.find(".")
 	var short_text: String = trend_text.substr(0, dot_idx + 1) if dot_idx > 0 else trend_text.substr(0, 80)
 	_show_toast("Тренд: " + short_text, "trend")
 
 
 # ===========================================================================
-# Toast — собственная реализация для CanvasLayer overlay
+# Toast — local CanvasLayer overlay implementation
 # ===========================================================================
 
 func _build_toast_stack() -> void:
@@ -205,7 +204,7 @@ func _build_toast_stack() -> void:
 	_toast_stack.anchor_right = 0.5
 	_toast_stack.anchor_top   = 0.0
 	_toast_stack.anchor_bottom = 0.0
-	_toast_stack.offset_top   = TOAST_OFFSET_TOP + 36.0  # чуть ниже phase_0_ui stack
+	_toast_stack.offset_top   = TOAST_OFFSET_TOP + 36.0  # slightly below phase_0_ui's stack
 	_toast_stack.offset_left  = -TOAST_WIDTH / 2.0
 	_toast_stack.offset_right = TOAST_WIDTH / 2.0
 	_toast_stack.add_theme_constant_override("separation", Spacing.SPACE_2)
@@ -217,14 +216,14 @@ func _build_toast_stack() -> void:
 func _show_toast(text: String, kind: String) -> void:
 	if text.is_empty() or _toast_stack == null:
 		return
-	# Дебаунс одинаковых сообщений.
+	# Debounce identical messages.
 	var now_ms: int = Time.get_ticks_msec()
 	if text == _last_toast_text and (now_ms - _last_toast_ms) < TOAST_DEBOUNCE_MS:
 		return
 	_last_toast_text = text
 	_last_toast_ms   = now_ms
 
-	# Максимум TOAST_MAX_STACK — убираем старый.
+	# Drop the oldest if we already hit TOAST_MAX_STACK.
 	if _toasts.size() >= TOAST_MAX_STACK:
 		_fast_dismiss(_toasts[0])
 
@@ -232,7 +231,7 @@ func _show_toast(text: String, kind: String) -> void:
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 
-	# Stylebox из design-системы (warm-paper + цветная граница по kind).
+	# Stylebox from the design system (warm paper + coloured border per kind).
 	var sb := _make_toast_sb(kind)
 	panel.add_theme_stylebox_override("panel", sb)
 
@@ -249,7 +248,7 @@ func _show_toast(text: String, kind: String) -> void:
 	_toast_stack.add_child(panel)
 	_toasts.append(panel)
 
-	# Pivot для scale.
+	# Pivot for the scale tween.
 	await get_tree().process_frame
 	if not is_instance_valid(panel):
 		return
@@ -285,7 +284,7 @@ func _remove_toast(panel: Control) -> void:
 		panel.queue_free()
 
 
-# Stylebox для toast по kind. Warm-paper bg + цветная граница.
+# Per-kind toast stylebox: warm-paper background plus a coloured border.
 func _make_toast_sb(kind: String) -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = Colors.PAPER_2
@@ -297,7 +296,7 @@ func _make_toast_sb(kind: String) -> StyleBoxFlat:
 	sb.content_margin_right  = Spacing.SPACE_3
 	sb.content_margin_top    = Spacing.SPACE_2
 	sb.content_margin_bottom = Spacing.SPACE_2
-	# Граница по kind.
+	# Per-kind border.
 	sb.border_width_left   = 2
 	sb.border_width_right  = 2
 	sb.border_width_top    = 2
@@ -310,11 +309,11 @@ func _make_toast_sb(kind: String) -> StyleBoxFlat:
 		"era":
 			sb.border_color = Colors.MUSTARD_2
 		"warning":
-			# P10-S3: оранжевый — предупреждение (между bad-magenta и era-mustard).
+			# Orange — warning, sits between bad-magenta and era-mustard.
 			sb.border_color = Color(0.9, 0.55, 0.1)
 		"trend":
-			# Проход 13 / MediaTrends: приглушённый синевато-серый — фоновый контекст,
-			# не срочность. Слабее "info", чтобы не конкурировать с era/good/bad.
+			# Muted blue-grey — background context, not urgency. Quieter than
+			# "info" so it does not compete with era/good/bad.
 			sb.border_color = Color(0.5, 0.6, 0.72)
 			sb.bg_color = Color(Colors.PAPER_2.r, Colors.PAPER_2.g, Colors.PAPER_2.b, 0.85)
 		_:  # "info"

@@ -1,30 +1,22 @@
 class_name FinaleCurtainModal
 extends ModalBase
 
-# P8 Артдир — Задача 2, «занавес перед финалом».
-# Промежуточный модал при pending_event type=`meta_finale_started`.
-# Заменяет стандартный event_modal — это театральная пауза:
-#   - display caps «ПАРТИЯ ЗАВЕРШЕНА»
-#   - 2-4 строки текста P7 (из event.summary)
-#   - одна кнопка «Войти в финал →»
-# Card в paper-2 (НЕ финал-палитра): игрок ещё в основной игре. Финал-палитра
-# включится после `apply_choice` → `finale_triggered` → `_show_finale_mode` +
-# bg-tween `_bg_rect.color → FIN_BG`.
+# Curtain modal shown when pending_event.type == `meta_finale_started`.
+# Replaces the standard event_modal with a theatrical pause:
+#   - display caps title ("Партия завершена" in player copy)
+#   - 2-4 summary lines
+#   - single button to enter the finale
+# Card uses paper-2 (not the finale palette): the player is still in the main
+# game. The finale palette engages after apply_choice -> finale_triggered ->
+# _show_finale_mode with a bg tween from PAPER to FIN_BG.
 #
-# Pause via TimeManager.push_modal_pause / pop_modal_pause — паттерн из
-# ReleaseModal. После click — `choice_selected.emit(event_id, "enter")`.
-#
-# Использование:
-#   var modal := FinaleCurtainModal.new()
-#   modal.populate(event)
-#   modal.choice_selected.connect(_on_finale_curtain_choice)
-#   parent.add_child(modal)
-#   modal.appear()
+# Pause via TimeManager.push_modal_pause / pop_modal_pause (same as
+# ReleaseModal). On click: choice_selected.emit(event_id, "enter").
 
 signal choice_selected(event_id: int, choice_key: String)
 
 const MODAL_W: float = 560.0
-const SCRIM_ALPHA: float = 0.85   # почти чёрный — пред-финальный момент
+const SCRIM_ALPHA: float = 0.85   # near-black — pre-finale moment
 const POP_IN_DURATION: float = 0.60
 const TITLE_FADE: float = 0.40
 const TITLE_START: float = 0.30
@@ -49,7 +41,7 @@ var _ready_done: bool = false
 
 func _ready() -> void:
 	super._ready()  # mouse_filter + theme inherit
-	# Проход 4 / Этап 1: ESC двухтактный (skip-then-close).
+	# ESC is two-step: first skips the reveal, second dismisses.
 	_escape_arms_close = false
 	_attach_full_rect()
 	_build_layout()
@@ -63,10 +55,10 @@ func _build_layout() -> void:
 	_scrim.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_scrim.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(_scrim)
-	# Проход 4 / Этап 1: scrim-click — закрывает (после skip-reveal).
+	# Scrim-click dismisses (after skip-reveal).
 	_install_scrim_click(_scrim)
-	# Проход 2 / Этап 1: CenterContainer-обёртка вместо PRESET_CENTER +
-	# position offset (баг центрирования на auto-grow Control).
+	# CenterContainer wrapper instead of PRESET_CENTER + position offset
+	# (avoids the centring bug on auto-grow Controls).
 	var card_wrap := CenterContainer.new()
 	card_wrap.set_anchors_preset(Control.PRESET_FULL_RECT)
 	card_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -88,7 +80,7 @@ func populate(event: Dictionary) -> void:
 	for child in _content.get_children():
 		child.queue_free()
 	_text_lines.clear()
-	# Title: «ПАРТИЯ ЗАВЕРШЕНА».
+	# Title.
 	_title_label = Label.new()
 	_title_label.text = "ПАРТИЯ ЗАВЕРШЕНА"
 	_title_label.theme_type_variation = "h1"
@@ -96,7 +88,7 @@ func populate(event: Dictionary) -> void:
 	_title_label.add_theme_color_override("font_color", Colors.INK)
 	_title_label.modulate.a = 0.0
 	_content.add_child(_title_label)
-	# Text lines — из event.summary. P7 наполнил «Студия дошла до своего финала. ...».
+	# Text lines come from event.summary.
 	var summary: String = String(event.get("summary", ""))
 	var lines: PackedStringArray = PackedStringArray()
 	if summary.contains("\n"):
@@ -116,7 +108,7 @@ func populate(event: Dictionary) -> void:
 		lbl.modulate.a = 0.0
 		_content.add_child(lbl)
 		_text_lines.append(lbl)
-	# Button: «Войти в финал →» (или label из options[0]).
+	# Button — defaults to "Войти в финал →", overridden by options[0].label.
 	var btn_row := HBoxContainer.new()
 	btn_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	_close_button = Button.new()
@@ -138,14 +130,14 @@ func populate(event: Dictionary) -> void:
 func appear() -> void:
 	_card.modulate.a = 0.0
 	_card.scale = Vector2(0.94, 0.94)
-	# pivot_offset откладываем на первый layout-кадр — до layout size == Vector2.ZERO.
+	# Defer pivot_offset to the first layout frame — before that size is still 0×0.
 	await get_tree().process_frame
 	_card.pivot_offset = _card.size / 2.0
 	var tw_pop := create_tween().set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_OUT)
 	tw_pop.tween_property(_card, "modulate:a", 1.0, POP_IN_DURATION)
 	tw_pop.parallel().tween_property(_card, "scale", Vector2.ONE, POP_IN_DURATION)
 	_reveal_tweens.append(tw_pop)
-	# Scrim — медленный fade.
+	# Slow scrim fade.
 	_scrim.modulate.a = 0.0
 	var tw_scrim := create_tween()
 	tw_scrim.tween_property(_scrim, "modulate:a", 1.0, POP_IN_DURATION)
@@ -163,7 +155,7 @@ func appear() -> void:
 		tw.tween_interval(delay)
 		tw.tween_property(lbl, "modulate:a", 1.0, TEXT_FADE)
 		_reveal_tweens.append(tw)
-	# Button — после всех текстов + пауза.
+	# Button — after all text lines plus a beat.
 	var btn_delay: float = TEXT_START + float(_text_lines.size()) * TEXT_DELAY_STEP + BUTTON_START_AFTER_TEXTS
 	if _close_button != null:
 		var tw_btn := create_tween()
@@ -194,7 +186,7 @@ func _skip_reveal() -> void:
 		_close_button.modulate.a = 1.0
 
 
-# Проход 4 / Этап 1: ESC двухтактный — skip → close.
+# Two-step ESC: first skips the reveal, second closes.
 func _handle_escape() -> void:
 	if not _skipped:
 		_skip_reveal()

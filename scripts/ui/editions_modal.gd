@@ -1,22 +1,22 @@
 class_name EditionsModal
 extends ModalBase
 
-# P17-C: Editions modal — выбор издания при релизе игры.
-# Открывается ПОСЛЕ PressDistributionModal (P15-B), ДО ReleaseManager.release().
-# Позволяет игроку выбрать 1–3 издания одновременно.
+# Editions modal — pick the edition mix for a release.
+# Opens AFTER PressDistributionModal, BEFORE ReleaseManager.release().
+# The player can select up to three editions simultaneously.
 #
-# Доступность по эпохе (из eras.json, фаза 1 — 3 эпохи):
-#   standard   — всегда (era_dawn+)
-#   deluxe     — era_8bit+   (+30% цена, +5 rating bonus)
-#   collectors — era_16bit+  (физкоробка, ×2 цена, 7% тираж, +10 rep)
-#   digital    — будущая эра (era_online — пока не существует → locked)
+# Availability per era:
+#   standard   — always (era_dawn+)
+#   deluxe     — era_8bit+   (+30% price, +5 rating bonus)
+#   collectors — era_16bit+  (physical box, x2 price, 7% print run, +10 rep)
+#   digital    — future eras (era_online — locked until that era exists)
 #
-# Сигнал confirmed(editions: Array[String]) → phase_0_ui._do_release().
-# ESC / scrim-click → confirmed(["standard"]) — не блокируем релиз.
+# Signal confirmed(editions: Array[String]) -> phase_0_ui._do_release().
+# ESC / scrim-click -> confirmed(["standard"]) — never block the release.
 
 signal confirmed(editions: Array)
 
-# --- константы (дублируют ReleaseManager для UI-превью) ---
+# --- Constants (mirror ReleaseManager for UI preview) ---
 const EDITION_PRICE_MULTIPLIER: Dictionary = {
 	"standard":   1.0,
 	"deluxe":     1.3,
@@ -36,8 +36,8 @@ const EDITION_RATING_BONUS: Dictionary = {
 	"digital":    0,
 }
 
-# Эра активации каждого издания (по id из eras.json).
-# "" = всегда доступно; "FUTURE" = ещё не существует в игре.
+# Era at which each edition unlocks (eras.json id).
+# "" = always; "FUTURE" = does not yet exist in-game.
 const EDITION_MIN_ERA: Dictionary = {
 	"standard":   "",
 	"deluxe":     "era_8bit",
@@ -47,7 +47,7 @@ const EDITION_MIN_ERA: Dictionary = {
 
 const ERA_ORDER: Array[String] = ["era_dawn", "era_8bit", "era_16bit"]
 
-# Данные карточек (label, иконка-текст, описание).
+# Per-card display data (label, glyph icon, description).
 const EDITION_META: Dictionary = {
 	"standard": {
 		"name": "Стандарт",
@@ -76,7 +76,7 @@ const MAX_SELECTED: int = 3
 
 var _current_era_id: String = "era_dawn"
 var _has_publisher_contract: bool = false
-var _base_price: float = 500.0   # базовая цена копии (из SalesManager для превью)
+var _base_price: float = 500.0   # base copy price (from SalesManager) for preview
 
 var _checkboxes: Dictionary = {}   # edition_id -> CheckBox
 var _selected: Dictionary = {}     # edition_id -> bool
@@ -85,8 +85,7 @@ var _scrim: ColorRect
 var _confirm_btn: Button
 var _skip_btn: Button
 
-# Сигнал emit'd после _dismiss — фаза 0 ui слушает его.
-# Хранит editions массив до отправки.
+# Stored before emit; consumed by _on_confirm_pressed.
 var _pending_editions: Array = []
 
 
@@ -119,7 +118,7 @@ func _build_layout() -> void:
 	vbox.add_theme_constant_override("separation", Spacing.SPACE_3)
 	card.add_child(vbox)
 
-	# Заголовок.
+	# Title.
 	var title_lbl := Label.new()
 	title_lbl.theme_type_variation = "h2"
 	title_lbl.text = "Выберите издание"
@@ -135,7 +134,7 @@ func _build_layout() -> void:
 	var sep := HSeparator.new()
 	vbox.add_child(sep)
 
-	# Карточки изданий — горизонтальный ряд.
+	# Edition cards — horizontal row.
 	var cards_row := HBoxContainer.new()
 	cards_row.add_theme_constant_override("separation", Spacing.SPACE_3)
 	vbox.add_child(cards_row)
@@ -147,7 +146,7 @@ func _build_layout() -> void:
 	var sep2 := HSeparator.new()
 	vbox.add_child(sep2)
 
-	# Кнопки.
+	# Buttons.
 	var btn_row := HBoxContainer.new()
 	btn_row.add_theme_constant_override("separation", Spacing.SPACE_3)
 	btn_row.alignment = BoxContainer.ALIGNMENT_END
@@ -183,21 +182,21 @@ func _build_edition_card(ed_id: String) -> Control:
 	inner.add_theme_constant_override("separation", Spacing.SPACE_2)
 	panel.add_child(inner)
 
-	# Иконка.
+	# Icon.
 	var icon_lbl := Label.new()
 	icon_lbl.theme_type_variation = "h1"
 	icon_lbl.text = String(meta.get("icon", "?"))
 	icon_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	inner.add_child(icon_lbl)
 
-	# Название.
+	# Name.
 	var name_lbl := Label.new()
 	name_lbl.theme_type_variation = "h3"
 	name_lbl.text = String(meta.get("name", ed_id))
 	name_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	inner.add_child(name_lbl)
 
-	# Цена.
+	# Price multiplier.
 	var price_mult: float = float(EDITION_PRICE_MULTIPLIER.get(ed_id, 1.0))
 	var price_lbl := Label.new()
 	price_lbl.theme_type_variation = "mono"
@@ -205,7 +204,7 @@ func _build_edition_card(ed_id: String) -> Control:
 	price_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	inner.add_child(price_lbl)
 
-	# Тираж.
+	# Print run.
 	var frac: float = float(EDITION_SALES_FRACTION.get(ed_id, 1.0))
 	var tier_lbl := Label.new()
 	tier_lbl.theme_type_variation = "small"
@@ -219,7 +218,7 @@ func _build_edition_card(ed_id: String) -> Control:
 	tier_lbl.add_theme_color_override("font_color", Colors.INK_SOFT)
 	inner.add_child(tier_lbl)
 
-	# Описание.
+	# Description.
 	var desc_lbl := Label.new()
 	desc_lbl.theme_type_variation = "small"
 	desc_lbl.text = String(meta.get("desc", ""))
@@ -227,7 +226,7 @@ func _build_edition_card(ed_id: String) -> Control:
 	desc_lbl.add_theme_color_override("font_color", Colors.INK_SOFT)
 	inner.add_child(desc_lbl)
 
-	# Бонус рейтинга (если есть).
+	# Rating bonus (if any).
 	var rat_bonus: int = int(EDITION_RATING_BONUS.get(ed_id, 0))
 	if rat_bonus > 0:
 		var bonus_lbl := Label.new()
@@ -237,11 +236,11 @@ func _build_edition_card(ed_id: String) -> Control:
 		bonus_lbl.add_theme_color_override("font_color", Colors.MUSTARD if Colors.has_method("has_color") else Colors.INK_SOFT)
 		inner.add_child(bonus_lbl)
 
-	# Разделитель.
+	# Separator.
 	var sep := HSeparator.new()
 	inner.add_child(sep)
 
-	# Чекбокс.
+	# Checkbox.
 	var cb := CheckBox.new()
 	cb.focus_mode = Control.FOCUS_NONE
 	if not available or forced_standard:
@@ -257,10 +256,10 @@ func _build_edition_card(ed_id: String) -> Control:
 	else:
 		cb.toggled.connect(_on_checkbox_toggled.bind(ed_id))
 
-	# Standard всегда выбран по умолчанию.
+	# Standard is always selected and cannot be toggled off.
 	if ed_id == "standard":
 		cb.set_pressed_no_signal(true)
-		cb.disabled = true  # нельзя снять
+		cb.disabled = true
 		_selected["standard"] = true
 
 	_checkboxes[ed_id] = cb
@@ -282,23 +281,23 @@ func _is_edition_available(ed_id: String) -> bool:
 	return cur_idx >= min_idx
 
 
-# Заполнить модал данными перед показом.
+# Populate the modal with data before showing it.
 func populate(era_id: String, has_publisher_contract: bool = false, base_price: float = 500.0) -> void:
 	_current_era_id = era_id
 	_has_publisher_contract = has_publisher_contract
 	_base_price = base_price
-	# Инициализируем selected: standard всегда true.
+	# Initial selection: standard always on, rest off.
 	_selected = {"standard": true, "deluxe": false, "collectors": false, "digital": false}
 
 
 func _on_checkbox_toggled(pressed: bool, ed_id: String) -> void:
 	if ed_id == "standard":
-		return  # нельзя снять
+		return  # cannot toggle
 	if pressed:
-		# Считаем сколько сейчас выбрано (не считая standard — он always).
+		# Count current non-standard selections.
 		var count: int = _count_non_standard_selected()
 		if count >= MAX_SELECTED - 1:
-			# Лимит — отжать.
+			# Hit the cap — bounce back.
 			var cb: CheckBox = _checkboxes.get(ed_id)
 			if cb != null:
 				cb.set_pressed_no_signal(false)
@@ -350,12 +349,12 @@ func _on_skip_pressed() -> void:
 	_dismiss()
 
 
-# ESC / scrim → стандарт only (не блокируем релиз).
+# ESC / scrim — fall back to standard only; never block the release.
 func _handle_escape() -> void:
 	_on_skip_pressed()
 
 
-# Pop-in анимация (как PressDistributionModal).
+# Pop-in animation (mirrors PressDistributionModal).
 func appear() -> void:
 	modulate.a = 0.0
 	var tw := create_tween().set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)

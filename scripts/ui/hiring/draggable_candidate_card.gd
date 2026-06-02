@@ -1,24 +1,25 @@
 class_name DraggableCandidateCard
 extends Control
 
-# P20-A3: Draggable карточка кандидата на найм.
-# Реализует Godot 4.x drag-and-drop через _get_drag_data / _notification(DRAG_END).
-# Параллельная тактика к кнопке «Нанять» — обе работают независимо.
+# Draggable candidate card for hiring.
+# Implements Godot 4.x drag-and-drop via _get_drag_data + NOTIFICATION_DRAG_END.
+# Runs in parallel with the classic "Hire" button — both paths work
+# independently.
 #
-# Визуальный feedback при drag:
-#   - Карточка слегка наклоняется (rotation_degrees → 3°) и чуть вырастает (scale → 1.05).
-#   - Ghost-превью полупрозрачный (alpha 0.8), повёрнут на 5°.
-#   - При miss (NOTIFICATION_DRAG_END без drop) — Tween назад: scale 1.0, rotation 0°, opacity 1.
+# Drag feedback:
+#   - Card tilts (rotation_degrees -> 3°) and grows slightly (scale -> 1.05).
+#   - Ghost preview is translucent (alpha 0.85), rotated by 5°.
+#   - On miss (DRAG_END without drop) — tween back to scale 1.0, rotation 0°.
 #
-# Сигналы:
-#   hire_requested(candidate_id) — кнопка «Нанять» (классический путь).
-#   hired_via_dnd(candidate_id) — drag-and-drop путь (вызывается из HiringDropZone через group).
+# Signals:
+#   hire_requested(candidate_id) — Hire button (classic path).
+#   hired_via_dnd(candidate_id)  — DnD path (called from HiringDropZone via group).
 
 signal hire_requested(candidate_id: String)
 
-var candidate_data: Dictionary  # из HiringManager.candidates()
+var candidate_data: Dictionary  # entry from HiringManager.candidates()
 
-# Внутренние references.
+# Internal references.
 var _name_label: Label
 var _role_label: Label
 var _salary_label: Label
@@ -26,10 +27,10 @@ var _cost_label: Label
 var _hire_btn: Button
 var _skills_bar: Control
 
-# Флаг — был ли drop засчитан (ставится через mark_dropped).
+# True once a drop has been accepted (set via mark_dropped).
 var _drop_was_accepted: bool = false
 
-# Оригинальные transform-параметры для возврата при miss.
+# Original transform parameters used for the miss-return tween.
 var _orig_rotation: float = 0.0
 var _orig_scale: Vector2 = Vector2.ONE
 
@@ -39,11 +40,10 @@ func _ready() -> void:
 	_orig_scale = scale
 	add_to_group("candidate_cards")
 	mouse_filter = Control.MOUSE_FILTER_STOP
-	# Минимальный размер карточки.
 	custom_minimum_size = Vector2(220, 110)
 
 
-# ─── Построение визуала ─────────────────────────────────────────────────────
+# ─── Visual build ───────────────────────────────────────────────────────────
 
 func setup(candidate: Dictionary) -> void:
 	candidate_data = candidate
@@ -51,7 +51,6 @@ func setup(candidate: Dictionary) -> void:
 
 
 func _build_card() -> void:
-	# Очистить детей.
 	for child in get_children():
 		child.queue_free()
 
@@ -60,10 +59,10 @@ func _build_card() -> void:
 	panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_child(panel)
 
-	# StyleBox — тёплая бумага, ink border.
+	# StyleBox — warm paper with ink border.
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.97, 0.95, 0.88)       # paper warm
-	sb.border_color = Color(0.20, 0.16, 0.10)   # ink dark
+	sb.bg_color = Color(0.97, 0.95, 0.88)       # warm paper
+	sb.border_color = Color(0.20, 0.16, 0.10)   # dark ink
 	sb.set_border_width_all(1)
 	sb.corner_radius_top_left = 6
 	sb.corner_radius_top_right = 6
@@ -77,7 +76,7 @@ func _build_card() -> void:
 	vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	panel.add_child(vbox)
 
-	# Имя + роль.
+	# Name + role.
 	_name_label = Label.new()
 	_name_label.text = String(candidate_data.get("name", "?"))
 	_name_label.add_theme_font_size_override("font_size", 13)
@@ -91,11 +90,11 @@ func _build_card() -> void:
 	_role_label.add_theme_color_override("font_color", Color(0.45, 0.38, 0.25))
 	vbox.add_child(_role_label)
 
-	# Навыки — горизонтальный набор bars.
+	# Skills — horizontal bar row.
 	_skills_bar = _build_skills_bar()
 	vbox.add_child(_skills_bar)
 
-	# ЗП и стоимость найма.
+	# Salary and hire cost.
 	var cost_row := HBoxContainer.new()
 	cost_row.add_theme_constant_override("separation", 6)
 	vbox.add_child(cost_row)
@@ -114,7 +113,7 @@ func _build_card() -> void:
 	_cost_label.add_theme_color_override("font_color", Color(0.60, 0.20, 0.10))
 	cost_row.add_child(_cost_label)
 
-	# Кнопка «Нанять» — классический путь, остаётся как fallback.
+	# Classic Hire button — remains as a fallback path.
 	_hire_btn = Button.new()
 	var can: bool = HiringManager.can_hire(candidate_data)
 	_hire_btn.text = "Нанять" if can else "Недоступно"
@@ -123,7 +122,7 @@ func _build_card() -> void:
 	_hire_btn.pressed.connect(_on_hire_btn_pressed)
 	vbox.add_child(_hire_btn)
 
-	# Подсказка drag.
+	# Drag hint.
 	var tip := Label.new()
 	tip.text = "или перетащи в студию"
 	tip.add_theme_font_size_override("font_size", 9)
@@ -183,18 +182,18 @@ func _get_drag_data(_at: Vector2) -> Variant:
 	if not HiringManager.can_hire(candidate_data):
 		return null
 	_drop_was_accepted = false
-	# Visual feedback — наклон + масштаб.
+	# Visual feedback — tilt + scale up.
 	var tw := create_tween()
 	tw.tween_property(self, "rotation_degrees", 3.0, 0.10)
 	tw.parallel().tween_property(self, "scale", Vector2(1.05, 1.05), 0.10)
-	# Ghost-превью.
+	# Ghost preview.
 	var preview := _build_drag_preview()
 	set_drag_preview(preview)
 	return {"type": "candidate", "candidate_id": String(candidate_data.get("id", "")), "card": self}
 
 
 func _build_drag_preview() -> Control:
-	# Дублируем карточку, делаем полупрозрачной и наклоняем.
+	# Translucent and tilted copy of the card.
 	var ghost := PanelContainer.new()
 	ghost.custom_minimum_size = Vector2(200, 90)
 
@@ -243,19 +242,19 @@ func _notification(what: int) -> void:
 
 
 func _animate_return() -> void:
-	# Карточка возвращается в исходное положение.
+	# Tween the card back to its resting position.
 	var tw := create_tween()
 	tw.tween_property(self, "scale", _orig_scale, 0.20).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_BACK)
 	tw.parallel().tween_property(self, "rotation_degrees", _orig_rotation, 0.20)
 	tw.parallel().tween_property(self, "modulate:a", 1.0, 0.15)
 
 
-# Вызывается из HiringDropZone после успешного drop.
+# Called from HiringDropZone after a successful drop.
 func mark_dropped() -> void:
 	_drop_was_accepted = true
 
 
-# ─── Кнопка «Нанять» (классический путь) ────────────────────────────────────
+# ─── Classic Hire button ────────────────────────────────────────────────────
 
 func _on_hire_btn_pressed() -> void:
 	var candidate_id: String = String(candidate_data.get("id", ""))

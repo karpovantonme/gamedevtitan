@@ -1,31 +1,32 @@
 class_name CinematicReview
 extends ModalBase
 
-# P18-C: Cinematic Press Review — последовательный показ рецензий критиков
-# с typewriter-эффектом и pop-in модификаторами.
+# Cinematic press review — sequential critic reviews with a typewriter effect
+# and pop-in modifier rows.
 #
-# Триггер: после ReleasedGame создан + если критик получил промо-копию.
-# Открывается из phase_0_ui после _do_release, показывает одного критика за раз.
+# Trigger: after a ReleasedGame is created, for every critic that received a
+# promo copy. phase_0_ui opens this modal post-release_modal and shows one
+# critic at a time.
 #
-# Layout: LEFT (30%) профиль | CENTER (40%) typewriter | RIGHT (30%) модификаторы
+# Layout: LEFT (30%) profile | CENTER (40%) typewriter | RIGHT (30%) modifiers.
 #
-# ESC / «Пропустить» — сразу к итоговому score (пропустить typewriter).
-# «Дальше →» — активна только после завершения typewriter.
+# ESC / "Пропустить" jumps to the final score (skip typewriter).
+# "Дальше →" becomes active only once the typewriter completes.
 #
-# Сигналы:
-#   skipped()  — игрок нажал Пропустить (cinematic_mode = "always_important" / "always")
-#   finished() — typewriter завершён, игрок нажал «Дальше →»
+# Signals:
+#   skipped()  — player hit Skip (cinematic_mode = "always_important" / "always").
+#   finished() — typewriter completed, player hit "Next".
 #
-# Вызывающий код (phase_0_ui) управляет очередью критиков, слушая finished/skipped.
+# The caller (phase_0_ui) drives the queue, listening to finished/skipped.
 
 signal finished()
 signal skipped()
 
-# Количество символов в кадр при typewriter (при 60fps и ~300 chars = ~5 sec).
+# Characters revealed per frame (at 60fps a ~300-char review is ~5 seconds).
 const CHARS_PER_FRAME: int = 1
-# Задержка перед первым pop-in модификатором (секунды).
+# Delay before the first pop-in modifier (seconds).
 const MODIFIER_FIRST_DELAY: float = 1.0
-# Задержка между последовательными pop-in (секунды).
+# Delay between successive modifier pop-ins (seconds).
 const MODIFIER_STEP_DELAY: float = 0.5
 
 var _critic_data: Dictionary = {}
@@ -74,7 +75,7 @@ func _build_layout() -> void:
 	_scrim.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_scrim.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(_scrim)
-	# Scrim click = skip (не dismiss — нажимаем Пропустить).
+	# Scrim click triggers Skip (not raw dismiss).
 	var scrim_btn := Button.new()
 	scrim_btn.flat = true
 	scrim_btn.focus_mode = Control.FOCUS_NONE
@@ -83,13 +84,13 @@ func _build_layout() -> void:
 	scrim_btn.pressed.connect(_on_skip_pressed)
 	_scrim.add_child(scrim_btn)
 
-	# CenterContainer для карточки.
+	# Card wrapper.
 	var wrap := CenterContainer.new()
 	wrap.set_anchors_preset(Control.PRESET_FULL_RECT)
 	wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(wrap)
 
-	# Карточка — PanelContainer с бумажным стилем.
+	# Paper-styled card.
 	var card := PanelContainer.new()
 	card.custom_minimum_size = Vector2(CARD_WIDTH_MIN, CARD_HEIGHT_MIN)
 	card.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -118,7 +119,7 @@ func _build_layout() -> void:
 	vbox_outer.add_theme_constant_override("separation", Spacing.SPACE_4)
 	margin.add_child(vbox_outer)
 
-	# Заголовок строки «ПРЕСС-РЕЦЕНЗИЯ».
+	# Header row.
 	var title_row := HBoxContainer.new()
 	title_row.add_theme_constant_override("separation", Spacing.SPACE_3)
 	vbox_outer.add_child(title_row)
@@ -130,7 +131,7 @@ func _build_layout() -> void:
 	var header_spacer := Control.new()
 	header_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title_row.add_child(header_spacer)
-	# Score badge справа в заголовке.
+	# Score badge on the right of the header.
 	_score_label = Label.new()
 	_score_label.add_theme_font_size_override("font_size", Spacing.FS_H2)
 	_score_label.add_theme_color_override("font_color", Colors.MUSTARD)
@@ -141,13 +142,13 @@ func _build_layout() -> void:
 	sep_top.add_theme_color_override("color", Colors.PAPER_4)
 	vbox_outer.add_child(sep_top)
 
-	# Основная трёхколонная строка.
+	# Three-column body.
 	var three_col := HBoxContainer.new()
 	three_col.add_theme_constant_override("separation", Spacing.SPACE_5)
 	three_col.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	vbox_outer.add_child(three_col)
 
-	# --- LEFT (30%) — профиль критика ---
+	# --- LEFT (30%) — critic profile ---
 	_left_panel = VBoxContainer.new()
 	_left_panel.add_theme_constant_override("separation", Spacing.SPACE_3)
 	_left_panel.custom_minimum_size = Vector2(LEFT_MIN_W, 0)
@@ -155,7 +156,7 @@ func _build_layout() -> void:
 	_left_panel.size_flags_stretch_ratio = 0.3
 	three_col.add_child(_left_panel)
 
-	# Avatar placeholder — квадрат с монограммой.
+	# Avatar placeholder — square with initials.
 	var avatar_wrap := CenterContainer.new()
 	_left_panel.add_child(avatar_wrap)
 	_avatar_label = Label.new()
@@ -204,7 +205,7 @@ func _build_layout() -> void:
 	left_spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_left_panel.add_child(left_spacer)
 
-	# Вертикальный разделитель.
+	# Vertical separator.
 	var vsep_l := VSeparator.new()
 	vsep_l.add_theme_color_override("color", Colors.PAPER_4)
 	three_col.add_child(vsep_l)
@@ -217,7 +218,7 @@ func _build_layout() -> void:
 	_center_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	three_col.add_child(_center_panel)
 
-	# Scroll для длинного текста.
+	# Scroll for long reviews.
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -235,12 +236,12 @@ func _build_layout() -> void:
 	_review_label.visible_characters = 0
 	scroll.add_child(_review_label)
 
-	# Вертикальный разделитель.
+	# Vertical separator.
 	var vsep_r := VSeparator.new()
 	vsep_r.add_theme_color_override("color", Colors.PAPER_4)
 	three_col.add_child(vsep_r)
 
-	# --- RIGHT (30%) — модификаторы ---
+	# --- RIGHT (30%) — modifiers ---
 	_right_panel = VBoxContainer.new()
 	_right_panel.add_theme_constant_override("separation", Spacing.SPACE_2)
 	_right_panel.custom_minimum_size = Vector2(RIGHT_MIN_W, 0)
@@ -266,7 +267,7 @@ func _build_layout() -> void:
 	right_spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_right_panel.add_child(right_spacer)
 
-	# --- Bottom row: кнопки ---
+	# --- Bottom row: buttons ---
 	var sep_bottom := HSeparator.new()
 	sep_bottom.add_theme_color_override("color", Colors.PAPER_4)
 	vbox_outer.add_child(sep_bottom)
@@ -286,26 +287,26 @@ func _build_layout() -> void:
 	_next_btn.text = "Дальше →"
 	_next_btn.theme_type_variation = "Primary"
 	_next_btn.focus_mode = Control.FOCUS_NONE
-	_next_btn.disabled = true   # активна только после typewriter
+	_next_btn.disabled = true   # active only after the typewriter completes
 	_next_btn.pressed.connect(_on_next_pressed)
 	btn_row.add_child(_next_btn)
 
 
-# Заполнить и запустить cinematic для одного критика.
-# critic_entry — элемент из CriticsManager.evaluate_with_breakdown().
-# project — текущий проект (для контекстных данных).
+# Populate and run the cinematic for a single critic.
+# critic_entry — entry from CriticsManager.evaluate_with_breakdown().
+# project — current project (for context data).
 func populate(critic_entry: Dictionary, project: Project) -> void:
 	_review_entry = critic_entry
 	_project = project
 	_critic_data = {}
-	# Ищем критика в GameState.critics по id.
+	# Find the critic in GameState.critics by id.
 	var cid: String = String(critic_entry.get("id", ""))
 	for c in GameState.critics:
 		if String(c.get("id", "")) == cid:
 			_critic_data = c
 			break
 
-	# LEFT — профиль.
+	# LEFT — profile.
 	var name_str: String = String(critic_entry.get("name", "?"))
 	var initials: String = _make_initials(name_str)
 	_avatar_label.text = initials
@@ -330,12 +331,12 @@ func populate(critic_entry: Dictionary, project: Project) -> void:
 	_score_label.text = "%d/100" % score
 	var score_color: Color = Colors.MUSTARD
 	if score >= 80:
-		score_color = Color(0.3, 0.7, 0.3, 1.0)  # зелёный
+		score_color = Color(0.3, 0.7, 0.3, 1.0)  # green
 	elif score <= 40:
-		score_color = Color(0.8, 0.25, 0.2, 1.0) # красный
+		score_color = Color(0.8, 0.25, 0.2, 1.0) # red
 	_score_label.add_theme_color_override("font_color", score_color)
 
-	# CENTER — typewriter текст.
+	# CENTER — typewriter text.
 	var quote: String = String(critic_entry.get("quote", ""))
 	if quote == "":
 		quote = "Эта игра оставила неоднозначное впечатление. Разработчики явно вложили душу, но результат говорит сам за себя."
@@ -345,10 +346,9 @@ func populate(critic_entry: Dictionary, project: Project) -> void:
 	_current_chars = 0
 	_typewriter_done = false
 
-	# RIGHT — сбросить модификаторы (появятся с задержкой).
+	# RIGHT — clear modifiers (they pop in on a delay).
 	for child in _modifier_list.get_children():
 		child.queue_free()
-	# Скрыть их сразу — разворачиваем по таймерам.
 	var breakdown: Array = critic_entry.get("modifier_breakdown", [])
 	_schedule_modifiers(breakdown)
 
@@ -362,7 +362,7 @@ func _make_initials(full_name: String) -> String:
 	return result.left(2)
 
 
-# Запланировать появление модификаторов с задержкой.
+# Schedule delayed pop-ins for the modifier rows.
 func _schedule_modifiers(breakdown: Array) -> void:
 	for i in breakdown.size():
 		var entry: Dictionary = breakdown[i]
@@ -385,7 +385,7 @@ func _spawn_modifier(entry: Dictionary) -> void:
 	row.pivot_offset = Vector2(0, 0)
 	_modifier_list.add_child(row)
 
-	# Значение (±N).
+	# Value (+/-N).
 	var val_lbl := Label.new()
 	var value_str: String = "%+d" % value if value != 0 else "~"
 	val_lbl.text = value_str
@@ -400,7 +400,7 @@ func _spawn_modifier(entry: Dictionary) -> void:
 	val_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	row.add_child(val_lbl)
 
-	# Описание.
+	# Description.
 	var desc_lbl := Label.new()
 	desc_lbl.text = label_text
 	desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -409,13 +409,13 @@ func _spawn_modifier(entry: Dictionary) -> void:
 	desc_lbl.add_theme_color_override("font_color", Colors.INK_2)
 	row.add_child(desc_lbl)
 
-	# Pop-in анимация: scale 0.7→1.0, alpha 0→1.
+	# Pop-in animation: scale 0.7 -> 1.0, alpha 0 -> 1.
 	var tw := row.create_tween().set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	tw.tween_property(row, "scale", Vector2.ONE, 0.25)
 	tw.parallel().tween_property(row, "modulate:a", 1.0, 0.2)
 
 
-# Typewriter через _process.
+# Typewriter driven by _process.
 func _process(delta: float) -> void:
 	if not _typewriter_active or _typewriter_done:
 		return
@@ -435,7 +435,7 @@ func _finish_typewriter() -> void:
 	_typewriter_done = true
 	_typewriter_active = false
 	if _review_label != null:
-		_review_label.visible_characters = -1  # показать всё
+		_review_label.visible_characters = -1  # show everything
 	if _next_btn != null:
 		_next_btn.disabled = false
 
@@ -445,16 +445,16 @@ func appear() -> void:
 	_typewriter_active = false
 	var tw := create_tween().set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_OUT)
 	tw.tween_property(self, "modulate:a", 1.0, Spacing.MOTION_BASE)
-	# Стартуем typewriter сразу после появления.
+	# Start the typewriter as soon as the fade completes.
 	tw.tween_callback(func():
 		_typewriter_active = true)
 
 
 func _on_skip_pressed() -> void:
-	# Пропустить — завершить typewriter и все модификаторы мгновенно.
+	# Skip — finish the typewriter and reveal every modifier immediately.
 	_finish_typewriter()
-	# Скрыть все незапущенные таймеры нет способа — просто показываем
-	# все модификаторы сразу из breakdown.
+	# Pending timers cannot be killed individually, so we just spawn every
+	# modifier directly from the breakdown.
 	for child in _modifier_list.get_children():
 		child.queue_free()
 	var breakdown: Array = _review_entry.get("modifier_breakdown", [])
@@ -500,7 +500,7 @@ func _on_next_pressed() -> void:
 	_dismiss()
 
 
-# ESC = пропустить (первое нажатие), закрыть (второе через ModalBase sentinel).
+# ESC: first press skips, second press closes (via the ModalBase sentinel).
 func _handle_escape() -> void:
 	if not _typewriter_done:
 		_on_skip_pressed()

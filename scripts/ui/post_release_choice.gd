@@ -1,18 +1,18 @@
 class_name PostReleaseChoice
 extends Control
 
-# P20-A6: Экран выбора дистрибуции после релиза игры.
-# Появляется поверх основного UI после завершения release_modal.
-# Три карточки: «Издать самому», «Найти издателя», «Сделать DLC» (placeholder).
-# Можно пропустить кнопкой «Пропустить» — игра продолжается с self_publish default.
+# Post-release distribution-choice overlay.
+# Appears over the main UI once release_modal is done with three cards:
+# "Self-publish", "Find a publisher", "Make DLC" (placeholder). Player can
+# skip — the game continues with the self_publish default.
 #
-# Архитектура: signal-based, не блокирующий main thread.
-# phase_0_ui.gd инстанцирует и вызывает populate() + appear().
-# При выборе — emit choice_made → phase_0_ui → GameState.post_release_choice_made.
+# Architecture: signal-based, never blocks the main thread.
+# phase_0_ui.gd instantiates it and calls populate() + appear(); on selection
+# choice_made fires -> phase_0_ui -> GameState.post_release_choice_made.
 
 signal choice_made(choice: String, params: Dictionary)
 
-# Константы для card-данных.
+# Card data.
 const CARD_SELF := {
 	"key": "self_publish",
 	"title": "Издать самому",
@@ -38,10 +38,10 @@ const CARD_DLC := {
 
 var _released_game: ReleasedGame
 
-# Refs к карточкам для hover-эффекта.
+# Card refs for the hover effect.
 var _card_panels: Array[PanelContainer] = []
 
-# Флаг что overlay уже закрывается — не принимаем повторный выбор.
+# Overlay is closing — reject any further selection.
 var _closing: bool = false
 
 
@@ -57,14 +57,14 @@ func appear() -> void:
 
 
 # =============================================================================
-# Построение UI
+# UI construction
 # =============================================================================
 
 func _build_ui() -> void:
-	# Убеждаемся что занимаем весь экран.
+	# Take the full screen.
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
-	# Backdrop — полупрозрачная заливка.
+	# Translucent backdrop.
 	var backdrop := ColorRect.new()
 	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var bg := Colors.INK
@@ -72,17 +72,17 @@ func _build_ui() -> void:
 	backdrop.color = bg
 	add_child(backdrop)
 
-	# Клик по backdrop = Пропустить (convenience).
+	# Backdrop click acts as a Skip shortcut.
 	backdrop.gui_input.connect(_on_backdrop_input)
 	backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
 
-	# Центровка панели через MarginContainer.
+	# Centre the panel via a wrap.
 	var center_wrap := CenterContainer.new()
 	center_wrap.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	center_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(center_wrap)
 
-	# Основная панель — paper-стиль.
+	# Paper-styled main panel.
 	var panel := PanelContainer.new()
 	panel.custom_minimum_size = Vector2(860, 0)
 	_style_panel(panel)
@@ -94,7 +94,7 @@ func _build_ui() -> void:
 
 	_add_padding(vbox, 24)
 
-	# Заголовок.
+	# Header.
 	var header := Label.new()
 	var title_str: String = _released_game.title if _released_game != null else "игра"
 	header.text = "Что делать с релизом «%s»?" % title_str
@@ -103,7 +103,7 @@ func _build_ui() -> void:
 	header.add_theme_color_override("font_color", Colors.INK)
 	vbox.add_child(header)
 
-	# Подзаголовок.
+	# Subtitle.
 	var subtitle := Label.new()
 	subtitle.text = "Выбери стратегию дистрибуции или пропусти — игра выйдет самостоятельно."
 	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -112,12 +112,12 @@ func _build_ui() -> void:
 	subtitle.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	vbox.add_child(subtitle)
 
-	# Разделитель.
+	# Separator.
 	var sep := HSeparator.new()
 	sep.add_theme_color_override("color", Colors.PAPER_4)
 	vbox.add_child(sep)
 
-	# Ряд карточек.
+	# Card row.
 	var card_row := HBoxContainer.new()
 	card_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	card_row.add_theme_constant_override("separation", 16)
@@ -129,12 +129,12 @@ func _build_ui() -> void:
 		card_row.add_child(card)
 		_card_panels.append(card)
 
-	# Разделитель.
+	# Separator.
 	var sep2 := HSeparator.new()
 	sep2.add_theme_color_override("color", Colors.PAPER_4)
 	vbox.add_child(sep2)
 
-	# Кнопка «Пропустить».
+	# Skip button.
 	var skip_btn := Button.new()
 	skip_btn.text = "Пропустить, начать новый проект"
 	skip_btn.alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -167,12 +167,12 @@ func _build_card(card_data: Dictionary) -> PanelContainer:
 
 	_add_padding(vbox, 16)
 
-	# Иконка-точка (цветной SVG placeholder).
+	# Coloured dot icon (placeholder for art).
 	var icon_row := CenterContainer.new()
 	var icon_dot := ColorRect.new()
 	icon_dot.custom_minimum_size = Vector2(40, 40)
 	icon_dot.color = _card_accent_color(card_data)
-	# Скруглим через StyleBoxFlat.
+	# Rounded via StyleBoxFlat.
 	var icon_style := StyleBoxFlat.new()
 	icon_style.bg_color = _card_accent_color(card_data)
 	icon_style.corner_radius_top_left = 20
@@ -180,14 +180,14 @@ func _build_card(card_data: Dictionary) -> PanelContainer:
 	icon_style.corner_radius_bottom_left = 20
 	icon_style.corner_radius_bottom_right = 20
 	icon_dot.add_theme_stylebox_override("panel", icon_style)
-	# ColorRect не имеет stylebox; используем Panel вместо ColorRect для скругления.
+	# ColorRect has no stylebox slot — use Panel for the rounded shape.
 	var icon_panel := Panel.new()
 	icon_panel.custom_minimum_size = Vector2(40, 40)
 	icon_panel.add_theme_stylebox_override("panel", icon_style)
 	icon_row.add_child(icon_panel)
 	vbox.add_child(icon_row)
 
-	# Заголовок карточки.
+	# Card title.
 	var title_lbl := Label.new()
 	title_lbl.text = String(card_data.get("title", ""))
 	title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -195,7 +195,7 @@ func _build_card(card_data: Dictionary) -> PanelContainer:
 	title_lbl.add_theme_color_override("font_color", Colors.INK if not is_disabled else Colors.INK_FAINT)
 	vbox.add_child(title_lbl)
 
-	# Описание — RichTextLabel.
+	# Description — RichTextLabel.
 	var desc_lbl := RichTextLabel.new()
 	desc_lbl.bbcode_enabled = true
 	desc_lbl.text = String(card_data.get("desc", ""))
@@ -206,7 +206,7 @@ func _build_card(card_data: Dictionary) -> PanelContainer:
 	desc_lbl.add_theme_color_override("default_color", Colors.INK_SOFT)
 	vbox.add_child(desc_lbl)
 
-	# Метка риска / статуса.
+	# Risk / status label.
 	var risk_lbl := Label.new()
 	risk_lbl.text = String(card_data.get("risk_label", ""))
 	risk_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -218,7 +218,7 @@ func _build_card(card_data: Dictionary) -> PanelContainer:
 
 	_add_padding(vbox, 8)
 
-	# Hover + click — только для enabled карточек.
+	# Hover + click on enabled cards only.
 	if not is_disabled:
 		card.mouse_entered.connect(_on_card_hover_in.bind(card, card_data))
 		card.mouse_exited.connect(_on_card_hover_out.bind(card, card_data))
@@ -234,7 +234,7 @@ func _add_padding(parent: Container, amount: int) -> void:
 
 
 # =============================================================================
-# Стили
+# Styling
 # =============================================================================
 
 func _style_panel(p: PanelContainer) -> void:
@@ -279,7 +279,7 @@ func _card_accent_color(card_data: Dictionary) -> Color:
 
 
 # =============================================================================
-# Hover и выбор
+# Hover + selection
 # =============================================================================
 
 func _on_card_hover_in(card: PanelContainer, card_data: Dictionary) -> void:
@@ -318,7 +318,7 @@ func _on_backdrop_input(event: InputEvent) -> void:
 
 
 # =============================================================================
-# Логика выбора
+# Choice handling
 # =============================================================================
 
 func _handle_choice(key: String) -> void:
@@ -349,7 +349,8 @@ func _on_choice_dlc() -> void:
 	dialog.ok_button_text = "Понял"
 	add_child(dialog)
 	dialog.popup_centered()
-	# После закрытия диалога — не закрываем сам overlay, пусть игрок выберет другое.
+	# Keep the overlay open after the dialog closes so the player can choose
+	# another card.
 
 
 func _on_skip_pressed() -> void:
@@ -366,14 +367,14 @@ func _on_skip_pressed() -> void:
 # =============================================================================
 
 func _show_publisher_selection() -> void:
-	# Берём публикации из ContentLoader.publications (Dictionary id->dict).
+	# Pull publications from ContentLoader.publications (Dictionary id -> dict).
 	var pubs_dict: Dictionary = ContentLoader.publications
 	var pubs_array: Array = []
 	for pub_id in pubs_dict.keys():
 		var pub: Dictionary = pubs_dict[pub_id]
 		pubs_array.append(pub)
 
-	# Если публикаций нет — fallback на встроенный список.
+	# Fall back to an inline list if the data file is empty.
 	if pubs_array.is_empty():
 		pubs_array = [
 			{"id": "pub_igrotekhnika", "name": "Игротехника", "circulation": 340000, "audience_type": "хардкор"},
@@ -420,15 +421,15 @@ func _on_publisher_selected(pub_id: String, dialog: AcceptDialog) -> void:
 		return
 	if _released_game != null:
 		_released_game.distribution_choice = "publisher:" + pub_id
-		_released_game.revenue *= 0.6          # издатель забирает 40%
-		_released_game.marketing_boost = 1.3   # +30% маркетинговый буст
+		_released_game.revenue *= 0.6          # publisher keeps 40%
+		_released_game.marketing_boost = 1.3   # +30% marketing boost
 	dialog.queue_free()
 	choice_made.emit("publisher", {"publisher_id": pub_id})
 	_close()
 
 
 # =============================================================================
-# Закрытие overlay
+# Overlay teardown
 # =============================================================================
 
 func _close() -> void:

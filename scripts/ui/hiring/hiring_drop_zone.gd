@@ -3,18 +3,17 @@ extends Control
 
 const DraggableCandidateCardScript := preload("res://scripts/ui/hiring/draggable_candidate_card.gd")
 
-# P20-A3: Зона drop в студии для найма через drag-and-drop.
-# Размещается как child StudioRoom'а через _ready() studio_room.gd.
-# При drop валидного candidate — вызывает HiringManager.hire() и уведомляет pile.
+# Studio drop zone for hiring via drag-and-drop.
+# Added as a child of StudioRoom from studio_room.gd's _ready().
+# On a valid candidate drop calls HiringManager.hire() and notifies the pile.
 #
-# Визуальный feedback:
-#   - Зона нормально — тонкая пунктирная рамка «бросить сюда».
-#   - При hover (can_drop_data) — подсветка тёплым amber.
-#   - При успешном drop — flash зелёного, потом fade к обычному состоянию.
+# Visual feedback:
+#   - Default: thin dashed "drop here" frame.
+#   - Hover (can_drop_data): warm amber highlight.
+#   - Successful drop: green flash, then fades back to normal.
 
 signal candidate_dropped(candidate_id: String)
 
-# Цвета зоны.
 const COLOR_NORMAL_BG: Color = Color(0.30, 0.22, 0.10, 0.08)
 const COLOR_NORMAL_BORDER: Color = Color(0.55, 0.42, 0.18, 0.50)
 const COLOR_HOVER_BG: Color = Color(0.75, 0.55, 0.15, 0.18)
@@ -26,7 +25,7 @@ var _sb: StyleBoxFlat
 
 
 func _ready() -> void:
-	# Зона занимает нижнюю часть студии (подбирается через size в studio_room).
+	# Zone occupies the lower part of the studio (sized in studio_room).
 	custom_minimum_size = Vector2(200, 60)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 
@@ -40,9 +39,9 @@ func _ready() -> void:
 	_sb.corner_radius_bottom_left = 8
 	_sb.corner_radius_bottom_right = 8
 
-	# Нет встроенного PanelContainer — рисуем через _draw + StyleBox.
+	# No PanelContainer — drawn directly via _draw + StyleBox.
 	add_to_group("hiring_drop_zones")
-	# Сброс hover-подсветки когда мышь уходит с зоны.
+	# Reset hover highlight when the cursor leaves the zone.
 	mouse_exited.connect(func(): _set_hover(false))
 
 	var lbl := Label.new()
@@ -64,38 +63,37 @@ func _draw() -> void:
 # ─── Drag-and-drop protocol ─────────────────────────────────────────────────
 
 func _drop_data(_at: Vector2, data: Variant) -> void:
-	# Type-guard: защита от drop из стороннего источника (гонка drag).
+	# Type-guard against drops from foreign sources.
 	if not data is Dictionary:
 		return
 	var candidate_id: String = String(data.get("candidate_id", ""))
 	if candidate_id == "":
 		return
 
-	# Сказать карточке что drop принят — чтобы она не делала animate_return.
+	# Tell the card the drop was accepted so it skips its return animation.
 	var card: Control = data.get("card", null)
 	if card != null and is_instance_valid(card) and card.has_method("mark_dropped"):
 		card.mark_dropped()
 
 	var emp: Employee = HiringManager.hire(candidate_id)
 	if emp == null:
-		# Не удалось нанять (нет денег или уже нанят) — flash красного.
+		# Hire blocked (no funds or already hired) — flash red.
 		_flash_fail()
 		return
 
-	# Успешный найм.
 	emit_signal("candidate_dropped", candidate_id)
 	_flash_success()
 
-	# Уведомить hiring pile / modal через group.
+	# Notify hiring pile / modal via groups.
 	get_tree().call_group("hiring_modals", "on_candidate_hired_dnd", candidate_id)
 	get_tree().call_group("hiring_piles", "refresh")
 
 
 # ─── Hover feedback ─────────────────────────────────────────────────────────
 
-# Godot 4.x: нет NOTIFICATION_DRAG_ENTER/EXIT на Control.
-# Используем _can_drop_data как триггер hover — Godot вызывает его каждый frame
-# пока drag-cursor над этим Control. Сброс — через _process пока drag не активен.
+# Godot 4.x has no NOTIFICATION_DRAG_ENTER/EXIT on Control. _can_drop_data is
+# used as the hover trigger — Godot calls it every frame while the drag cursor
+# hovers this Control.
 func _can_drop_data(_at: Vector2, data: Variant) -> bool:
 	var is_valid: bool = data is Dictionary and data.get("type", "") == "candidate"
 	if is_valid and not _is_hovering:

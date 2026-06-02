@@ -1,7 +1,7 @@
 class_name StudioProps
 extends Control
 
-# Pass 23 / Layer 2 — prop placement driven by data/art/props_manifest.json.
+# Prop placement driven by data/art/props_manifest.json.
 #
 # Reads the manifest, picks the entries for the current art-era and lays them
 # out by anchor type (floor / on-desk / wall). Each prop is either rendered as
@@ -27,8 +27,8 @@ const GLOW_ALPHA_MIN: float = 0.50
 const GLOW_ALPHA_MAX: float = 0.70
 const GLOW_PULSE_PERIOD: float = 2.0    # seconds for a full min→max→min cycle
 
-# Same mapping shape as the atmosphere layer. Phase 2 art ids resolve cleanly
-# but the matching game era is dormant (no eras.json entry).
+# Same mapping shape as the atmosphere layer. Later-era art ids resolve
+# cleanly even when the matching game era is dormant.
 const ERA_ID_TO_ARTDIR: Dictionary = {
 	"era_dawn":   "e1_dawn",
 	"era_8bit":   "e2_8bit",
@@ -91,7 +91,7 @@ func _ready() -> void:
 func populate_for_era(era_id: String) -> void:
 	var artdir_id: String = String(ERA_ID_TO_ARTDIR.get(era_id, ""))
 	if artdir_id == "" or not _manifest.has(artdir_id):
-		# Phase 2 placeholders or unknown era — clear the slate, no crash.
+		# Unknown or placeholder era — clear the slate, no crash.
 		_clear_sprites()
 		_glow_props.clear()
 		_current_era_artdir = artdir_id if artdir_id != "" else "e1_dawn"
@@ -227,8 +227,8 @@ func _spawn_prop_node(name_s: String, file_s: String, center: Vector2, w_px: flo
 		_sprites.append(tex_node)
 		prop_node = tex_node
 	else:
-		# Placeholder path: a desaturated rectangle with the prop name label, so
-		# PO can read the layout while Artdir is still slicing the real PNGs.
+		# Placeholder path: a desaturated rectangle with the prop name label so
+		# the layout is still readable before the real PNGs ship.
 		var holder := _PlaceholderProp.new()
 		holder.prop_name = name_s
 		holder.is_wall = is_wall

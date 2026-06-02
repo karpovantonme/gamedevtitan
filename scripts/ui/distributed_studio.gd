@@ -1,74 +1,72 @@
 class_name DistributedStudio
 extends Control
 
-# Dollhouse view для Era 9 (era_future_distributed).
-# P16-C: замена studio_room при переходе в Era 9.
+# Dollhouse view used in the future-distributed era.
+# Replaces studio_room when the era flips to era_future_distributed.
 #
-# Layout: grid 3-5 ячеек, каждая ~300×200 px — мини-комната одного сотрудника.
-# Каждая ячейка рисует:
-#   - фоновое окно (вид из квартиры: небо + горизонт)
-#   - пол (тёплые деревянные плашки)
-#   - рабочий стол (ноутбук-прямоугольник + чашка)
-#   - растение в горшке (Sims-style)
-#   - аватар сотрудника (PNG из assets/generated/characters/)
-#   - online-индикатор (зелёный круг) или busy (янтарный)
-#   - имя + роль (снизу)
+# Layout: a 3-5 cell grid, each cell ~300x200 px — one employee's mini-room.
+# Each cell draws:
+#   - background window (apartment view: sky + horizon)
+#   - floor (warm wood planks)
+#   - desk (laptop rectangle + mug)
+#   - potted plant
+#   - employee avatar (PNG from assets/generated/characters/)
+#   - status dot (online/busy/offline)
+#   - name + role tag at the bottom
 #
-# Процедурная отрисовка через _draw() — без новых ассетов.
-# Аватары: assets/generated/characters/*.png (Wave 1 P-Antigravity).
+# Procedural via _draw() — no new assets required.
+# Avatars: assets/generated/characters/*.png.
 #
-# При Era ≠ era_future_distributed — скрываем (hide), показываем studio_room.
-# Переключатель живёт в studio_room.gd (или phase_0_ui.gd).
+# When Era != era_future_distributed this Control hides and studio_room
+# takes over. The switch lives in studio_room.gd (or phase_0_ui.gd).
 
 
 signal employee_clicked(employee_id: String)
 
-# Размер одной ячейки.
+# Single-cell dimensions.
 const CELL_W: float = 300.0
 const CELL_H: float = 200.0
 const CELL_GAP: float = 16.0
-const MAX_COLS: int = 3   # максимум 3 ячейки в ряд
+const MAX_COLS: int = 3   # max cells per row
 
-# Цвета «distributed» темы (warm paper + remote-work accents).
-const BG_WALL      := Color("#F5EDD8")    # тёплая стена
-const BG_FLOOR     := Color("#C9A87A")    # паркет — тёплый коричневый
-const BG_FLOOR_2   := Color("#B89460")    # тёмная полоса паркета
-const SKY_TOP      := Color("#7EC8E3")    # небо вверху окна
-const SKY_BOT      := Color("#C9E8F4")    # небо внизу (светлее)
-const HORIZON      := Color("#D4E8B0")    # горизонт / крыши
-const WIN_FRAME    := Color("#8B6B45")    # рама окна
-const DESK_COLOR   := Color("#D4B896")    # стол (светлое дерево)
+# "Distributed" palette (warm paper + remote-work accents).
+const BG_WALL      := Color("#F5EDD8")    # warm wall
+const BG_FLOOR     := Color("#C9A87A")    # parquet — warm brown
+const BG_FLOOR_2   := Color("#B89460")    # parquet dark stripe
+const SKY_TOP      := Color("#7EC8E3")    # sky top of window
+const SKY_BOT      := Color("#C9E8F4")    # sky bottom (lighter)
+const HORIZON      := Color("#D4E8B0")    # horizon / rooftops
+const WIN_FRAME    := Color("#8B6B45")    # window frame
+const DESK_COLOR   := Color("#D4B896")    # desk (light wood)
 const DESK_SHADOW  := Color("#A0826A")
-const LAPTOP_BODY  := Color("#E8E8E8")    # ноутбук (корпус)
-const LAPTOP_SCREEN := Color("#A0C8E0")   # экран ноутбука (синеватый)
-const CUP_COLOR    := Color("#D4583A")    # кружка (красная)
-const PLANT_POT    := Color("#A05030")    # горшок
-const PLANT_LEAF   := Color("#4A9A50")    # листья
+const LAPTOP_BODY  := Color("#E8E8E8")    # laptop body
+const LAPTOP_SCREEN := Color("#A0C8E0")   # laptop screen (bluish)
+const CUP_COLOR    := Color("#D4583A")    # mug (red)
+const PLANT_POT    := Color("#A05030")    # pot
+const PLANT_LEAF   := Color("#4A9A50")    # leaves
 const PLANT_LEAF_2 := Color("#2E7A38")
-const ONLINE_COLOR := Color("#22C55E")    # online (зелёный)
-const BUSY_COLOR   := Color("#F59E0B")    # busy (янтарный)
-const OFFLINE_COLOR := Color("#6B7280")   # offline (серый)
-const NAME_BG      := Color(0.18, 0.14, 0.10, 0.75)  # полупрозрачный тёмный
+const ONLINE_COLOR := Color("#22C55E")    # online (green)
+const BUSY_COLOR   := Color("#F59E0B")    # busy (amber)
+const OFFLINE_COLOR := Color("#6B7280")   # offline (grey)
+const NAME_BG      := Color(0.18, 0.14, 0.10, 0.75)  # translucent dark
 const NAME_INK     := Color("#FFF5E1")
 
-# Данные о сотрудниках — загружается в refresh().
+# Employee data populated in refresh().
 var _cells: Array[Dictionary] = []  # [{emp_id, name, role, avatar_tex, status}, ...]
 
-# Кэш загруженных текстур аватаров.
+# Avatar texture cache.
 var _avatar_cache: Dictionary = {}
 
-# Clickable rects для детекции кликов.
+# Clickable rects for hit-testing.
 var _click_rects: Array[Dictionary] = []  # [{rect, emp_id}]
 
-# RNG для стабильных seed-based вариаций (вид из окна, положение растения).
+# Seeded RNG for stable variation (window view, plant placement).
 var _rng := RandomNumberGenerator.new()
 
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
-	# Загружаем текущую команду.
 	refresh()
-	# Подписка на сигналы команды.
 	if GameState.has_signal("team_changed"):
 		GameState.team_changed.connect(_on_team_changed)
 
@@ -86,7 +84,7 @@ func refresh() -> void:
 			"role":     emp.get("role", ""),
 			"status":   emp.get("status", "online"),   # online / busy / offline
 			"avatar_tex": _load_avatar(emp_id),
-			"seed":     emp_id.hash() & 0x7FFFFFFF,    # детерминированный seed для вариаций
+			"seed":     emp_id.hash() & 0x7FFFFFFF,    # deterministic seed for variations
 		}
 		_cells.append(cell)
 		idx += 1
@@ -95,7 +93,7 @@ func refresh() -> void:
 
 
 func _update_layout() -> void:
-	# Рассчитываем минимальный размер под количество ячеек.
+	# Minimum size to fit all cells.
 	var n: int = _cells.size()
 	if n == 0:
 		custom_minimum_size = Vector2(CELL_W, CELL_H)
@@ -128,53 +126,53 @@ func _draw_cell(rect: Rect2, cell: Dictionary) -> void:
 	var seed_val: int = cell.get("seed", 0)
 	_rng.seed = seed_val
 
-	# --- Тень ячейки ---
+	# Cell shadow.
 	var shadow_rect := Rect2(rect.position + Vector2(4, 4), rect.size)
 	draw_rect(shadow_rect, Color(0, 0, 0, 0.18), true, 0.0)
 
-	# --- Фоновая стена ---
+	# Wall background.
 	draw_rect(rect, BG_WALL, true, 0.0)
-	# Слабый border карточки
+	# Faint card border.
 	draw_rect(rect, Color(WIN_FRAME.r, WIN_FRAME.g, WIN_FRAME.b, 0.5), false, 1.5)
 
-	# --- Окно (левая или правая треть, seed-based) ---
+	# Window (left or right third, seed-based).
 	var win_on_right: bool = (seed_val % 2) == 0
 	_draw_window(rect, win_on_right, seed_val)
 
-	# --- Пол (нижние 30% ячейки) ---
+	# Floor — bottom 30% of the cell.
 	_draw_floor(rect)
 
-	# --- Стол с ноутбуком ---
+	# Desk with laptop.
 	_draw_desk(rect, seed_val)
 
-	# --- Растение ---
+	# Plant.
 	_draw_plant(rect, win_on_right, seed_val)
 
-	# --- Аватар ---
+	# Avatar.
 	_draw_avatar(rect, cell)
 
-	# --- Online-индикатор ---
+	# Status dot.
 	_draw_status_dot(rect, cell.get("status", "online"))
 
-	# --- Имя + роль ---
+	# Name + role tag.
 	_draw_name_tag(rect, cell)
 
 
 func _draw_window(rect: Rect2, on_right: bool, seed_val: int) -> void:
-	# Окно занимает 30% ширины и 40% высоты ячейки, верхняя треть.
+	# Window occupies ~28% width and ~42% height in the upper third of the cell.
 	var win_w: float = rect.size.x * 0.28
 	var win_h: float = rect.size.y * 0.42
 	var win_x: float = rect.position.x + (rect.size.x * 0.65 if on_right else rect.size.x * 0.06)
 	var win_y: float = rect.position.y + rect.size.y * 0.06
 	var win_rect := Rect2(win_x, win_y, win_w, win_h)
 
-	# Небо (градиент через два прямоугольника)
+	# Sky — two-rect gradient.
 	var sky_top_h: float = win_h * 0.6
 	draw_rect(Rect2(win_rect.position, Vector2(win_w, sky_top_h)), SKY_TOP, true, 0.0)
 	draw_rect(Rect2(win_rect.position + Vector2(0, sky_top_h), Vector2(win_w, win_h - sky_top_h)),
 			SKY_BOT, true, 0.0)
 
-	# Горизонт (здания / деревья — простые прямоугольники)
+	# Horizon — buildings/trees as plain rectangles.
 	var hor_y: float = win_rect.position.y + win_h * 0.55
 	var bld_count: int = 2 + (seed_val % 3)
 	var bld_w: float = win_w / float(bld_count + 1)
@@ -184,12 +182,12 @@ func _draw_window(rect: Rect2, on_right: bool, seed_val: int) -> void:
 		var by: float = hor_y - bh
 		draw_rect(Rect2(bx, by, bld_w * 0.7, bh), HORIZON, true, 0.0)
 
-	# Рама окна (border)
+	# Window frame.
 	draw_rect(win_rect, WIN_FRAME, false, 2.5)
-	# Горизонтальная перекладина (импост)
+	# Horizontal sash.
 	var mid_y: float = win_rect.position.y + win_h * 0.5
 	draw_line(Vector2(win_rect.position.x, mid_y), Vector2(win_rect.end.x, mid_y), WIN_FRAME, 1.5)
-	# Вертикальная перекладина
+	# Vertical sash.
 	var mid_x: float = win_rect.position.x + win_w * 0.5
 	draw_line(Vector2(mid_x, win_rect.position.y), Vector2(mid_x, win_rect.end.y), WIN_FRAME, 1.5)
 
@@ -199,7 +197,7 @@ func _draw_floor(rect: Rect2) -> void:
 	var floor_y: float = rect.end.y - floor_h
 	var floor_rect := Rect2(rect.position.x, floor_y, rect.size.x, floor_h)
 	draw_rect(floor_rect, BG_FLOOR, true, 0.0)
-	# Полосы паркета
+	# Parquet stripes.
 	var plank_h: float = floor_h / 4.0
 	for p in range(4):
 		if p % 2 == 0:
@@ -208,27 +206,27 @@ func _draw_floor(rect: Rect2) -> void:
 
 
 func _draw_desk(rect: Rect2, seed_val: int) -> void:
-	# Стол посередине ячейки, на пол-уровне.
+	# Desk centred in the cell, just above floor level.
 	var desk_w: float = rect.size.x * 0.52
 	var desk_h: float = 18.0
 	var floor_y: float = rect.end.y - rect.size.y * 0.28
 	var desk_x: float = rect.position.x + (rect.size.x - desk_w) * 0.5
-	var desk_y: float = floor_y - desk_h - 30.0  # немного над полом
+	var desk_y: float = floor_y - desk_h - 30.0  # slightly above the floor
 
-	# Столешница
+	# Desk top.
 	var desk_rect := Rect2(desk_x, desk_y, desk_w, desk_h)
 	draw_rect(desk_rect, DESK_COLOR, true, 0.0)
 	draw_rect(Rect2(desk_x, desk_y + desk_h - 4, desk_w, 4), DESK_SHADOW, true, 0.0)
-	# Ножки стола
+	# Desk legs.
 	draw_rect(Rect2(desk_x + 8, desk_y + desk_h, 6, 18), DESK_SHADOW, true, 0.0)
 	draw_rect(Rect2(desk_x + desk_w - 14, desk_y + desk_h, 6, 18), DESK_SHADOW, true, 0.0)
 
-	# Ноутбук
+	# Laptop.
 	var lap_w: float = 60.0
 	var lap_h: float = 38.0
 	var lap_x: float = desk_x + desk_w * 0.30
 	var lap_y: float = desk_y - lap_h - 2
-	# Экран (откинутый назад)
+	# Tilted-back screen.
 	var screen_pts := PackedVector2Array([
 		Vector2(lap_x + 6, lap_y),
 		Vector2(lap_x + lap_w - 4, lap_y),
@@ -236,7 +234,7 @@ func _draw_desk(rect: Rect2, seed_val: int) -> void:
 		Vector2(lap_x + 6, lap_y + lap_h * 0.6),
 	])
 	draw_colored_polygon(screen_pts, LAPTOP_BODY)
-	# Экран внутри (синеватый)
+	# Inner screen (bluish).
 	var inner_pts := PackedVector2Array([
 		Vector2(lap_x + 10, lap_y + 4),
 		Vector2(lap_x + lap_w - 8, lap_y + 4),
@@ -244,21 +242,21 @@ func _draw_desk(rect: Rect2, seed_val: int) -> void:
 		Vector2(lap_x + 10, lap_y + lap_h * 0.6 - 4),
 	])
 	draw_colored_polygon(inner_pts, LAPTOP_SCREEN)
-	# База ноутбука
+	# Laptop base.
 	draw_rect(Rect2(lap_x, lap_y + lap_h * 0.6, lap_w, 8), LAPTOP_BODY, true, 0.0)
 	draw_rect(Rect2(lap_x, lap_y + lap_h * 0.6, lap_w, 2), DESK_SHADOW, true, 0.0)
 
-	# Чашка (справа от ноутбука)
+	# Mug to the right of the laptop.
 	var cup_x: float = desk_x + desk_w * 0.68
 	var cup_y: float = desk_y - 22
 	draw_rect(Rect2(cup_x, cup_y + 8, 14, 14), CUP_COLOR, true, 0.0)
 	draw_rect(Rect2(cup_x + 1, cup_y + 8, 12, 3), CUP_COLOR.lightened(0.3), true, 0.0)
-	# Ручка чашки
+	# Mug handle.
 	draw_arc(Vector2(cup_x + 16, cup_y + 14), 5.0, -PI * 0.5, PI * 0.5, 8, CUP_COLOR, 2.0)
 
 
 func _draw_plant(rect: Rect2, win_on_right: bool, seed_val: int) -> void:
-	# Растение ставим у окна (но на противоположной от рабочего стола стороне).
+	# Plant goes by the window on the opposite side from the desk.
 	var floor_y: float = rect.end.y - rect.size.y * 0.28
 	var plant_x: float
 	if win_on_right:
@@ -267,7 +265,7 @@ func _draw_plant(rect: Rect2, win_on_right: bool, seed_val: int) -> void:
 		plant_x = rect.position.x + rect.size.x * 0.08
 	var plant_y: float = floor_y
 
-	# Горшок (трапеция)
+	# Pot (trapezoid).
 	var pot_pts := PackedVector2Array([
 		Vector2(plant_x - 8, plant_y),
 		Vector2(plant_x + 8, plant_y),
@@ -276,7 +274,7 @@ func _draw_plant(rect: Rect2, win_on_right: bool, seed_val: int) -> void:
 	])
 	draw_colored_polygon(pot_pts, PLANT_POT)
 
-	# Листья (3 дуги/овала)
+	# Leaves — 3-4 arcs/ovals.
 	var leaf_variants: int = 2 + (seed_val % 2)
 	for l in range(leaf_variants + 1):
 		var angle: float = (float(l) / float(leaf_variants + 1)) * PI - PI * 0.5
@@ -285,34 +283,33 @@ func _draw_plant(rect: Rect2, win_on_right: bool, seed_val: int) -> void:
 		var ly: float = plant_y - 18 - sin(abs(angle)) * leaf_len
 		draw_line(Vector2(plant_x, plant_y - 18), Vector2(lx, ly),
 				PLANT_LEAF if l % 2 == 0 else PLANT_LEAF_2, 4.0)
-		# Кончик листа
+		# Leaf tip.
 		draw_circle(Vector2(lx, ly), 5.0, PLANT_LEAF if l % 2 == 0 else PLANT_LEAF_2)
 
 
 func _draw_avatar(rect: Rect2, cell: Dictionary) -> void:
-	# Аватар — круг с PNG-текстурой или цветной заглушкой.
+	# Avatar circle with PNG texture or coloured fallback.
 	var av_size: float = 40.0
 	var av_x: float = rect.position.x + rect.size.x * 0.5 - av_size * 0.5
-	# Чуть выше рабочей зоны — «сотрудник за столом»
+	# Slightly above the work area — "employee at desk".
 	var floor_y: float = rect.end.y - rect.size.y * 0.28
 	var av_y: float = floor_y - 95.0
 
-	# Фоновый круг (border)
+	# Background ring (border).
 	var center := Vector2(av_x + av_size * 0.5, av_y + av_size * 0.5)
 	draw_circle(center, av_size * 0.5 + 2, Color("#D4C5A0"))
 
 	var tex: Texture2D = cell.get("avatar_tex", null)
 	if tex != null:
-		# Рисуем аватар PNG в квадрате (Godot draw_texture_rect не клиппирует в круг,
-		# но на практике PNG-аватары уже круглые или с прозрачностью).
+		# draw_texture_rect does not clip to a circle, but the PNG avatars are
+		# already round or use transparency.
 		draw_texture_rect(tex, Rect2(av_x, av_y, av_size, av_size), false)
 	else:
-		# Заглушка — цветной круг с инициалом.
+		# Fallback — coloured circle with an initial glyph.
 		var seed_val: int = cell.get("seed", 0)
 		var hue: float = float(seed_val % 360) / 360.0
 		var av_color := Color.from_hsv(hue, 0.45, 0.75)
 		draw_circle(center, av_size * 0.5, av_color)
-		# Инициал
 		var name_str: String = cell.get("name", "?")
 		var initial: String = name_str.substr(0, 1).to_upper() if name_str.length() > 0 else "?"
 		var font: Font = ThemeDB.get_project_theme().default_font if ThemeDB.get_project_theme() != null else SystemFont.new()
@@ -320,7 +317,7 @@ func _draw_avatar(rect: Rect2, cell: Dictionary) -> void:
 
 
 func _draw_status_dot(rect: Rect2, status: String) -> void:
-	# Маленький кружок статуса в правом нижнем углу аватара.
+	# Small status dot at the avatar's bottom-right corner.
 	var av_size: float = 40.0
 	var floor_y: float = rect.end.y - rect.size.y * 0.28
 	var av_y: float = floor_y - 95.0
@@ -336,7 +333,7 @@ func _draw_status_dot(rect: Rect2, status: String) -> void:
 
 
 func _draw_name_tag(rect: Rect2, cell: Dictionary) -> void:
-	# Нижняя плашка с именем и ролью.
+	# Bottom tag with name and role.
 	var tag_h: float = 32.0
 	var tag_rect := Rect2(rect.position.x, rect.end.y - tag_h,
 			rect.size.x, tag_h)
@@ -354,7 +351,7 @@ func _draw_name_tag(rect: Rect2, cell: Dictionary) -> void:
 
 
 func _draw_empty_placeholder() -> void:
-	# Когда команда пуста — показываем одну пустую комнату.
+	# Empty-team state — render a single empty room.
 	var ph_rect := Rect2(CELL_GAP, CELL_GAP, CELL_W, CELL_H)
 	draw_rect(ph_rect, BG_WALL, true, 0.0)
 	draw_rect(ph_rect, Color(WIN_FRAME.r, WIN_FRAME.g, WIN_FRAME.b, 0.4), false, 1.5)
@@ -366,7 +363,7 @@ func _draw_empty_placeholder() -> void:
 
 
 # ================================================================
-#  СОБЫТИЯ
+#  Events
 # ================================================================
 
 func _on_team_changed() -> void:
@@ -383,13 +380,13 @@ func _gui_input(event: InputEvent) -> void:
 
 
 # ================================================================
-#  ЗАГРУЗКА АВАТАРОВ
+#  Avatar loading
 # ================================================================
 
 func _load_avatar(emp_id: String) -> Texture2D:
 	if _avatar_cache.has(emp_id):
 		return _avatar_cache[emp_id]
-	# Конвенция имён из P-Antigravity Wave 1: assets/generated/characters/<emp_id>.png
+	# Naming convention: assets/generated/characters/<emp_id>.png.
 	var paths: Array[String] = [
 		"res://assets/generated/characters/%s.png" % emp_id,
 		"res://assets/characters/%s.png" % emp_id,
@@ -404,21 +401,21 @@ func _load_avatar(emp_id: String) -> Texture2D:
 	return null
 
 
-# Цвета для заглушки — нужны в _draw_avatar вне палитры EraThemes5.
+# Fallback colour used by _draw_avatar outside the EraThemes5 palette.
 const DIST_INK_FAINT := Color("#9A8866")
 
 
 # ================================================================
-#  PREVIEW / DEV-ФЛАГ --p16c-distributed
+#  Preview / dev flag --p16c-distributed
 # ================================================================
 
-# Вызывается из main.gd при флаге --p16c-distributed.
+# Called from main.gd under the --p16c-distributed flag.
 func capture_preview(output_path: String) -> void:
-	# Инжектируем тестовые данные, рисуем и сохраняем.
+	# Inject demo data, render, save.
 	_cells = _make_demo_cells()
 	_update_layout()
 	queue_redraw()
-	# Подождать кадр — redraw применится.
+	# Wait a frame for the redraw to apply.
 	await get_tree().process_frame
 	var img: Image = get_viewport().get_texture().get_image()
 	img.save_png(output_path)

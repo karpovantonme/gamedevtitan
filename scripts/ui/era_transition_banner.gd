@@ -1,15 +1,13 @@
 class_name EraTransitionBanner
 extends CanvasLayer
 
-# Pass 30 / Stream A — "the new era arrived" full-screen moment.
-# Sibling to EraWash (which is a paper-wipe between eras). This banner is the
+# "The new era arrived" full-screen moment.
+# Sibling to EraWash (which is the paper-wipe between eras). This banner is the
 # *named* moment — the year, the era name, the tagline — held briefly so the
 # player feels the turning page before HUD goes back to its usual rhythm.
 #
 # Self-contained: instantiate, call show_for(...), it adds itself to the tree,
-# plays the fade-in/hold/fade-out tween, then queue_frees itself. No coupling
-# to event_modal — wiring it into the "era_transition" event dismissal lives
-# in Stream D's modal layer (TODO P30.1).
+# plays the fade-in/hold/fade-out tween, then queue_frees itself.
 #
 # Usage:
 #   var banner := EraTransitionBanner.new()
@@ -19,8 +17,7 @@ extends CanvasLayer
 const HOLD_SECONDS: float = 2.4
 const FADE_SECONDS: float = 0.4
 
-# Optional callback fired once the banner is done. Mostly so the trigger can
-# resume time or queue the next event.
+# Fired once the banner finishes so the trigger can resume time or queue the next event.
 signal banner_dismissed
 
 
@@ -35,7 +32,7 @@ func show_for(era_id: String, era_name: String, tagline: String) -> void:
 	bg.position = Vector2.ZERO
 	add_child(bg)
 
-	# Centered stack: big "year + era name" + tagline.
+	# Centred stack: large "year + era name" with tagline beneath.
 	var year_int: int = TimeManager.get_year()
 	var stack := VBoxContainer.new()
 	stack.add_theme_constant_override("separation", 12)
@@ -62,7 +59,7 @@ func show_for(era_id: String, era_name: String, tagline: String) -> void:
 		sub.add_theme_font_size_override("font_size", 22)
 		stack.add_child(sub)
 
-	# Tween: fade in → hold → fade out → cleanup.
+	# Fade in -> hold -> fade out -> cleanup.
 	var tw := create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
 	tw.tween_property(bg, "color:a", 0.92, FADE_SECONDS)
 	tw.tween_interval(HOLD_SECONDS)

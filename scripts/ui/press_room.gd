@@ -1,23 +1,23 @@
 class_name PressRoom
 extends Control
 
-# P15-B: Press Room экран — «Пресс-комната».
-# Открывается кнопкой «📰 Пресса» в HUD. Fullscreen overlay поверх main game.
-# Дизайн: paper+ink, 3-колонки (publist | pub-detail | recent-reviews).
-# Источник данных: data/publications.json + CriticsManager (critics в GameState).
+# Press Room screen. Opened by the "Пресса" HUD button as a fullscreen
+# overlay over the main game. Paper+ink design, three columns:
+# publist | pub-detail | recent-reviews.
+# Data: data/publications.json + CriticsManager (critics on GameState).
 #
-# ESC / клик по scrim / повторная кнопка «Пресса» — закрывают.
+# ESC / scrim click / pressing the Press button again — all dismiss.
 #
-# Деплой: phase_0_ui.gd создаёт PressRoom, добавляет add_child, затем show().
-# При закрытии — dismissed.emit() → phase_0_ui убирает.
+# phase_0_ui.gd creates the PressRoom, add_childs it, then calls show().
+# On dismiss it emits dismissed() so phase_0_ui can remove it.
 
 signal dismissed()
 
-# Ширина левой колонки (список изданий).
+# Left column width (publication list).
 const PUBLIST_W: int = 280
-# Ширина правой колонки (последние обзоры).
+# Right column width (recent reviews).
 const RECENT_W: int = 300
-# Базовые timeline-переходы журналистов — лор-хук. Хранятся in-code.
+# Hand-curated journalist transitions for the timeline — lore hook.
 const LORE_TRANSITIONS: Array[Dictionary] = [
 	{"critic_name": "Хольгер Шмидт", "from_pub": "pub_igrotekhnika", "to_pub": "pub_mega_press", "year": 1985, "label": "Хольгер → Mega-Press"},
 	{"critic_name": "Найджел Браун", "from_pub": "pub_console_gazette", "to_pub": "pub_pixel_print", "year": 1986, "label": "Найджел → Pixel & Print"},
@@ -56,23 +56,23 @@ func _ready() -> void:
 func _load_publications() -> void:
 	var path := "res://data/publications.json"
 	if not FileAccess.file_exists(path):
-		push_warning("PressRoom: publications.json не найден по пути %s" % path)
+		push_warning("PressRoom: publications.json not found at %s" % path)
 		return
 	var file := FileAccess.open(path, FileAccess.READ)
 	if file == null:
-		push_warning("PressRoom: не удалось открыть publications.json")
+		push_warning("PressRoom: cannot open publications.json")
 		return
 	var text := file.get_as_text()
 	file.close()
 	var parsed: Variant = JSON.parse_string(text)
 	if parsed == null or not parsed is Dictionary:
-		push_warning("PressRoom: ошибка парсинга publications.json")
+		push_warning("PressRoom: failed to parse publications.json")
 		return
 	_publications = Array((parsed as Dictionary).get("publications", []))
 
 
 func _build_layout() -> void:
-	# Scrim — ink 50%, клик закрывает.
+	# Scrim — ink 50%, click dismisses.
 	_scrim = ColorRect.new()
 	_scrim.color = Color(Colors.INK.r, Colors.INK.g, Colors.INK.b, 0.5)
 	_scrim.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -86,7 +86,7 @@ func _build_layout() -> void:
 	scrim_btn.pressed.connect(_dismiss)
 	_scrim.add_child(scrim_btn)
 
-	# Основная панель — не fullscreen, центрированная большая карточка.
+	# Main panel — not fullscreen, a centred large card.
 	var panel_wrap := CenterContainer.new()
 	panel_wrap.set_anchors_preset(Control.PRESET_FULL_RECT)
 	panel_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -102,7 +102,7 @@ func _build_layout() -> void:
 	vbox.add_theme_constant_override("separation", Spacing.SPACE_3)
 	outer_panel.add_child(vbox)
 
-	# Заголовочная строка.
+	# Header row.
 	var head_hbox := HBoxContainer.new()
 	vbox.add_child(head_hbox)
 
@@ -127,11 +127,11 @@ func _build_layout() -> void:
 	close_btn.pressed.connect(_dismiss)
 	head_hbox.add_child(close_btn)
 
-	# Разделитель.
+	# Separator.
 	var sep := HSeparator.new()
 	vbox.add_child(sep)
 
-	# Три колонки.
+	# Three columns.
 	var hbox := HBoxContainer.new()
 	hbox.add_theme_constant_override("separation", Spacing.SPACE_4)
 	hbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -220,7 +220,7 @@ func _build_detail_column(parent: HBoxContainer) -> void:
 	vbox.add_theme_constant_override("separation", Spacing.SPACE_3)
 	scroll.add_child(vbox)
 
-	# Header издания.
+	# Publication header.
 	var ph_hbox := HBoxContainer.new()
 	vbox.add_child(ph_hbox)
 
@@ -260,7 +260,7 @@ func _build_detail_column(parent: HBoxContainer) -> void:
 	_detail_policy_label.add_theme_color_override("font_color", Colors.INK_SOFT)
 	vbox.add_child(_detail_policy_label)
 
-	# Ростер критиков.
+	# Critic roster.
 	var roster_lbl := Label.new()
 	roster_lbl.theme_type_variation = "xs"
 	roster_lbl.text = "ДЕЙСТВУЮЩИЕ КРИТИКИ"
@@ -272,7 +272,7 @@ func _build_detail_column(parent: HBoxContainer) -> void:
 	_roster_grid.add_theme_constant_override("v_separation", Spacing.SPACE_3)
 	vbox.add_child(_roster_grid)
 
-	# Timeline переходов.
+	# Transitions timeline.
 	var timeline_lbl := Label.new()
 	timeline_lbl.theme_type_variation = "xs"
 	timeline_lbl.text = "ХРОНОЛОГИЯ ПЕРЕХОДОВ"
@@ -292,7 +292,7 @@ func _build_detail_column(parent: HBoxContainer) -> void:
 
 
 func _draw_timeline(canvas: Control) -> void:
-	# Горизонтальная ось: текущий год ±5.
+	# Horizontal axis: current year +/- 4.
 	var current_year: int = TimeManager.get_year() if TimeManager.has_method("get_year") else 1983
 	var start_year: int = current_year - 4
 	var end_year: int = current_year + 4
@@ -301,16 +301,16 @@ func _draw_timeline(canvas: Control) -> void:
 	var axis_y: float = 40.0
 	var ink := Colors.INK
 
-	# Линия оси.
+	# Axis line.
 	canvas.draw_line(Vector2(0, axis_y), Vector2(w, axis_y), ink, 2.0)
 
-	# Год-метки.
+	# Year ticks.
 	for yr_offset in range(0, span + 1, 2):
 		var yr: int = start_year + yr_offset
 		var x: float = (float(yr_offset) / float(span)) * w
 		canvas.draw_line(Vector2(x, axis_y - 6), Vector2(x, axis_y + 6), ink, 1.5)
 
-	# Точки переходов (лор-хуки из LORE_TRANSITIONS).
+	# Transition dots (lore hooks from LORE_TRANSITIONS).
 	for t in LORE_TRANSITIONS:
 		var yr: int = int(t.get("year", 0))
 		if yr < start_year or yr > end_year:
@@ -319,10 +319,9 @@ func _draw_timeline(canvas: Control) -> void:
 		var x: float = ratio * w
 		var dot_color := Colors.MAGENTA
 		canvas.draw_circle(Vector2(x, axis_y), 7.0, dot_color)
-		canvas.draw_circle(Vector2(x, axis_y), 7.0, ink)  # border via overdraw trick — just draw ring hint
-		# Надпись под точкой.
+		canvas.draw_circle(Vector2(x, axis_y), 7.0, ink)  # border via overdraw
+		# Label beneath the dot.
 		var lbl_str: String = String(t.get("label", ""))
-		# Текст рисуем через Label — draw_string простой fallback.
 		canvas.draw_string(
 			ThemeDB.fallback_font,
 			Vector2(x - 30, axis_y + 16),
@@ -364,7 +363,7 @@ func _select_pub(idx: int) -> void:
 	_selected_pub_idx = clampi(idx, 0, _publications.size() - 1)
 	for i in _pub_buttons.size():
 		var btn: Button = _pub_buttons[i]
-		# Визуально выделяем выбранное издание.
+		# Visually highlight the selected publication.
 		btn.modulate = Color.WHITE if i == _selected_pub_idx else Color(1, 1, 1, 0.7)
 	_refresh_detail()
 
@@ -391,7 +390,7 @@ func _rebuild_roster(pub_id: String) -> void:
 	for child in _roster_grid.get_children():
 		child.queue_free()
 
-	# P15-A предоставляет get_publication_id(critic_id) через _critic_state.
+	# CriticsManager.get_publication_id(critic_id) reads from _critic_state.
 	CriticsManager.ensure_generated()
 	var critics_here: Array = []
 	for critic in GameState.critics:
@@ -420,12 +419,12 @@ func _build_critic_card(critic: Dictionary) -> Control:
 	hbox.add_theme_constant_override("separation", Spacing.SPACE_3)
 	card.add_child(hbox)
 
-	# Аватар-заглушка (круг с инициалом).
+	# Avatar placeholder (square with initial).
 	var avatar := ColorRect.new()
 	avatar.custom_minimum_size = Vector2(48, 48)
 	avatar.color = Colors.PAPER_3
 	hbox.add_child(avatar)
-	# Инициал поверх аватара — Label дочерний.
+	# Initial on top of the avatar.
 	var init_lbl := Label.new()
 	init_lbl.theme_type_variation = "h2"
 	var crit_name: String = String(critic.get("name", "?"))
@@ -469,7 +468,7 @@ func _build_critic_card(critic: Dictionary) -> Control:
 	]
 	info_vbox.add_child(stats_lbl)
 
-	# goodwill к сериям — через P15-A API.
+	# Per-franchise goodwill via CriticsManager.get_goodwill.
 	var cid: String = String(critic.get("id", ""))
 	var gw_parts: Array[String] = []
 	for fid in GameState.franchises.keys():
@@ -492,7 +491,7 @@ func _refresh_recent_reviews() -> void:
 	for child in _recent_box.get_children():
 		child.queue_free()
 
-	# Собираем последние рецензии через P15-A API CriticsManager.get_last_reviews().
+	# Collect recent reviews via CriticsManager.get_last_reviews().
 	var all_reviews: Array[Dictionary] = []
 	for critic in GameState.critics:
 		var cid: String = String(critic.get("id", ""))
@@ -505,12 +504,12 @@ func _refresh_recent_reviews() -> void:
 				r["game_title"] = String(r.get("project_title", r.get("game_title", "—")))
 				all_reviews.append(r)
 
-	# Сортируем по week (desc), берём последние 7.
+	# Sort by week descending and keep the last 7.
 	all_reviews.sort_custom(func(a, b): return int(a.get("week", 0)) > int(b.get("week", 0)))
 	var to_show := all_reviews.slice(0, 7)
 
 	if to_show.is_empty():
-		# Показываем заглушку из released_games если есть.
+		# Fall back to released_games entries if there are no real reviews yet.
 		var released: Array = GameState.released_games
 		for i in min(released.size(), 4):
 			var rg = released[released.size() - 1 - i]
@@ -614,7 +613,7 @@ func _dismiss() -> void:
 		queue_free())
 
 
-# Появление — pop-in.
+# Pop-in appear.
 func appear() -> void:
 	modulate.a = 0.0
 	var tw := create_tween().set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_OUT)

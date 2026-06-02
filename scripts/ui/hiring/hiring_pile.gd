@@ -3,23 +3,24 @@ extends Control
 
 const DraggableCandidateCardScript := preload("res://scripts/ui/hiring/draggable_candidate_card.gd")
 
-# P20-A3: Стопка карточек кандидатов на найм.
-# 3-5 верхних карточек видны (со смещением для эффекта стопки), остальные «свёрнуты» снизу.
-# При найме (через DnD или кнопку) — карточка убирается, следующая всплывает.
+# Stack of hiring candidate cards.
+# The top 3-5 cards render fully (offset for the stack effect); the rest are
+# stubs at the bottom. Hiring (via DnD or button) removes a card and the next
+# one surfaces.
 #
-# Использование:
+# Usage:
 #   var pile := HiringPile.new()
 #   pile.candidate_hired.connect(_on_candidate_hired)
-#   pile.refresh()   # вызвать после изменений команды
+#   pile.refresh()   # call after team changes
 
 signal candidate_hired(candidate_id: String)
 
-# Сколько карточек видно максимум (с полным отображением).
+# Max number of cards rendered fully.
 const MAX_VISIBLE_FULL: int = 5
-# Смещение стопки: каждая следующая карточка смещена вниз и вправо.
+# Stack offset: each subsequent card shifts down and right.
 const STACK_OFFSET_Y: float = 6.0
 const STACK_OFFSET_X: float = 3.0
-# Карточка имеет фиксированную высоту для расчёта стека.
+# Fixed card dimensions used for stack layout.
 const CARD_HEIGHT: float = 130.0
 const CARD_WIDTH: float = 240.0
 
@@ -31,12 +32,10 @@ func _ready() -> void:
 	refresh()
 
 
-# Перестроить список карточек из HiringManager.candidates().
+# Rebuild the card list from HiringManager.candidates().
 func refresh() -> void:
-	# Удалить всех детей.
 	for child in get_children():
 		child.queue_free()
-	# Строим карточки для незанятых кандидатов.
 	var all_candidates: Array = HiringManager.candidates()
 	var available: Array = []
 	for c in all_candidates:
@@ -46,28 +45,27 @@ func refresh() -> void:
 	if available.is_empty():
 		_show_empty_state()
 		return
-	# Рисуем снизу вверх (нижние карточки добавляются первыми → z-order ниже).
-	# Верхняя (index 0) рисуется последней → поверх всех.
+	# Bottom-to-top order: bottom cards are added first (lower z), the top
+	# card (index 0) is added last so it draws above the rest.
 	var count: int = available.size()
 	for i in range(count - 1, -1, -1):
 		var candidate: Dictionary = available[i]
-		# «Ниже» MAX_VISIBLE_FULL — показываем как заглушку (только рамку, не полную карточку).
+		# Beyond MAX_VISIBLE_FULL — render as a decorative stub frame only.
 		var is_full_card: bool = i < MAX_VISIBLE_FULL
 		if is_full_card:
 			var card: Node = DraggableCandidateCardScript.new()
-			# candidate_data и setup() — из DraggableCandidateCard (duck-typing).
+			# candidate_data and setup() come from DraggableCandidateCard (duck-typed).
 			card.set("candidate_data", candidate)
 			card.call("setup", candidate)
 			(card as Control).custom_minimum_size = Vector2(CARD_WIDTH, CARD_HEIGHT)
 			(card as Control).size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-			# Позиция стека: верхняя карточка (i=0) в исходной позиции,
-			# следующие чуть смещены вниз и вправо.
+			# Stack position: top card (i=0) stays at origin; subsequent
+			# cards shift down and right.
 			(card as Control).position = Vector2(float(i) * STACK_OFFSET_X, float(i) * STACK_OFFSET_Y)
-			(card as Control).z_index = MAX_VISIBLE_FULL - i  # верхняя карточка — наивысший z.
+			(card as Control).z_index = MAX_VISIBLE_FULL - i  # top card draws highest
 			card.connect("hire_requested", _on_card_hire_requested)
 			add_child(card)
 		else:
-			# Скрытые карточки — только декоративная рамка внизу стека.
 			var stub := _build_stub(i)
 			stub.position = Vector2(float(i) * STACK_OFFSET_X, float(i) * STACK_OFFSET_Y)
 			stub.z_index = MAX_VISIBLE_FULL - i
@@ -78,7 +76,7 @@ func _build_stub(idx: int) -> Control:
 	var panel := PanelContainer.new()
 	panel.custom_minimum_size = Vector2(CARD_WIDTH, CARD_HEIGHT)
 	var sb := StyleBoxFlat.new()
-	# Цвет чуть темнее с глубиной.
+	# Slightly darker with depth.
 	var darkness: float = clampf(float(idx - MAX_VISIBLE_FULL) * 0.015, 0.0, 0.10)
 	sb.bg_color = Color(0.92 - darkness, 0.89 - darkness, 0.80 - darkness)
 	sb.border_color = Color(0.35, 0.28, 0.18, 0.60)
@@ -109,16 +107,16 @@ func _on_card_hire_requested(candidate_id: String) -> void:
 	var emp: Employee = HiringManager.hire(candidate_id)
 	if emp != null:
 		emit_signal("candidate_hired", candidate_id)
-		# Пересобрать стопку: нанятый кандидат исчез из пула.
+		# Rebuild the stack: the hired candidate is now gone from the pool.
 		_animate_top_card_exit(candidate_id)
 
 
 func _animate_top_card_exit(hired_id: String) -> void:
-	# Найти карточку с этим ID и animate её вправо+fade.
+	# Locate the card with this id and animate it sliding right with fade.
 	for child in get_children():
 		if child.get_script() == DraggableCandidateCardScript:
 			var card: Control = child as Control
-			# Duck-type доступ к candidate_data через get().
+			# Duck-typed access to candidate_data via get().
 			var card_data: Dictionary = card.get("candidate_data") as Dictionary
 			var card_id: String = String(card_data.get("id", "")) if card_data != null else ""
 			if card_id == hired_id:
@@ -127,5 +125,5 @@ func _animate_top_card_exit(hired_id: String) -> void:
 				tw.parallel().tween_property(card, "modulate:a", 0.0, 0.20)
 				tw.tween_callback(refresh)
 				return
-	# Карточки уже нет (DnD путь уже убрал её) — просто refresh.
+	# Card already gone (DnD path removed it) — just refresh.
 	refresh()

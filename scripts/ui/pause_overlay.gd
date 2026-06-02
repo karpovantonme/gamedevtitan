@@ -1,27 +1,25 @@
 class_name PauseOverlay
 extends ModalBase
 
-# Экран паузы. Проход 8 / Этап 3.
+# Pause overlay opened by ESC in phase_0_ui when no other modal is up.
+# Open: TimeManager.push_modal_pause() (called by phase_0_ui before mounting).
+# Close: TimeManager.pop_modal_pause().
 #
-# Открывается по ESC в phase_0_ui когда нет других модалов.
-# При открытии: TimeManager.push_modal_pause() (уже вызывается снаружи из phase_0_ui).
-# При закрытии: TimeManager.pop_modal_pause().
+# Buttons:
+#   Resume     — close overlay (pop_modal_pause).
+#   Settings   — open SettingsModal on top.
+#   Main menu  — save-confirm prompt, then return to menu.
+#   Quit       — quit the game.
 #
-# Кнопки:
-#   «Продолжить»       — закрыть overlay (pop_modal_pause).
-#   «Настройки»        — открыть SettingsModal поверх.
-#   «В главное меню»   — confirm save → вернуться в меню.
-#   «Выход»            — quit.
-#
-# Сигналы:
-#   to_main_menu       — phase_0_ui слушает → делает transition в меню.
+# Signals:
+#   to_main_menu — phase_0_ui listens and performs the menu transition.
 
 signal to_main_menu()
 
 const CARD_WIDTH  := 360
 const CARD_HEIGHT := 360
 
-var _confirm_mode: bool = false  # true когда показываем «Сохранить?» confirm-строки
+var _confirm_mode: bool = false  # true while the save-confirm prompt is showing
 var _btn_resume:      Button
 var _btn_settings:    Button
 var _btn_main_menu:   Button
@@ -33,7 +31,7 @@ var _main_buttons:    VBoxContainer
 func _ready() -> void:
 	_attach_full_rect()
 	_build_layout()
-	# Модальная пауза уже push'нута в phase_0_ui перед add_child.
+	# Modal pause is already pushed by phase_0_ui before add_child.
 
 
 func _build_layout() -> void:
@@ -42,15 +40,15 @@ func _build_layout() -> void:
 	scrim.color = Color(Colors.INK.r, Colors.INK.g, Colors.INK.b, 0.55)
 	scrim.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(scrim)
-	# Не ставим scrim_click — пауза не закрывается кликом вне карточки
-	# (предотвращает случайный dismiss).
+	# Intentionally no scrim_click — clicking outside the card must not
+	# dismiss the pause overlay.
 
 	# CenterContainer.
 	var center := CenterContainer.new()
 	center.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(center)
 
-	# Карточка.
+	# Card.
 	var card := PanelContainer.new()
 	card.custom_minimum_size = Vector2(CARD_WIDTH, CARD_HEIGHT)
 
@@ -79,7 +77,7 @@ func _build_layout() -> void:
 	vbox.add_theme_constant_override("separation", Spacing.SPACE_5)
 	margin.add_child(vbox)
 
-	# Заголовок.
+	# Title.
 	var title := Label.new()
 	title.text = "Пауза"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -91,7 +89,7 @@ func _build_layout() -> void:
 	sep.add_theme_color_override("color", Colors.PAPER_4)
 	vbox.add_child(sep)
 
-	# Основные кнопки.
+	# Main buttons.
 	_main_buttons = VBoxContainer.new()
 	_main_buttons.add_theme_constant_override("separation", Spacing.SPACE_3)
 	vbox.add_child(_main_buttons)
@@ -111,7 +109,7 @@ func _build_layout() -> void:
 	_btn_main_menu.pressed.connect(_on_main_menu_pressed)
 	_btn_quit.pressed.connect(_on_quit_pressed)
 
-	# Confirm-wrap — скрыт до «В главное меню».
+	# Confirm-wrap — hidden until the player picks "Main menu".
 	_confirm_wrap = VBoxContainer.new()
 	_confirm_wrap.add_theme_constant_override("separation", Spacing.SPACE_3)
 	_confirm_wrap.visible = false
@@ -130,7 +128,7 @@ func _build_layout() -> void:
 	confirm_btns.alignment = BoxContainer.ALIGNMENT_CENTER
 	_confirm_wrap.add_child(confirm_btns)
 
-	# «Сохранить и выйти» — primary (accent mustard), остальные — ghost.
+	# "Save and exit" is the primary action (mustard accent); rest are ghost.
 	var btn_yes := _make_button_accent_small("Сохранить и выйти")
 	var btn_no  := _make_button_small("Выйти без сохранения")
 	confirm_btns.add_child(btn_yes)
@@ -144,7 +142,7 @@ func _build_layout() -> void:
 	_confirm_wrap.add_child(btn_cancel)
 
 
-# --- кнопка нормальная (как в main_menu) ---
+# --- Standard button (mirrors main_menu) ---
 
 func _make_button(label_text: String, primary: bool) -> Button:
 	var btn := Button.new()
@@ -214,7 +212,7 @@ func _make_button_small(label_text: String) -> Button:
 	return btn
 
 
-# Primary-accent small кнопка (mustard) для «Сохранить и выйти» в confirm-диалоге.
+# Mustard-accent small button used for "Save and exit" in the confirm prompt.
 func _make_button_accent_small(label_text: String) -> Button:
 	var btn := _make_button(label_text, true)
 	btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
@@ -222,7 +220,7 @@ func _make_button_accent_small(label_text: String) -> Button:
 	return btn
 
 
-# --- Обработчики ---
+# --- Handlers ---
 
 func _on_resume_pressed() -> void:
 	Audio.play_sfx("click")
@@ -233,8 +231,7 @@ func _on_settings_pressed() -> void:
 	Audio.play_sfx("click")
 	var modal := SettingsModal.new()
 	add_child(modal)
-	# SettingsModal сам управляет push/pop? Нет — он не pausable сам по себе.
-	# Мы уже в pause — дополнительного push не нужно.
+	# SettingsModal does not push its own pause; we are already paused.
 	modal.appear()
 
 
@@ -273,20 +270,20 @@ func _on_confirm_cancel() -> void:
 
 
 func _go_to_main_menu() -> void:
-	# pop_modal_pause произойдёт в _close_pause → _dismiss (через _dismiss override).
+	# pop_modal_pause fires inside _close_pause -> _dismiss.
 	to_main_menu.emit()
 	_close_pause()
 
 
-# Закрыть overlay: pop pause, dismiss.
+# Close the overlay: pop pause then dismiss.
 func _close_pause() -> void:
 	TimeManager.pop_modal_pause()
-	# Переопределяем _escape_arms_close чтобы _dismiss не зациклился.
+	# Reset _escape_arms_close so _dismiss does not loop.
 	_escape_arms_close = false
 	_dismiss()
 
 
-# ESC: если в confirm-режиме — отменить confirm, иначе — продолжить (закрыть паузу).
+# ESC behaviour: cancel the confirm prompt, otherwise resume (close pause).
 func _handle_escape() -> void:
 	if _confirm_mode:
 		_on_confirm_cancel()
@@ -294,7 +291,7 @@ func _handle_escape() -> void:
 		_on_resume_pressed()
 
 
-# Fade-in при появлении.
+# Fade-in on appear.
 func appear() -> void:
 	modulate.a = 0.0
 	var tw := create_tween().set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_OUT)

@@ -1,16 +1,13 @@
 class_name MainMenu
 extends Control
 
-# Главное меню GameDevTitan. Проход 7 / Этап 2.
-# Показывается при обычном запуске (без dev-флагов).
-# Центрированная карточка paper+ink на тёплом paper-фоне.
+# GameDevTitan main menu shown at normal launch (no dev flags).
+# Centred paper+ink card on a warm paper background.
 #
 # Signals:
-#   new_game_pressed    — игрок выбрал «Новая игра».
-#   continue_pressed    — игрок выбрал «Продолжить» (P8-S1, активна при наличии save).
-#   quit_pressed        — игрок выбрал «Выход».
-#
-# «Настройки» — disabled заглушка до Прохода 8 / Этапа 3.
+#   new_game_pressed — "New game" selected.
+#   continue_pressed — "Continue" selected (active when a valid save exists).
+#   quit_pressed     — "Quit" selected.
 
 signal new_game_pressed
 signal continue_pressed
@@ -31,8 +28,8 @@ func _ready() -> void:
 
 
 func _build_layout() -> void:
-	# Фоновое изображение меню (menu_background.png) поверх paper-цвета.
-	# Используем ColorRect как fallback если PNG не загружен.
+	# Menu background image (menu_background.png) layered over paper colour;
+	# ColorRect fallback if the PNG is missing.
 	_bg = ColorRect.new()
 	_bg.color = Colors.PAPER
 	_bg.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -47,12 +44,12 @@ func _build_layout() -> void:
 		bg_tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		add_child(bg_tex)
 
-	# CenterContainer — держит карточку по центру.
+	# CenterContainer keeps the card centred.
 	var center := CenterContainer.new()
 	center.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(center)
 
-	# Карточка — PanelContainer с paper-2 фоном + sticker-shadow.
+	# Card — PanelContainer with paper-2 background and sticker shadow.
 	_card = PanelContainer.new()
 	_card.custom_minimum_size = Vector2(CARD_WIDTH, CARD_HEIGHT)
 
@@ -70,7 +67,7 @@ func _build_layout() -> void:
 	_card.add_theme_stylebox_override("panel", card_style)
 	center.add_child(_card)
 
-	# Внутренняя колонка.
+	# Inner column.
 	var vbox := VBoxContainer.new()
 	vbox.alignment     = BoxContainer.ALIGNMENT_CENTER
 	vbox.add_theme_constant_override("separation", Spacing.SPACE_6)
@@ -82,10 +79,10 @@ func _build_layout() -> void:
 	margin.add_child(vbox)
 	_card.add_child(margin)
 
-	# Логотип — TextureRect с logo_gamedevtitan.png.
-	# Грузим через Image.load_from_file чтобы обойти .import valid=false
-	# (PNG не прошёл через editor import pipeline, но файл существует).
-	# Fallback: Label «GameDevTitan» если PNG не загружается.
+	# Logo TextureRect using logo_gamedevtitan.png.
+	# Loaded via Image.load_from_file to work around .import valid=false (PNG
+	# bypassed the editor import pipeline but the file is on disk).
+	# Falls back to a Label if the PNG fails to load.
 	const LOGO_PATH: String = "res://assets/generated/menu/logo_gamedevtitan.png"
 	var _logo_tex: Texture2D = null
 	if ResourceLoader.exists(LOGO_PATH):
@@ -109,7 +106,8 @@ func _build_layout() -> void:
 		title.add_theme_color_override("font_color", Colors.INK)
 		vbox.add_child(title)
 
-	# Subtitle — INK_SOFT (~4.8:1 на PAPER_2) вместо INK_FAINT (~3.2:1).
+	# Subtitle — INK_SOFT (~4.8:1 on PAPER_2) instead of INK_FAINT (~3.2:1)
+	# for contrast.
 	var subtitle := Label.new()
 	subtitle.text = "трибьют игровому сообществу"
 	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -117,20 +115,21 @@ func _build_layout() -> void:
 	subtitle.add_theme_color_override("font_color", Colors.INK_SOFT)
 	vbox.add_child(subtitle)
 
-	# Разделитель.
+	# Separator.
 	var sep := HSeparator.new()
 	sep.add_theme_color_override("color", Colors.PAPER_4)
 	sep.add_theme_constant_override("separation", Spacing.BORDER_W)
 	vbox.add_child(sep)
 
-	# Кнопки.
+	# Buttons.
 	var buttons_box := VBoxContainer.new()
 	buttons_box.add_theme_constant_override("separation", Spacing.SPACE_3)
 	vbox.add_child(buttons_box)
 
-	# P8-S1: «Продолжить» активна, если SaveManager видит валидный save-файл.
-	# has_valid_save() — file_exists + JSON parse + version match. Если save
-	# чужой версии или сломан — кнопка остаётся disabled с понятным tooltip'ом.
+	# "Continue" is active only when SaveManager sees a valid save file.
+	# has_valid_save() = file_exists + JSON parse + version match. Saves from
+	# another version or broken files leave the button disabled with a tooltip
+	# explaining why.
 	var has_save: bool = SaveManager.has_valid_save()
 	var continue_tooltip: String = ""
 	if not has_save:
@@ -141,7 +140,7 @@ func _build_layout() -> void:
 
 	var btn_new   := _make_button("Новая игра",   true)
 	var btn_cont  := _make_button("Продолжить",   has_save, continue_tooltip)
-	# P8-S3: кнопка «Настройки» теперь активна. Открывает SettingsModal.
+	# Settings button opens SettingsModal.
 	var btn_sett  := _make_button("Настройки",    true)
 	var btn_quit  := _make_button("Выход",        true)
 
@@ -155,7 +154,7 @@ func _build_layout() -> void:
 	btn_sett.pressed.connect(_on_settings_pressed)
 	btn_quit.pressed.connect(_on_quit_pressed)
 
-	# Подвал — версия + год.
+	# Footer — version and year.
 	var footer := Label.new()
 	footer.text = "v0.1.0 · pre-alpha · 2026"
 	footer.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -164,8 +163,8 @@ func _build_layout() -> void:
 	vbox.add_child(footer)
 
 
-# Создаёт кнопку в стиле ghost-card (paper-2 bg, ink border, sticker-shadow).
-# disabled=true → dashed border, opacity 0.5, tooltip.
+# Builds a ghost-card style button (paper-2 bg, ink border, sticker shadow).
+# enabled=false yields a dashed border, 0.45 opacity, and tooltip text.
 func _make_button(label_text: String, enabled: bool,
 		tooltip_text: String = "") -> Button:
 	var btn := Button.new()
@@ -240,7 +239,7 @@ func _make_button(label_text: String, enabled: bool,
 	btn.add_theme_color_override("font_pressed_color",  Colors.INK)
 	btn.add_theme_color_override("font_disabled_color", Colors.INK_FAINT)
 
-	# Disabled: снижаем opacity всей кнопки до 0.45 (P8-S4).
+	# Disabled state — drop opacity for the whole button.
 	if not enabled:
 		btn.self_modulate.a = 0.45
 
@@ -252,17 +251,17 @@ func _on_new_game_pressed() -> void:
 	new_game_pressed.emit()
 
 
-# P8-S3: открываем SettingsModal поверх главного меню.
+# Opens SettingsModal over the main menu.
 func _on_settings_pressed() -> void:
 	Audio.play_sfx("click")
 	var modal := SettingsModal.new()
-	# Унаследовать тему от главного меню.
+	# Inherit theme from the main menu.
 	modal.theme = theme
 	add_child(modal)
 
 
-# P8-S1: загрузка сохранённой партии. Сам load делает main.gd через
-# SaveManager.load_from_file() уже после удаления меню — там же показывается UI.
+# Loading the saved run happens in main.gd via SaveManager.load_from_file()
+# after the menu is removed; the UI is shown there.
 func _on_continue_pressed() -> void:
 	Audio.play_sfx("click")
 	continue_pressed.emit()

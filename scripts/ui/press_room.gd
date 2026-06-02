@@ -687,63 +687,173 @@ func _make_critic_roster(pub: Dictionary, style: String) -> Control:
 		handle_lbl.add_theme_color_override("font_color", Colors.MAGENTA_2)
 		text_vbox.add_child(handle_lbl)
 
-	# Avatar — initial letter on accent square. Stream adds magenta glow border
-	# via a wrapping ColorRect 2px larger.
-	hbox.add_child(_make_critic_portrait(critic_name, _parse_pub_color(pub), style, vacant))
+	# Avatar — real portrait with era treatment (closes P34 stream-critic debt).
+	# Stream wraps it in a circular mask with a magenta glow ring; print/web
+	# keep the square frame from the source spec.
+	hbox.add_child(_make_critic_portrait(critic_name, _parse_pub_color(pub), style, vacant, found_critic))
 
 	return hbox
 
 
-func _make_critic_portrait(critic_name: String, accent: Color, style: String, vacant: bool) -> Control:
+# Critic portrait — real face with per-era treatment instead of the P34
+# letter-on-square placeholder. critic_dict is the live critic record (may be
+# empty for vacant slots / before CriticsManager generates anyone).
+#
+# Portrait source: critic_dict.portrait_path / avatar_path when present,
+# otherwise a deterministic pick from the staff avatar pool keyed by critic id
+# (mirrors studio_room._avatar_svg_for). Era treatment goes through
+# EraAvatarTreat when its module is on disk (Stream A); without it we still
+# render the portrait, just without the shader.
+func _make_critic_portrait(critic_name: String, accent: Color, style: String, vacant: bool, critic_dict: Dictionary) -> Control:
 	var size_px: int = 48
 	if style == "stream":
 		size_px = 56
 
-	# Outer holder (so we can place a glow rect underneath for stream).
+	# Outer holder. For stream we want the magenta glow to sit underneath the
+	# rounded portrait, so the holder stays a plain Control and stylebox layers
+	# are added below.
 	var holder := Control.new()
 	holder.custom_minimum_size = Vector2(size_px, size_px)
 
-	# Stream glow: magenta border ring.
+	# Vacant slot — keep the paper square with "?" mark. No portrait, no
+	# era treatment (there's nobody to age).
+	if vacant:
+		var vacant_bg := ColorRect.new()
+		vacant_bg.color = Colors.PAPER_3
+		vacant_bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+		holder.add_child(vacant_bg)
+		var vacant_lbl := Label.new()
+		vacant_lbl.theme_type_variation = "h2"
+		vacant_lbl.text = "?"
+		vacant_lbl.add_theme_color_override("font_color", Colors.INK_FAINT)
+		vacant_lbl.set_anchors_preset(Control.PRESET_FULL_RECT)
+		vacant_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		vacant_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		holder.add_child(vacant_lbl)
+		return holder
+
+	# Stream: magenta glow ring beneath the avatar. The ring sits 2 px outside
+	# the rounded portrait — same look the P34 placeholder shimmered for.
 	if style == "stream":
 		var glow := ColorRect.new()
 		glow.color = Colors.MAGENTA
 		glow.set_anchors_preset(Control.PRESET_FULL_RECT)
 		holder.add_child(glow)
 
-	# Inner colored square.
-	var inner := ColorRect.new()
-	if style == "stream":
-		inner.anchor_left = 0
-		inner.anchor_top = 0
-		inner.anchor_right = 1
-		inner.anchor_bottom = 1
-		inner.offset_left = 3
-		inner.offset_top = 3
-		inner.offset_right = -3
-		inner.offset_bottom = -3
-	else:
-		inner.set_anchors_preset(Control.PRESET_FULL_RECT)
-	if vacant:
-		inner.color = Colors.PAPER_3
-	else:
-		inner.color = accent
-	holder.add_child(inner)
+	# Resolve portrait texture — explicit field on the critic if data carries
+	# one, otherwise deterministic pick from the staff pool.
+	var portrait_path: String = ""
+	if not critic_dict.is_empty():
+		portrait_path = String(critic_dict.get("portrait_path", critic_dict.get("avatar_path", "")))
+	if portrait_path.is_empty():
+		portrait_path = _critic_pool_portrait(critic_dict.get("id", critic_name))
+	var tex: Texture2D = null
+	if not portrait_path.is_empty() and ResourceLoader.exists(portrait_path):
+		tex = load(portrait_path)
 
-	# Initial letter / vacancy marker.
+	# Portrait frame. For stream we mask to a circle via clip_contents + a
+	# rounded StyleBox on a Panel; for print/web we keep a flat TextureRect.
+	if style == "stream":
+		var frame := Panel.new()
+		frame.anchor_left = 0
+		frame.anchor_top = 0
+		frame.anchor_right = 1
+		frame.anchor_bottom = 1
+		frame.offset_left = 3
+		frame.offset_top = 3
+		frame.offset_right = -3
+		frame.offset_bottom = -3
+		var round_box := StyleBoxFlat.new()
+		round_box.bg_color = accent
+		var radius: int = int((size_px - 6) / 2.0)
+		round_box.corner_radius_top_left = radius
+		round_box.corner_radius_top_right = radius
+		round_box.corner_radius_bottom_left = radius
+		round_box.corner_radius_bottom_right = radius
+		frame.add_theme_stylebox_override("panel", round_box)
+		frame.clip_contents = true
+		holder.add_child(frame)
+		if tex != null:
+			var portrait := TextureRect.new()
+			portrait.texture = tex
+			portrait.set_anchors_preset(Control.PRESET_FULL_RECT)
+			portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+			frame.add_child(portrait)
+			_apply_era_treatment(portrait)
+		else:
+			# Texture missing — fall back to the initial letter on the accent
+			# fill so the row never looks empty.
+			_add_letter_label(frame, critic_name)
+	else:
+		var bg := ColorRect.new()
+		bg.color = accent
+		bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+		holder.add_child(bg)
+		if tex != null:
+			var portrait_square := TextureRect.new()
+			portrait_square.texture = tex
+			portrait_square.set_anchors_preset(Control.PRESET_FULL_RECT)
+			portrait_square.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			portrait_square.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+			holder.add_child(portrait_square)
+			_apply_era_treatment(portrait_square)
+		else:
+			_add_letter_label(holder, critic_name)
+
+	# Age overlay — critics live outside the Employee model and don't carry a
+	# hired_era_id today. Without that we skip aging by design (kickoff: better
+	# no overlay than wrong one). When critic data starts tracking first-seen
+	# era, EraAvatarTreat.attach_age_overlay will pick it up automatically.
+	return holder
+
+
+# Centred initial letter on the parent frame — fallback when no portrait
+# texture is available. White INK for visibility on the publication accent.
+func _add_letter_label(parent: Control, critic_name: String) -> void:
 	var lbl := Label.new()
 	lbl.theme_type_variation = "h2"
-	if vacant:
-		lbl.text = "?"
-		lbl.add_theme_color_override("font_color", Colors.INK_FAINT)
-	else:
-		lbl.text = critic_name.left(1).to_upper()
-		lbl.add_theme_color_override("font_color", Color.WHITE)
+	lbl.text = critic_name.left(1).to_upper()
+	lbl.add_theme_color_override("font_color", Color.WHITE)
 	lbl.set_anchors_preset(Control.PRESET_FULL_RECT)
 	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	holder.add_child(lbl)
+	parent.add_child(lbl)
 
-	return holder
+
+# Applies the current-era shader to the portrait via EraAvatarTreat.apply_to.
+# Guarded against Stream A landing late — if the module isn't on disk yet the
+# portrait renders untreated rather than crashing the press room.
+func _apply_era_treatment(target: CanvasItem) -> void:
+	if not ResourceLoader.exists("res://scripts/ui/era_avatar_treat.gd"):
+		return
+	var era_id: String = String(EraManager.current_era().get("id", ""))
+	if era_id.is_empty():
+		return
+	EraAvatarTreat.apply_to(target, era_id)
+
+
+# Deterministic portrait pick from the staff pool, keyed by critic id (or name
+# when id is missing). Mirrors the hashing scheme in studio_room._avatar_svg_for
+# so the same critic always lands on the same face across reloads.
+func _critic_pool_portrait(seed_value) -> String:
+	const CRITIC_POOL: Array[String] = [
+		"res://assets/generated/characters/avatar_staff_writer_f_01.png",
+		"res://assets/generated/characters/avatar_staff_designer_f_02.png",
+		"res://assets/generated/characters/avatar_staff_coder_m_02.png",
+		"res://assets/generated/characters/avatar_staff_artist_f_02.png",
+		"res://assets/generated/characters/avatar_staff_junior_m_02.png",
+		"res://assets/generated/characters/avatar_staff_sound_m_02.png",
+	]
+	var seed_str: String = String(seed_value)
+	var h: int = 0
+	for c in seed_str:
+		h = (h * 31 + c.unicode_at(0)) % 0x7FFFFFFF
+	for i in CRITIC_POOL.size():
+		var p: String = CRITIC_POOL[(h + i) % CRITIC_POOL.size()]
+		if ResourceLoader.exists(p):
+			return p
+	return ""
 
 
 # Stream video thumbnail — 120×72 colored panel with LIVE/VOD badge.

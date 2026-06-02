@@ -30,6 +30,46 @@ extends Control
 const DEFAULT_W: float = 96.0
 const DEFAULT_H: float = 128.0
 
+# Cover-set wiring (153 PNG = 9 skin keys × 17 indices, but only 7 are used —
+# game eras are 7 and there is no `era_3d` / mobile era at the game-data layer).
+# Game-era → cover-skin key map. Matches the era-skin pairing used elsewhere
+# in the project. `3d` and `mobile` skin folders are present on disk but are
+# intentionally ignored: era_cd swallows the early-3D years and era_online
+# swallows mobile, so the pool stays 17 per game era (119 in rotation).
+const ERA_TO_SKIN_KEY: Dictionary = {
+	"era_dawn":   "dawn",
+	"era_8bit":   "bit",
+	"era_16bit":  "16bit",
+	"era_cd":     "cd",
+	"era_online": "online",
+	"era_modern": "streaming",
+	"era_future": "future",
+}
+
+# Pool size per skin key — every era folder ships indices 01..17.
+const COVERS_PER_ERA: int = 17
+
+# Skin-key → array of 1-based indices excluded from rotation for legal reasons.
+# `bit/cover_bit_01.png` carries an explicit Nintendo logo; other covers may
+# surface as PO reviews the batch and the list will grow then.
+const DIRTY_INDICES: Dictionary = {
+	"bit": [1],
+}
+
+# Legacy template paths kept as a safety net: per-era headless tests and a
+# handful of older callers may still rely on the original template%d names.
+# If both the new cover and the legacy template fail to load, the procedural
+# _draw fallback kicks in (paper placeholder).
+const LEGACY_TEMPLATES: Dictionary = {
+	"era_dawn":   "res://assets/generated/covers/cover_era1_template%d.png",
+	"era_8bit":   "res://assets/generated/covers/cover_era2_template%d.png",
+	"era_16bit":  "res://assets/generated/covers/cover_era3_template%d.png",
+	"era_cd":     "res://assets/generated/evolution/covers/cover_era4_template%d.png",
+	"era_online": "res://assets/generated/evolution/covers/cover_era5_template%d.png",
+	"era_modern": "res://assets/generated/evolution/covers/cover_era6_template%d.png",
+}
+const LEGACY_TEMPLATE_POOL: int = 5
+
 # Fixed genre palette — one colour per genre.
 const GENRE_COLORS: Dictionary = {
 	"action":     Color("#E0612A"),  # ORANGE — действие
@@ -84,27 +124,68 @@ func _ready() -> void:
 		size = Vector2(DEFAULT_W, DEFAULT_H)
 
 
-# Deterministic PNG asset path keyed off the console's era.
-# Template index: hash(genre+theme) % 5 + 1 (range 1..5).
-# Era 1-3 -> assets/generated/covers/ (legacy path, kept for compatibility).
-# Era 4-6 -> assets/generated/evolution/covers/.
-# Fallback: cover_<genre>_<theme>.png.
+# Resolve the box-art path for a project, preferring the real cover_<era>_NN
+# set and falling back to the legacy template%d files. The chosen index is
+# deterministic in the project identity (title+genre+theme) — the same game
+# always renders with the same cover. Dirty indices (legal flags raised by PO)
+# are skipped and the next clean slot is used instead.
+#
+# Backward-compatible signature: keeps the (genre, theme, console) shape that
+# other callers already use, then layers the title on top via populate() so
+# the hash is rich enough to give a stable per-project pick.
 func get_box_art_path(p_genre: String, p_theme: String, p_console: String) -> String:
+	var candidates: PackedStringArray = _box_art_candidates(p_genre, p_theme, p_console, "")
+	if candidates.is_empty():
+		return ""
+	return candidates[0]
+
+
+# Build the ordered list of candidate paths. First entry is the deterministic
+# pick from the cover_<era>_NN set (skipping dirty indices). Following entries
+# are the legacy template%d files as a safety net. populate() walks this list
+# and stops at the first one that ResourceLoader can actually load.
+func _box_art_candidates(p_genre: String, p_theme: String, p_console: String, p_title: String) -> PackedStringArray:
 	var console_data: Dictionary = ContentLoader.get_console(p_console)
 	var c_era_id: String = String(console_data.get("era_id", "era_dawn"))
-	var template_idx: int = (abs(hash(p_genre + p_theme)) % 5) + 1
-	match c_era_id:
-		"era_dawn":   return "res://assets/generated/covers/cover_era1_template%d.png" % template_idx
-		"era_8bit":   return "res://assets/generated/covers/cover_era2_template%d.png" % template_idx
-		"era_16bit":  return "res://assets/generated/covers/cover_era3_template%d.png" % template_idx
-		# Wave evolution era4-6: 15 PNG (3 eras x 5 templates).
-		# era_3d     = Era 4 (CD / early 3D, ~1996-2000).
-		# era_online = Era 5 (online / networked, ~2001-2006).
-		# era_modern = Era 6 (HD / Steam, ~2007+).
-		"era_3d":     return "res://assets/generated/evolution/covers/cover_era4_template%d.png" % template_idx
-		"era_online": return "res://assets/generated/evolution/covers/cover_era5_template%d.png" % template_idx
-		"era_modern": return "res://assets/generated/evolution/covers/cover_era6_template%d.png" % template_idx
-		_:            return "res://assets/generated/covers/cover_%s_%s.png" % [p_genre, p_theme]
+	var out: PackedStringArray = []
+
+	# Primary: new cover_<skin>_NN.png set.
+	var skin_key: String = String(ERA_TO_SKIN_KEY.get(c_era_id, ""))
+	if skin_key != "":
+		var idx: int = _pick_clean_index(skin_key, p_title, p_genre, p_theme)
+		if idx > 0:
+			out.append("res://assets/generated/covers/cover_%s_%02d.png" % [skin_key, idx])
+
+	# Safety net: legacy template%d files for the same era. Only useful if the
+	# new set is missing on disk (e.g. asset regeneration in flight); the index
+	# is recomputed in the 1..5 range to stay within the old pool size.
+	if LEGACY_TEMPLATES.has(c_era_id):
+		var legacy_idx: int = (_project_hash(p_title, p_genre, p_theme) % LEGACY_TEMPLATE_POOL) + 1
+		out.append(String(LEGACY_TEMPLATES[c_era_id]) % legacy_idx)
+
+	return out
+
+
+# Deterministic hash of project identity. Console id is intentionally omitted:
+# the same project re-released on a different console of the same era keeps
+# its cover.
+func _project_hash(p_title: String, p_genre: String, p_theme: String) -> int:
+	return absi(hash("%s|%s|%s" % [p_title, p_genre, p_theme]))
+
+
+# Pick a 1..17 index inside the era pool, skipping dirty entries. If every
+# index is flagged (defensive — currently impossible since only one is dirty),
+# return 0 and the caller falls through to legacy / procedural fallback.
+func _pick_clean_index(skin_key: String, p_title: String, p_genre: String, p_theme: String) -> int:
+	var dirty: Array = DIRTY_INDICES.get(skin_key, [])
+	if dirty.size() >= COVERS_PER_ERA:
+		return 0
+	var base: int = _project_hash(p_title, p_genre, p_theme) % COVERS_PER_ERA
+	for offset in COVERS_PER_ERA:
+		var idx: int = ((base + offset) % COVERS_PER_ERA) + 1
+		if not dirty.has(idx):
+			return idx
+	return 0
 
 
 # Single entry point. era_id is derived from console_id via ContentLoader.
@@ -120,12 +201,16 @@ func populate(p_title: String, p_genre: String, p_theme: String, p_console: Stri
 	# redraw, otherwise the motif would "twitch".
 	_seed = abs(hash("%s|%s|%s|%s" % [p_title, p_genre, p_theme, p_console]))
 	_rng.seed = _seed
-	# Try loading the PNG asset; if it does not exist, _box_art_texture
-	# stays null and the procedural fallback runs.
+	# Walk the candidate list (new cover_<era>_NN first, legacy template%d
+	# second). The first path that resolves wins; if every one is missing the
+	# procedural paper fallback in _draw() takes over.
 	_box_art_texture = null
-	var art_path: String = get_box_art_path(p_genre, p_theme, p_console)
-	if ResourceLoader.exists(art_path):
-		_box_art_texture = ResourceLoader.load(art_path, "Texture2D") as Texture2D
+	var candidates: PackedStringArray = _box_art_candidates(p_genre, p_theme, p_console, p_title)
+	for art_path in candidates:
+		if ResourceLoader.exists(art_path):
+			_box_art_texture = ResourceLoader.load(art_path, "Texture2D") as Texture2D
+			if _box_art_texture != null:
+				break
 	queue_redraw()
 
 

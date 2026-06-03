@@ -10,12 +10,15 @@ extends Node
 #     "show_prologue":   bool   — show Prologue on New Game
 #     "cinematic_mode":  str    — "always" / "important" / "off"
 #     "studio_zoom_level": float 0.5..2.5
+#     "tutorial_seen":   bool   — first-run onboarding tour done
 #   }
 #
 # API:
 #   SettingsManager.load_settings() -> Dictionary
 #   SettingsManager.save_settings(data: Dictionary)
 #   SettingsManager.apply_to_audio()
+#   SettingsManager.is_tutorial_seen() -> bool
+#   SettingsManager.mark_tutorial_seen()
 
 const SETTINGS_PATH := "user://settings.json"
 
@@ -27,6 +30,10 @@ const DEFAULT_SHOW_PROLOGUE := true
 const DEFAULT_CINEMATIC_MODE := "always"
 
 const DEFAULT_STUDIO_ZOOM := 1.0
+
+# First-run onboarding tour. Persisted per user (not per save) — once the player
+# has gone through the four-step tour, replays start straight into the studio.
+const DEFAULT_TUTORIAL_SEEN := false
 
 
 func _ready() -> void:
@@ -56,19 +63,28 @@ func load_settings() -> Dictionary:
 		"show_prologue":     bool(d.get("show_prologue", DEFAULT_SHOW_PROLOGUE)),
 		"cinematic_mode":    raw_cinematic,
 		"studio_zoom_level": clampf(float(d.get("studio_zoom_level", DEFAULT_STUDIO_ZOOM)), 0.5, 2.5),
+		"tutorial_seen":     bool(d.get("tutorial_seen", DEFAULT_TUTORIAL_SEEN)),
 	}
 
 
 func save_settings(data: Dictionary) -> void:
-	var raw_cin: String = String(data.get("cinematic_mode", DEFAULT_CINEMATIC_MODE))
+	# Merge incoming over the current on-disk values — a caller that only
+	# touches the audio sliders must not wipe tutorial_seen / cinematic_mode
+	# back to defaults. (Both settings_modal and pause_overlay pass partial
+	# dicts; full schema only comes from this manager.)
+	var current: Dictionary = load_settings()
+	for k in data.keys():
+		current[k] = data[k]
+	var raw_cin: String = String(current.get("cinematic_mode", DEFAULT_CINEMATIC_MODE))
 	if raw_cin not in ["always", "important", "off"]:
 		raw_cin = DEFAULT_CINEMATIC_MODE
 	var to_save: Dictionary = {
-		"volume_music":      clamp(float(data.get("volume_music", DEFAULT_VOLUME_MUSIC)), 0.0, 100.0),
-		"volume_sfx":        clamp(float(data.get("volume_sfx",   DEFAULT_VOLUME_SFX)),  0.0, 100.0),
-		"show_prologue":     bool(data.get("show_prologue", DEFAULT_SHOW_PROLOGUE)),
+		"volume_music":      clamp(float(current.get("volume_music", DEFAULT_VOLUME_MUSIC)), 0.0, 100.0),
+		"volume_sfx":        clamp(float(current.get("volume_sfx",   DEFAULT_VOLUME_SFX)),  0.0, 100.0),
+		"show_prologue":     bool(current.get("show_prologue", DEFAULT_SHOW_PROLOGUE)),
 		"cinematic_mode":    raw_cin,
-		"studio_zoom_level": clampf(float(data.get("studio_zoom_level", DEFAULT_STUDIO_ZOOM)), 0.5, 2.5),
+		"studio_zoom_level": clampf(float(current.get("studio_zoom_level", DEFAULT_STUDIO_ZOOM)), 0.5, 2.5),
+		"tutorial_seen":     bool(current.get("tutorial_seen", DEFAULT_TUTORIAL_SEEN)),
 	}
 	var text := JSON.stringify(to_save, "\t")
 	var f := FileAccess.open(SETTINGS_PATH, FileAccess.WRITE)
@@ -101,7 +117,25 @@ func _defaults() -> Dictionary:
 		"show_prologue":     DEFAULT_SHOW_PROLOGUE,
 		"cinematic_mode":    DEFAULT_CINEMATIC_MODE,
 		"studio_zoom_level": DEFAULT_STUDIO_ZOOM,
+		"tutorial_seen":     DEFAULT_TUTORIAL_SEEN,
 	}
+
+
+# Returns true if the first-run onboarding tour has already been completed
+# (or explicitly skipped). New players see false; we flip to true on completion
+# and persist immediately.
+func is_tutorial_seen() -> bool:
+	return bool(load_settings().get("tutorial_seen", DEFAULT_TUTORIAL_SEEN))
+
+
+# Mark the tour as seen and persist. Called by OnboardingTour on both the
+# "finish" and "skip" paths so a repeat run never sees the tour again.
+func mark_tutorial_seen() -> void:
+	var data: Dictionary = load_settings()
+	if bool(data.get("tutorial_seen", DEFAULT_TUTORIAL_SEEN)):
+		return
+	data["tutorial_seen"] = true
+	save_settings(data)
 
 
 func cinematic_enabled_for_score(score: int) -> bool:

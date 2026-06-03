@@ -41,6 +41,9 @@ var _sfx_value_label:   Label
 var _cinematic_option: OptionButton
 # "Show prologue" checkbox.
 var _prologue_check: CheckBox
+# "Show first-run onboarding tour" checkbox. Mirrors the inverse of
+# SettingsManager.tutorial_seen — checked == will be shown on next new game.
+var _tour_check: CheckBox
 
 # Finale layer 2 UI break — these controls only exist when finale_layer is
 # LAYER_2_BROKEN or above at _build_layout() time.
@@ -140,6 +143,9 @@ func _build_layout() -> void:
 
 	# "Show prologue" toggle.
 	vbox.add_child(_make_prologue_row())
+
+	# "Show first-run tour" toggle (Weak Windows 1).
+	vbox.add_child(_make_tour_row())
 
 	# "Reality options" section (LAYER_2_BROKEN and above only).
 	if _show_finale_section():
@@ -300,6 +306,31 @@ func _make_prologue_row() -> HBoxContainer:
 	_prologue_check.add_theme_color_override("font_color",       Colors.INK)
 	_prologue_check.add_theme_color_override("font_hover_color", Colors.INK_2)
 	row.add_child(_prologue_check)
+
+	return row
+
+
+# "Show first-run onboarding tour" toggle row. Mirrors the inverse of
+# tutorial_seen so the player can opt out (uncheck) or replay (re-check). On
+# save: unchecked → mark seen, checked → reset to unseen so the next new game
+# shows the tour again.
+func _make_tour_row() -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", Spacing.SPACE_3)
+
+	var lbl := Label.new()
+	lbl.text = "Тур-знакомство при новой игре"
+	lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	lbl.add_theme_font_size_override("font_size", Spacing.FS_BODY)
+	lbl.add_theme_color_override("font_color", Colors.INK)
+	row.add_child(lbl)
+
+	_tour_check = CheckBox.new()
+	_tour_check.button_pressed = true  # default true; _load_and_apply syncs
+	_tour_check.focus_mode = Control.FOCUS_NONE
+	_tour_check.add_theme_color_override("font_color",       Colors.INK)
+	_tour_check.add_theme_color_override("font_hover_color", Colors.INK_2)
+	row.add_child(_tour_check)
 
 	return row
 
@@ -577,6 +608,10 @@ func _load_and_apply() -> void:
 			_:           _cinematic_option.selected = 0
 	if _prologue_check != null:
 		_prologue_check.button_pressed = bool(data.get("show_prologue", true))
+	if _tour_check != null:
+		# Checkbox shows the inverse of "tutorial_seen" — checked == will be
+		# shown again on a new game.
+		_tour_check.button_pressed = not bool(data.get("tutorial_seen", false))
 
 
 # --- Slider handlers ---
@@ -616,12 +651,16 @@ func _save_settings() -> void:
 			0: cin_mode = "always"
 			1: cin_mode = "important"
 			2: cin_mode = "off"
-	SettingsManager.save_settings({
+	var payload: Dictionary = {
 		"volume_music":   _music_slider.value,
 		"volume_sfx":     _sfx_slider.value,
 		"cinematic_mode": cin_mode,
 		"show_prologue":  _prologue_check.button_pressed if _prologue_check != null else true,
-	})
+	}
+	if _tour_check != null:
+		# Checked → tour will be shown again (unseen); unchecked → mark seen.
+		payload["tutorial_seen"] = not _tour_check.button_pressed
+	SettingsManager.save_settings(payload)
 
 
 # ESC also persists settings.

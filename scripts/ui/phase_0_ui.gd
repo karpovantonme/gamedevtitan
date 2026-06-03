@@ -5,6 +5,9 @@ const HiringPileScript := preload("res://scripts/ui/hiring/hiring_pile.gd")
 # Finale enums (FinaleState / Ending). preload is more stable than global
 # class_name when hot-reloading and running parallel passes.
 const FinaleStateConst = preload("res://scripts/finale/finale_state.gd")
+# First-run onboarding tour overlay (Weak Windows 1). Drives a 4-step paper
+# bubble guide through Studio → Setup → Development → Release on new game.
+const OnboardingTourScript := preload("res://scripts/ui/onboarding_tour.gd")
 
 # Main Phase-1 UI. Rectangles, captions, minimum scenes — the whole interface
 # is built programmatically.
@@ -1694,6 +1697,60 @@ func _finalize_prologue_to_main() -> void:
 		_onboarding_speed_shown = true
 		get_tree().create_timer(0.6).timeout.connect(func():
 			_show_toast("Время идёт ×0.5. ⏸ — пауза, если хочешь подумать.", "info"))
+	# Weak Windows 1 — first-run onboarding tour. Soft overlay walks the player
+	# through 4 key surfaces. Persisted via SettingsManager.tutorial_seen, so
+	# repeat runs start straight into the studio.
+	_maybe_start_onboarding_tour()
+
+
+# Launches the first-run tour after the prologue if it has not been completed
+# yet. Soft overlay: bubble + frame highlight, the game continues underneath.
+# Targets are resolved at launch time — fallback rects keep the tour alive even
+# when a control is hidden (e.g. release lives inside project_modal).
+func _maybe_start_onboarding_tour() -> void:
+	if SettingsManager.is_tutorial_seen():
+		return
+	# Small delay lets the room and HUD fade-in finish so the highlight frames
+	# land on settled rects, not on PRESET_FULL_RECT-resolving 0x0 controls.
+	get_tree().create_timer(0.45).timeout.connect(_start_onboarding_tour)
+
+
+func _start_onboarding_tour() -> void:
+	# Defensive double-check — the player may have toggled the setting from
+	# the menu during the delay window.
+	if SettingsManager.is_tutorial_seen():
+		return
+	var tour: CanvasLayer = OnboardingTourScript.new()
+	add_child(tour)
+	# Early-era vocabulary (Заря): "игровой процесс" not "геймплей",
+	# "выпуск/отзывы" not "релиз/ревью". Matches data/eras.json lexicon.
+	var steps: Array = [
+		{
+			"target": _studio_panel_card,
+			"fallback_anchor": "center",
+			"title": "Студия",
+			"text": "Здесь твоя команда и комната. Они взрослеют вместе с эпохой — мебель, плакаты и сами человечки меняются год за годом.",
+		},
+		{
+			"target": _hud_new_project_btn,
+			"fallback_anchor": "top",
+			"title": "Подача проекта",
+			"text": "Жанр, тема, консоль — и ползунки фокуса. Чем выше фокус на грани, тем сильнее она станет в игре.",
+		},
+		{
+			"target": _studio_panel_card,
+			"fallback_anchor": "center",
+			"title": "Игровой процесс идёт",
+			"text": "Когда проект запущен — стадии текут параллельно: замысел, код, арт, звук. По ходу прилетают события: одни помогают, другие мешают.",
+		},
+		{
+			"target": _studio_panel_card,
+			"fallback_anchor": "center",
+			"title": "Выпуск",
+			"text": "Когда игра готова — кликни по плакату в студии и выпусти её. Дальше — пресса, отзывы, продажи и веха в летописи студии.",
+		},
+	]
+	tour.call("start", steps)
 
 
 # Reactive HUD greed-chip update. Hidden while greed_score == 0; dot colour

@@ -95,6 +95,9 @@ const CONSOLE_ID_TO_SLUG: Dictionary = {
 	"igrostation_5":        "igrostantsiya_5_ikyaschik_x",
 	"iksyaschik_serii_iks": "igrostantsiya_5_ikyaschik_x",
 	"oblakopotok":          "oblakopotok",
+	"master_system":        "hoz_sistema",
+	"super_rsn":            "super_rsn",
+	"ezheruchka":           "ezheruchka",
 }
 
 # Friendly era labels for tooltip "Доступно с эпохи X" — keeps the UI from

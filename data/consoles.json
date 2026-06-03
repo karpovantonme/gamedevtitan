@@ -62,6 +62,16 @@
       "genre_bias": { "puzzle": 1.15, "adventure": 1.1, "platformer": 1.1 }
     },
     {
+      "id": "master_system",
+      "name": "Хозяйская Система",
+      "audience": 450,
+      "power": 1.0,
+      "era_id": "era_8bit",
+      "release_year": 1986,
+      "obsolete_year": 1992,
+      "genre_bias": { "action": 1.1, "platformer": 1.1, "shooter": 1.05 }
+    },
+    {
       "id": "home_console_b",
       "name": "Генезис от Сеги",
       "audience": 700,
@@ -80,6 +90,26 @@
       "release_year": 1991,
       "obsolete_year": 1998,
       "genre_bias": { "strategy": 1.2, "rpg": 1.2, "simulation": 1.15, "shooter": 1.1 }
+    },
+    {
+      "id": "super_rsn",
+      "name": "Супер-РСН",
+      "audience": 700,
+      "power": 1.6,
+      "era_id": "era_16bit",
+      "release_year": 1990,
+      "obsolete_year": 1997,
+      "genre_bias": { "rpg": 1.2, "platformer": 1.15, "action": 1.1 }
+    },
+    {
+      "id": "ezheruchka",
+      "name": "Ежеручка",
+      "audience": 300,
+      "power": 0.8,
+      "era_id": "era_16bit",
+      "release_year": 1990,
+      "obsolete_year": 1996,
+      "genre_bias": { "puzzle": 1.1, "platformer": 1.1, "action": 1.05 }
     },
     {
       "id": "igrostation",

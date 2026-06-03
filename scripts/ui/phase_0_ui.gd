@@ -2290,7 +2290,7 @@ func _build_hud_bar() -> void:
 	# "New project" / "Team" / "Studio" — explicit words, not emoji puzzles.
 	# Toned down via the "Calm" theme variation so they don't shout over the room.
 	_hud_new_project_btn = Button.new()
-	_hud_new_project_btn.text = "📋 Новый проект"
+	_hud_new_project_btn.text = "Новый проект"
 	_hud_new_project_btn.tooltip_text = "Начать новую игру: тип, жанр, тема, консоль, фокус, название.\nАктивна только когда нет активного проекта.\n\nEsc — закрыть."
 	_hud_new_project_btn.focus_mode = Control.FOCUS_NONE
 	_hud_new_project_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
@@ -2357,7 +2357,7 @@ func _build_hud_bar() -> void:
 	# the modal itself (Исследования → Лаборатория движка); the HUD label
 	# stays neutral so it works across the whole timeline.
 	_hud_engine_btn = Button.new()
-	_hud_engine_btn.text = "🔬 Технологии"
+	_hud_engine_btn.text = "Технологии"
 	_hud_engine_btn.tooltip_text = "Технологии движка: исследуйте техники, которые дают постоянные бонусы качеству.\nОпционально — кто не тратит, играет как раньше.\n\nEsc — закрыть."
 	_hud_engine_btn.focus_mode = Control.FOCUS_NONE
 	_hud_engine_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
@@ -4867,7 +4867,7 @@ func _show_setup_panel() -> void:
 	if not _onboarding_setup_shown and _root_vbox.visible:
 		_onboarding_setup_shown = true
 		get_tree().create_timer(5.0).timeout.connect(func():
-			_show_toast("Реп 30 в HUD — нажми «📋 Новый проект» в HUD сверху.", "info"))
+			_show_toast("Реп 30 в HUD — нажми «Новый проект» в HUD сверху.", "info"))
 
 
 func _show_dev_panel() -> void:

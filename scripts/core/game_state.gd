@@ -235,6 +235,13 @@ var pending_ports: Array = []
 # can query it without a direct reference to the hardware subsystem.
 var has_own_console: bool = false
 
+# Engine Lab (Pass 22.1 shaping / Flow A) — ids of soft-tech research nodes
+# the studio has unlocked. Each id matches an entry in data/engine_techs.json.
+# Spending money on an unlock grants a permanent, additive bonus on a facet
+# (design/code/art/sound) or genre. Empty by default: a run with zero unlocks
+# behaves identically to pre-shaping balance (sweep-safe).
+var unlocked_engine_techs: Array[String] = []
+
 # Проход 17 / A — спавн-трекинг для publisher_offer событий.
 var last_publisher_offer_week: int = -999
 # Интервал спавна: 8-26 недель (random). Хранит следующую неделю спавна.
@@ -324,6 +331,7 @@ func reset() -> void:
 	tier5_unlocked = false
 	console_in_production = false
 	console_config.clear()
+	unlocked_engine_techs.clear()
 	market_share = {"tiger_pro": 0.0, "snes_pro": 48.0, "genesis_ii": 32.0}
 	cumulative_revenue = 0.0
 	SalesManager.reset_history()

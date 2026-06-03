@@ -267,6 +267,8 @@ func _serialize_game_state() -> Dictionary:
 		"weekly_sales_history": SalesManager.weekly_sales_history_to_dict(),
 		# Milestone ledger; persisted so "1M copies" stays celebrated across sessions.
 		"studio_legacy": LegacyManager.to_dict(),
+		# Engine Lab unlocks — ids of soft-tech nodes the studio has researched.
+		"unlocked_engine_techs": _string_array_to_plain(GameState.unlocked_engine_techs),
 	}
 
 
@@ -275,6 +277,15 @@ func _floats_to_array(src: Array[float]) -> Array:
 	var out: Array = []
 	for v in src:
 		out.append(float(v))
+	return out
+
+
+# Same as _floats_to_array, but for Array[String] — typed string arrays don't
+# round-trip through JSON either.
+func _string_array_to_plain(src: Array[String]) -> Array:
+	var out: Array = []
+	for v in src:
+		out.append(String(v))
 	return out
 
 
@@ -395,6 +406,12 @@ func _apply_game_state(d: Dictionary) -> void:
 		LegacyManager.from_dict(raw_legacy)
 	else:
 		LegacyManager.reset()
+	# Engine Lab unlocks — defaults to empty so old saves stay sweep-baseline.
+	GameState.unlocked_engine_techs.clear()
+	var raw_engine_techs: Variant = d.get("unlocked_engine_techs", [])
+	if typeof(raw_engine_techs) == TYPE_ARRAY:
+		for v in raw_engine_techs:
+			GameState.unlocked_engine_techs.append(String(v))
 	# Emit all changed signals so UI nodes update to the restored values.
 	GameState.money_changed.emit(GameState.money)
 	GameState.team_changed.emit()

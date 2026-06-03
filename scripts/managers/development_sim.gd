@@ -34,6 +34,12 @@ const RATE_PER_SKILL: float = 0.013
 const QUALITY_PER_SKILL: float = 9.0
 const MIN_FOCUS_FRACTION: float = 0.2  # effort floor on a "forgotten" stage
 
+# Engine Lab bonus cap. Per-facet and per-genre bonuses from unlocked engine
+# techs are summed and clamped at this ceiling so stacking 3-4 nodes that touch
+# the same axis can't snowball into a rating-inflating multiplier. With zero
+# unlocks both helpers return 0.0 → multiplier is exactly 1.0 (baseline).
+const ENGINE_TECH_BONUS_CAP: float = 0.30
+
 # Era-aware development time multiplier. Reality: an Atari 1972 game shipped
 # in weeks by a single dev; a PS5 AAA title takes years from a team. Without
 # scaling, dev rate is flat across 54 in-game years and the player ships ~373
@@ -78,6 +84,11 @@ static func tick_project(project: Project, team: Array[Employee]) -> void:
 	# once; tick_breakdown mirrors it for UI transparency and economy_forecast
 	# uses the same divisor.
 	var era_mult: float = current_era_dev_multiplier()
+	# Engine Lab genre bonus — applied once per tick (genre is fixed per project).
+	# Returns 0.0 when no unlocked tech targets this genre, so a baseline run
+	# with empty GameState.unlocked_engine_techs keeps multiplier exactly 1.0.
+	var genre_bonus: float = _engine_tech_genre_bonus(project.genre_id)
+	var genre_mult: float = 1.0 + minf(ENGINE_TECH_BONUS_CAP, genre_bonus)
 	for stage in STAGES:
 		var focus_share: float = _focus_share(project, stage)
 		# Burnout-absent — sick employees don't contribute this tick.
@@ -85,10 +96,13 @@ static func tick_project(project: Project, team: Array[Employee]) -> void:
 		var effective: float = team_skill * focus_share
 		var stage_weight: float = _stage_weight_for_genre(project.genre_id, stage)
 		var unlock_q_mult: float = UpgradesManager.unlock_quality_mult(stage)
+		# Engine Lab facet (per-stage) bonus. Same zero-by-default property as
+		# genre_bonus — keeps the baseline sweep arithmetically untouched.
+		var facet_mult: float = 1.0 + minf(ENGINE_TECH_BONUS_CAP, _engine_tech_facet_bonus(stage))
 
 		var rate: float = (BASE_RATE + effective * RATE_PER_SKILL) * tech_speed * synergy_mult / era_mult
 		project.progress[stage] = min(1.0, float(project.progress.get(stage, 0.0)) + rate)
-		project.quality[stage] = float(project.quality.get(stage, 0.0)) + effective * QUALITY_PER_SKILL * stage_weight * unlock_q_mult * morale_mult * synergy_mult
+		project.quality[stage] = float(project.quality.get(stage, 0.0)) + effective * QUALITY_PER_SKILL * stage_weight * unlock_q_mult * morale_mult * synergy_mult * facet_mult * genre_mult
 
 
 # Per-stage breakdown for UI/logs — shows how focus, team, unlocks and morale
@@ -99,12 +113,17 @@ static func tick_breakdown(project: Project, team: Array[Employee]) -> Dictionar
 	var morale_mult: float = MoraleManager.team_morale_mult(team)
 	# Mirror tick_project's era divisor so breakdown displays real, era-scaled pace.
 	var era_mult: float = current_era_dev_multiplier()
+	# Mirror Engine Lab multipliers for the breakdown — kept zero when no techs
+	# are unlocked, so UI showing per-stage quality stays identical to baseline.
+	var genre_bonus: float = _engine_tech_genre_bonus(project.genre_id)
+	var genre_mult: float = 1.0 + minf(ENGINE_TECH_BONUS_CAP, genre_bonus)
 	for stage in STAGES:
 		var focus_share: float = _focus_share(project, stage)
 		var team_skill: float = TeamManager.team_skill_sum(team, stage)
 		var effective: float = team_skill * focus_share
 		var stage_weight: float = _stage_weight_for_genre(project.genre_id, stage)
 		var unlock_q_mult: float = UpgradesManager.unlock_quality_mult(stage)
+		var facet_mult: float = 1.0 + minf(ENGINE_TECH_BONUS_CAP, _engine_tech_facet_bonus(stage))
 		out[stage] = {
 			"focus_weight": float(project.focus_weights.get(stage, 0.25)),
 			"focus_share": focus_share,
@@ -115,8 +134,10 @@ static func tick_breakdown(project: Project, team: Array[Employee]) -> Dictionar
 			"unlock_quality_mult": unlock_q_mult,
 			"team_morale_mult": morale_mult,
 			"era_dev_multiplier": era_mult,
+			"engine_tech_facet_mult": facet_mult,
+			"engine_tech_genre_mult": genre_mult,
 			"rate_per_tick": (BASE_RATE + effective * RATE_PER_SKILL) * tech_speed / era_mult,
-			"quality_per_tick": effective * QUALITY_PER_SKILL * stage_weight * unlock_q_mult * morale_mult,
+			"quality_per_tick": effective * QUALITY_PER_SKILL * stage_weight * unlock_q_mult * morale_mult * facet_mult * genre_mult,
 		}
 	return out
 
@@ -152,6 +173,37 @@ static func _stage_weight_for_genre(genre_id: String, stage: String) -> float:
 		return 1.0
 	var weights: Dictionary = genre.get("stage_weights", {})
 	return float(weights.get(stage, 1.0))
+
+
+# Engine Lab bridge — DevelopmentSim is a RefCounted static helper, so it can
+# only reach the EngineTechManager autoload Node through the SceneTree. The
+# helper returns 0.0 when the node is not yet ready (early _ready edge cases,
+# headless boots before the autoload registers, etc.) — exactly the same
+# "no contribution" baseline as a run with no unlocks. Keeps the sweep stable.
+static func _engine_tech_node() -> Node:
+	var tree: SceneTree = Engine.get_main_loop() as SceneTree
+	if tree == null:
+		return null
+	return tree.root.get_node_or_null("/root/EngineTechManager")
+
+
+static func _engine_tech_facet_bonus(facet: String) -> float:
+	# Fast path: zero unlocks → zero contribution → multiplier == 1.0 → baseline.
+	if GameState.unlocked_engine_techs.is_empty():
+		return 0.0
+	var node: Node = _engine_tech_node()
+	if node == null:
+		return 0.0
+	return float(node.call("facet_bonus", facet))
+
+
+static func _engine_tech_genre_bonus(genre_id: String) -> float:
+	if GameState.unlocked_engine_techs.is_empty():
+		return 0.0
+	var node: Node = _engine_tech_node()
+	if node == null:
+		return 0.0
+	return float(node.call("genre_bonus", genre_id))
 
 
 # Per-stage health snapshot used by the UI for hot/cold poster highlight and

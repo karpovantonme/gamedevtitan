@@ -354,6 +354,10 @@ var _hud_industry_btn: Button
 # "Hardware Lab" button — opens the console constructor (Tier 5).
 # Hidden until tier5_unlocked is true.
 var _hud_hardware_btn: Button
+# "Engine Lab" button — opens the soft-tech research modal (Pass 22.1 / Flow A).
+# Hidden during era_dawn (no nodes yet); revealed from era_8bit onward, when
+# the first research catalogue entries become available.
+var _hud_engine_btn: Button
 # Project modal — opens on click of the project poster.
 var _project_modal: Control
 var _project_modal_visible: bool = false
@@ -2348,6 +2352,20 @@ func _build_hud_bar() -> void:
 	# Subscribe to the unlock signal.
 	GameState.tier5_unlocked_signal.connect(_on_tier5_unlocked)
 
+	# Engine Lab button — soft-tech research. Hidden during era_dawn (no
+	# techs yet), revealed from era_8bit onward. Wording shifts era-aware in
+	# the modal itself (Исследования → Лаборатория движка); the HUD label
+	# stays neutral so it works across the whole timeline.
+	_hud_engine_btn = Button.new()
+	_hud_engine_btn.text = "🔬 Технологии"
+	_hud_engine_btn.tooltip_text = "Технологии движка: исследуйте техники, которые дают постоянные бонусы качеству.\nОпционально — кто не тратит, играет как раньше.\n\nEsc — закрыть."
+	_hud_engine_btn.focus_mode = Control.FOCUS_NONE
+	_hud_engine_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_hud_engine_btn.pressed.connect(_on_engine_lab_toggle)
+	_hud_engine_btn.visible = _engine_lab_should_be_visible()
+	_hud_engine_btn.theme_type_variation = "Calm"
+	hud_inner.add_child(_hud_engine_btn)
+
 	# "Legacy" button — opens the studio chronicle modal-letter. Defensive:
 	# even before LegacyManager autoload warms up the button is visible and
 	# the modal letter shows "Your hits will live here".
@@ -2966,6 +2984,35 @@ func _on_tier5_unlocked() -> void:
 	if _hud_hardware_btn != null:
 		_hud_hardware_btn.visible = true
 	_show_toast("Вы можете построить свою консоль! Нажмите ⚙ Железо в HUD.", "success")
+
+
+# Engine Lab toggle — soft-tech research modal (Pass 22.1 / Flow A).
+const _ENGINE_LAB_SCRIPT: String = "res://scripts/ui/engine_lab_modal.gd"
+func _on_engine_lab_toggle() -> void:
+	if not _engine_lab_should_be_visible():
+		return
+	# Don't open twice if already on stage.
+	for child in get_children():
+		if child.get_script() != null and child.get_script().resource_path == _ENGINE_LAB_SCRIPT:
+			return
+	var lab_script: GDScript = load(_ENGINE_LAB_SCRIPT)
+	var lab: Control = lab_script.new() as Control
+	if lab == null:
+		push_warning("EngineLabModal: failed to instantiate from %s" % _ENGINE_LAB_SCRIPT)
+		return
+	add_child(lab)
+	lab.connect("dismissed", func():
+		if _hud_engine_btn != null:
+			_hud_engine_btn.button_pressed = false
+	)
+
+
+# Engine Lab is gated to era_8bit and onward — era_dawn has no nodes, so the
+# button would just open an empty modal. Kept as a tiny helper because the
+# era list will likely grow.
+func _engine_lab_should_be_visible() -> bool:
+	var era_id: String = String(EraManager.current_era().get("id", ""))
+	return era_id != "era_dawn"
 
 
 func _on_budget_chip_pressed() -> void:
@@ -7330,6 +7377,10 @@ func _on_event_card_gui_input(event: InputEvent, ev: Dictionary) -> void:
 # Reaction to a year change. If the era auto-bumped, the era-aware focus UI
 # is rebuilt (3↔5 sliders, different preset set).
 func _on_year_changed_for_focus(_year: int) -> void:
+	# Engine Lab button: era_dawn → hidden; era_8bit and beyond → visible.
+	# Cheap to re-check every year; pattern matches the Hardware Lab path.
+	if _hud_engine_btn != null:
+		_hud_engine_btn.visible = _engine_lab_should_be_visible()
 	if _focus_era_root == null:
 		return
 	var new_era_id: String = String(EraManager.current_era().get("id", "era_dawn"))

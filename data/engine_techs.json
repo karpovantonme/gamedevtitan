@@ -1,0 +1,115 @@
+{
+  "_comment": "Soft-tech research nodes for the Engine Lab (Pass 22.1 shaping / Flow A). Each tech is optional: spending money unlocks a permanent passive bonus to a facet (design/code/art/sound) or a genre. Spreads across eras era_8bit → era_future. Baseline run with zero unlocks behaves identical to pre-shaping balance (sweep-safe). Bonuses are additive and capped at +30% per facet/genre inside DevelopmentSim. Numbers are PO seeds — may be tuned down 30-50% if rating drifts.",
+  "techs": [
+    {
+      "id": "smooth_scroll",
+      "name": "Плавный скроллинг",
+      "era_id": "era_8bit",
+      "cost": 8000,
+      "weeks": 0,
+      "facet_bonuses": {},
+      "genre_bonuses": {"platformer": 0.08, "action": 0.06},
+      "lore": "Технология, которая дала играм текучесть."
+    },
+    {
+      "id": "data_compression",
+      "name": "Сжатие данных",
+      "era_id": "era_8bit",
+      "cost": 6000,
+      "weeks": 0,
+      "facet_bonuses": {},
+      "genre_bonuses": {"adventure": 0.05, "rpg": 0.05},
+      "lore": "Больше содержания на той же кассете."
+    },
+    {
+      "id": "mode_7",
+      "name": "Псевдо-3D «режим-7»",
+      "era_id": "era_16bit",
+      "cost": 15000,
+      "weeks": 0,
+      "facet_bonuses": {},
+      "genre_bonuses": {"racing": 0.10, "action": 0.06},
+      "lore": "Иллюзия глубины из плоских тайлов — трюк, ставший лицом эпохи."
+    },
+    {
+      "id": "fm_synth",
+      "name": "FM-синтез",
+      "era_id": "era_16bit",
+      "cost": 12000,
+      "weeks": 0,
+      "facet_bonuses": {"sound": 0.10},
+      "genre_bonuses": {},
+      "lore": "Чёткий металлический звук, узнаваемый из соседней комнаты."
+    },
+    {
+      "id": "render_3d",
+      "name": "3D-рендер",
+      "era_id": "era_cd",
+      "cost": 30000,
+      "weeks": 0,
+      "facet_bonuses": {},
+      "genre_bonuses": {"action": 0.08, "rpg": 0.08, "racing": 0.06},
+      "lore": "Полигоны вместо спрайтов — мир в трёх измерениях."
+    },
+    {
+      "id": "fmv",
+      "name": "FMV-заставки",
+      "era_id": "era_cd",
+      "cost": 22000,
+      "weeks": 0,
+      "facet_bonuses": {},
+      "genre_bonuses": {"adventure": 0.10, "rpg": 0.06},
+      "lore": "Живые актёры на CD — кино внутри игры."
+    },
+    {
+      "id": "online_services",
+      "name": "Онлайн-сервисы",
+      "era_id": "era_online",
+      "cost": 50000,
+      "weeks": 0,
+      "facet_bonuses": {},
+      "genre_bonuses": {"action": 0.05, "sports": 0.08, "shooter": 0.10},
+      "lore": "Сервер держит мир открытым — игроки находят друг друга."
+    },
+    {
+      "id": "physics_engine",
+      "name": "Физический движок",
+      "era_id": "era_online",
+      "cost": 45000,
+      "weeks": 0,
+      "facet_bonuses": {"code": 0.08},
+      "genre_bonuses": {},
+      "lore": "Ящики падают как ящики — мир ведёт себя честно."
+    },
+    {
+      "id": "photoreal",
+      "name": "Фотореализм",
+      "era_id": "era_modern",
+      "cost": 120000,
+      "weeks": 0,
+      "facet_bonuses": {"art": 0.10},
+      "genre_bonuses": {},
+      "lore": "Кожа, ткань, пыль — на грани неотличимости от съёмки."
+    },
+    {
+      "id": "open_world",
+      "name": "Открытый мир",
+      "era_id": "era_modern",
+      "cost": 150000,
+      "weeks": 0,
+      "facet_bonuses": {},
+      "genre_bonuses": {"rpg": 0.12, "adventure": 0.10},
+      "lore": "Ни одной двери с надписью «дальше нельзя» — иди куда хочешь."
+    },
+    {
+      "id": "neuro_engine",
+      "name": "Нейро-движок",
+      "era_id": "era_future",
+      "cost": 500000,
+      "weeks": 0,
+      "facet_bonuses": {"design": 0.05, "code": 0.05, "art": 0.05, "sound": 0.05},
+      "genre_bonuses": {},
+      "lore": "Движок понимает игрока — мир подстраивается на лету."
+    }
+  ]
+}

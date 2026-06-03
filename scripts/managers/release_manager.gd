@@ -56,6 +56,12 @@ static func release(project: Project, defer_revenue: bool = false) -> ReleasedGa
 	# selected_platforms default to the project's primary console so the rest of
 	# the pipeline always has at least one entry to work with.
 	_ensure_platforms(project)
+	# Marketing campaign — applied before the press scores anything so the hype
+	# the picker promised feeds straight into PressRating + SalesManager. Cost
+	# is taken via the canonical money path. Level "none" (default for sweep,
+	# headless and any flow that bypasses the picker) is a no-op on both sides,
+	# preserving the baseline economy.
+	_apply_marketing_campaign(project)
 	# Edition rating bonus (deluxe / collectors) is applied BEFORE PressRating.score.
 	# Aggregated here, passed as a separate argument.
 	var edition_rating_bonus: int = _compute_edition_rating_bonus(project)
@@ -128,6 +134,71 @@ static func release(project: Project, defer_revenue: bool = false) -> ReleasedGa
 	# instances the overlay asynchronously on this signal.
 	GameState.post_release_choice_required.emit(released)
 	return released
+
+
+# Spend the marketing budget and route the hype boost through GameState.hype.
+# Goes through MarketingManager (autoload) so the level → cost / bonus mapping
+# stays in one place. Quality cap reuses HypeManager.predicted_rating, the same
+# number the picker quoted to the player.
+#
+# No-op when:
+#   - MarketingManager autoload isn't reachable (defensive fallback)
+#   - project.marketing_level == "none" (default — preserves sweep baseline)
+#   - bonus rounds to zero (low-quality game, taper kicked in)
+#
+# Hype is bumped multiplicatively via HypeManager.apply_franchise_bonus, the
+# same channel sequels use. Reusing it keeps logging consistent and avoids a
+# parallel hype mutation path.
+static func _apply_marketing_campaign(project: Project) -> void:
+	if project == null:
+		return
+	# Default project.marketing_level is "none" — this is the baseline path
+	# that sweep / headless / legacy saves take. Bail before touching anything
+	# so the economy stays bit-identical to the pre-marketing build.
+	var level: String = String(project.marketing_level)
+	if level == "" or level == "none":
+		return
+	# Autoload reference — typed Node lookup so this file doesn't hard-depend
+	# on MarketingManager at parse time. Autoloads live on the scene tree root.
+	var tree: SceneTree = Engine.get_main_loop() as SceneTree
+	var mm: Node = null
+	if tree != null and tree.root != null:
+		mm = tree.root.get_node_or_null("MarketingManager")
+	if mm == null:
+		return
+	if not bool(mm.call("is_known_level", level)):
+		return
+	# Cost — taken from the snapshot recorded at project start so the player
+	# pays exactly the picker price, not a moving target.
+	var dev_cost: float = float(project.dev_cost_estimate)
+	var cost: float = float(mm.call("cost_for", level, dev_cost))
+	if cost > 0.0:
+		GameState.spend_money(cost)
+		GameState.event_log.append({
+			"week": TimeManager.current_week,
+			"type": "marketing_spend",
+			"project_title": project.title,
+			"level": level,
+			"amount": cost,
+		})
+	# Hype bonus — capped by predicted quality so promoting a weak game tapers
+	# to zero. Routed through HypeManager.apply_franchise_bonus (additive on
+	# GameState.hype, logs the reason, emits hype_changed).
+	var predicted: float = float(HypeManager.predicted_rating(project))
+	var q_norm: float = clampf(predicted / 100.0, 0.0, 1.0)
+	var bonus_fraction: float = float(mm.call("hype_bonus_for", level, q_norm))
+	if bonus_fraction <= 0.0:
+		return
+	# Translate the multiplicative bonus_fraction into an additive hype delta.
+	# At hype=50 with bonus=0.30 the player gets +15 hype; the higher the
+	# pre-release hype, the more amplification — matches the "marketing
+	# amplifies what you already have" intuition. A modest floor keeps the
+	# campaign visible even when passive hype hasn't accumulated yet.
+	var hype_floor: float = 20.0
+	var hype_basis: float = max(GameState.hype, hype_floor)
+	var hype_delta: float = hype_basis * bonus_fraction
+	if hype_delta > 0.0:
+		HypeManager.apply_franchise_bonus(hype_delta, "marketing:%s" % level, 0.0)
 
 
 # Compute bug_count = 100 - rating; emit release_glitch_triggered when above 30.

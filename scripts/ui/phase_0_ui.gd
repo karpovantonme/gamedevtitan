@@ -5106,6 +5106,14 @@ func _on_release_pressed() -> void:
 var _editions_selected_projects: Array[String] = []
 # Preload so EditionsModal is available without the editor scan cache.
 const _EditionsModalScript = preload("res://scripts/ui/editions_modal.gd")
+# Marketing picker — same preload pattern as EditionsModal.
+const _MarketingPickerScript = preload("res://scripts/ui/marketing_picker_modal.gd")
+
+# Tracker of projects whose marketing campaign has already been chosen.
+# Same role as _editions_selected_projects: keeps the picker from re-opening
+# on save reload mid-release or a repeated "release" press after the player
+# already confirmed.
+var _marketing_selected_projects: Array[String] = []
 
 
 # Open the EditionsModal between distribution and release.
@@ -5140,6 +5148,37 @@ func _open_editions_modal(project: Project) -> void:
 			GameState.current_project.editions = editions.duplicate()
 		elif project != null:
 			project.editions = editions.duplicate()
+		_open_marketing_picker(project)
+	)
+
+
+# Marketing picker — runs between EditionsModal.confirmed and the actual
+# ReleaseManager.release() call. Picker writes the chosen level into
+# project.marketing_level; ReleaseManager reads it at the very top of release()
+# so the hype boost lands before press scoring and SalesManager run. ESC/scrim
+# fall through to "none" (default project value), preserving baseline economy.
+func _open_marketing_picker(project: Project) -> void:
+	if project == null or project.is_released:
+		return
+	var proj_key: String = project.title
+	# Already chosen (save reload, double-press) — skip straight to release.
+	if _marketing_selected_projects.has(proj_key):
+		_do_release(project)
+		return
+	# Don't show duplicate.
+	for child in get_children():
+		if child.get_script() == _MarketingPickerScript:
+			return
+	var era_id: String = String(EraManager.current_era().get("id", "era_dawn"))
+	var picker: Control = _MarketingPickerScript.new()
+	add_child(picker)
+	(picker as Object).call("populate", project, era_id)
+	(picker as Object).call("appear")
+	(picker as Object).connect("confirmed", func(level: String):
+		_marketing_selected_projects.append(proj_key)
+		var target: Project = GameState.current_project if GameState.current_project != null else project
+		if target != null:
+			target.marketing_level = String(level)
 		_do_release(project)
 	)
 

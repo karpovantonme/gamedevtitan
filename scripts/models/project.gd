@@ -59,6 +59,18 @@ var selected_platforms: Array = []
 var is_exclusive: bool = false
 var pending_ports: Array = []
 
+# Marketing campaign chosen on MarketingPickerModal, just before release.
+# "none" is the baseline: zero cost, zero hype contribution — matches the
+# pre-marketing economy exactly (sweep gate). Levels: none/small/medium/blockbuster.
+var marketing_level: String = "none"
+
+# Snapshot of EconomyForecast.predict_total_cost at project start. Marketing
+# cost is computed as cost_mult × dev_cost_estimate, so the player sees a
+# stable price on the picker regardless of weekly burn. 0.0 for legacy paths
+# (sweep, headless, test fixtures) — combined with marketing_level=="none"
+# they contribute zero spend.
+var dev_cost_estimate: float = 0.0
+
 
 func _init(p_title: String, p_genre: String, p_theme: String, p_console: String, p_week_started: int = 0, p_focus: Dictionary = {}, p_parent_franchise: String = "") -> void:
 	title = p_title
@@ -135,6 +147,8 @@ func to_dict() -> Dictionary:
 		"selected_platforms": selected_platforms.duplicate(),
 		"is_exclusive": is_exclusive,
 		"pending_ports": pending_ports.duplicate(true),
+		"marketing_level": marketing_level,
+		"dev_cost_estimate": dev_cost_estimate,
 	}
 
 
@@ -189,6 +203,9 @@ static func from_dict(d: Dictionary) -> Project:
 		p.pending_ports = (saved_ports as Array).duplicate(true)
 	else:
 		p.pending_ports = []
+	# Marketing fields default to none/0.0 for legacy saves — matches baseline.
+	p.marketing_level = String(d.get("marketing_level", "none"))
+	p.dev_cost_estimate = float(d.get("dev_cost_estimate", 0.0))
 	return p
 
 

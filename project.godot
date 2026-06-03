@@ -38,6 +38,7 @@ Narrator="*res://scripts/finale/narrator.gd"
 MetaLayer="*res://scripts/finale/meta_layer.gd"
 StoryFeedback="*res://scripts/ui/story_feedback.gd"
 EraThemeManager="*res://scripts/autoload/era_theme_manager.gd"
+MarketingManager="*res://scripts/managers/marketing_manager.gd"
 
 [debug]
 

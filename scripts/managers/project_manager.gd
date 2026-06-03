@@ -65,6 +65,10 @@ static func start_project(title: String, genre_id: String, theme_id: String, con
 	var project := Project.new(effective_title, effective_genre, theme_id, console_id, week, focus_weights, parent_franchise_id)
 	project.selected_platforms = final_platforms
 	project.is_exclusive = (final_platforms.size() == 1)
+	# Snapshot the dev cost forecast — used by MarketingManager.cost_for() so the
+	# picker can quote a stable price and ReleaseManager can charge that same
+	# number at release time.
+	project.dev_cost_estimate = float(EconomyForecast.predict_total_cost(GameState.team, project.focus_weights, project.genre_id))
 	GameState.set_current_project(project)
 	# When the player commits to a single platform at project start, that platform's
 	# rights-holder may pay an upfront advance against expected royalties.

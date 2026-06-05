@@ -9,10 +9,11 @@ extends RefCounted
 # Thresholds below are kept in sales_units so a milestone check is an integer
 # compare. The displayed labels read as "сто тысяч / миллион / пять миллионов".
 #
-# Persistence: _passed_milestones lives in static state. SaveManager integration
-# is deferred — see TODO at the bottom of this file. Today the studio-level
-# ledger resets on reload and rebuilds itself as the player ships games, while
-# the per-game memory survives via ReleasedGame.milestones_passed.
+# Persistence: _passed_milestones lives in static state but round-trips through
+# SaveManager under the "studio_legacy" key via to_dict() / from_dict(). The
+# per-game memory also survives independently via ReleasedGame.milestones_passed
+# (used as a fallback in studio_legacy_summary() when the ledger is empty, e.g.
+# right after a legacy save without the studio_legacy field).
 #
 # Static API:
 #   LegacyManager.record_milestone(game_title, milestone_idx)
@@ -204,13 +205,3 @@ static func _empty_summary() -> Dictionary:
 		"legendary_count": 0,
 		"top_hits": [],
 	}
-
-
-# TODO: persist _passed_milestones through SaveManager. Today the per-game
-# memory survives via ReleasedGame.milestones_passed (round-trip through
-# to_dict/from_dict). The studio-level ledger _passed_milestones is rebuilt
-# from released_games at studio_legacy_summary() time, so the widget stays
-# correct after reload — but transient state (e.g. "did we already celebrate
-# this in this session?") resets. A proper SaveManager hook would add a
-# "studio_legacy" key to the save payload and rehydrate this dictionary on load,
-# removing the need for the milestones_passed fallback inside studio_legacy_summary().

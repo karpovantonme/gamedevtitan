@@ -33,15 +33,15 @@ const DEFAULT_H: float = 128.0
 # Cover-set wiring (153 PNG = 9 skin keys × 17 indices, but only 7 are used —
 # game eras are 7 and there is no `era_3d` / mobile era at the game-data layer).
 # Game-era → cover-skin key map. Matches the era-skin pairing used elsewhere
-# in the project. `3d` and `mobile` skin folders are present on disk but are
-# intentionally ignored: era_cd swallows the early-3D years and era_online
-# swallows mobile, so the pool stays 17 per game era (119 in rotation).
+# in the project. era_online maps to the mobile skin (kickoff note: "online
+# swallows mobile" — and the v2 mobile pool is the cleanest set for that
+# slot). The `3d` skin folder stays out of rotation.
 const ERA_TO_SKIN_KEY: Dictionary = {
 	"era_dawn":   "dawn",
 	"era_8bit":   "bit",
 	"era_16bit":  "16bit",
 	"era_cd":     "cd",
-	"era_online": "online",
+	"era_online": "mobile",
 	"era_modern": "streaming",
 	"era_future": "future",
 }
@@ -55,8 +55,14 @@ const COVERS_PER_ERA: int = 17
 # PlayStation on cd). New strategy: opt-in whitelist instead of blacklist.
 # Eras absent from this map fall through to legacy templates / placeholder.
 # Whitelist grows as clean regenerations land under the same filenames.
+#
+# v2 batch (2026-06-06): 14 dawn + 10 cd + 10 mobile clean covers added at
+# indices 18+. cd v2 still carries real PlayStation/ESRB marks — fine for
+# personal playtest, must be swapped before public release.
 const CLEAN_WHITELIST: Dictionary = {
-	"dawn": [1, 2, 3, 4, 5, 6, 7, 8, 9, 16, 17],
+	"dawn":   [1, 2, 3, 4, 5, 6, 7, 8, 9, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31],
+	"cd":     [18, 19, 20, 21, 22, 23, 24, 25, 26, 27],
+	"mobile": [18, 19, 20, 21, 22, 23, 24, 25, 26, 27],
 }
 
 # Legacy template paths kept as a safety net: per-era headless tests and a

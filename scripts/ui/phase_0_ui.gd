@@ -69,6 +69,11 @@ var _studio_shelf_scroll: ScrollContainer
 # Onboarding toast shown once after the first release.
 var _onboarding_first_release_shown: bool = false
 var _onboarding_speed_shown: bool = false  # one-shot "press ▶" after the prologue
+# Live reference to the onboarding tour while it walks the player through
+# the four key surfaces. Used to suppress chrome toasts (speed hint, etc.)
+# that would otherwise stack on top of the tour bubble. Cleared via the
+# tour_finished signal whether the player walks through or skips early.
+var _active_tour: Node = null
 # "Это пролог" splash — single-shot per session (not per run). Starting a new
 # run from the menu shows it again, on purpose: a new run is a fresh player.
 var _prologue_splash_shown: bool = false
@@ -1698,9 +1703,21 @@ func _finalize_prologue_to_main() -> void:
 	# default ×0.5 speed (see block above). The old toast was a lie. Replaced
 	# with an honest hint about the pause button.
 	if not _onboarding_speed_shown:
+		# Flip the flag even when we suppress, so the toast stays gone for the
+		# rest of the session (e.g. tour skipped early — no late pop-in).
 		_onboarding_speed_shown = true
-		get_tree().create_timer(0.6).timeout.connect(func():
-			_show_toast("Время идёт ×0.5. ⏸ — пауза, если хочешь подумать.", "info"))
+		# Tour fires at +0.45s, toast at +0.6s — at trigger time `_active_tour`
+		# is still null (the tour is spawned just below). Predict the overlap
+		# via the persisted tutorial_seen flag: if the first-run tour is about
+		# to appear, swallow the toast to keep the bubble alone on screen.
+		var tour_will_start: bool = not SettingsManager.is_tutorial_seen()
+		if not tour_will_start:
+			get_tree().create_timer(0.6).timeout.connect(func():
+				# Defensive re-check at fire time — covers the (unlikely) case
+				# of the tour being launched from elsewhere during the delay.
+				if _active_tour != null and is_instance_valid(_active_tour):
+					return
+				_show_toast("Время идёт ×0.5. ⏸ — пауза, если хочешь подумать.", "info"))
 	# Weak Windows 1 — first-run onboarding tour. Soft overlay walks the player
 	# through 4 key surfaces. Persisted via SettingsManager.tutorial_seen, so
 	# repeat runs start straight into the studio.
@@ -1726,6 +1743,11 @@ func _start_onboarding_tour() -> void:
 		return
 	var tour: CanvasLayer = OnboardingTourScript.new()
 	add_child(tour)
+	# Track the tour so the speed-hint toast can step aside while the bubble
+	# walk is on screen. Cleared on tour_finished (covers both natural end
+	# and early skip — see onboarding_tour.gd:_finish).
+	_active_tour = tour
+	tour.tour_finished.connect(_on_onboarding_tour_finished)
 	# Early-era vocabulary (Заря): "игровой процесс" not "геймплей",
 	# "выпуск/отзывы" not "релиз/ревью". Matches data/eras.json lexicon.
 	var steps: Array = [
@@ -1755,6 +1777,14 @@ func _start_onboarding_tour() -> void:
 		},
 	]
 	tour.call("start", steps)
+
+
+# Tour-side hook. Drops our reference so future toasts (none planned here, but
+# kept defensive) and any code checking `_active_tour != null` see the tour as
+# gone. Fires both on "Готово" and on "Пропустить тур" / ESC — see
+# onboarding_tour.gd:_finish where tour_finished is emitted unconditionally.
+func _on_onboarding_tour_finished() -> void:
+	_active_tour = null
 
 
 # Reactive HUD greed-chip update. Hidden while greed_score == 0; dot colour

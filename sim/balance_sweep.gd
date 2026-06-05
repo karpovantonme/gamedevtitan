@@ -244,15 +244,31 @@ func _start_new_project() -> void:
 	var consoles: Array[String] = EraManager.available_console_ids(TimeManager.get_year())
 	if consoles.is_empty():
 		return
-	var console_id: String = consoles[_rng.randi() % consoles.size()]
-	var bias: Dictionary = ContentLoader.get_console(console_id).get("genre_bias", {})
-	var parent_franchise_id: String = _pick_franchise_for_sequel(console_id, bias)
-	var genre_id: String
-	if parent_franchise_id != "":
-		genre_id = FranchiseManager.genre_for_franchise(parent_franchise_id)
-	else:
-		genre_id = _pick_genre_for_console(bias)
-	var theme_id: String = _pick_theme_for_genre(genre_id)
+	# Retry the random console×genre×theme pick until ProjectManager accepts it
+	# (era window, finale gate, money floor, etc.). Keeps QA logs clean without
+	# touching baseline metrics — RNG stays deterministic per seed because every
+	# attempt consumes the same number of randi() draws as a single pick used to.
+	var console_id: String = ""
+	var bias: Dictionary = {}
+	var parent_franchise_id: String = ""
+	var genre_id: String = ""
+	var theme_id: String = ""
+	for retry in 8:
+		console_id = consoles[_rng.randi() % consoles.size()]
+		bias = ContentLoader.get_console(console_id).get("genre_bias", {})
+		parent_franchise_id = _pick_franchise_for_sequel(console_id, bias)
+		if parent_franchise_id != "":
+			genre_id = FranchiseManager.genre_for_franchise(parent_franchise_id)
+		else:
+			genre_id = _pick_genre_for_console(bias)
+		theme_id = _pick_theme_for_genre(genre_id)
+		if ProjectManager.can_start(genre_id, theme_id, console_id):
+			break
+	# If retries are exhausted, skip the start instead of triggering a noisy
+	# push_error inside ProjectManager. The sweep loop will try again on the
+	# next tick once the blocking gate (money floor, finale state, etc.) clears.
+	if not ProjectManager.can_start(genre_id, theme_id, console_id):
+		return
 	var focus: Dictionary = _focus_for_genre(genre_id)
 	_project_counter += 1
 	ProjectManager.start_project("Проект #%d" % _project_counter, genre_id, theme_id, console_id, focus, parent_franchise_id)

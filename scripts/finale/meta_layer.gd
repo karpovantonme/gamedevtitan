@@ -1,101 +1,92 @@
 extends Node
 
-# Проход 21 / A5 — Слой 3 Мета (autoload).
+# Layer 3 "Meta" autoload — OS-level narrative hooks, WM_CLOSE interception,
+# distortion shader, and periodic meta-commentary.
 #
-# Что делает:
-#   1. OS API (этично, в рамках шейпинга, раздел 9):
-#      - День недели (Time.get_datetime_dict_from_system → русифицированная карта)
-#      - Размер окна (DisplayServer.window_get_size)
-#      - Имя процессора (OS.get_processor_name)
-#      - Сколько дней прошло с прошлого quit (GameState.last_quit_timestamp;
-#        A1 пишет при WM_CLOSE)
-#   2. NOTIFICATION_WM_CLOSE_REQUEST в Слое 3 — 3 попытки:
-#      - попытка 1 → Narrator.react("meta_close_1"), окно НЕ закрывается
-#      - попытка 2 → Narrator.react("meta_close_2"), окно НЕ закрывается
-#      - попытка 3 → пишем last_quit_timestamp, save_to_file, quit
-#      ВНЕ Слоя 3 — обработчик не вмешивается (SaveManager делает автосейв
-#      по-старому). Гард для SaveManager (решение PO #3) — он сам проверяет
-#      FinaleManager.is_finale_active() и уступает в Слое 3.
-#   3. clear_save двойное подтверждение (решение PO #4) — два диалога,
-#      доступно ТОЛЬКО в Слое 3. После второго «Да» → SaveManager.clear_save()
-#      + play_ending(SLEEPY) (концовку «Стёртая память» не строим в P21).
-#   4. Периодические meta-реплики в LAYER_3: каждые 2-3 минуты случайная
-#      реакция из {meta_weekday, meta_window, meta_processor}.
-#   5. meta_returned — при старте сессии, если в Слое 3 и last_quit_timestamp>0
+# What it does:
+#   1. OS API (ethical, within finale shaping rules §9):
+#      - Day of week (Time.get_datetime_dict_from_system → Russian name for Narrator)
+#      - Window size (DisplayServer.window_get_size)
+#      - Processor name (OS.get_processor_name)
+#      - Days since last quit (GameState.last_quit_timestamp; written on WM_CLOSE)
+#   2. NOTIFICATION_WM_CLOSE_REQUEST interception in Layer 3 — 3 attempts:
+#      - attempt 1 → Narrator.react("meta_close_1"), window stays open
+#      - attempt 2 → Narrator.react("meta_close_2"), window stays open
+#      - attempt 3 → write last_quit_timestamp, save, quit
+#      Outside Layer 3 — handler passes through; SaveManager autosaves normally.
+#      SaveManager guard (PO decision #3): SaveManager checks FinaleManager.is_finale_active()
+#      and defers to this handler in Layer 3.
+#   3. clear_save double confirmation (PO decision #4) — two dialogs, Layer 3 only.
+#      After the second "Yes" → SaveManager.clear_save() + play_ending(SLEEPY).
+#   4. Periodic meta-commentary in LAYER_3: random reaction from
+#      {meta_weekday, meta_window, meta_processor} every 2–3 minutes.
+#   5. meta_returned — on session start, if in Layer 3 and last_quit_timestamp > 0
 #      → Narrator.react("meta_returned").
-#   6. meta_idle_30 → ENDING.TRANQUILITY когда finale_idle_seconds >= 30*60.
-#   7. apply_distortion_shader — навешивает finale_distortion.gdshader как
-#      ColorRect-overlay на корневой CanvasLayer.
+#   6. meta_idle_30 → ENDING.TRANQUILITY when finale_idle_seconds >= 30*60.
+#   7. apply_distortion_shader — attaches finale_distortion.gdshader as a
+#      ColorRect overlay on the root CanvasLayer.
 #
-# Этика (шейпинг финала, раздел 9):
-#   - НИКАКИХ файлов вне user://save.json.
-#   - НИКАКИХ браузеров.
-#   - НИКАКИХ системных уведомлений вне игры.
-#   - НИКАКОГО чтения email/имени/путей.
-#   - Только: процессор, размер окна, дата/время, наш save.
+# Ethics constraints (finale shaping §9):
+#   - NO files outside user://save.json.
+#   - NO browser launches.
+#   - NO OS notifications outside the game window.
+#   - NO reading email, username, or filesystem paths.
+#   - ONLY: processor name, window size, date/time, our own save.
 #
-# Подключение:
-#   project.godot autoload (A1 регистрирует строкой:
-#   `MetaLayer="*res://scripts/finale/meta_layer.gd"`).
+# Registration: project.godot autoload entry
+#   `MetaLayer="*res://scripts/finale/meta_layer.gd"`
 #
-# Зависимости от других потоков:
-#   - GameState поля finale_layer, finale_ending, finale_idle_seconds,
-#     last_quit_timestamp (A1 добавляет).
-#   - Сигнал GameState.finale_layer_changed (A1).
-#   - Narrator.react(reaction_key) (A3 создаёт scripts/finale/narrator.gd).
-#   - FinaleManager.is_in_layer_3(), is_finale_active(), play_ending(int),
-#     FinaleStateConst.FinaleState.LAYER_3_META,
-#     FinaleStateConst.Ending.SLEEPY (A1 готовит).
+# Dependencies:
+#   - GameState fields: finale_layer, finale_ending, finale_idle_seconds,
+#     last_quit_timestamp (added by FinaleManager).
+#   - Signal: GameState.finale_layer_changed.
+#   - Narrator.react(reaction_key) — scripts/finale/narrator.gd.
+#   - FinaleManager.is_in_layer_3(), is_finale_active(), play_ending(int).
+#   - FinaleStateConst.FinaleState.LAYER_3_META, FinaleStateConst.Ending.SLEEPY.
 
-# === Состояние ===
+# === State ===
 
-# WM_CLOSE счётчик — 3 попытки в Слое 3.
+# WM_CLOSE counter — 3 attempts in Layer 3.
 var _close_attempts: int = 0
 
-# Флаг pending для двойного подтверждения clear_save.
-# false → первый клик показывает первый модал; true → второй клик показывает
-# финальный модал и при подтверждении удаляет save.
+# Pending flag for double-confirm clear_save.
+# false → first click shows the first modal; true → second click shows the final modal.
 var _clear_save_pending: bool = false
 
-# Активирован ли шейдер искажения.
+# Distortion shader state.
 var _distortion_active: bool = false
 var _distortion_overlay: ColorRect = null
 var _distortion_canvas_layer: CanvasLayer = null
 var _distortion_shader_path: String = "res://scripts/finale/shaders/finale_distortion.gdshader"
 
-# Timer для периодических meta-реплик (активен только в LAYER_3).
+# Periodic meta-commentary timer (active only in LAYER_3).
 var _meta_timer: Timer = null
 
-# Случайные ключи для периодики (без meta_returned/meta_idle_30 — они по триггеру).
+# Reaction keys for periodic commentary (excludes meta_returned / meta_idle_30 — those fire on trigger).
 const META_PERIODIC_KEYS: Array[String] = ["meta_weekday", "meta_window", "meta_processor"]
-const META_PERIODIC_MIN_SEC: float = 120.0  # 2 мин
-const META_PERIODIC_MAX_SEC: float = 180.0  # 3 мин
+const META_PERIODIC_MIN_SEC: float = 120.0  # 2 min
+const META_PERIODIC_MAX_SEC: float = 180.0  # 3 min
 
-# Порог idle для скрытой концовки Спокойствие (см. шейпинг 4.7).
-const TRANQUILITY_IDLE_SECONDS: float = 30.0 * 60.0  # 30 минут
+# Idle threshold for the hidden Tranquility ending.
+const TRANQUILITY_IDLE_SECONDS: float = 30.0 * 60.0  # 30 minutes
 
-# Триггер meta_returned: разница в днях между last_quit и now.
-# Сообщаем только если игрок реально отсутствовал >= 1 час (3600 сек),
-# чтобы перезапуск в течение игры не триггерил «я ждал тебя».
+# meta_returned fires only if the player was away >= 1 hour (3600 s),
+# so a quick restart during a session doesn't trigger "I was waiting for you".
 const META_RETURNED_MIN_GAP_SEC: int = 3600
 
-# Чтобы meta_returned сработал один раз на сессию.
+# One-shot guards — each fires at most once per session / finale.
 var _meta_returned_emitted: bool = false
-
-# Чтобы meta_idle_30 / TRANQUILITY сработал один раз на финал.
 var _tranquility_triggered: bool = false
 
-# Русифицированные дни недели для get_system_weekday.
+# Russian weekday names for get_system_weekday — player-facing content, do not translate.
 const WEEKDAY_RU: Array[String] = [
 	"воскресенье", "понедельник", "вторник", "среда",
 	"четверг", "пятница", "суббота"
 ]
 
-# === Зеркало enum'ов FinaleStateConst (синхронизировать при изменении finale_state.gd!) ===
-# Используется как fallback и для слабой связности parse-time: ClassDB.class_exists
-# не помогает в parse-context (это runtime API), а прямое обращение
-# `FinaleStateConst.X` ломает parse при cascading-ошибках в зависимых файлах.
-# Поэтому держим зеркало здесь — числа должны точно соответствовать.
+# Mirror of FinaleStateConst enums — kept in sync manually with finale_state.gd.
+# Runtime load bypasses parse-time class_name resolution; these local consts let
+# this file parse even if finale_manager.gd has errors.
 const _LAYER_3_META: int = 4              # FinaleStateConst.FinaleState.LAYER_3_META
 const _ENDING_ARCHITECT: int = 0          # FinaleStateConst.Ending.ARCHITECT
 const _ENDING_GREEDY: int = 1
@@ -104,44 +95,42 @@ const _ENDING_BURNED: int = 3
 const _ENDING_BREAKER: int = 4
 const _ENDING_TRANQUILITY: int = 5
 
-# Путь к скрипту FinaleManager (для runtime load — обход parse-time class_name).
+# Path for runtime load of FinaleManager (avoids parse-time class_name dependency).
 const _FINALE_MANAGER_PATH: String = "res://scripts/managers/finale_manager.gd"
 
 
 # === Lifecycle ===
 
 func _ready() -> void:
-	# Перехватываем закрытие окна сами (не auto-accept). Нам нужно решить:
-	# вмешиваться (Слой 3) или пропустить событие дальше (SaveManager autosave).
+	# Intercept WM_CLOSE ourselves so we can decide whether to block it (Layer 3)
+	# or pass through to SaveManager autosave.
 	get_tree().auto_accept_quit = false
 
-	# Слушаем смену слоя — стартуем/останавливаем Timer периодики, проверяем
-	# meta_returned при входе в Слой 3.
+	# Watch for layer changes — start/stop the periodic timer and check meta_returned.
 	if GameState.has_signal("finale_layer_changed"):
 		var sig: Signal = GameState.finale_layer_changed
 		if not sig.is_connected(_on_finale_layer_changed):
 			sig.connect(_on_finale_layer_changed)
 
-	# P21 / B1 — E3: ползунок «Реальность» → шейдер искажения.
-	# settings_modal пишет GameState.finale_reality_value = X, setter эмитит сигнал.
+	# Reality slider → distortion shader (settings_modal writes GameState.finale_reality_value).
 	if GameState.has_signal("finale_reality_changed"):
 		GameState.finale_reality_changed.connect(_on_reality_changed)
 
-	# Timer для периодических реплик. Активируется только при входе в Слой 3.
+	# Timer for periodic meta-commentary. Activated only when entering Layer 3.
 	_meta_timer = Timer.new()
 	_meta_timer.one_shot = true
 	_meta_timer.timeout.connect(_on_meta_timer_timeout)
 	add_child(_meta_timer)
 
-	# Если игра загружается уже в Слое 3 (миграция сейва) — стартуем.
+	# If the game is loaded already in Layer 3 (save migration) — activate immediately.
 	if _is_layer_3_now():
 		_activate_layer_3_systems()
 
 
 func _process(delta: float) -> void:
-	# Слежение за idle для скрытой концовки.
-	# finale_idle_seconds — поле в GameState (A1 добавляет, Narrator может
-	# дополнительно инкрементить при отсутствии реакций).
+	# Track idle time for the hidden Tranquility ending.
+	# finale_idle_seconds is a GameState field; Narrator may also increment it
+	# on reaction misses.
 	if _tranquility_triggered:
 		return
 	if not _is_layer_3_now():
@@ -157,40 +146,38 @@ func _notification(what: int) -> void:
 	if what != NOTIFICATION_WM_CLOSE_REQUEST:
 		return
 	if not _is_layer_3_now():
-		# Вне Слоя 3 — пропускаем дальше. SaveManager сам _notification
-		# обработает (его автосейв сработает) и потом get_tree().quit().
+		# Outside Layer 3 — let SaveManager's _notification autosave and quit.
 		_quit_normally()
 		return
 	_handle_close_attempt()
 
 
-# === Public API (вызывается извне) ===
+# === Public API ===
 
-# Системные API (этично, см. шейпинг 9).
-# Возвращает день недели на русском по системному календарю.
+# Returns the current day of week in Russian (for Narrator meta_weekday line).
 func get_system_weekday() -> String:
 	var dict: Dictionary = Time.get_datetime_dict_from_system()
-	var w: int = int(dict.get("weekday", 0))  # 0 = воскресенье в Godot.
+	var w: int = int(dict.get("weekday", 0))  # Godot: 0 = Sunday.
 	if w < 0 or w >= WEEKDAY_RU.size():
 		return "сегодня"
 	return WEEKDAY_RU[w]
 
 
-# Возвращает час (0..23) — для подстановки в реплику meta_weekday.
+# Returns current hour (0..23) for meta_weekday line substitution.
 func get_system_hour() -> int:
 	var dict: Dictionary = Time.get_datetime_dict_from_system()
 	return int(dict.get("hour", 0))
 
 
-# Возвращает текущий размер окна. Vector2i.
+# Returns current window size as Vector2i.
 func get_window_size() -> Vector2i:
 	return DisplayServer.window_get_size()
 
 
-# Возвращает имя процессора (или fallback).
+# Returns processor name (or fallback).
+# OS.get_processor_name() is public info, permitted by shaping rules §9.
 func get_processor_name() -> String:
 	var pname: String = ""
-	# OS.get_processor_name() — публичная инфа, разрешено шейпингом 8.4 / 9.
 	if OS.has_method("get_processor_name"):
 		pname = OS.get_processor_name()
 	if pname.is_empty():
@@ -198,9 +185,8 @@ func get_processor_name() -> String:
 	return pname
 
 
-# Сколько дней прошло с прошлого закрытия игры. Опирается на
-# GameState.last_quit_timestamp (Unix-секунды, A1 пишет при quit).
-# Возвращает 0 если нет данных или разница меньше дня.
+# Days since the last game quit, based on GameState.last_quit_timestamp (Unix seconds).
+# Returns 0 if no data or the gap is less than a day.
 func get_days_since_last_quit() -> int:
 	if not _has_gs_field("last_quit_timestamp"):
 		return 0
@@ -214,8 +200,7 @@ func get_days_since_last_quit() -> int:
 	return int(delta / 86400)
 
 
-# Возвращает Dictionary с готовыми подстановками для плейбука голоса
-# (раздел 3 ⟦подстановка⟧). Используется narrator'ом при озвучке meta-реплик.
+# Returns substitution values for the Narrator voice playbook (§3 substitutions).
 func get_meta_substitutions() -> Dictionary:
 	var size: Vector2i = get_window_size()
 	return {
@@ -229,12 +214,11 @@ func get_meta_substitutions() -> Dictionary:
 	}
 
 
-# Запрос на стирание сейва. ОБЯЗАТЕЛЬНО двойное подтверждение и доступно
-# только в Слое 3 (решение PO #4). Не вызывает SaveManager.clear_save
-# напрямую — сначала модал, потом ещё модал.
+# Initiates save erasure with mandatory double-confirm. Layer 3 only (PO decision #4).
+# Does not call SaveManager.clear_save directly — shows dialogs first.
 func request_clear_save() -> void:
 	if not _is_layer_3_now():
-		push_warning("[MetaLayer] request_clear_save вне Слоя 3 — отклонён")
+		push_warning("[MetaLayer] request_clear_save outside Layer 3 — rejected")
 		return
 	if not _clear_save_pending:
 		_clear_save_pending = true
@@ -243,13 +227,13 @@ func request_clear_save() -> void:
 		_show_second_clear_save_modal()
 
 
-# Сбросить флаг pending (например, по ESC из модала).
+# Reset the pending flag (e.g. player pressed Escape on the modal).
 func cancel_clear_save() -> void:
 	_clear_save_pending = false
 
 
-# Активировать шейдер искажения. Можно с разной intensity.
-# intensity: 0.0..1.0 (0 — нет эффекта, 1 — максимум).
+# Attaches the distortion shader as a full-rect ColorRect on a top CanvasLayer.
+# Calling again while active only updates intensity.
 func apply_distortion_shader(intensity: float = 0.5) -> void:
 	if _distortion_active and _distortion_overlay != null:
 		_set_distortion_intensity(intensity)
@@ -257,7 +241,7 @@ func apply_distortion_shader(intensity: float = 0.5) -> void:
 
 	var shader_res: Shader = load(_distortion_shader_path) as Shader
 	if shader_res == null:
-		push_warning("[MetaLayer] не загрузился шейдер %s" % _distortion_shader_path)
+		push_warning("[MetaLayer] failed to load shader %s" % _distortion_shader_path)
 		return
 
 	var mat: ShaderMaterial = ShaderMaterial.new()
@@ -273,11 +257,11 @@ func apply_distortion_shader(intensity: float = 0.5) -> void:
 
 	var layer: CanvasLayer = CanvasLayer.new()
 	layer.name = "FinaleDistortionLayer"
-	# layer = 100 — поверх большинства UI, под debug overlay (если он 1000+).
+	# layer = 100 — above most UI, below debug overlay (typically 1000+).
 	layer.layer = 100
 	layer.add_child(rect)
 
-	# Кладём в корень дерева — пережёвывает любую смену сцен (через get_tree().root).
+	# Attach to tree root so it survives scene changes.
 	get_tree().root.add_child.call_deferred(layer)
 
 	_distortion_canvas_layer = layer
@@ -285,7 +269,7 @@ func apply_distortion_shader(intensity: float = 0.5) -> void:
 	_distortion_active = true
 
 
-# Снять шейдер искажения (при выходе из Слоя 3 / reset_finale).
+# Removes the distortion shader (on Layer 3 exit or finale reset).
 func remove_distortion_shader() -> void:
 	if _distortion_canvas_layer != null and is_instance_valid(_distortion_canvas_layer):
 		_distortion_canvas_layer.queue_free()
@@ -294,7 +278,7 @@ func remove_distortion_shader() -> void:
 	_distortion_active = false
 
 
-# Меняет intensity на лету (для ползунка «Реальность» из A4).
+# Updates distortion intensity in place (for the Reality slider from Layer 2).
 func _set_distortion_intensity(intensity: float) -> void:
 	if _distortion_overlay == null:
 		return
@@ -304,10 +288,10 @@ func _set_distortion_intensity(intensity: float) -> void:
 	mat.set_shader_parameter("intensity", clamp(intensity, 0.0, 1.0))
 
 
-# === P21 / B1 — E3: Reality slider → distortion shader ===
+# === Reality slider → distortion shader ===
 
-# Handler для GameState.finale_reality_changed(value: float).
-# value 0..100: при 100 нет искажения, при 0 — максимальное.
+# Handler for GameState.finale_reality_changed(value: float).
+# value 0..100: 100 = no distortion, 0 = maximum.
 func _on_reality_changed(value: float) -> void:
 	var intensity: float = clampf((100.0 - value) / 100.0, 0.0, 1.0)
 	if intensity > 0.01:
@@ -316,33 +300,31 @@ func _on_reality_changed(value: float) -> void:
 		remove_distortion_shader()
 
 
-# === WM_CLOSE 3-попытки ===
+# === WM_CLOSE 3-attempt handler ===
 
 func _handle_close_attempt() -> void:
 	_close_attempts += 1
 	if _close_attempts == 1:
 		_react_safe("meta_close_1")
-		# Поглощаем — не закрываем. auto_accept_quit уже false с _ready.
+		# Absorb the event — auto_accept_quit is already false from _ready.
 		return
 	if _close_attempts == 2:
 		_react_safe("meta_close_2")
 		return
-	# Третья попытка — пишем timestamp, сохраняем, выходим.
+	# Third attempt — write timestamp, save, quit.
 	if _has_gs_field("last_quit_timestamp"):
 		GameState.set("last_quit_timestamp", int(Time.get_unix_time_from_system()))
 	_save_via_save_manager()
 	get_tree().quit()
 
 
-# Нормальный quit — для случаев вне Слоя 3 (вне финала или в раннем слое).
-# SaveManager у себя в _notification сделает autosave если нужно. Просто quit.
+# Normal quit — for cases outside Layer 3. Lets SaveManager autosave then quits.
 func _quit_normally() -> void:
-	# Даём SaveManager на всякий случай шанс отработать автосейв.
 	_save_via_save_manager()
 	get_tree().quit()
 
 
-# Безопасный вызов SaveManager.save_to_file (autoload может отсутствовать в тестах).
+# Safe call to SaveManager.save_to_file — the autoload may be absent in tests.
 func _save_via_save_manager() -> void:
 	var sm: Node = get_tree().root.get_node_or_null("SaveManager")
 	if sm == null:
@@ -351,7 +333,7 @@ func _save_via_save_manager() -> void:
 		sm.call("save_to_file")
 
 
-# === clear_save двойное подтверждение ===
+# === clear_save double confirmation ===
 
 func _show_first_clear_save_modal() -> void:
 	var dlg: ConfirmationDialog = ConfirmationDialog.new()
@@ -362,7 +344,7 @@ func _show_first_clear_save_modal() -> void:
 	dlg.confirmed.connect(_on_first_clear_save_confirmed)
 	dlg.canceled.connect(cancel_clear_save)
 	dlg.close_requested.connect(cancel_clear_save)
-	# Авто-очистка после закрытия.
+	# Auto-cleanup when the dialog closes.
 	dlg.visibility_changed.connect(func():
 		if not dlg.visible:
 			dlg.queue_free()
@@ -372,8 +354,6 @@ func _show_first_clear_save_modal() -> void:
 
 
 func _on_first_clear_save_confirmed() -> void:
-	# Первый раз подтвердил — _clear_save_pending уже true.
-	# Сразу зовём request_clear_save() ещё раз — он покажет второй модал.
 	if not _is_layer_3_now():
 		_clear_save_pending = false
 		return
@@ -401,17 +381,15 @@ func _on_clear_save_confirmed_twice() -> void:
 	if not _is_layer_3_now():
 		_clear_save_pending = false
 		return
-	# Реально удаляем сохранение (безопасно — autoload может отсутствовать в тестах).
 	var sm: Node = get_tree().root.get_node_or_null("SaveManager")
 	if sm != null and sm.has_method("clear_save"):
 		sm.call("clear_save")
 	_clear_save_pending = false
-	# Концовку «Стёртая память» не строим в P21 (см. кикоф A5 #5 / решение PO #4).
-	# Ставим флаг и ведём к ближайшей — Sleepy.
+	# "Erased memory" ending is not built in this pass — route to Sleepy (PO decision #4).
 	_play_ending_safe("SLEEPY")
 
 
-# === Перидическая meta-озвучка / реакция на смену слоя ===
+# === Periodic meta-commentary / layer change handler ===
 
 func _on_finale_layer_changed(new_layer: int) -> void:
 	if new_layer == _LAYER_3_META:
@@ -421,7 +399,7 @@ func _on_finale_layer_changed(new_layer: int) -> void:
 
 
 func _activate_layer_3_systems() -> void:
-	# meta_returned — один раз за сессию, если игрок реально отсутствовал.
+	# meta_returned — once per session, only if the player was actually away.
 	if not _meta_returned_emitted:
 		var ts_field_present: bool = _has_gs_field("last_quit_timestamp")
 		if ts_field_present:
@@ -432,10 +410,7 @@ func _activate_layer_3_systems() -> void:
 					_react_safe("meta_returned")
 					_meta_returned_emitted = true
 
-	# Активируем шейдер искажения (если ещё не активен).
 	apply_distortion_shader(0.5)
-
-	# Запускаем периодический Timer.
 	_schedule_next_meta_periodic()
 
 
@@ -470,11 +445,10 @@ func _trigger_tranquility() -> void:
 	_play_ending_safe("TRANQUILITY")
 
 
-# === Хелперы (изоляция от того, что A1 ещё не доделал) ===
+# === Helpers (isolation from components that may not be loaded yet) ===
 
-# Кеш на загруженный FinaleManager script (runtime load обходит parse-time
-# class_name resolution — наш файл парсится даже если в finale_manager.gd
-# есть ошибки).
+# Cached FinaleManager script — runtime load bypasses parse-time class_name resolution,
+# so this file parses even if finale_manager.gd contains errors.
 var _finale_manager_script: GDScript = null
 
 
@@ -488,33 +462,30 @@ func _get_finale_manager() -> GDScript:
 
 
 func _is_layer_3_now() -> bool:
-	# Сначала пробуем FinaleManager.is_in_layer_3 (если скрипт загружен).
-	# Иначе fallback — сравниваем поле GameState.finale_layer напрямую.
+	# Try FinaleManager.is_in_layer_3 first. Fall back to reading GameState.finale_layer directly.
 	var fm: GDScript = _get_finale_manager()
 	if fm != null and fm.has_method("is_in_layer_3"):
 		return bool(fm.call("is_in_layer_3"))
-	# Fallback: сравниваем поле напрямую.
 	if not _has_gs_field("finale_layer"):
 		return false
 	return int(GameState.get("finale_layer")) == _LAYER_3_META
 
 
-# Безопасный вызов Narrator.react(key). Narrator создаёт A3 как autoload.
-# Если он ещё не подключён — push_warning и тихий no-op.
+# Safe Narrator.react(key) call — push_warning and no-op if Narrator isn't loaded yet.
 func _react_safe(key: String) -> void:
 	var n: Node = get_tree().root.get_node_or_null("Narrator")
 	if n == null:
-		push_warning("[MetaLayer] Narrator node не найден, реакция '%s' пропущена" % key)
+		push_warning("[MetaLayer] Narrator node not found, reaction '%s' skipped" % key)
 		return
 	if n.has_method("react"):
 		n.call("react", key)
 
 
-# Безопасный вызов FinaleManager.play_ending по имени константы.
+# Safe FinaleManager.play_ending by ending name string.
 func _play_ending_safe(ending_name: String) -> void:
 	var fm: GDScript = _get_finale_manager()
 	if fm == null:
-		push_warning("[MetaLayer] FinaleManager не загружен, play_ending(%s) пропущено" % ending_name)
+		push_warning("[MetaLayer] FinaleManager not loaded, play_ending(%s) skipped" % ending_name)
 		return
 	var ending_id: int = _ending_name_to_id(ending_name)
 	if fm.has_method("play_ending"):
@@ -532,12 +503,11 @@ func _ending_name_to_id(ending_name: String) -> int:
 		_: return _ENDING_SLEEPY
 
 
-# Проверка существования поля GameState. Защищает от parse-ordering ошибок,
-# когда A5 уже загружен, а A1 ещё не добавил поле.
+# Checks whether a GameState field exists — guards against parse-ordering issues
+# where meta_layer.gd is loaded before finale_manager.gd adds its fields.
 func _has_gs_field(field_name: String) -> bool:
 	if GameState == null:
 		return false
-	# property_list проверка — самый надёжный способ.
 	var props: Array = GameState.get_property_list()
 	for p in props:
 		if String(p.get("name", "")) == field_name:

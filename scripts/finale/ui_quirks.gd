@@ -1,41 +1,34 @@
 class_name UiQuirks
 extends Node
 
-# Проход 21 / A4 — Слой 2 «Ломка UI».
-# UiQuirks — оркестратор «странных вещей в UI» когда финал в LAYER_2_BROKEN.
+# Layer 2 "UI Breakage" orchestrator — fires small quirks while the finale is
+# in LAYER_2_BROKEN or LAYER_3_META state.
 #
-# Активируется при `GameState.finale_layer_changed → LAYER_2_BROKEN`. Запускает
-# несколько Timer-ов, каждый из которых раз в N секунд применяет один маленький
-# quirk (сдвиг панели, мерцание числа, размен иконок, тултип-перепутанный текст,
-# Settings-кнопка показывает «здесь должно быть что-то» и т.п.). Каждый quirk
-# увеличивает GameState.ui_manipulations_count и GameState.broke_ui_count —
-# это влияет на choose_ending (BREAKER при broke >= 5).
+# Activated by GameState.finale_layer_changed → LAYER_2_BROKEN. Runs several
+# Timers, each applying one small quirk on a random interval:
+#   Q1: shift a random panel 5 px (every ~12 s).
+#   Q2: random_swap two buttons via ButtonSwapManipulator (every ~40 s).
+#   Q3: flash a fake money amount for 0.5 s (every ~20 s).
+#   Q4: overlay a semi-transparent color drift (every ~30 s).
+#   Q5: swap the tooltip text of a random Control for ~10 s (every ~25 s).
+#   Q6: float a "something should be here" label for 3 s (every ~55 s).
+#   Q7: auto-press a random button when Free Will < 50 (managed by settings_modal).
 #
-# Установка: UiQuirks.ensure_installed() — идемпотентный self-bootstrap. Любой
-# узел/manager может позвать, я создаю singleton под /root/UiQuirks.
+# Each quirk increments GameState.ui_manipulations_count and broke_ui_count —
+# these affect choose_ending (BREAKER threshold: broke >= 5).
 #
-# Тема финала: при входе LAYER_2_BROKEN — `get_tree().root.theme = finale.tres`
-# (резервная копия старой темы хранится, восстанавливается на NORMAL/ENDING_DONE).
+# Install: UiQuirks.ensure_installed() — idempotent self-bootstrap. Any node or
+# manager can call it; subsequent calls are no-ops.
 
 const SINGLETON_NAME := "UiQuirks"
 const FINALE_THEME_PATH := "res://theme/finale.tres"
 
-# Preload — headless не индексирует class_name без редактора.
+# Preload — headless mode doesn't index class_name without the editor.
 const _ButtonSwapScript := preload("res://scripts/finale/button_swap_manipulator.gd")
 const _FinaleStateScript := preload("res://scripts/finale/finale_state.gd")
 
-# Список «странных вещей». 7 реализованных квирков.
-#  Q1: сдвиг случайной панели на 5px (раз в ~12s).
-#  Q2: random_swap кнопок (через ButtonSwapManipulator, раз в ~40s).
-#  Q3: цифра денег (Label с group="hud_money") мигает другим числом 0.5s (раз в ~20s).
-#  Q4: цвет фона «плывёт» — модулируем CanvasModulate или get_tree().root.modulate на 0.6s (раз в ~30s).
-#  Q5: тултип одного Control'а раз в ~25s заменяется на чужой текст.
-#  Q6: уведомление мини-«здесь должно быть что-то» (через notification_injector если есть).
-#  Q7: автоматическая «само-нажатая» кнопка если Свобода воли < 50 (управляется settings_modal).
-#
-# Каждый Timer пересчитывает свой интервал случайно в диапазоне [min, max].
-
-var _timers: Dictionary = {}       # quirk_id → Timer
+# Quirk IDs and their [min, max] timer intervals in seconds.
+var _timers: Dictionary = {}
 var _intervals: Dictionary = {
 	"panel_shift":    [10.0, 16.0],
 	"button_swap":    [30.0, 60.0],
@@ -51,8 +44,8 @@ var _ghost_tooltip_owner: Control = null
 var _ghost_tooltip_original: String = ""
 
 
-# Идемпотентный bootstrap — создаёт singleton и подписывается на сигналы.
-# Можно вызывать сколь угодно раз — повторные обращения no-op.
+# Idempotent bootstrap — creates the singleton and subscribes to signals.
+# Safe to call multiple times; repeated calls return the existing instance.
 static func ensure_installed() -> Node:
 	var loop: MainLoop = Engine.get_main_loop()
 	if loop == null or not (loop is SceneTree):
@@ -63,8 +56,8 @@ static func ensure_installed() -> Node:
 	var existing: Node = tree.root.get_node_or_null(SINGLETON_NAME)
 	if existing != null:
 		return existing
-	# Создаём через load чтобы избежать ссылки на class_name UiQuirks внутри
-	# тела файла (headless парсер ещё не зарегистрировал собственный class_name).
+	# Load via script path to avoid referencing class_name UiQuirks inside its own body
+	# (the headless parser hasn't registered the class_name yet at parse time).
 	var self_script: Script = load("res://scripts/finale/ui_quirks.gd")
 	var inst: Node = self_script.new()
 	inst.name = SINGLETON_NAME
@@ -73,11 +66,10 @@ static func ensure_installed() -> Node:
 
 
 func _ready() -> void:
-	# Подписка на смену слоя финала (autoload GameState).
 	if GameState.has_signal("finale_layer_changed"):
 		if not GameState.finale_layer_changed.is_connected(_on_finale_layer_changed):
 			GameState.finale_layer_changed.connect(_on_finale_layer_changed)
-	# Если уже в LAYER_2_BROKEN (загрузка сейва) — стартуем сразу.
+	# If already in LAYER_2_BROKEN on load (save migration) — activate immediately.
 	var cur: int = int(GameState.get("finale_layer"))
 	if cur == _FinaleStateScript.FinaleState.LAYER_2_BROKEN \
 			or cur == _FinaleStateScript.FinaleState.LAYER_3_META:
@@ -94,7 +86,7 @@ func _on_finale_layer_changed(new_layer: int) -> void:
 
 func _activate() -> void:
 	if not _timers.is_empty():
-		return  # уже активны
+		return  # already running
 	_apply_finale_theme()
 	for quirk_id in _intervals.keys():
 		var t := Timer.new()
@@ -121,7 +113,7 @@ func _deactivate() -> void:
 	_restore_ghost_tooltip()
 
 
-# Возвращает Callable, который вызовет нужный квирк и переставит интервал.
+# Returns a Callable that runs the quirk and re-randomizes the Timer interval.
 func _make_quirk_handler(quirk_id: String, lo: float, hi: float) -> Callable:
 	return func() -> void:
 		_run_quirk(quirk_id)
@@ -142,9 +134,9 @@ func _run_quirk(quirk_id: String) -> void:
 		"settings_ghost": _q_settings_ghost()
 
 
-# === Реализация квирков ===
+# === Quirk implementations ===
 
-# Q1: сдвиг случайной видимой панели/PanelContainer-а на 5px по X.
+# Q1: shift a random visible PanelContainer 5 px on X, then restore.
 func _q_panel_shift() -> void:
 	var hud: Control = _find_active_hud()
 	if hud == null:
@@ -157,7 +149,7 @@ func _q_panel_shift() -> void:
 	rng.randomize()
 	var p: Control = panels[rng.randi_range(0, panels.size() - 1)]
 	if p.get_parent() is Container:
-		return  # Container перетрёт — нет смысла
+		return  # Container overrides position every frame — skip
 	var orig: Vector2 = p.position
 	var dx: float = 5.0 if rng.randf() > 0.5 else -5.0
 	var tw: Tween = p.create_tween().set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
@@ -167,17 +159,17 @@ func _q_panel_shift() -> void:
 	_bump_counters()
 
 
-# Q2: random_swap кнопок через ButtonSwapManipulator.
+# Q2: random button swap via ButtonSwapManipulator.
 func _q_button_swap() -> void:
 	var hud: Control = _find_active_hud()
 	if hud == null:
 		return
 	_ButtonSwapScript.random_swap_in_panel(hud)
-	# Счётчики уже бумпнуты внутри swap_buttons → _bump_counters.
+	# swap_buttons already calls _bump_counters internally.
 
 
-# Q3: цифра денег. Ищем по группе "hud_money" (если она есть) или Label с
-# текстом начинающимся на цифру/$ — мигаем чужим числом 0.5s, потом возвращаем.
+# Q3: flash a fake money amount on the money label for 0.5 s, then restore.
+# Finds by group "hud_money" first; falls back to the first Label containing "$".
 func _q_money_blink() -> void:
 	var money_lbl: Label = _find_money_label()
 	if money_lbl == null:
@@ -197,16 +189,10 @@ func _q_money_blink() -> void:
 	_bump_counters()
 
 
-# Q4: цвет фона «плывёт» — модулируем root.modulate ненадолго в тёплый розово-голубой.
+# Q4: overlay a semi-transparent color drift on the HUD for ~2 s.
+# Uses a full-rect ColorRect rather than root.modulate so it doesn't bleed
+# through CanvasLayer boundaries.
 func _q_bg_drift() -> void:
-	var loop: MainLoop = Engine.get_main_loop()
-	if loop == null or not (loop is SceneTree):
-		return
-	var root: Window = (loop as SceneTree).root
-	if root == null:
-		return
-	# Через CanvasLayer на root.modulate не действует — обрабатываем через
-	# наложение полупрозрачного ColorRect поверх UI.
 	var hud: Control = _find_active_hud()
 	if hud == null:
 		return
@@ -226,10 +212,9 @@ func _q_bg_drift() -> void:
 	_bump_counters()
 
 
-# Q5: tooltip swap — найти случайный Control с непустым tooltip и заменить его
-# на чужой текст на ~10 секунд. Восстанавливаем в _restore_ghost_tooltip.
+# Q5: swap a random Control's tooltip with a neighbor's for ~10 s.
 func _q_tooltip_swap() -> void:
-	# Сначала восстановим прошлый, если ещё висит.
+	# Restore the previous swap first if it's still active.
 	_restore_ghost_tooltip()
 	var hud: Control = _find_active_hud()
 	if hud == null:
@@ -247,18 +232,16 @@ func _q_tooltip_swap() -> void:
 	_ghost_tooltip_owner = controls[owner_idx]
 	_ghost_tooltip_original = _ghost_tooltip_owner.tooltip_text
 	_ghost_tooltip_owner.tooltip_text = controls[donor_idx].tooltip_text
-	# Через 10 секунд вернём.
+	# Restore after 10 s.
 	var tw: Tween = _ghost_tooltip_owner.create_tween()
 	tw.tween_interval(10.0)
 	tw.tween_callback(_restore_ghost_tooltip)
 	_bump_counters()
 
 
-# Q6: «settings_ghost» — спавним маленький Control с текстом «Здесь должно
-# быть что-то» поверх HUD на 3 секунды. Это placeholder для пункта «кнопка
-# Settings вместо меню открывает Control с надписью» (полноценный hook будет
-# в реальном settings-флоу через settings_modal._open() override — но пока
-# показываем как floating-toast).
+# Q6: float a "something should be here" label for 3 s.
+# Placeholder for the full hook where the Settings button shows this instead of
+# the menu — the full override requires a settings_modal._open() hook (deferred).
 func _q_settings_ghost() -> void:
 	var hud: Control = _find_active_hud()
 	if hud == null:
@@ -282,7 +265,7 @@ func _q_settings_ghost() -> void:
 	_bump_counters()
 
 
-# === Тема ===
+# === Theme ===
 
 func _apply_finale_theme() -> void:
 	if _finale_theme_applied:
@@ -312,19 +295,18 @@ func _restore_root_theme() -> void:
 	_finale_theme_applied = false
 
 
-# === Хелперы поиска ===
+# === Search helpers ===
 
-# Находим «активный HUD» — обычно главный экран фазы 0 (phase_0_ui). Стратегия:
-# проходимся по детям /root и берём первый Control, у которого видимый размер.
+# Finds the "active HUD" — the main phase_0_ui Control. Strategy: walk root's
+# children and return the first visible Control (or the first visible child of a
+# non-Control root node for the main.tscn → Node wrapper pattern).
 func _find_active_hud() -> Control:
 	var tree: SceneTree = get_tree()
 	if tree == null or tree.root == null:
 		return null
-	# Перебираем детей root, ищем главную сцену (main.tscn → один Node-корень).
 	for child in tree.root.get_children():
 		if child is Control and (child as Control).visible:
 			return child as Control
-		# main.tscn может быть Node2D / Node — спускаемся на уровень.
 		for sub in child.get_children():
 			if sub is Control and (sub as Control).visible:
 				return sub as Control
@@ -358,12 +340,12 @@ func _find_money_label() -> Label:
 	var tree: SceneTree = get_tree()
 	if tree == null:
 		return null
-	# Группа «hud_money» — кто хочет, пусть метит. Если пусто — fallback по тексту.
+	# Try the "hud_money" group first — nodes opt in by calling add_to_group("hud_money").
 	var grp: Array = tree.get_nodes_in_group("hud_money")
 	for n in grp:
 		if n is Label and (n as Label).visible:
 			return n as Label
-	# Fallback — обходим HUD ищем Label содержащий "$".
+	# Fallback — walk the HUD for the first visible Label containing "$".
 	var hud: Control = _find_active_hud()
 	if hud == null:
 		return null
@@ -391,8 +373,7 @@ func _restore_ghost_tooltip() -> void:
 	_ghost_tooltip_original = ""
 
 
-# Счётчики (как в ButtonSwapManipulator — defensive set/get на случай если A1
-# ещё не докатил поля).
+# Defensive set/get in case GameState fields aren't declared yet when this runs.
 func _bump_counters() -> void:
 	var ui_m: int = int(GameState.get("ui_manipulations_count"))
 	var broke: int = int(GameState.get("broke_ui_count"))

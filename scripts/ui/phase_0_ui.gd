@@ -270,6 +270,28 @@ var _finale_title_label: Label
 var _finale_prompt_label: Label
 var _finale_options_list: VBoxContainer
 var _finale_request_button: Button
+# P38-A: diegetic finale beats. Legacy maze levels 1 ("Странное чувство") and
+# 2 ("Игра знает, что это лабиринт") used to render a paired choice modal.
+# The pass replaces those buttons with an action-driven scene: dim + voice +
+# typewriter, then the modal autocloses and the player decides through what
+# they DO (close the window → "search/really_exit", click the studio room →
+# "look_around", do nothing for ~60 s → "accept/look_around" idle branch).
+# _finale_diegetic_active = currently inside a diegetic beat (level 1 or 2).
+# _finale_diegetic_level   = legacy finale_level captured on entry — guards
+#                            against stale callbacks after a progression.
+# _finale_diegetic_elapsed = real-time seconds since the autoclose started;
+#                            crosses _FINALE_DIEGETIC_IDLE_SEC -> idle branch.
+# _finale_diegetic_idle_key / _finale_diegetic_exit_key = option keys to feed
+#                            into FinaleManager.choose() for each branch.
+# _finale_diegetic_autoclose_tween = handle so a re-entry can kill it.
+var _finale_diegetic_active: bool = false
+var _finale_diegetic_level: int = -1
+var _finale_diegetic_elapsed: float = 0.0
+var _finale_diegetic_idle_key: String = ""
+var _finale_diegetic_exit_key: String = ""
+var _finale_diegetic_autoclose_tween: Tween = null
+const _FINALE_DIEGETIC_AUTOCLOSE_SEC: float = 4.5
+const _FINALE_DIEGETIC_IDLE_SEC: float = 60.0
 # Era-bar (HUD): пилюля с цветной точкой + название эпохи.
 var _era_bar: PanelContainer
 var _era_dot: ColorRect
@@ -814,6 +836,21 @@ func _process(delta: float) -> void:
 	# on any player action.
 	if FinaleManager.is_finale_active():
 		GameState.finale_idle_seconds += delta
+	# P38-A: diegetic beat idle branch. _finale_diegetic_elapsed counts real
+	# seconds since the autoclose started; if the player neither clicks nor
+	# attempts to close the window within _FINALE_DIEGETIC_IDLE_SEC, the maze
+	# advances on the "idle" key (look_around for level 1, accept for level 2).
+	# Reset on input lives in _unhandled_input.
+	if _finale_diegetic_active:
+		_finale_diegetic_elapsed += delta
+		if _finale_diegetic_elapsed >= _FINALE_DIEGETIC_IDLE_SEC and _finale_diegetic_idle_key != "":
+			var key: String = _finale_diegetic_idle_key
+			# Fire an idle reaction (Narrator gates by layer & cooldown) so the
+			# branch lands with voice, not silence. react() is safe — unknown
+			# keys or wrong-layer calls are no-ops.
+			if Narrator != null and Narrator.has_method("react"):
+				Narrator.call("react", "idle_short")
+			_finale_diegetic_progress(key)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -1390,36 +1427,147 @@ func _make_finale_achievement_row(goal_id: String, branch: String) -> Control:
 
 # Level 1-2 — простой театральный layout. Title + prompt + vertical-stacked options.
 func _render_finale_simple_layout(level: Dictionary) -> void:
+	# P38-A: levels 1 and 2 of the legacy maze used to render a paired button
+	# choice ("Попробовать выйти ещё раз / Оглядеться" and "Принять, что финал
+	# такой / Искать настоящий финал"). Both beats now run as voice-driven
+	# scenes: the title is shown, the prompt prints character-by-character via
+	# the P37-B typewriter, an entry narrator beat plays via _apply_layer_entry_hooks,
+	# and the card autocloses after ~4.5 s. From that point the player drives
+	# the legacy maze through actions, not button clicks — see _process for the
+	# idle branch, _unhandled_input for the studio-click branch, and
+	# _notification for the window-close branch.
 	var title := Label.new()
 	title.text = String(level.get("title", "?"))
 	title.theme_type_variation = "h2"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_finale_panel.add_child(title)
+	_finale_title_label = title
 	# Spacer.
 	var spacer1 := Control.new()
 	spacer1.custom_minimum_size = Vector2(0, Spacing.SPACE_3)
 	_finale_panel.add_child(spacer1)
+	# Prompt — rendered through the P37-B typewriter so the line lands as a
+	# narrator beat, not as a static modal text. The label is mounted empty;
+	# finale_typewriter_to_prompt fills it.
 	var prompt := Label.new()
-	prompt.text = String(level.get("prompt", ""))
 	prompt.theme_type_variation = "body"
 	prompt.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	prompt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_finale_panel.add_child(prompt)
-	# Spacer перед опциями.
+	_finale_prompt_label = prompt
+	# Trailing spacer keeps the card from snapping to a single line of text.
 	var spacer2 := Control.new()
 	spacer2.custom_minimum_size = Vector2(0, Spacing.SPACE_5)
 	_finale_panel.add_child(spacer2)
-	# Options — vertical stack.
+	# Options list is intentionally empty — choices are now expressed through
+	# player actions, not button clicks. Kept as a member for downstream
+	# code that expects the reference to exist (queue_free path in
+	# _rebuild_finale_options).
 	var options_box := VBoxContainer.new()
 	options_box.alignment = BoxContainer.ALIGNMENT_CENTER
-	options_box.add_theme_constant_override("separation", Spacing.SPACE_3)
 	_finale_panel.add_child(options_box)
 	_finale_options_list = options_box
-	for opt in level.get("options", []):
-		var btn_row := HBoxContainer.new()
-		btn_row.alignment = BoxContainer.ALIGNMENT_CENTER
-		btn_row.add_child(_make_finale_option_button(opt))
-		options_box.add_child(btn_row)
+	# Wire the diegetic mode for this level and start the typewriter+autoclose
+	# choreography. _enter_finale_diegetic_mode handles its own guards (level
+	# data sanity, headless-safe Narrator/Injector lookup).
+	_enter_finale_diegetic_mode(level)
+
+
+# P38-A: drives the level 1 / level 2 diegetic beats. Sets up the action
+# routing tables, kicks off the typewriter through NotificationInjector
+# (the same channel the rest of the finale uses) and schedules the modal
+# autoclose ~4.5 s after the typewriter completes. The narrator's voice
+# entry beat is fired by FinaleManager._apply_layer_entry_hooks on layer
+# change — we do NOT duplicate it here.
+func _enter_finale_diegetic_mode(level: Dictionary) -> void:
+	var level_idx: int = int(level.get("level", -1))
+	# Routing table: which legacy option_key each player action maps to.
+	# level 1 "Странное чувство" — close window -> really_exit, click / idle
+	#   -> look_around (the team "ждала вас" — looking around is the same as
+	#   acknowledging them).
+	# level 2 "Игра знает, что это лабиринт" — close window -> search (still
+	#   looking for the "real" finale), idle -> accept (the player sat with
+	#   it and let it land).
+	match level_idx:
+		1:
+			_finale_diegetic_exit_key = "really_exit"
+			_finale_diegetic_idle_key = "look_around"
+		2:
+			_finale_diegetic_exit_key = "search"
+			_finale_diegetic_idle_key = "accept"
+		_:
+			# Unknown level — stay in the legacy modal form. Defensive guard.
+			return
+	_finale_diegetic_active = true
+	_finale_diegetic_level = level_idx
+	_finale_diegetic_elapsed = 0.0
+	# Reset the idle timer baseline — choose_ending's TRANQUILITY trigger reads
+	# the same counter, so we shouldn't immediately fire it on entry just
+	# because the player was reading the previous beat.
+	GameState.finale_idle_seconds = 0.0
+	# Print the prompt through the same typewriter path the rest of the
+	# finale uses (P37-B). Headless / pre-finale tests fall through to a
+	# narrator toast inside inject_with_typewriter.
+	var prompt_text: String = String(level.get("prompt", ""))
+	if NotificationInjector != null and NotificationInjector.has_method("inject_with_typewriter"):
+		NotificationInjector.inject_with_typewriter(prompt_text, "", 0.035)
+	elif _finale_prompt_label != null:
+		_finale_prompt_label.text = prompt_text
+	# Autoclose: typewriter duration (~35 ms / char) plus the autoclose tail.
+	# Fades the finale card so the studio reads through the dim overlay —
+	# from that frame on the player drives the maze through actions.
+	var char_count: int = prompt_text.length()
+	var typewriter_duration: float = max(0.5, float(char_count) * 0.035)
+	var delay: float = typewriter_duration + _FINALE_DIEGETIC_AUTOCLOSE_SEC
+	if _finale_diegetic_autoclose_tween != null and _finale_diegetic_autoclose_tween.is_valid():
+		_finale_diegetic_autoclose_tween.kill()
+	_finale_diegetic_autoclose_tween = create_tween()
+	_finale_diegetic_autoclose_tween.tween_interval(delay)
+	_finale_diegetic_autoclose_tween.tween_property(_finale_panel_card, "modulate:a", 0.0, Spacing.MOTION_SLOW).set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_IN)
+	_finale_diegetic_autoclose_tween.tween_callback(_on_finale_diegetic_autoclose_done)
+
+
+# After the autoclose fade the card becomes click-through. The dim overlay
+# stays — the studio is still framed by the finale theatre — and the player
+# is now expected to act (close window / click studio / wait).
+func _on_finale_diegetic_autoclose_done() -> void:
+	if _finale_panel_card != null:
+		_finale_panel_card.visible = false
+
+
+# Advances the legacy maze on a player action. option_key matches one of the
+# keys defined in FinaleManager._level_data for the current level. The dim
+# overlay is left visible — _refresh_modes will rebuild it for the next beat
+# or hide it on _show_setup_panel.
+func _finale_diegetic_progress(option_key: String) -> void:
+	if not _finale_diegetic_active:
+		return
+	# Defensive — abort if the legacy level has already advanced through some
+	# other path (debug overlay, headless test) while we were waiting.
+	if GameState.finale_level != _finale_diegetic_level:
+		_finale_diegetic_clear()
+		return
+	# Restore the card visibility before the next render so _rebuild_finale_options
+	# paints into a card the player can actually see.
+	if _finale_panel_card != null:
+		_finale_panel_card.visible = true
+		_finale_panel_card.modulate.a = 1.0
+	_finale_diegetic_clear()
+	_on_finale_choice_pressed(option_key)
+
+
+# Tears down the diegetic state without progressing the maze. Used when the
+# finale exits (refresh_modes saw a non-finale state) or when an out-of-band
+# progression already moved the legacy level.
+func _finale_diegetic_clear() -> void:
+	if _finale_diegetic_autoclose_tween != null and _finale_diegetic_autoclose_tween.is_valid():
+		_finale_diegetic_autoclose_tween.kill()
+	_finale_diegetic_autoclose_tween = null
+	_finale_diegetic_active = false
+	_finale_diegetic_level = -1
+	_finale_diegetic_elapsed = 0.0
+	_finale_diegetic_idle_key = ""
+	_finale_diegetic_exit_key = ""
 
 
 # Level 3 — развязка. Title + prompt + outro stats + одна кнопка.

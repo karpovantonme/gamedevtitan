@@ -72,4 +72,6 @@ static func load_and_show() -> void:
 	if injector == null or not injector.has_method("inject_notification"):
 		return
 	# No voice clip — the publication is mystical text, not a Narrator beat.
-	injector.call("inject_notification", rendered, "", TOAST_DURATION_SEC)
+	# is_narrator=true so the line clears the in-finale toast gate (FeedbackLayer
+	# suppresses gameplay toasts once the layered finale is active).
+	injector.call("inject_notification", rendered, "", TOAST_DURATION_SEC, true)

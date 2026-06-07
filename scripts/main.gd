@@ -786,6 +786,10 @@ func _start_main_menu() -> void:
 		var ok: bool = SaveManager.load_from_file()
 		if not ok:
 			printerr("[main] load_from_file failed — starting new game")
+		# P37-B3: tell phase_0_ui this session entered through a load, so a
+		# save sitting mid-finale can show the recap bridge before the maze.
+		if "session_loaded_save" in GameState:
+			GameState.session_loaded_save = ok
 		_start_ui())
 	(menu as MainMenu).saves_pressed.connect(func():
 		_open_saves_modal(menu))
@@ -807,6 +811,9 @@ func _open_saves_modal(menu: Node) -> void:
 		var ok: bool = SaveManager.load_from_file()
 		if not ok:
 			printerr("[main] load_from_file failed from saves modal — starting new game")
+		# P37-B3: same recap-bridge signal as the main-menu Continue path.
+		if "session_loaded_save" in GameState:
+			GameState.session_loaded_save = ok
 		_start_ui())
 
 

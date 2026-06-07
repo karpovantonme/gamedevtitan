@@ -214,7 +214,9 @@ func react(reaction_key: String, force: bool = false) -> bool:
 	_last_reaction_unix = now
 	var text: String = String(entry.get("text", ""))
 	var voice_clip: String = String(entry.get("voice_clip", ""))
-	NotificationInjector.inject_notification(text, voice_clip, DEFAULT_TOAST_DURATION)
+	# is_narrator=true so the line bypasses the in-finale toast gate in
+	# FeedbackLayer.toast / phase_0_ui._show_toast (B1 of the P37-B pass).
+	NotificationInjector.inject_notification(text, voice_clip, DEFAULT_TOAST_DURATION, true)
 	# Increment the reaction counter for layer progression (field may not exist yet — safe).
 	_increment_reaction_counter()
 	return true

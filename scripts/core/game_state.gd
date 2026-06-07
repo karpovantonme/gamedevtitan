@@ -162,6 +162,11 @@ var ui_manipulations_count: int = 0
 # last_quit_timestamp: Time.get_unix_time_from_system() at game exit.
 # meta_layer in Layer 3 reads: "I waited N days. Where were you?". Persisted.
 var last_quit_timestamp: int = 0
+# session_loaded_save: true while this Godot process was started by loading a
+# save (Continue from main menu). Used by phase_0_ui to decide whether to show
+# the recap-into-finale bridge (P37-B3). Not persisted — re-evaluated each
+# session by main.gd when SaveManager.load_from_file() succeeds.
+var session_loaded_save: bool = false
 # team_high_burnout_count: burnout episodes per run; FinaleManager.choose_ending
 # uses it for the BURNED ending (threshold >= 3).
 var team_high_burnout_count: int = 0

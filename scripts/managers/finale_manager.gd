@@ -322,10 +322,20 @@ static func _set_layer(new_layer: int) -> void:
 	_apply_layer_entry_hooks(new_layer)
 
 
-# Layer-entry hooks: ambient audio shifts + Layer 0 publication render.
-# Lifts cat ambient slightly during LAYER_0_BLEEDING and drops it back to base
-# on any other layer. Also pushes one mystical-publication article into the
-# notification stream when entering LAYER_0_BLEEDING.
+# Layer-entry hooks: ambient audio shifts + Layer 0 publication render +
+# narrator entry beats (P37-B4). Each layer summons the narrator voice on
+# entry so the finale actually sounds, not just renders. Without this hook
+# the maze layers played silently and Anton's playtest never heard the
+# voice (his playtest verdict: "финал херовый, голоса не было").
+#
+# Reaction key per layer:
+#   LAYER_0_BLEEDING — bleeding_1 (whisper opener)
+#   LAYER_1_VOICE    — read_meta_text ("ты это читаешь, ты не должен был")
+#   LAYER_2_BROKEN   — noticed_swap ("заметил, что кнопки переехали?")
+#   LAYER_3_META     — handled by meta_layer.gd (_activate_layer_3_systems)
+#
+# force=true bypasses the global cooldown so the entry beat always plays,
+# regardless of what the player triggered immediately before.
 static func _apply_layer_entry_hooks(new_layer: int) -> void:
 	var tree: SceneTree = Engine.get_main_loop() as SceneTree
 	if tree == null or tree.root == null:
@@ -337,6 +347,32 @@ static func _apply_layer_entry_hooks(new_layer: int) -> void:
 		# Publication helper handles its own missing-file / missing-injector
 		# guards; never blocks the layer transition.
 		Layer0PublicationConst.load_and_show()
+	# Narrator entry beat — fire after the publication so the whisper opener
+	# lands first. Slight delay via a 0.8 s timer keeps the publication toast
+	# and the narrator line from colliding on the same frame.
+	var entry_key: String = _narrator_entry_key_for_layer(new_layer)
+	if entry_key != "":
+		var narrator: Node = tree.root.get_node_or_null("Narrator")
+		if narrator != null and narrator.has_method("react"):
+			var delay: float = 0.8 if new_layer == FinaleStateConst.FinaleState.LAYER_0_BLEEDING else 0.0
+			if delay > 0.0:
+				var t: SceneTreeTimer = tree.create_timer(delay)
+				t.timeout.connect(func(): narrator.call("react", entry_key, true))
+			else:
+				narrator.call("react", entry_key, true)
+
+
+# Entry reaction key per finale layer. Returns "" for layers that don't own a
+# narrator entry beat (NORMAL, ENDING_PLAYING, ENDING_DONE — those are handled
+# by the ending scenes themselves and shouldn't trigger a maze beat).
+static func _narrator_entry_key_for_layer(layer: int) -> String:
+	match layer:
+		FinaleStateConst.FinaleState.LAYER_0_BLEEDING: return "bleeding_1"
+		FinaleStateConst.FinaleState.LAYER_1_VOICE:    return "read_meta_text"
+		FinaleStateConst.FinaleState.LAYER_2_BROKEN:   return "noticed_swap"
+		# LAYER_3_META is owned by meta_layer.gd._activate_layer_3_systems;
+		# it fires meta_returned (one-shot) and the periodic timer.
+		_: return ""
 
 
 # === choose_ending helpers ===

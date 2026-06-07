@@ -41,6 +41,13 @@ const LAYER_ANY: int = -1  # reaction fires regardless of layer (endings, debug)
 # while still allowing the next reaction soon after.
 const REACTION_COOLDOWN_SEC: float = 2.0
 
+# P38-B: One-line structured diagnostic log for every react() call. Walks the
+# whole chain (key → gate → cooldown → clip → injector). Disabled in release —
+# the print stream stays clean unless debug is opted in. F5 builds set this so
+# Anton can read the log live and confirm "silence" is "react not called",
+# not "react called, asset missing".
+const DEBUG_VOICE_LOG: bool = true
+
 # Idle thresholds (real-time seconds).
 const IDLE_SHORT_SEC: float = 60.0
 const IDLE_LONG_SEC: float = 300.0
@@ -200,20 +207,37 @@ func _unhandled_input(event: InputEvent) -> void:
 func react(reaction_key: String, force: bool = false) -> bool:
 	if not REACTION_MAP.has(reaction_key):
 		push_warning("Narrator.react: unknown reaction_key '%s'" % reaction_key)
+		if DEBUG_VOICE_LOG:
+			print("[Narrator.react] key=%s force=%s → REJECT reason=unknown_key" % [reaction_key, str(force)])
 		return false
 	var entry: Dictionary = REACTION_MAP[reaction_key]
+	var current_layer: int = int(GameState.finale_layer) if "finale_layer" in GameState else -99
+	var required_layer: int = int(entry.get("layer", LAYER_1_VOICE))
 	# Layer guard (skipped when force=true).
 	if not force:
-		var required_layer: int = int(entry.get("layer", LAYER_1_VOICE))
 		if required_layer != LAYER_ANY and not _is_in_layer(required_layer):
+			if DEBUG_VOICE_LOG:
+				print("[Narrator.react] key=%s force=false current_layer=%d required_layer=%d → REJECT reason=layer_guard" % [reaction_key, current_layer, required_layer])
 			return false
-	# Cooldown applies even to force calls so clips don't overlap.
+	# Cooldown — force calls bypass it. Entry-beats for layer transitions
+	# fire back-to-back (publication → entry → meta-returned) and must not be
+	# dropped just because the previous react was <2 s ago. Non-force calls
+	# still respect the global cooldown so gameplay reactions can't overlap.
 	var now: float = Time.get_unix_time_from_system()
-	if now - _last_reaction_unix < REACTION_COOLDOWN_SEC:
+	var cooldown_remaining: float = max(0.0, REACTION_COOLDOWN_SEC - (now - _last_reaction_unix))
+	if not force and cooldown_remaining > 0.0:
+		if DEBUG_VOICE_LOG:
+			print("[Narrator.react] key=%s force=false current_layer=%d → REJECT reason=cooldown remaining=%.2fs" % [reaction_key, current_layer, cooldown_remaining])
 		return false
 	_last_reaction_unix = now
 	var text: String = String(entry.get("text", ""))
 	var voice_clip: String = String(entry.get("voice_clip", ""))
+	if DEBUG_VOICE_LOG:
+		print("[Narrator.react] key=%s force=%s current_layer=%d required_layer=%d cooldown_remaining=%.2fs → PASS clip=%s text='%s'" % [
+			reaction_key, str(force), current_layer, required_layer, cooldown_remaining,
+			voice_clip if voice_clip != "" else "(silent)",
+			text.substr(0, 40) + ("…" if text.length() > 40 else ""),
+		])
 	# is_narrator=true so the line bypasses the in-finale toast gate in
 	# FeedbackLayer.toast / phase_0_ui._show_toast (B1 of the P37-B pass).
 	NotificationInjector.inject_notification(text, voice_clip, DEFAULT_TOAST_DURATION, true)

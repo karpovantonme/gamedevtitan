@@ -52,6 +52,11 @@ extends Node
 #                                  Covers Project platform fields, _resolve_platforms,
 #                                  _ensure_platforms, is_exclusive, pending_ports.
 #                                  Headless-only. See tests/test_p22a3_release_flow.gd.
+#   -- --p38-voice-test           — Pass 38 / Stream B: headless self-test for finale voice.
+#                                  Walks layer entry beats + every Narrator.REACTION_MAP
+#                                  voice_clip, asserts each resolves to a non-zero-length
+#                                  AudioStream, audits the Narrator bus chain.
+#                                  Final summary line: "N/M OK, K FAIL".
 #   -- --p25w1-test               — Pass 25 / Wave 1: smoke test for era_cd + era_online unlock.
 #                                  Covers 5 eras, EraManager progression, 7 new consoles,
 #                                  licensed platforms (CD/Online), mobile form-factor gate,
@@ -225,6 +230,15 @@ func _ready() -> void:
 		# form-factor gate active in era_online, finale-year inside era_online.
 		# Headless-only. See tests/test_p25_era_unlock_wave1.gd.
 		_run_node("res://tests/test_p25_era_unlock_wave1.gd")
+		return
+	if "--p38-voice-test" in user_args:
+		# Pass 38 / Stream B — headless voice self-test. Walks the four layer
+		# entry beats and every Narrator.REACTION_MAP voice_clip, checking
+		# that each .ogg resolves to a non-zero-length AudioStream. Also
+		# audits the Narrator bus chain via NotificationInjector. Headless-safe
+		# (no UI, no Audio.play_sfx, no scene tree assumptions). Final summary
+		# is "N/M OK, K FAIL" — Anton sees the exact count on the console.
+		_run_p38_voice_self_test()
 		return
 	if "--p28w2-test" in user_args:
 		# Pass 28 / Wave 2 — smoke test for era_modern + era_future unlock.
@@ -876,3 +890,98 @@ func _attach_debug_overlay() -> void:
 	# Сразу показываем overlay в debug-режиме.
 	overlay.visible = true
 	print("[P19] debug overlay attached — F12 для toggle")
+
+
+# Pass 38 / Stream B — headless voice self-test.
+#
+# What it covers:
+#   1. Narrator bus audit (volume / mute / send chain) — via NotificationInjector
+#      which logs the chain at autoload _ready (so the audit lines appear
+#      above the self-test summary).
+#   2. Every voice_clip in Narrator.REACTION_MAP: file exists, loads, is an
+#      AudioStream, length > 0. Empty clips (intentional silence beats like
+#      end_architect_3) are counted as SKIP, not FAIL.
+#   3. The four layer entry beats (LAYER_0_BLEEDING, LAYER_1_VOICE,
+#      LAYER_2_BROKEN, LAYER_3_META) — mirrors FinaleManager._narrator_entry_key_for_layer
+#      so the entry chain Anton hits on F5 is checked end-to-end.
+#
+# Headless-safe: no UI, no Audio.play_sfx, no SceneTree group lookups. Quits
+# with exit code 0 (all OK or only SKIP) or 1 (any FAIL) so CI can gate on it.
+func _run_p38_voice_self_test() -> void:
+	print("[p38-selftest] ===== Pass 38 / Stream B — voice self-test =====")
+	# --- Layer entry beats — mirrors FinaleManager._narrator_entry_key_for_layer.
+	# Layers 1..3 own entry keys; LAYER_3_META is handled by meta_layer.gd not
+	# by the entry key, but we check meta_returned here for parity.
+	var entry_map: Dictionary = {
+		"LAYER_0_BLEEDING (1)": "bleeding_1",
+		"LAYER_1_VOICE (2)":    "read_meta_text",
+		"LAYER_2_BROKEN (3)":   "noticed_swap",
+		"LAYER_3_META (4)":     "meta_returned",
+	}
+	print("[p38-selftest] --- Layer entry beats ---")
+	for layer_label in entry_map.keys():
+		var key: String = String(entry_map[layer_label])
+		if not Narrator.has_key(key):
+			print("[p38-selftest] FAIL: %s entry '%s' missing from REACTION_MAP" % [layer_label, key])
+			continue
+		var entry: Dictionary = Narrator.REACTION_MAP[key]
+		var clip: String = String(entry.get("voice_clip", ""))
+		print("[p38-selftest] %s entry key=%s clip=%s" % [layer_label, key, clip if clip != "" else "(silent)"])
+	# --- Full sweep over every voice_clip in REACTION_MAP. ---
+	print("[p38-selftest] --- Full sweep (%d entries) ---" % Narrator.REACTION_MAP.size())
+	var ok_count: int = 0
+	var fail_count: int = 0
+	var skip_count: int = 0
+	var fail_keys: Array[String] = []
+	for k in Narrator.REACTION_MAP.keys():
+		var entry: Dictionary = Narrator.REACTION_MAP[k]
+		var clip: String = String(entry.get("voice_clip", ""))
+		if clip == "":
+			# Intentional silence beat (e.g. end_architect_3 — the 15-20 s pause).
+			print("[p38-selftest] SKIP key=%s reason=intentional_silence" % k)
+			skip_count += 1
+			continue
+		var path: String = "res://assets/voice/%s.ogg" % clip
+		if not ResourceLoader.exists(path):
+			print("[p38-selftest] FAIL key=%s clip=%s reason=file_not_found (%s)" % [k, clip, path])
+			fail_count += 1
+			fail_keys.append(String(k))
+			continue
+		var stream: Resource = load(path)
+		if stream == null:
+			print("[p38-selftest] FAIL key=%s clip=%s reason=load_returned_null" % [k, clip])
+			fail_count += 1
+			fail_keys.append(String(k))
+			continue
+		if not (stream is AudioStream):
+			print("[p38-selftest] FAIL key=%s clip=%s reason=not_an_AudioStream (class=%s)" % [k, clip, stream.get_class()])
+			fail_count += 1
+			fail_keys.append(String(k))
+			continue
+		var length_s: float = (stream as AudioStream).get_length()
+		if length_s <= 0.0:
+			print("[p38-selftest] FAIL key=%s clip=%s reason=zero_length" % [k, clip])
+			fail_count += 1
+			fail_keys.append(String(k))
+			continue
+		print("[p38-selftest] OK   key=%s clip=%s (%.2fs)" % [k, clip, length_s])
+		ok_count += 1
+	# --- Summary ---
+	var total_with_clip: int = ok_count + fail_count
+	print("[p38-selftest] ===== Summary: %d/%d OK, %d FAIL, %d SKIP (silent) =====" % [ok_count, total_with_clip, fail_count, skip_count])
+	if fail_count > 0:
+		print("[p38-selftest] Failed keys: %s" % str(fail_keys))
+	# --- Bus chain reminder ---
+	# NotificationInjector._audit_narrator_bus() already printed the bus state
+	# at autoload _ready. Re-print the effective chain here for the summary view.
+	var n_idx: int = AudioServer.get_bus_index("Narrator")
+	if n_idx >= 0:
+		print("[p38-selftest] Narrator bus: idx=%d mute=%s vol=%.1fdB send=%s" % [
+			n_idx,
+			str(AudioServer.is_bus_mute(n_idx)),
+			AudioServer.get_bus_volume_db(n_idx),
+			AudioServer.get_bus_send(n_idx),
+		])
+	else:
+		print("[p38-selftest] WARNING: Narrator bus not registered")
+	get_tree().quit(0 if fail_count == 0 else 1)

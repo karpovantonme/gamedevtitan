@@ -254,7 +254,12 @@ func _ready() -> void:
 	if GameState.has_active_project():
 		_ensure_project_poster_visible()
 	_ensure_stage_badges()
-	# Initial avatar layout deferred until after first _draw (when _origin is valid).
+	# Seat starters at frame zero. Without this synchronous call the freshly built
+	# avatar Controls sit at position (0,0) for one frame — visible as a stray
+	# circle in the top-left corner. _relayout_seats computes _origin itself, so
+	# it is safe to call before the first _draw even if size is provisional.
+	_relayout_seats()
+	# Deferred re-layout still scheduled in case Control size changes after _ready.
 	call_deferred("_relayout_seats")
 	# Single shared ambient timer fires every 0.1s and updates all flickering vars.
 	# Avoids spawning a separate Timer per scene element.
@@ -711,12 +716,17 @@ func _draw_floor_cables() -> void:
 # Left wall runs from iso_point(0,0) to iso_point(0,FLOOR_TILES_Y), lifted by -WALL_HEIGHT.
 # All sizes/offsets go through _s() so they scale with the room zoom.
 func _draw_wall_back_left_decor() -> void:
-	var p1_anchor: Vector2 = iso_point(Vector2(0.0, 1.2)) + Vector2(_s(8.0), -WALL_HEIGHT + _s(30.0))
+	# Cluster posters above the back-row work zone (seats at y=1) so wall decor
+	# reads as "stuff over the desks" rather than scattered across the room. Two
+	# posters sit at y=0.6 and y=1.5, tightly grouped; the whiteboard moves to
+	# y=3.6 between the work zone and the front row, where it acts as a
+	# transition rather than competing with the posters for the eye.
+	var p1_anchor: Vector2 = iso_point(Vector2(0.0, 0.6)) + Vector2(_s(8.0), -WALL_HEIGHT + _s(28.0))
 	_draw_wall_poster(p1_anchor, _s(44.0), _s(56.0), Colors.MAGENTA, Colors.MUSTARD)
-	var w_anchor: Vector2 = iso_point(Vector2(0.0, 3.0)) + Vector2(_s(8.0), -WALL_HEIGHT + _s(38.0))
-	_draw_wall_whiteboard(w_anchor, _s(60.0), _s(40.0))
-	var p2_anchor: Vector2 = iso_point(Vector2(0.0, 4.8)) + Vector2(_s(8.0), -WALL_HEIGHT + _s(32.0))
+	var p2_anchor: Vector2 = iso_point(Vector2(0.0, 1.5)) + Vector2(_s(8.0), -WALL_HEIGHT + _s(34.0))
 	_draw_wall_poster(p2_anchor, _s(38.0), _s(52.0), Colors.ORANGE, Colors.LIME_2)
+	var w_anchor: Vector2 = iso_point(Vector2(0.0, 3.6)) + Vector2(_s(8.0), -WALL_HEIGHT + _s(38.0))
+	_draw_wall_whiteboard(w_anchor, _s(60.0), _s(40.0))
 
 
 # Window, bookshelf, and kanban board on the back-right wall.
@@ -741,10 +751,13 @@ func _draw_wall_poster(anchor: Vector2, w: float, h: float, c1: Color, c2: Color
 	var left_anchor: Vector2 = anchor + Vector2(-w * 0.5, 0.0)
 	var pts: PackedVector2Array = _iso_aligned_rect(left_anchor, w, h, slope_y)
 	# pts = [tl, tr, br, bl]
+	# Unified light source: window sun in the upper-right of the room. Shadows
+	# fall down-left away from it (negative X, positive Y). Previously every
+	# poster cast its own bottom-right shadow which read as ad-hoc lighting.
 	var sh_off: float = max(2.0, w * 0.04)
 	var shadow_pts := PackedVector2Array()
 	for p in pts:
-		shadow_pts.append(p + Vector2(sh_off, sh_off))
+		shadow_pts.append(p + Vector2(-sh_off, sh_off))
 	draw_colored_polygon(shadow_pts, Color(0, 0, 0, 0.25))
 	draw_colored_polygon(pts, Colors.PAPER_2)
 	draw_polyline(PackedVector2Array([pts[0], pts[1], pts[2], pts[3], pts[0]]), Colors.INK, max(1.5, w * 0.03))
@@ -1199,7 +1212,13 @@ func _draw_desk_clutter() -> void:
 
 # Cat ambient decor, front-right corner (tile ~10, 5). Curled-up body + head that
 # turns toward the player when _cat_head_rotation != 0 (ambient idle layer 0).
+# Hidden outside finale mode until Cloud Design ships a paper+ink silhouette
+# that matches the room — the current procedural silhouette read as stylistically
+# off in the 2026-06-03 playtest. Finale beat (LAYER_0_BLEEDING) still draws it
+# so the "the cat looks at the player" moment continues to work.
 func _draw_cat_layer0() -> void:
+	if not _cat_look_in_finale_mode:
+		return
 	var cat_tile: Vector2 = Vector2(10.2, 5.3)
 	var cat_center: Vector2 = iso_point(cat_tile)
 	var cat_color: Color = Colors.INK_SOFT.lerp(Colors.PAPER_3, 0.5)
@@ -1887,6 +1906,11 @@ func _on_team_changed() -> void:
 		var avatar := _make_seated_avatar(emp, SEAT_POSITIONS[seat_idx])
 		add_child(avatar)
 		_avatars[emp.id] = avatar
+		# Seat the fresh avatar at its iso target before _animate_new_avatar runs.
+		# Bounce-landing captures avatar.position as the destination — without
+		# this pre-seat the new hire would bounce-land at (0,0) and leave a stray
+		# circle in the top-left corner until the next resize fired.
+		_relayout_seats()
 		_animate_new_avatar(avatar)
 		if GameState.has_active_project():
 			_create_stage_badge_for(emp.id)

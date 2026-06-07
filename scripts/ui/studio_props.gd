@@ -212,35 +212,31 @@ func _spawn_wall_prop(name_s: String, file_s: String, uv: Vector2, fw: int, fd: 
 
 
 func _spawn_prop_node(name_s: String, file_s: String, center: Vector2, w_px: float, h_px: float, is_wall: bool, has_glow: bool) -> void:
+	# Empty space beats a grey square: when the prop PNG is not in the repo yet
+	# we used to render a labelled placeholder rectangle so PO could read the
+	# layout. The 2026-06-03 playtest showed those squares as broken UI rather
+	# than as art-pending markers — Anton read "cat"/"oscilloscope" tiles on the
+	# wall as a layout bug. Now we skip the prop entirely; once Cloud Design
+	# ships the PNG with the same filename, the prop appears in place with no
+	# code change. is_wall and name_s remain in the signature for graceful
+	# upgrade and to keep the call sites stable.
+	var _unused_name := name_s
+	var _unused_wall := is_wall
 	var png_path: String = PROPS_PNG_DIR + file_s
-	var prop_node: Control = null
-	if file_s != "" and ResourceLoader.exists(png_path):
-		var tex_node := TextureRect.new()
-		tex_node.texture = load(png_path)
-		tex_node.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		tex_node.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		tex_node.custom_minimum_size = Vector2(w_px, h_px)
-		tex_node.size = Vector2(w_px, h_px)
-		tex_node.position = center - Vector2(w_px * 0.5, h_px)
-		tex_node.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		add_child(tex_node)
-		_sprites.append(tex_node)
-		prop_node = tex_node
-	else:
-		# Placeholder path: a desaturated rectangle with the prop name label so
-		# the layout is still readable before the real PNGs ship.
-		var holder := _PlaceholderProp.new()
-		holder.prop_name = name_s
-		holder.is_wall = is_wall
-		holder.box_size = Vector2(w_px, h_px)
-		holder.size = Vector2(w_px, h_px)
-		holder.position = center - Vector2(w_px * 0.5, h_px)
-		holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		add_child(holder)
-		_sprites.append(holder)
-		prop_node = holder
-	if has_glow and prop_node != null:
-		_attach_glow_halo(prop_node, Vector2(w_px, h_px))
+	if file_s == "" or not ResourceLoader.exists(png_path):
+		return
+	var tex_node := TextureRect.new()
+	tex_node.texture = load(png_path)
+	tex_node.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	tex_node.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	tex_node.custom_minimum_size = Vector2(w_px, h_px)
+	tex_node.size = Vector2(w_px, h_px)
+	tex_node.position = center - Vector2(w_px * 0.5, h_px)
+	tex_node.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(tex_node)
+	_sprites.append(tex_node)
+	if has_glow:
+		_attach_glow_halo(tex_node, Vector2(w_px, h_px))
 
 
 func _clear_sprites() -> void:

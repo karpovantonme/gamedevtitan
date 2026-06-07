@@ -1059,6 +1059,11 @@ const _DAWN_SCANLINE_PATH := "res://assets/generated/era/dawn_scanline.png"
 const _PROGRESS_GLOW_SHADER_PATH := "res://scripts/shaders/era_progress_glow.gdshader"
 const _GLASS_BLUR_SHADER_PATH := "res://scripts/shaders/era_glass_blur.gdshader"
 const _EMBOSS_16BIT_SHADER_PATH := "res://scripts/shaders/era_16bit_emboss.gdshader"
+# CD pill polar shader — kept as a future hook-up resource. The current
+# theme path bakes the same silhouette CPU-side (see _bake_cd_pill_texture)
+# because Godot 4 Theme does not allow a ShaderMaterial on a StyleBox or
+# auto-spawning a ColorRect under each Button.
+const _CD_PILL_SHADER_PATH := "res://scripts/shaders/cd_pill.gdshader"
 const _PRIMARY_GRAD_16BIT_PATH := "res://theme/gradients/primary_16bit.tres"
 const _PRIMARY_GRAD_ONLINE_PATH := "res://theme/gradients/primary_online.tres"
 

@@ -13,23 +13,66 @@ extends CanvasLayer
 #   - onboarding toasts (already in phase_0_ui)
 #
 # Public API:
-#   Feedback.toast(text, kind)   — show a toast. kind: "info"/"good"/"bad"/"era"/"warning"/"trend"
+#   Feedback.toast(text, kind, priority?, payload?)
+#     kind:     "info"/"good"/"bad"/"era"/"warning"/"trend"
+#     priority: "P1"/"P2"/"P3"/"P4" (optional — defaults inferred from kind)
+#     payload:  optional Dictionary; carries open_id for the "Открыть →"
+#               affordance on P2 toasts (e.g. {"open_id": "release"}).
 #   Feedback.set_chip_refs(refs) — accept chip refs from phase_0_ui (reserved
 #                                  for future cross-layer integration; pulse
 #                                  currently lives in phase_0_ui).
+#
+# Signals:
+#   open_requested(open_id: String) — emitted when the "Открыть →" affordance
+#                                     on a P2 toast (or the folder dialog) is
+#                                     clicked. phase_0_ui listens and routes to
+#                                     the relevant modal.
 #
 # Signal subscriptions in _ready:
 #   TimeManager.tick         -> _on_week_tick (era polling)
 #   GameState.morale_changed -> _on_morale_changed (high/low milestone toasts)
 
+signal open_requested(open_id: String)
+
+# --- Priority tiers ---
+# P1 — crisis / heavy decision. Sticky overlay until the player closes it
+#      (this layer does not own the per-event modal — it surfaces the toast
+#      and the gameplay code is expected to open the modal in parallel).
+# P2 — milestone / press-worthy. Big sticky toast with "Открыть →".
+# P3 — everyday tick. Small feed item, auto-dismiss.
+# P4 — background / trend. Small feed item, quieter style.
+const PRIORITY_P1: String = "P1"
+const PRIORITY_P2: String = "P2"
+const PRIORITY_P3: String = "P3"
+const PRIORITY_P4: String = "P4"
+
+# Default priority per kind. The gameplay code can override by passing a
+# priority explicitly to toast(); the table below keeps backward compatibility
+# with every call-site that only passes (text, kind).
+const KIND_DEFAULT_PRIORITY: Dictionary = {
+	"era":     PRIORITY_P2,
+	"good":    PRIORITY_P2,
+	"bad":     PRIORITY_P1,
+	"warning": PRIORITY_P1,
+	"trend":   PRIORITY_P4,
+	"info":    PRIORITY_P3,
+	# Narrator beats — P3 so they don't trigger the heavy P1 banner overlay
+	# (designed for crisis events). The card body stays compact.
+	"narrator": PRIORITY_P3,
+}
+
 # --- Constants ---
 
-# Toast geometry — same position as phase_0_ui._build_toast_stack.
-const TOAST_OFFSET_TOP:  float = 76.0   # directly under the HUD bar
-const TOAST_WIDTH:       float = 480.0
-const TOAST_DURATION:    float = 3.0    # seconds before fade-out
-const TOAST_MAX_STACK:   int   = 2      # max simultaneous toasts (ours, not counting phase_0_ui)
-const TOAST_DEBOUNCE_MS: int   = 500    # debounce identical text
+# Toast geometry — right column under the HUD bar (not top-center) so the
+# stack stops covering the "Новый проект" / "$ ..." HUD buttons. The right
+# events rail is 280px wide + 16px gap; toasts sit to the left of it.
+const TOAST_OFFSET_TOP:   float = 76.0  # under the HUD (56 + padding)
+const TOAST_RIGHT_GAP:    float = 280.0 + 16.0  # right events rail + gap
+const TOAST_WIDTH_P2:     float = 360.0
+const TOAST_DURATION_P3:  float = 3.0
+const TOAST_DURATION_P4:  float = 4.0
+const TOAST_MAX_BEFORE_FOLDER: int = 5      # >5 active → collapse to folder
+const TOAST_DEBOUNCE_MS:  int = 500
 
 # Morale thresholds for milestone toasts.
 const MORALE_HIGH_THRESHOLD: float = 90.0
@@ -41,6 +84,12 @@ const MORALE_MILESTONE_COOLDOWN_WEEKS: int = 8
 
 var _toast_stack: VBoxContainer
 var _toasts: Array[Control] = []
+# Folder container — pinned at the top when _toasts.size() > N.
+var _folder_panel: PanelContainer = null
+var _folder_count_label: Label = null
+# Archive of toasts that got folded — used to populate the journal modal.
+var _folded_archive: Array[Dictionary] = []
+
 var _last_toast_text: String = ""
 var _last_toast_ms:   int   = 0
 
@@ -84,9 +133,37 @@ func _ready() -> void:
 # Public API
 # ===========================================================================
 
-# Show a toast. kind: "info" / "good" / "bad" / "era" / "warning" / "trend".
-func toast(text: String, kind: String = "info") -> void:
-	_show_toast(text, kind)
+# Show a toast. Backward-compatible signature — old call-sites pass only
+# (text, kind) and get sensible defaults via KIND_DEFAULT_PRIORITY.
+# - priority: optional "P1".."P4". Empty string → default by kind.
+# - payload:  optional Dictionary. Recognised keys:
+#       "open_id"      — string id forwarded by `open_requested` on click
+#       "open_label"   — label for the affordance button (default "Открыть →")
+func toast(text: String, kind: String = "info", priority: String = "", payload: Dictionary = {}) -> void:
+	# Finale presentation gate (P37-B1). While the layered finale is active
+	# (Layer 0 bleeding → ENDING_PLAYING) gameplay-kind toasts silently drop
+	# so they don't pile on top of the narrator's modal theatre. The
+	# narrator-kind path (used by NotificationInjector for whispers, react
+	# beats, layer-0 publication, silence markers) bypasses the gate.
+	if kind != "narrator" and _is_finale_active():
+		return
+	var tier: String = priority
+	if tier == "":
+		tier = String(KIND_DEFAULT_PRIORITY.get(kind, PRIORITY_P3))
+	_show_toast(text, kind, tier, payload)
+
+
+# Reads GameState.finale_layer directly — same pattern as Narrator._is_finale_active.
+# Kept self-contained so FeedbackLayer does not pull FinaleManager into its parse
+# graph (FeedbackLayer is loaded earlier in the autoload order).
+func _is_finale_active() -> bool:
+	if GameState == null:
+		return false
+	if not ("finale_layer" in GameState):
+		return false
+	var v: int = int(GameState.finale_layer)
+	# In-progress band: LAYER_0_BLEEDING (1) .. ENDING_PLAYING (5).
+	return v >= 1 and v <= 5
 
 
 # Accept chip refs from phase_0_ui. Currently a no-op because pulse is owned
@@ -112,7 +189,8 @@ func _on_week_tick(_week: int) -> void:
 		return
 	if era_id != _last_era_id:
 		var era_name: String = String(era.get("name", era_id))
-		_show_toast("Новая эпоха: %s" % era_name, "era")
+		toast("Новая эпоха: %s" % era_name, "era", PRIORITY_P2,
+				{"open_id": "era", "open_label": "К эпохе →"})
 		_last_era_id = era_id
 
 
@@ -136,7 +214,7 @@ func _on_morale_changed(employee: Employee, _delta: float, _reason: String) -> v
 	if morale >= MORALE_HIGH_THRESHOLD:
 		var last_high: int = int(state.get("high_last_week", -999))
 		if (cur_week - last_high) >= MORALE_MILESTONE_COOLDOWN_WEEKS:
-			_show_toast("%s — высокий боевой дух" % employee.employee_name, "good")
+			toast("%s — высокий боевой дух" % employee.employee_name, "good")
 			state["high_last_week"] = cur_week
 			_morale_milestone_state[emp_id] = state
 
@@ -144,7 +222,7 @@ func _on_morale_changed(employee: Employee, _delta: float, _reason: String) -> v
 	if morale <= MORALE_LOW_THRESHOLD:
 		var last_low: int = int(state.get("low_last_week", -999))
 		if (cur_week - last_low) >= MORALE_MILESTONE_COOLDOWN_WEEKS:
-			_show_toast("%s — мораль падает" % employee.employee_name, "bad")
+			toast("%s — мораль падает" % employee.employee_name, "bad")
 			state["low_last_week"] = cur_week
 			_morale_milestone_state[emp_id] = state
 
@@ -179,7 +257,7 @@ func _on_media_event_started(event_data: Dictionary) -> void:
 	if genre_hint != "":
 		text += " — %s в моде" % genre_hint
 
-	_show_toast(text, "warning")
+	toast(text, "warning")
 
 
 # Decade trend changed — low-priority "trend" toast (muted style).
@@ -190,7 +268,7 @@ func _on_decade_trend_changed(trend_data: Dictionary) -> void:
 	# Trim to the first sentence so the toast stays compact.
 	var dot_idx: int = trend_text.find(".")
 	var short_text: String = trend_text.substr(0, dot_idx + 1) if dot_idx > 0 else trend_text.substr(0, 80)
-	_show_toast("Тренд: " + short_text, "trend")
+	toast("Тренд: " + short_text, "trend")
 
 
 # ===========================================================================
@@ -199,21 +277,22 @@ func _on_decade_trend_changed(trend_data: Dictionary) -> void:
 
 func _build_toast_stack() -> void:
 	_toast_stack = VBoxContainer.new()
-	_toast_stack.set_anchors_preset(Control.PRESET_TOP_WIDE)
-	_toast_stack.anchor_left  = 0.5
-	_toast_stack.anchor_right = 0.5
-	_toast_stack.anchor_top   = 0.0
+	# Right column under the HUD: anchored to the top-right corner, shifted
+	# left by TOAST_RIGHT_GAP so it stays clear of the right events rail.
+	_toast_stack.anchor_left   = 1.0
+	_toast_stack.anchor_right  = 1.0
+	_toast_stack.anchor_top    = 0.0
 	_toast_stack.anchor_bottom = 0.0
-	_toast_stack.offset_top   = TOAST_OFFSET_TOP + 36.0  # slightly below phase_0_ui's stack
-	_toast_stack.offset_left  = -TOAST_WIDTH / 2.0
-	_toast_stack.offset_right = TOAST_WIDTH / 2.0
+	_toast_stack.offset_top    = TOAST_OFFSET_TOP
+	_toast_stack.offset_left   = -(TOAST_RIGHT_GAP + TOAST_WIDTH_P2)
+	_toast_stack.offset_right  = -TOAST_RIGHT_GAP
 	_toast_stack.add_theme_constant_override("separation", Spacing.SPACE_2)
-	_toast_stack.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_toast_stack.alignment    = BoxContainer.ALIGNMENT_CENTER
+	_toast_stack.mouse_filter  = Control.MOUSE_FILTER_PASS  # children can click
+	_toast_stack.alignment     = BoxContainer.ALIGNMENT_BEGIN
 	add_child(_toast_stack)
 
 
-func _show_toast(text: String, kind: String) -> void:
+func _show_toast(text: String, kind: String, priority: String, payload: Dictionary) -> void:
 	if text.is_empty() or _toast_stack == null:
 		return
 	# Debounce identical messages.
@@ -223,25 +302,114 @@ func _show_toast(text: String, kind: String) -> void:
 	_last_toast_text = text
 	_last_toast_ms   = now_ms
 
-	# Drop the oldest if we already hit TOAST_MAX_STACK.
-	if _toasts.size() >= TOAST_MAX_STACK:
-		_fast_dismiss(_toasts[0])
+	# Branch by priority tier.
+	match priority:
+		PRIORITY_P1:
+			_show_p1_overlay(text, kind, payload)
+		PRIORITY_P2:
+			_spawn_toast(text, kind, payload, true)
+		PRIORITY_P4:
+			_spawn_toast(text, kind, payload, false, TOAST_DURATION_P4, true)
+		_:
+			# P3 default — small auto-dismiss feed item.
+			_spawn_toast(text, kind, payload, false, TOAST_DURATION_P3, false)
 
+
+# --- P1: sticky banner -----------------------------------------------------
+# We do not own the per-event modal here. Instead we show a thick magenta
+# banner at the top of the feed column with a "ЗАКРЫТЬ" button. The gameplay
+# code typically opens its own modal alongside — this banner makes the crisis
+# read at a glance even if the modal hasn't opened yet.
+func _show_p1_overlay(text: String, kind: String, payload: Dictionary) -> void:
 	var panel := PanelContainer.new()
-	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-
-	# Stylebox from the design system (warm paper + coloured border per kind).
-	var sb := _make_toast_sb(kind)
+	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	var sb := _make_toast_sb(kind, true)
 	panel.add_theme_stylebox_override("panel", sb)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", Spacing.SPACE_2)
+	panel.add_child(row)
+	var lbl := Label.new()
+	lbl.text = text
+	lbl.add_theme_font_size_override("font_size", Spacing.FS_BODY)
+	lbl.add_theme_color_override("font_color", Colors.INK)
+	lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(lbl)
+	var close_btn := Button.new()
+	close_btn.text = "ЗАКРЫТЬ"
+	close_btn.focus_mode = Control.FOCUS_NONE
+	close_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	close_btn.add_theme_font_size_override("font_size", Spacing.FS_SM)
+	close_btn.pressed.connect(func(): _fast_dismiss(panel))
+	row.add_child(close_btn)
+	# If the caller provided open_id, also expose an "Open" affordance — useful
+	# when the crisis modal hasn't auto-popped (older code paths).
+	var open_id: String = String(payload.get("open_id", ""))
+	if open_id != "":
+		var open_btn := Button.new()
+		open_btn.text = String(payload.get("open_label", "Открыть →"))
+		open_btn.focus_mode = Control.FOCUS_NONE
+		open_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		open_btn.add_theme_font_size_override("font_size", Spacing.FS_SM)
+		open_btn.pressed.connect(func():
+			emit_signal("open_requested", open_id)
+			_fast_dismiss(panel))
+		row.add_child(open_btn)
+	_toast_stack.add_child(panel)
+	_toasts.append(panel)
+	# No auto-dismiss timer for P1 — sticky until the player closes it.
+	panel.modulate.a = 0.0
+	var tw_in: Tween = create_tween()
+	tw_in.tween_property(panel, "modulate:a", 1.0, Spacing.MOTION_BASE)
+	# Folder check.
+	_apply_folder_collapse_if_needed()
+
+
+# --- P2/P3/P4: regular toast ----------------------------------------------
+# sticky=true: P2 — stays until player dismisses (or until folded). No timer.
+# sticky=false: P3/P4 — auto-dismiss after `dwell` seconds.
+# quiet=true (P4 only): muted style — paper background with low contrast.
+func _spawn_toast(text: String, kind: String, payload: Dictionary,
+		sticky: bool, dwell: float = 3.0, quiet: bool = false) -> void:
+	var panel := PanelContainer.new()
+	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	panel.mouse_filter = Control.MOUSE_FILTER_STOP
+
+	var sb := _make_toast_sb(kind, false)
+	if quiet:
+		# Soften the background a little so background trends do not compete.
+		sb.bg_color = Color(sb.bg_color.r, sb.bg_color.g, sb.bg_color.b, 0.85)
+	panel.add_theme_stylebox_override("panel", sb)
+
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", Spacing.SPACE_1)
+	panel.add_child(col)
 
 	var lbl := Label.new()
 	lbl.text = text
-	lbl.add_theme_font_size_override("font_size", Spacing.FS_SM)
-	lbl.add_theme_color_override("font_color", Colors.INK)
-	lbl.add_theme_constant_override("outline_size", 0)
+	lbl.add_theme_font_size_override("font_size", Spacing.FS_SM if quiet else Spacing.FS_BODY)
+	lbl.add_theme_color_override("font_color", Colors.INK_SOFT if quiet else Colors.INK)
+	lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	panel.add_child(lbl)
+	col.add_child(lbl)
+
+	# C3 affordance — "Открыть →" only on sticky P2 toasts when the caller
+	# provided an open_id. P3/P4 stay quiet (fyi only).
+	var open_id: String = String(payload.get("open_id", ""))
+	if sticky and open_id != "":
+		var btn_row := HBoxContainer.new()
+		btn_row.alignment = BoxContainer.ALIGNMENT_END
+		col.add_child(btn_row)
+		var open_btn := Button.new()
+		open_btn.text = String(payload.get("open_label", "Открыть →"))
+		open_btn.focus_mode = Control.FOCUS_NONE
+		open_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		open_btn.add_theme_font_size_override("font_size", Spacing.FS_SM)
+		open_btn.pressed.connect(func():
+			emit_signal("open_requested", open_id)
+			_fast_dismiss(panel))
+		btn_row.add_child(open_btn)
 
 	panel.modulate.a = 0.0
 	panel.scale = Vector2(0.94, 0.94)
@@ -258,12 +426,119 @@ func _show_toast(text: String, kind: String) -> void:
 	tw_in.tween_property(panel, "modulate:a", 1.0, Spacing.MOTION_BASE)
 	tw_in.tween_property(panel, "scale",      Vector2.ONE, Spacing.MOTION_BASE)
 
-	var tw_out: Tween = create_tween()
-	tw_out.tween_interval(TOAST_DURATION)
-	tw_out.tween_property(panel, "modulate:a", 0.0, Spacing.MOTION_SLOW)
-	tw_out.parallel().tween_property(panel, "position:y", panel.position.y - 12.0, Spacing.MOTION_SLOW)
-	tw_out.tween_callback(func(): _remove_toast(panel))
-	panel.set_meta("dismiss_tween", tw_out)
+	if not sticky:
+		var tw_out: Tween = create_tween()
+		tw_out.tween_interval(dwell)
+		tw_out.tween_property(panel, "modulate:a", 0.0, Spacing.MOTION_SLOW)
+		tw_out.parallel().tween_property(panel, "position:y", panel.position.y - 12.0, Spacing.MOTION_SLOW)
+		tw_out.tween_callback(func(): _remove_toast(panel))
+		panel.set_meta("dismiss_tween", tw_out)
+
+	_apply_folder_collapse_if_needed()
+
+
+# When >5 active toasts pile up — collapse the older ones into a single
+# "folder" card with a +N badge. Click on the folder emits open_requested
+# with id "feed_journal" so phase_0_ui can show the full log.
+func _apply_folder_collapse_if_needed() -> void:
+	if _toasts.size() <= TOAST_MAX_BEFORE_FOLDER:
+		return
+	# Move the oldest toasts (those above the limit) into the folder archive.
+	while _toasts.size() > TOAST_MAX_BEFORE_FOLDER:
+		var oldest: Control = _toasts[0]
+		_toasts.remove_at(0)
+		if is_instance_valid(oldest):
+			# Snapshot the text from the panel's Label child for the archive.
+			var snapshot_text: String = _extract_panel_text(oldest)
+			if snapshot_text != "":
+				_folded_archive.append({"text": snapshot_text})
+			oldest.queue_free()
+	_ensure_folder_panel()
+
+
+func _ensure_folder_panel() -> void:
+	if _folder_panel != null and is_instance_valid(_folder_panel):
+		_refresh_folder_count()
+		return
+	_folder_panel = PanelContainer.new()
+	_folder_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_folder_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Colors.PAPER_3
+	sb.border_color = Colors.INK_FAINT
+	sb.set_border_width_all(1)
+	sb.corner_radius_top_left     = Spacing.R_MD
+	sb.corner_radius_top_right    = Spacing.R_MD
+	sb.corner_radius_bottom_left  = Spacing.R_MD
+	sb.corner_radius_bottom_right = Spacing.R_MD
+	sb.content_margin_left   = Spacing.SPACE_3
+	sb.content_margin_right  = Spacing.SPACE_3
+	sb.content_margin_top    = Spacing.SPACE_2
+	sb.content_margin_bottom = Spacing.SPACE_2
+	_folder_panel.add_theme_stylebox_override("panel", sb)
+	# Click anywhere on the folder → open journal.
+	var btn := Button.new()
+	btn.flat = true
+	btn.focus_mode = Control.FOCUS_NONE
+	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	btn.pressed.connect(func():
+		emit_signal("open_requested", "feed_journal")
+		_clear_folder())
+	_folder_panel.add_child(btn)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", Spacing.SPACE_2)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	btn.add_child(row)
+	var icon := Label.new()
+	icon.text = "▤"
+	icon.add_theme_font_size_override("font_size", Spacing.FS_BODY)
+	icon.add_theme_color_override("font_color", Colors.INK_SOFT)
+	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(icon)
+	var title := Label.new()
+	title.text = "Свёрнутые события"
+	title.add_theme_font_size_override("font_size", Spacing.FS_SM)
+	title.add_theme_color_override("font_color", Colors.INK_SOFT)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(title)
+	_folder_count_label = Label.new()
+	_folder_count_label.add_theme_font_size_override("font_size", Spacing.FS_SM)
+	_folder_count_label.add_theme_color_override("font_color", Colors.MUSTARD_2)
+	_folder_count_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(_folder_count_label)
+	# Folder always sits at the top of the column.
+	_toast_stack.add_child(_folder_panel)
+	_toast_stack.move_child(_folder_panel, 0)
+	_refresh_folder_count()
+
+
+func _refresh_folder_count() -> void:
+	if _folder_count_label == null:
+		return
+	_folder_count_label.text = "+%d" % _folded_archive.size()
+
+
+func _clear_folder() -> void:
+	_folded_archive.clear()
+	if is_instance_valid(_folder_panel):
+		_folder_panel.queue_free()
+	_folder_panel = null
+	_folder_count_label = null
+
+
+# Pull the first Label text out of a toast panel so the folder archive can
+# carry meaningful entries. Returns "" if nothing readable found.
+func _extract_panel_text(panel: Control) -> String:
+	for child in panel.get_children():
+		if child is Label:
+			return (child as Label).text
+		# One level deep: VBox / HBox wrappers we use above.
+		for grand in child.get_children():
+			if grand is Label:
+				return (grand as Label).text
+	return ""
 
 
 func _fast_dismiss(panel: Control) -> void:
@@ -285,7 +560,8 @@ func _remove_toast(panel: Control) -> void:
 
 
 # Per-kind toast stylebox: warm-paper background plus a coloured border.
-func _make_toast_sb(kind: String) -> StyleBoxFlat:
+# heavy=true for P1 — thicker border to match crisis weight.
+func _make_toast_sb(kind: String, heavy: bool) -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = Colors.PAPER_2
 	sb.corner_radius_top_left     = Spacing.R_MD
@@ -297,10 +573,11 @@ func _make_toast_sb(kind: String) -> StyleBoxFlat:
 	sb.content_margin_top    = Spacing.SPACE_2
 	sb.content_margin_bottom = Spacing.SPACE_2
 	# Per-kind border.
-	sb.border_width_left   = 2
-	sb.border_width_right  = 2
-	sb.border_width_top    = 2
-	sb.border_width_bottom = 2
+	var bw: int = 3 if heavy else 2
+	sb.border_width_left   = bw
+	sb.border_width_right  = bw
+	sb.border_width_top    = bw
+	sb.border_width_bottom = bw
 	match kind:
 		"good":
 			sb.border_color = Colors.LIME_2
@@ -316,6 +593,12 @@ func _make_toast_sb(kind: String) -> StyleBoxFlat:
 			# "info" so it does not compete with era/good/bad.
 			sb.border_color = Color(0.5, 0.6, 0.72)
 			sb.bg_color = Color(Colors.PAPER_2.r, Colors.PAPER_2.g, Colors.PAPER_2.b, 0.85)
+		"narrator":
+			# Quiet ink border — the narrator is a voice, not an event. Toast
+			# carrier is reserved for the layer-0 publication / silence beats;
+			# Layer 1+ lines render inside the finale modal prompt via the
+			# typewriter helper.
+			sb.border_color = Colors.INK_FAINT
 		_:  # "info"
 			sb.border_color = Colors.INK_FAINT
 	return sb

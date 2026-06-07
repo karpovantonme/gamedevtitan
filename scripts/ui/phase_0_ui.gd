@@ -251,6 +251,21 @@ var _studio_room_v3_overlay: StudioRoomV3 = null
 var _finale_panel: VBoxContainer
 var _finale_panel_card: PanelContainer
 var _finale_panel_wrap: CenterContainer    # max-width clamp via CenterContainer
+# Full-rect dim overlay behind the finale card. Renders a 0.6-alpha ink wash
+# over the studio so the theatre lands instead of "modal floats over UI".
+# Built once, reused on every layer transition. P37-B2.
+var _finale_dim_overlay: ColorRect
+# Typewriter state for the finale prompt. _finale_typewriter_tween is the
+# active Tween (kept so a new prompt can cancel a still-running fill);
+# _finale_typewriter_full holds the target string so a click-to-skip can
+# snap to the end without re-typing.
+var _finale_typewriter_tween: Tween = null
+var _finale_typewriter_full_text: String = ""
+# Recap-on-load (B3). Set to true once the bridge card has been shown so a
+# subsequent _show_finale_mode (re-entry on layer transitions) skips it.
+# Not persisted — one bridge per session is enough; on the next launch the
+# player is "fresh" again.
+var _finale_recap_shown: bool = false
 var _finale_title_label: Label
 var _finale_prompt_label: Label
 var _finale_options_list: VBoxContainer
@@ -454,6 +469,10 @@ func _ready() -> void:
 	GameState.fullscreen_review_requested.connect(_on_fullscreen_review_requested)
 	# Distribution choice screen after a release.
 	GameState.post_release_choice_required.connect(_on_post_release_choice_required)
+	# C3: clicks on "Открыть →" inside Feedback toasts are routed here so we
+	# can pop the relevant modal (era banner, release sheet, journal, …).
+	if Feedback != null and Feedback.has_signal("open_requested"):
+		Feedback.open_requested.connect(_on_feedback_open_requested)
 	TimeManager.tick.connect(_on_week_tick)
 	# Rebuild the era-aware focus UI on year change — an era_bump can happen
 	# in the background while the setup drawer is closed. If it is open during
@@ -463,6 +482,10 @@ func _ready() -> void:
 	# Register in the "hiring_modals" group so HiringDropZone can notify
 	# successful DnD hires via call_group.
 	add_to_group("hiring_modals")
+	# NotificationInjector / dev-flag callers look up the live phase_0_ui via
+	# this group (see scripts/finale/notification_injector.gd typewriter
+	# helper, scripts/main.gd dev-flag injectors). Joining once on _ready.
+	add_to_group("phase_ui")
 
 	_start_button.pressed.connect(_on_start_pressed)
 	_release_button.pressed.connect(_on_release_pressed)
@@ -517,6 +540,7 @@ func _show_prologue_mode() -> void:
 	# Hide the whole main frame (HUD / columns / speed bar) — the prologue is a scene.
 	_root_vbox.visible = false
 	_finale_panel_wrap.visible = false
+	if _finale_dim_overlay != null: _finale_dim_overlay.visible = false
 	_log_drawer.visible = false
 	# Time keeps ticking while the player reads the prologue — payroll drains,
 	# weeks pass, a crisis could fire. We must pause it explicitly via the
@@ -642,6 +666,23 @@ func _show_finale_mode() -> void:
 	_root_vbox.visible = false
 	_prologue_panel_wrap.visible = false
 	_log_drawer.visible = false
+	# Dim overlay: ink wash over the (now-hidden) studio behind the modal.
+	# Fade-in so the studio doesn't snap to black on first frame. Negative
+	# branch tints slightly toward magenta — same family as FIN_NEG palette.
+	if _finale_dim_overlay != null:
+		var dim_color: Color = Color(Colors.FIN_NEG_INK.r, Colors.FIN_NEG_INK.g, Colors.FIN_NEG_INK.b, 0.62) if branch == "negative" else Color(Colors.FIN_INK.r, Colors.FIN_INK.g, Colors.FIN_INK.b, 0.6)
+		_finale_dim_overlay.color = Color(dim_color.r, dim_color.g, dim_color.b, 0.0)
+		_finale_dim_overlay.visible = true
+		var tw_dim: Tween = create_tween()
+		tw_dim.tween_property(_finale_dim_overlay, "color:a", dim_color.a, Spacing.MOTION_ERA).set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_IN_OUT)
+	# Recap-on-load: if the player F5'd straight into a save that's already
+	# in the finale, weave a single short paper card before the maze so it
+	# doesn't slam into them. The recap closes itself and re-runs the rest
+	# of this function — guard against re-entry via _finale_recap_shown.
+	if not _finale_recap_shown and _is_loaded_into_finale():
+		_finale_recap_shown = true
+		_show_finale_loadgame_recap()
+		return
 	_finale_panel_wrap.visible = true
 	# The finale card itself fades in after the bg tween starts — non-blocking.
 	# Sequenced reveal at level 0 (stats screen) — see _render_finale_level_0.
@@ -893,6 +934,119 @@ func _on_prologue_panel_gui_input(event: InputEvent) -> void:
 			get_viewport().set_input_as_handled()
 
 
+# Typewriter reveal inside the finale prompt label (P37-B2).
+# Called by NotificationInjector.inject_with_typewriter via the "phase_ui"
+# group. Uses Label.visible_characters so the layout doesn't shift mid-fill.
+# Cancels any in-flight tween so consecutive beats don't stack typers.
+func finale_typewriter_to_prompt(text: String, speed: float) -> void:
+	if _finale_prompt_label == null or not is_instance_valid(_finale_prompt_label):
+		return
+	if _finale_typewriter_tween != null and _finale_typewriter_tween.is_valid():
+		_finale_typewriter_tween.kill()
+	_finale_typewriter_full_text = text
+	_finale_prompt_label.text = text
+	_finale_prompt_label.visible_characters = 0
+	var total_chars: int = text.length()
+	if total_chars <= 0:
+		_finale_prompt_label.visible_characters = -1
+		return
+	var duration: float = max(0.01, float(total_chars) * speed)
+	_finale_typewriter_tween = create_tween()
+	_finale_typewriter_tween.tween_property(_finale_prompt_label, "visible_characters", total_chars, duration)
+
+
+# B3 — Recap-on-load bridge. Detects the case where the player F5'd straight
+# into a save that was already mid-finale. Returns false if the player walked
+# into the finale during this session (i.e. saw it built up), true only when
+# we entered _show_finale_mode from a freshly-loaded save.
+func _is_loaded_into_finale() -> bool:
+	if _finale_recap_shown:
+		return false
+	# Heuristic: the studio main UI was never shown in this session. After a
+	# legitimate in-session finale entry, _show_setup_panel has run at least
+	# once and _root_vbox.visible was true beforehand. After a load-into-finale,
+	# _root_vbox has been hidden by _show_finale_mode from the very first
+	# _refresh_modes call without ever being visible.
+	# We approximate with _last_money == 0.0 sentinel — phase_0_ui sets
+	# _last_money in _ready after _refresh_modes. If we get here from _ready
+	# the money has just been seeded, but the player has had no chance to act.
+	# Cheaper proxy: SaveManager triggered a load this session.
+	if SaveManager == null:
+		return false
+	# session_loaded_save is set by main.gd when the menu's Continue path is
+	# taken. Falls through to false if the field is absent (older saves /
+	# fresh runs).
+	if "session_loaded_save" in GameState:
+		return bool(GameState.session_loaded_save)
+	return false
+
+
+# Single paper-card bridge before the maze. Fades over the dim overlay, plays
+# one short narrator-tone line, then drops itself and resumes _show_finale_mode
+# from where it paused.
+func _show_finale_loadgame_recap() -> void:
+	var card := PanelContainer.new()
+	card.custom_minimum_size = Vector2(520, 240)
+	card.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	card.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	# Paper stylebox so it reads as a calm narrator interlude, not a finale modal.
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Colors.PAPER_2
+	sb.border_color = Colors.INK_FAINT
+	sb.border_width_left = 1
+	sb.border_width_right = 1
+	sb.border_width_top = 1
+	sb.border_width_bottom = 1
+	sb.corner_radius_top_left = Spacing.R_MD
+	sb.corner_radius_top_right = Spacing.R_MD
+	sb.corner_radius_bottom_left = Spacing.R_MD
+	sb.corner_radius_bottom_right = Spacing.R_MD
+	sb.content_margin_left = Spacing.SPACE_5
+	sb.content_margin_right = Spacing.SPACE_5
+	sb.content_margin_top = Spacing.SPACE_5
+	sb.content_margin_bottom = Spacing.SPACE_5
+	card.add_theme_stylebox_override("panel", sb)
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", Spacing.SPACE_4)
+	vb.alignment = BoxContainer.ALIGNMENT_CENTER
+	card.add_child(vb)
+	var body := Label.new()
+	body.text = "Ты стоял у финала.\nЭпохи прошли. Дай ей закончиться."
+	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	body.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	body.add_theme_color_override("font_color", Colors.INK)
+	body.add_theme_font_size_override("font_size", Spacing.FS_MD)
+	vb.add_child(body)
+	var btn_row := HBoxContainer.new()
+	btn_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	vb.add_child(btn_row)
+	var continue_btn := Button.new()
+	continue_btn.text = "Дальше"
+	continue_btn.focus_mode = Control.FOCUS_NONE
+	continue_btn.custom_minimum_size = Vector2(180, 0)
+	btn_row.add_child(continue_btn)
+	# Host in the finale wrap so it inherits the centred layout + dim backdrop.
+	_finale_panel_wrap.visible = true
+	_finale_panel_card.visible = false  # show the bridge instead of the maze card
+	_finale_panel_wrap.add_child(card)
+	card.modulate.a = 0.0
+	var tw_in: Tween = create_tween()
+	tw_in.tween_property(card, "modulate:a", 1.0, Spacing.MOTION_SLOW)
+	continue_btn.pressed.connect(func():
+		var tw_out: Tween = create_tween()
+		tw_out.tween_property(card, "modulate:a", 0.0, Spacing.MOTION_BASE)
+		tw_out.tween_callback(func():
+			if is_instance_valid(card):
+				_finale_panel_wrap.remove_child(card)
+				card.queue_free()
+			_finale_panel_card.visible = true
+			# Resume the maze build now that the bridge has cleared.
+			_finale_panel_card.modulate.a = 0.0
+			var tw_card: Tween = create_tween()
+			tw_card.tween_property(_finale_panel_card, "modulate:a", 1.0, Spacing.MOTION_SLOW)
+			_rebuild_finale_options()))
+
+
 func _rebuild_finale_options() -> void:
 	var level: Dictionary = FinaleManager.current_level()
 	if level.is_empty():
@@ -920,13 +1074,81 @@ func _rebuild_finale_options() -> void:
 
 # Shared helper — option button (vertical-stacked for the finale).
 # Serif font is inherited from the theme automatically (build_finale).
+# P37-B2 — visual hierarchy. The finale's maze levels offer pairs like
+# accept/search and exit/stay. Marking the "real" choice (search / stay /
+# really_exit / close) primary and the resignation (accept / exit) ghost
+# stops the layout from reading as a fake choice where both buttons look
+# equally inviting. Visual weight does not change gameplay effect — both
+# choices still advance the maze, but the option that fits the player's
+# spirit gets the loudest paint.
+const _FINALE_GHOST_KEYS: Array[String] = ["accept", "exit"]
+
+
 func _make_finale_option_button(opt: Dictionary) -> Button:
 	var btn := Button.new()
-	btn.text = String(opt.get("label", opt.get("key", "?")))
+	var key: String = String(opt.get("key", ""))
+	btn.text = String(opt.get("label", key if key != "" else "?"))
 	btn.theme_type_variation = "h3"
 	btn.custom_minimum_size = Vector2(240, 0)
-	btn.pressed.connect(_on_finale_choice_pressed.bind(String(opt.get("key", ""))))
+	btn.focus_mode = Control.FOCUS_NONE
+	var is_ghost: bool = key in _FINALE_GHOST_KEYS
+	_apply_finale_button_style(btn, is_ghost)
+	btn.pressed.connect(_on_finale_choice_pressed.bind(key))
 	return btn
+
+
+# Two-tier styling for the maze button pairs.
+#   primary (search / stay / really_exit / close) — filled paper-2 with a 2px
+#     ink border + sticker shadow. Reads as the loudest option in the modal.
+#   ghost   (accept / exit) — transparent with a 1px ink border. Still
+#     clickable, still does the gameplay thing, but visually quieter.
+func _apply_finale_button_style(btn: Button, is_ghost: bool) -> void:
+	var branch: String = GameState.finale_branch
+	var ink: Color = Colors.FIN_NEG_INK if branch == "negative" else Colors.FIN_INK
+	var paper: Color = Colors.FIN_NEG_BG_2 if branch == "negative" else Colors.FIN_BG_2
+	var accent: Color = Colors.FIN_NEG_ACCENT if branch == "negative" else Colors.FIN_ACCENT
+	var sb_normal: StyleBoxFlat = StyleBoxFlat.new()
+	if is_ghost:
+		sb_normal.bg_color = Color(0, 0, 0, 0)
+		sb_normal.border_width_left = 1
+		sb_normal.border_width_right = 1
+		sb_normal.border_width_top = 1
+		sb_normal.border_width_bottom = 1
+	else:
+		sb_normal.bg_color = paper
+		sb_normal.border_width_left = 2
+		sb_normal.border_width_right = 2
+		sb_normal.border_width_top = 2
+		sb_normal.border_width_bottom = 2
+		sb_normal.shadow_color = Color(ink.r, ink.g, ink.b, 0.18)
+		sb_normal.shadow_size = 2
+		sb_normal.shadow_offset = Vector2(0, 2)
+	sb_normal.border_color = ink
+	sb_normal.corner_radius_top_left = Spacing.R_MD
+	sb_normal.corner_radius_top_right = Spacing.R_MD
+	sb_normal.corner_radius_bottom_left = Spacing.R_MD
+	sb_normal.corner_radius_bottom_right = Spacing.R_MD
+	sb_normal.content_margin_left = Spacing.SPACE_4
+	sb_normal.content_margin_right = Spacing.SPACE_4
+	sb_normal.content_margin_top = Spacing.SPACE_3
+	sb_normal.content_margin_bottom = Spacing.SPACE_3
+	# Hover — lift the ghost to a faint paper fill so the player knows it's clickable.
+	var sb_hover: StyleBoxFlat = sb_normal.duplicate() as StyleBoxFlat
+	if is_ghost:
+		sb_hover.bg_color = Color(paper.r, paper.g, paper.b, 0.35)
+	else:
+		sb_hover.border_color = accent
+	var sb_pressed: StyleBoxFlat = sb_normal.duplicate() as StyleBoxFlat
+	sb_pressed.bg_color = Color(paper.r, paper.g, paper.b, 1.0)
+	btn.add_theme_stylebox_override("normal", sb_normal)
+	btn.add_theme_stylebox_override("hover", sb_hover)
+	btn.add_theme_stylebox_override("pressed", sb_pressed)
+	btn.add_theme_stylebox_override("focus", sb_normal)
+	# Text colour — slightly muted for ghost so the contrast difference shows.
+	if is_ghost:
+		btn.add_theme_color_override("font_color", Color(ink.r, ink.g, ink.b, 0.7))
+	else:
+		btn.add_theme_color_override("font_color", ink)
 
 
 # Divider for the finale card. 1px FIN_BG_3 / FIN_NEG_BG_3, selected by branch.
@@ -2137,6 +2359,17 @@ func _build_layout() -> void:
 	_prologue_panel.add_child(_prologue_options_list)
 
 	# Meta-finale.
+	# Dim overlay first — gets stacked under the wrap so the finale card paints
+	# over a darkened studio. mouse_filter STOP so wayward gameplay clicks don't
+	# leak through into the (now-hidden) main UI. Hidden by default; shown in
+	# _show_finale_mode and dismissed in _hide_finale_chrome.
+	_finale_dim_overlay = ColorRect.new()
+	_finale_dim_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	# Color set in _show_finale_mode (depends on finale branch palette).
+	_finale_dim_overlay.color = Color(0, 0, 0, 0.6)
+	_finale_dim_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	_finale_dim_overlay.visible = false
+	add_child(_finale_dim_overlay)
 	_finale_panel_wrap = CenterContainer.new()
 	_finale_panel_wrap.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_finale_panel_wrap.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -2486,26 +2719,40 @@ func _build_speed_cluster(parent: Container) -> void:
 	_refresh_speed_buttons_state()
 
 
-# Budget chip — clickable HUD chip showing "💼 −N/wk". Click → expanded popup.
+# Budget chip — clickable HUD button sized to match "Новый проект" so it stops
+# reading as a tiny crumb next to it (E). Carries the current cash amount in
+# the same body text — text-only, no emoji.
 func _build_budget_chip(parent: Container) -> void:
 	_budget_chip = Button.new()
-	_budget_chip.theme_type_variation = "ChipHUD"
+	# Match _hud_new_project_btn: "Calm" variation, plain Button (no inner Label).
+	_budget_chip.theme_type_variation = "Calm"
 	_budget_chip.focus_mode = Control.FOCUS_NONE
 	_budget_chip.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	_budget_chip.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	_budget_chip.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_budget_chip.tooltip_text = "Бюджет студии. Клик — раскрыть подробно."
 	_budget_chip.pressed.connect(_on_budget_chip_pressed)
-	_budget_chip_label = Label.new()
-	_budget_chip_label.theme_type_variation = "small"
-	_budget_chip_label.text = "💼 $ —/нед"
-	_budget_chip_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_budget_chip.add_child(_budget_chip_label)
-	# Button (not PanelContainer). To look like a chip we rely on the
-	# "ChipHUD" theme_type_variation applied to Button in UIThemeBuilder
-	# (if the variation is defined). If not, the regular Button style is a
-	# readable fallback.
+	_budget_chip.text = "$ — Бюджет"
+	# Kept for backward compatibility — _budget_chip_label used to be an inner
+	# Label; it's now the same Button reused so older code paths that set
+	# `_budget_chip_label.text` still update the visible amount.
+	_budget_chip_label = null
+	# Initial sync — fills the text with the current cash on first frame.
+	_refresh_budget_chip_text()
 	parent.add_child(_budget_chip)
+
+
+# Sync the HUD budget button text with the current cash. Called from
+# _on_money_changed and after the first build.
+func _refresh_budget_chip_text() -> void:
+	if _budget_chip == null:
+		return
+	# Pull money via GameState (autoload). Tests prune the tree — guard the
+	# attribute lookup so we don't crash in headless smoke runs.
+	var amount_str: String = "—"
+	if GameState != null and "money" in GameState:
+		amount_str = _format_money(float(GameState.money))
+	_budget_chip.text = "$ %s · Бюджет" % amount_str
 
 
 # "New project" drawer — project start only. Hiring moved into the team
@@ -2622,11 +2869,12 @@ func _build_team_drawer() -> void:
 	_team_drawer.add_child(inner)
 	var header := HBoxContainer.new()
 	inner.add_child(header)
-	var title := Label.new()
-	title.text = "КОМАНДА"
-	title.theme_type_variation = "caps"
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	header.add_child(title)
+	# D3: a single "КОМАНДА" header lives inside _team_panel_card (built by
+	# _make_panel). The drawer header used to duplicate it — now it only
+	# carries the spacer + close button.
+	var header_spacer := Control.new()
+	header_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.add_child(header_spacer)
 	var close_btn := Button.new()
 	close_btn.text = "✕"
 	close_btn.focus_mode = Control.FOCUS_NONE
@@ -3312,6 +3560,32 @@ func _on_log_drawer_toggle() -> void:
 	if _log_drawer_visible:
 		_log_unread_count = 0
 		_refresh_log_badge()
+
+
+# C3: routes a Feedback.toast affordance click to the appropriate UI panel.
+# We deliberately keep the routing table small — only ids we actually emit
+# from feedback_layer.gd or that have an obvious destination.
+func _on_feedback_open_requested(open_id: String) -> void:
+	match open_id:
+		"era":
+			# No dedicated era panel — surface the era ribbon by re-firing the
+			# wash with the current era id (cheap, same animation the wash
+			# itself uses on era change).
+			var era_id: String = String(EraManager.current_era().get("id", ""))
+			if era_id != "":
+				_play_era_wash(era_id)
+		"feed_journal":
+			# The collapsed folder asks for the full log — reuse the log drawer.
+			if not _log_drawer_visible:
+				_on_log_drawer_toggle()
+		"team":
+			if not _team_drawer_visible:
+				_on_team_drawer_toggle()
+		_:
+			# Unknown id — fall back to opening the log so the player gets
+			# something instead of nothing.
+			if not _log_drawer_visible:
+				_on_log_drawer_toggle()
 
 
 # Builds a design-system panel card and returns the inner VBoxContainer.
@@ -4866,6 +5140,8 @@ func _show_setup_panel() -> void:
 	_root_vbox.visible = true
 	if _prologue_panel_wrap != null: _prologue_panel_wrap.visible = false
 	if _finale_panel_wrap != null: _finale_panel_wrap.visible = false
+	# Dim overlay belongs to the finale; drop it when we return to setup.
+	if _finale_dim_overlay != null: _finale_dim_overlay.visible = false
 	# Reset the unread counter for the log on the first show of the main UI.
 	# Otherwise the player sees a `5+` badge from system _log() and prologue
 	# logs before doing anything.
@@ -5459,13 +5735,30 @@ func _rebuild_hire_list() -> void:
 			_hire_count_label.text = "Один кандидат хочет к тебе в студию."
 		else:
 			_hire_count_label.text = "%d человек готовы прийти к тебе. Открой 2 вакансии — наймёшь сразу двух." % available_count
+	# D1 + D2: each candidate gets its own row with its own "Hire" button.
+	# Clicking anywhere on the row (outside the button) selects the candidate
+	# in the HiringPile showcase. HSeparators sit between rows.
+	var first_row: bool = true
 	for candidate in HiringManager.candidates():
 		var id_value: String = String(candidate.get("id", ""))
 		if HiringManager.is_already_hired(id_value):
 			continue
+		if not first_row:
+			var sep_line := HSeparator.new()
+			sep_line.add_theme_color_override("color", Colors.INK_FAINT)
+			_hire_list.add_child(sep_line)
+		first_row = false
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", Spacing.SPACE_3)
-		row.custom_minimum_size = Vector2(0, 56)
+		# D1: min height 80, clip avatars/labels so nothing bleeds onto the
+		# next row (paper+ink visual contract).
+		row.custom_minimum_size = Vector2(0, 80)
+		row.clip_contents = true
+		# Row swallows clicks on empty areas to drive _on_hire_row_clicked;
+		# the inner "Hire" Button handles its own click before bubbling up.
+		row.mouse_filter = Control.MOUSE_FILTER_STOP
+		row.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		row.gui_input.connect(_on_hire_row_input.bind(id_value))
 		# Portrait avatar.
 		var avatar := _make_avatar(id_value, String(candidate.get("name", "?")), 48, "")
 		row.add_child(avatar)
@@ -5545,6 +5838,20 @@ func _on_hire_row_first_hover() -> void:
 		return
 	_onboarding_hire_hover_shown = true
 	_show_toast("4 кандидата — твоя стартовая команда. Полоски Д/К/А/З — навыки по стадиям.", "info")
+
+
+# D2: click a candidate row → HiringPile shows that candidate as the
+# showcase preview. The inner "Hire" button still handles its own clicks
+# (Godot dispatches mouse events to focused children first), so this only
+# fires on empty areas of the row.
+func _on_hire_row_input(event: InputEvent, candidate_id: String) -> void:
+	if not (event is InputEventMouseButton):
+		return
+	var mb := event as InputEventMouseButton
+	if mb.button_index != MOUSE_BUTTON_LEFT or not mb.pressed:
+		return
+	if _hiring_pile != null and is_instance_valid(_hiring_pile):
+		_hiring_pile.set_selected_candidate(candidate_id)
 
 
 # Lightweight refresh of "Hire" buttons — disabled state by current money,
@@ -5780,6 +6087,8 @@ func _on_money_changed(value: float) -> void:
 	_update_status()
 	# Recompute runway / money state / budget on every money change.
 	_refresh_economy_ui()
+	# E: HUD budget button text follows the cash on every change.
+	_refresh_budget_chip_text()
 	# Hire lives in team_drawer; upgrades — in upgrades_drawer. Incremental
 	# update only when the relevant drawer is open.
 	if _team_drawer_visible:
@@ -8738,6 +9047,12 @@ func _build_toast_stack() -> void:
 # warning priority (evicts old info), pop-in / dwell / fade-out.
 func _show_toast(text: String, kind: String = "info") -> void:
 	if text.is_empty() or _toast_stack == null:
+		return
+	# Finale presentation gate (P37-B). Gameplay toasts route through this
+	# helper; while the layered finale is active they silently drop so they
+	# don't bleed over the narrator's modal theatre. Narrator-kind toasts go
+	# through FeedbackLayer.toast, which has its own gate-bypass for them.
+	if kind != "narrator" and FinaleManager.is_finale_active():
 		return
 	# Debounce identical text + type.
 	var key: String = "%s|%s" % [kind, text]

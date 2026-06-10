@@ -210,6 +210,13 @@ func _ready() -> void:
 		#   WM_CLOSE guard. Headless-only. См. tests/test_finale_smoke.gd.
 		_run_node("res://tests/test_finale_smoke.gd")
 		return
+	if "--finale-e2e" in user_args:
+		# Ending-scene e2e: instantiates all six ending scenes, drives their
+		# beats, asserts react() really fired / no "[TODO" on screen / honest
+		# architect shelf / ENDING_DONE reached, plus the "recorded but never
+		# wired" key invariant. Headless-only. See tests/test_finale_e2e.gd.
+		_run_node("res://tests/test_finale_e2e.gd")
+		return
 	if "--p22a1-test" in user_args:
 		# Pass 22 / A1 — smoke test for PlatformsManager + data/platforms.json.
 		# Covers form-factor profiles, era gating, royalty lookup, port formula,

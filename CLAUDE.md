@@ -260,10 +260,12 @@ GameDevTitan/
 ## Как запускать
 
 - **С графикой:** открыть `project.godot` в Godot 4.6, F5.
-- **Headless smoke-тест цикла:** `/Applications/Godot.app/Contents/MacOS/Godot --headless --path . -- --test` → ожидаемо `[test_loop] OK — 3 циклов прошли`.
+- **Headless smoke-тест цикла:** `/Applications/Godot.app/Contents/MacOS/Godot --headless --path . -- --test` → ожидаемо `[test_loop] OK — 3 циклов прошли` (включает autoload-access gate).
 - **Headless realistic run:** `... -- --sim`.
-- **Headless 10-seed sweep:** `... -- --sweep` → baseline avg=225653 (после P4 балансировки).
+- **Headless 10-seed sweep:** `... -- --sweep` → стабильные метрики базы: rating≈108.6, releases avg=70.4/median=71, 10/10 в профите; денежный агрегат шумит между прогонами (~$300–320M на одном и том же коде) — сравнивать по стабильным метрикам.
 - **UI smoke (эндгейм/финал):** `... -- --p8-smoke`.
+- **Финал e2e (6 концовок):** `... -- --finale-e2e` → `[finale-e2e] OK` + инвариант «записанный ключ подключён сценой».
+- **P39 снимки состояний (с графикой):** `Godot --path . -- --p39 <frame>` → PNG в `GameDev/screens/p39/` (см. tests/test_p39_snapshots.gd).
 
 ---
 

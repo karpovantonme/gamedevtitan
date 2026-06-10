@@ -3,11 +3,15 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://ptschjfsp4ti"
-valid=false
+path="res://.godot/imported/cover_dawn_23.png-e540e685a2e037d04b927034abfd9539.ctex"
+metadata={
+"vram_texture": false
+}
 
 [deps]
 
 source_file="res://assets/generated/covers/cover_dawn_23.png"
+dest_files=["res://.godot/imported/cover_dawn_23.png-e540e685a2e037d04b927034abfd9539.ctex"]
 
 [params]
 

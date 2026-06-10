@@ -3,11 +3,15 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://cc568y6aatvs7"
-valid=false
+path="res://.godot/imported/cover_bit_10.png-1d0ed4c4f8d57c355e384360d7f9d238.ctex"
+metadata={
+"vram_texture": false
+}
 
 [deps]
 
 source_file="res://assets/generated/covers/cover_bit_10.png"
+dest_files=["res://.godot/imported/cover_bit_10.png-1d0ed4c4f8d57c355e384360d7f9d238.ctex"]
 
 [params]
 

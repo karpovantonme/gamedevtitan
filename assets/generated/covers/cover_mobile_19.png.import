@@ -3,11 +3,15 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://cq5d6b4qeq5fn"
-valid=false
+path="res://.godot/imported/cover_mobile_19.png-704768102747f8e0641aebf7f4233e67.ctex"
+metadata={
+"vram_texture": false
+}
 
 [deps]
 
 source_file="res://assets/generated/covers/cover_mobile_19.png"
+dest_files=["res://.godot/imported/cover_mobile_19.png-704768102747f8e0641aebf7f4233e67.ctex"]
 
 [params]
 

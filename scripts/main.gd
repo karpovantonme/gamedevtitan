@@ -535,6 +535,13 @@ func _ready() -> void:
 	# P9-S3: --p9s3-feedback-burst — dev-флаг для проверки FeedbackLayer.
 	# Skip prologue → искусственно эмит changes на каждом chip → показывает
 	# era-toast + morale-milestone toast'ы. Snapshot после 2.5с.
+	if "--p39" in user_args:
+		# P39 snapshot-run injector: frames that need prepared state (toasts,
+		# finale path, endings, marketing picker, tutorial, release media).
+		# Usage (graphical): --p39 <frame>. See tests/test_p39_snapshots.gd.
+		_start_ui()
+		_run_node("res://tests/test_p39_snapshots.gd")
+		return
 	if "--p9s3-feedback-burst" in user_args:
 		_start_ui()
 		var t_fb: SceneTreeTimer = get_tree().create_timer(0.5)
@@ -655,16 +662,25 @@ func _open_studio_room_v3(inject_burnout: bool = false) -> void:
 #   "8bit"  → 1985 → week = (1985-1977)*52 = 416 (era_8bit: 1983-1988)
 #   "16bit" → 1992 → week = (1992-1977)*52 = 780 (era_16bit: 1989-1995)
 func _inject_era(era_key: String) -> void:
+	# Mid-era years per data/eras.json so the skin is unambiguous on snapshots.
 	var target_week: int = -1
 	match era_key:
+		"dawn", "era_dawn":
+			target_week = (1977 - TimeManager.START_YEAR) * TimeManager.WEEKS_PER_YEAR
 		"8bit", "era_8bit":
 			target_week = (1985 - TimeManager.START_YEAR) * TimeManager.WEEKS_PER_YEAR
 		"16bit", "era_16bit":
 			target_week = (1992 - TimeManager.START_YEAR) * TimeManager.WEEKS_PER_YEAR
-		"dawn", "era_dawn":
-			target_week = (1977 - TimeManager.START_YEAR) * TimeManager.WEEKS_PER_YEAR
+		"cd", "era_cd":
+			target_week = (1998 - TimeManager.START_YEAR) * TimeManager.WEEKS_PER_YEAR
+		"online", "era_online":
+			target_week = (2007 - TimeManager.START_YEAR) * TimeManager.WEEKS_PER_YEAR
+		"modern", "era_modern":
+			target_week = (2018 - TimeManager.START_YEAR) * TimeManager.WEEKS_PER_YEAR
+		"future", "era_future":
+			target_week = (2028 - TimeManager.START_YEAR) * TimeManager.WEEKS_PER_YEAR
 		_:
-			printerr("[main] --era: неизвестный ключ '%s' (ожидается 8bit | 16bit | dawn)" % era_key)
+			printerr("[main] --era: неизвестный ключ '%s' (dawn | 8bit | 16bit | cd | online | modern | future)" % era_key)
 			return
 	# Прямое присваивание + эмит tick — StudioRoom детектит смену эры через _on_week_tick.
 	# Чтобы симуляция не «улетела» по 8 лет за кадр (payroll, events и т.д.) —

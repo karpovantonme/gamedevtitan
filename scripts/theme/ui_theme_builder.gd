@@ -1,16 +1,14 @@
 class_name UIThemeBuilder
 extends RefCounted
 
-# Сборщик Theme-ресурса GameDevTitan (рубежи D1-D3 дизайн-системы).
-# Дизайн-агент сделал HANDOFF — переносим построчно: типографика, StyleBox'ы,
-# type variations для h1/h2/h3/display/caps/mono/xs.
+# Builds the GameDevTitan Theme resource (design-system milestones D1-D3).
+# Typography, StyleBoxes, and type variations for h1/h2/h3/display/caps/mono/xs.
 #
-# Использование:
+# Usage:
 #   var theme := UIThemeBuilder.build_main()
-#   self.theme = theme   # на root Control сцены
+#   self.theme = theme   # on the root Control of a scene
 #
-# Если придут реальные .ttf шрифты — положить в res://theme/fonts/ и
-# заменить _load_font() ниже. Сейчас SystemFont fallback с Кириллицей.
+# Drop real .ttf fonts into res://theme/fonts/ to replace the SystemFont fallbacks.
 
 const PRO_MODE := "prologue"
 const FIN_MODE := "finale"
@@ -44,17 +42,16 @@ static func build_prologue() -> Theme:
 	return theme
 
 
-# P8 Задача 2 — финал-тема. Серединная между прологом и main:
-#   - серифный шрифт (как в прологе) — оба «театральные» акта.
-#   - палитра — FIN_* (default) или FIN_NEG_* (negative): фиолетово-серая /
-#     синяя-стальная — выбор по ветке `MoralityTracker.is_negative_branch()`.
-#   - card stylebox со sticker-shadow (как в main), но в финал-цветах.
-# Темы переключаются мгновенно в `_show_finale_mode`; bg-tween (`_bg_rect.color
-# → FIN_BG`) делает «занавес». См. phase-1-p8-artdir-endgame-finale.md §«Задача 2».
+# Finale theme — midpoint between prologue and main:
+#   - Serif font (same as prologue) — both are theatrical acts.
+#   - Palette — FIN_* (default) or FIN_NEG_* (negative): violet-grey / steel-blue.
+#     Branch determined by MoralityTracker.is_negative_branch().
+#   - Card stylebox with sticker-shadow (like main) but in finale colors.
+# Themes switch instantly in _show_finale_mode; bg-tween (FIN_BG) acts as curtain.
 static func build_finale(branch: String = FIN_BRANCH_DEFAULT) -> Theme:
 	var negative: bool = branch == FIN_BRANCH_NEGATIVE
 	var theme := Theme.new()
-	_apply_fonts(theme, true)  # серифный шрифт = тот же что в прологе
+	_apply_fonts(theme, true)  # serif font — same as prologue (both theatrical acts)
 	_apply_finale_type_variations(theme, negative)
 	_apply_finale_panel_styleboxes(theme, negative)
 	_apply_finale_button_styleboxes(theme, negative)
@@ -75,12 +72,10 @@ static func _apply_fonts(theme: Theme, prologue: bool) -> void:
 	theme.default_font = body_font
 	theme.default_font_size = Spacing.FS_BODY
 
-	# Сохраняем display/mono как ресурсы — type variations берут их.
-	# Godot 4.6 Theme не имеет «именованных шрифтов»; каждый class+variation указывает свой font.
+	# Godot 4.6 Theme has no named fonts; each class+variation declares its own font reference.
 
 
 static func _load_body_font(prologue: bool) -> Font:
-	# Попытка загрузить пользовательский .ttf, иначе SystemFont с Кириллицей.
 	if prologue:
 		var pro: Font = _try_load("res://theme/fonts/IMFellDWPica-Regular.ttf")
 		if pro != null: return pro
@@ -92,7 +87,7 @@ static func _load_body_font(prologue: bool) -> Font:
 
 static func _load_display_font(prologue: bool) -> Font:
 	if prologue:
-		return _load_body_font(true)  # пролог использует один и тот же серифный
+		return _load_body_font(true)  # prologue uses the same serif for body and display
 	var display: Font = _try_load("res://theme/fonts/Unbounded-Bold.ttf")
 	if display != null: return display
 	return _system_font(["Unbounded", "Onest", "Helvetica", "Arial", "sans-serif"])
@@ -118,8 +113,7 @@ static func _system_font(family_names: Array) -> Font:
 
 
 # --- Type variations (D2) ---
-# Type variations — это «именованные стили текста» в Godot Theme. Применяются
-# через `label.theme_type_variation = "h1"` и т.п.
+# Named text styles in Godot Theme. Applied via label.theme_type_variation = "h1" etc.
 
 static func _apply_type_variations(theme: Theme, prologue: bool) -> void:
 	var display_font: Font = _load_display_font(prologue)
@@ -142,7 +136,6 @@ static func _apply_type_variations(theme: Theme, prologue: bool) -> void:
 
 
 static func _set_label_variation(theme: Theme, name: String, font: Font, size: int, color: Color) -> void:
-	# theme_type_variation в Godot — это базовый тип Label с переопределёнными свойствами.
 	theme.set_type_variation(name, "Label")
 	theme.set_font("font", name, font)
 	theme.set_font_size("font_size", name, size)
@@ -152,39 +145,30 @@ static func _set_label_variation(theme: Theme, name: String, font: Font, size: i
 # --- Panel StyleBox (D3) ---
 
 static func _apply_panel_styleboxes(theme: Theme, prologue: bool) -> void:
-	# PanelContainer — карточка с sticker-shadow по HANDOFF §3.1.
+	# PanelContainer — card with sticker-shadow per HANDOFF §3.1.
 	var card := _make_card_stylebox(prologue, false)
 	theme.set_stylebox("panel", "PanelContainer", card)
-	# Расширения для отдельных вариаций панели:
 	theme.set_type_variation("CardLg", "PanelContainer")
 	theme.set_stylebox("panel", "CardLg", _make_card_stylebox(prologue, true))
-	# P2: chip-stylebox для HUD chip'ов (без sticker-shadow, R_SM, 1px border).
-	# Артдир P2 §«Chip-stylebox»: тонкий компактный stylebox для HUD chip'ов,
-	# чтобы они визуально не «звенели» с большими карточками.
+	# ChipHUD — compact HUD wrapper without sticker-shadow, R_SM, 1 px border.
+	# Keeps HUD chips visually lighter than cards.
 	theme.set_type_variation("ChipHUD", "PanelContainer")
 	theme.set_stylebox("panel", "ChipHUD", _make_chip_stylebox(prologue))
-	# P2: 3 типа toast'ов — info / success / warning. У каждого свой фон-tint,
-	# но общая форма: R_MD corner, 2px ink border, без sticker-shadow (toast плавает).
+	# Three toast types — info / success / warning. Each has its own tint.
+	# Shape: R_MD corner, 2 px ink border, no sticker-shadow (toast floats).
 	theme.set_type_variation("ToastInfo", "PanelContainer")
 	theme.set_stylebox("panel", "ToastInfo", _make_toast_stylebox(prologue, "info"))
 	theme.set_type_variation("ToastSuccess", "PanelContainer")
 	theme.set_stylebox("panel", "ToastSuccess", _make_toast_stylebox(prologue, "success"))
 	theme.set_type_variation("ToastWarning", "PanelContainer")
 	theme.set_stylebox("panel", "ToastWarning", _make_toast_stylebox(prologue, "warning"))
-	# Background — голый ColorRect-цвет для root.
-	# Godot 4.6: Theme не задаёт root background; делается через ColorRect в сцене.
+	# Root background is a plain ColorRect in the scene — Godot 4.6 Theme does not
+	# set it directly.
 
 
-# P2: chip-stylebox — компактная обёртка для HUD chip'ов (money / time / rep / hype / fan /
-# warning / endgame). НЕ для era-pill (у того свой inline pill-stylebox с R_PILL).
-# Параметры по спеке Артдира P2 §«Chip-stylebox»:
-#   bg_color           = PAPER_2 (PRO_BG_2 в прологе)
-#   border_color       = INK (PRO_INK_2 в прологе)
-#   border_width_*     = 1 (тоньше чем 2px card)
-#   corner_radius_*    = R_SM (6) (компактнее R_LG)
-#   нет shadow_size/shadow_offset (без sticker-shadow)
-#   content_margin l/r = SPACE_3 (12)
-#   content_margin t/b = SPACE_1 (4)  (вертикально тонкий)
+# Chip stylebox — compact wrapper for HUD chips (money / time / rep / hype / fan /
+# warning / endgame). Not for era-pills (those use an inline pill-stylebox with R_PILL).
+# 1 px border (thinner than 2 px card), R_SM corner, no sticker-shadow.
 static func _make_chip_stylebox(prologue: bool) -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = Colors.PRO_BG_2 if prologue else Colors.PAPER_2
@@ -197,7 +181,7 @@ static func _make_chip_stylebox(prologue: bool) -> StyleBoxFlat:
 	sb.corner_radius_top_right = Spacing.R_SM
 	sb.corner_radius_bottom_left = Spacing.R_SM
 	sb.corner_radius_bottom_right = Spacing.R_SM
-	# Без sticker-shadow.
+	# No sticker-shadow — chips sit flush, not lifted.
 	sb.shadow_size = 0
 	sb.shadow_offset = Vector2.ZERO
 	sb.content_margin_left = Spacing.SPACE_3
@@ -207,13 +191,12 @@ static func _make_chip_stylebox(prologue: bool) -> StyleBoxFlat:
 	return sb
 
 
-# P2: toast-stylebox — overlay поверх HUD. Три варианта по типу события.
-# Параметры по спеке Артдира P2 §«Слой 2: Toast»:
-#   info     → bg PAPER_2,        border INK,         2px
-#   success  → bg LIME_TINT,      border INK,         2px
-#   warning  → bg MAGENTA_TINT,   border INK,         2px
-# corner = R_MD (8), padding horizontal=SPACE_3, vertical=SPACE_2.
-# Без sticker-shadow — toast не «лежит», он плавает.
+# Toast stylebox — overlay above HUD. Three variants by event type:
+#   info    → PAPER_2 bg,       INK border, 2 px
+#   success → LIME_TINT bg,     INK border, 2 px
+#   warning → MAGENTA_TINT bg,  INK border, 2 px
+# R_MD corner, horizontal padding SPACE_3, vertical SPACE_2.
+# No sticker-shadow — toast floats, not sits on a surface.
 static func _make_toast_stylebox(prologue: bool, kind: String) -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
 	var bg: Color = Colors.PAPER_2
@@ -256,11 +239,10 @@ static func _make_card_stylebox(prologue: bool, large: bool) -> StyleBoxFlat:
 	sb.corner_radius_top_right = radius
 	sb.corner_radius_bottom_left = radius
 	sb.corner_radius_bottom_right = radius
-	# Sticker shadow — solid offset, no blur (HANDOFF §3.1 предупреждение).
+	# Sticker shadow — solid offset, no blur (HANDOFF §3.1).
 	sb.shadow_color = Colors.PRO_BG if prologue else Colors.INK
 	sb.shadow_size = 0
 	sb.shadow_offset = Spacing.SHADOW_OFFSET_LG if large else Spacing.SHADOW_OFFSET
-	# Padding (content margin) — внутренние отступы карточки.
 	var pad: int = Spacing.SPACE_6 if large else Spacing.SPACE_5
 	sb.content_margin_left = pad
 	sb.content_margin_right = pad
@@ -277,7 +259,6 @@ static func _apply_button_styleboxes(theme: Theme, prologue: bool) -> void:
 	theme.set_stylebox("pressed", "Button", _make_button_stylebox(prologue, "pressed"))
 	theme.set_stylebox("disabled", "Button", _make_button_stylebox(prologue, "disabled"))
 	theme.set_stylebox("focus", "Button", _make_button_focus_stylebox(prologue))
-	# Font для Button — то же, что body.
 	theme.set_font("font", "Button", _load_body_font(prologue))
 	theme.set_font_size("font_size", "Button", Spacing.FS_BODY)
 	theme.set_color("font_color", "Button", Colors.PRO_INK if prologue else Colors.INK)
@@ -316,7 +297,7 @@ static func _make_button_stylebox(prologue: bool, state: String) -> StyleBoxFlat
 			sb.bg_color = Colors.PRO_BG if prologue else Colors.INK_PRESS
 			sb.border_color = Colors.PRO_INK_2 if prologue else Colors.INK
 			sb.shadow_offset = Vector2(0, 0)
-			# expand_margin симулирует «вдавленный» сдвиг.
+			# Negative expand_margin simulates a pushed-in shift.
 			sb.expand_margin_left = -2
 			sb.expand_margin_top = -2
 		"disabled":
@@ -327,9 +308,9 @@ static func _make_button_stylebox(prologue: bool, state: String) -> StyleBoxFlat
 
 
 static func _make_button_focus_stylebox(prologue: bool) -> StyleBoxFlat:
-	# Outline focus — 2px outline в magenta, offset 3px (HANDOFF §3.2).
+	# Focus outline — 2 px magenta ring, 3 px expand offset (HANDOFF §3.2).
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0, 0, 0, 0)  # прозрачный фон
+	sb.bg_color = Color(0, 0, 0, 0)
 	sb.border_color = Colors.PRO_ACCENT if prologue else Colors.MAGENTA
 	sb.border_width_left = 2
 	sb.border_width_right = 2
@@ -351,7 +332,7 @@ static func _make_button_focus_stylebox(prologue: bool) -> StyleBoxFlat:
 static func _apply_progress_styleboxes(theme: Theme, prologue: bool) -> void:
 	# Background (trough) — recessed.
 	theme.set_stylebox("background", "ProgressBar", _make_progress_bg_stylebox(prologue))
-	# Fill default — lime (sound). Per-stage заменяется в коде через override.
+	# Default fill is lime (sound stage). Per-stage fill is overridden in code.
 	theme.set_stylebox("fill", "ProgressBar", _make_progress_fill_stylebox(Colors.LIME, Colors.LIME_2))
 
 
@@ -373,7 +354,7 @@ static func _make_progress_bg_stylebox(prologue: bool) -> StyleBoxFlat:
 static func _make_progress_fill_stylebox(color_top: Color, color_bottom: Color) -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = color_top
-	# Gradient: Godot StyleBoxFlat не имеет настоящего gradient, эмулируем border фоном.
+	# Godot StyleBoxFlat has no native gradient; color_bottom is reserved for future use.
 	sb.corner_radius_top_left = Spacing.R_SM - 1
 	sb.corner_radius_top_right = Spacing.R_SM - 1
 	sb.corner_radius_bottom_left = Spacing.R_SM - 1
@@ -381,7 +362,7 @@ static func _make_progress_fill_stylebox(color_top: Color, color_bottom: Color) 
 	return sb
 
 
-# Per-stage fill — публичный helper, чтобы UI мог переопределить fill ProgressBar.
+# Public helper — lets UI scenes override a ProgressBar's fill stylebox per stage.
 static func stage_fill(stage: String) -> StyleBoxFlat:
 	var color: Color = Colors.for_stage(stage)
 	var color_dark: Color = Colors.for_stage_dark(stage)
@@ -391,8 +372,7 @@ static func stage_fill(stage: String) -> StyleBoxFlat:
 # --- Slider (D3) ---
 
 static func _apply_slider_styleboxes(theme: Theme, prologue: bool) -> void:
-	# Slider тоже использует stylebox для grabber, но Godot HSlider grabber'a через icon ставит.
-	# Сделаем grabber через theme icon (см. ниже).
+	# Godot HSlider sets the grabber via theme icon, not a StyleBox — see _make_grabber_texture.
 	var bg: StyleBoxFlat = _make_progress_bg_stylebox(prologue)
 	theme.set_stylebox("slider", "HSlider", bg)
 	theme.set_stylebox("grabber_area", "HSlider", _make_grabber_area_stylebox(prologue))
@@ -402,7 +382,7 @@ static func _apply_slider_styleboxes(theme: Theme, prologue: bool) -> void:
 
 
 static func _make_grabber_area_stylebox(prologue: bool) -> StyleBoxFlat:
-	# Заполненная часть слайдера — fill за позицией grabber'а.
+	# Filled area of the slider — the portion behind the grabber position.
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = Colors.PRO_ACCENT if prologue else Colors.MAGENTA
 	sb.corner_radius_top_left = Spacing.R_SM - 1
@@ -411,16 +391,15 @@ static func _make_grabber_area_stylebox(prologue: bool) -> StyleBoxFlat:
 
 
 static func _make_grabber_texture(prologue: bool) -> Texture2D:
-	# 24×24 чёрный круг с offset shadow. Готовим как ImageTexture в рантайме.
+	# 28×28 circle with offset shadow, built at runtime as ImageTexture.
 	var size := 28
 	var img := Image.create(size, size, false, Image.FORMAT_RGBA8)
 	img.fill(Color(0, 0, 0, 0))
 	var bg: Color = Colors.PRO_BG if prologue else Colors.INK
 	var shadow: Color = Color(0, 0, 0, 0.55) if not prologue else Color(0, 0, 0, 0.8)
-	# Сначала тень (offset 2,2), потом основной круг.
+	# Shadow first (offset 1 px), then main circle on top.
 	_fill_circle(img, Vector2i(13, 13), 11, shadow)
 	_fill_circle(img, Vector2i(12, 12), 11, bg)
-	# Border ink ring.
 	_stroke_circle(img, Vector2i(12, 12), 11, Colors.INK if not prologue else Colors.PRO_INK_2)
 	return ImageTexture.create_from_image(img)
 
@@ -456,7 +435,7 @@ static func _apply_label_colors(theme: Theme, prologue: bool) -> void:
 # --- OptionButton (dropdown) ---
 
 static func _apply_optionbutton_styleboxes(theme: Theme, prologue: bool) -> void:
-	# OptionButton — наследуется от Button, но имеет ещё popup и item theme.
+	# OptionButton inherits from Button but also needs popup and item theme entries.
 	theme.set_stylebox("normal", "OptionButton", _make_button_stylebox(prologue, "normal"))
 	theme.set_stylebox("hover", "OptionButton", _make_button_stylebox(prologue, "hover"))
 	theme.set_stylebox("pressed", "OptionButton", _make_button_stylebox(prologue, "pressed"))
@@ -465,7 +444,7 @@ static func _apply_optionbutton_styleboxes(theme: Theme, prologue: bool) -> void
 	theme.set_font("font", "OptionButton", _load_body_font(prologue))
 	theme.set_font_size("font_size", "OptionButton", Spacing.FS_BODY)
 	theme.set_color("font_color", "OptionButton", Colors.PRO_INK if prologue else Colors.INK)
-	# PopupMenu для OptionButton — отдельный класс.
+	# PopupMenu is a separate class — needs its own theme entries.
 	theme.set_stylebox("panel", "PopupMenu", _make_card_stylebox(prologue, false))
 	theme.set_font("font", "PopupMenu", _load_body_font(prologue))
 	theme.set_font_size("font_size", "PopupMenu", Spacing.FS_BODY)
@@ -484,13 +463,13 @@ static func _make_popup_hover_stylebox(prologue: bool) -> StyleBoxFlat:
 	return sb
 
 
-# === P8 Финал-тема — отдельные применятели по веткам (default/negative) =====
-# Тут не передаём `prologue` булкой — вместо этого `negative` определяет
-# смещение палитры. Шрифты используем общие с прологом (серифный IM Fell).
+# === Finale theme — branch-specific appliers (default / negative) ===
+# Uses `negative` instead of `prologue` to shift the palette.
+# Fonts are shared with prologue (IM Fell serif — both are theatrical acts).
 
 static func _finale_palette(negative: bool) -> Dictionary:
-	# Источник цветов для финал-темы. Возвращает Dictionary, чтобы не плодить
-	# дублирующие if'ы в каждом _apply_*.
+	# Returns a flat color dictionary so every _apply_finale_* function
+	# gets palette values without repeating branch conditionals.
 	if negative:
 		return {
 			"bg":      Colors.FIN_NEG_BG,
@@ -531,7 +510,7 @@ static func _apply_finale_type_variations(theme: Theme, negative: bool) -> void:
 
 
 static func _apply_finale_panel_styleboxes(theme: Theme, negative: bool) -> void:
-	# Card stylebox: bg_2 + bg_3 border, R_LG, sticker-shadow на bg.darkened.
+	# Card: bg_2 fill, bg_3 border, R_LG corner, sticker-shadow on bg.darkened.
 	theme.set_stylebox("panel", "PanelContainer", _make_finale_card_stylebox(negative, false))
 	theme.set_type_variation("CardLg", "PanelContainer")
 	theme.set_stylebox("panel", "CardLg", _make_finale_card_stylebox(negative, true))
@@ -552,7 +531,7 @@ static func _make_finale_card_stylebox(negative: bool, large: bool) -> StyleBoxF
 	sb.corner_radius_top_right = radius
 	sb.corner_radius_bottom_left = radius
 	sb.corner_radius_bottom_right = radius
-	# Sticker-shadow по спеке: offset 4×4, цвет = bg.darkened(0.5), без blur.
+	# Sticker-shadow: offset 4×4, color = bg.darkened(0.5), no blur (HANDOFF §3.1).
 	sb.shadow_color = pal["bg"].darkened(0.5)
 	sb.shadow_size = 0
 	sb.shadow_offset = Spacing.SHADOW_OFFSET_LG if large else Spacing.SHADOW_OFFSET

@@ -1,37 +1,35 @@
 class_name ReleasedGame
 extends RefCounted
 
-# Запись о выпущенной игре. Хранится в GameState.released_games.
-# Поля franchise_id/sequel_number — рубеж 4 (наследие студии).
+# Record of a released game. Stored in GameState.released_games.
+# franchise_id / sequel_number support the studio legacy system.
 
 var title: String
 var genre_id: String
 var theme_id: String
 var console_id: String
-var rating: int        # 0..100, оценка прессы
-var revenue: float     # доход с релиза
+var rating: int        # 0..100, press score
+var revenue: float     # release revenue
 var week_released: int
-var franchise_id: String = ""        # пустая строка = франшиза ещё не создана/не привязана
-var sequel_number: int = 0           # 1 = первая часть серии, 2 = II, и т.д.
-var remaster_released: bool = false  # исходная игра пережила ремастер/re-release (постоянный)
-var retro_cooldown_until_week: int = 0  # «Пропустить волну» ставит кулдаун, чтобы не долбило каждый год
-# P10-E1: единый источник истины для «проданных копий». Раньше tooltip миниатюры
-# считал copies = revenue / PRICE_PER_COPY, release_modal — audience * rating_factor * hype_mult.
-# Числа разные → игрок видит discrepancy. Теперь sales_units проставляется в ReleaseManager
-# один раз и читается обоими UI (tooltip + release modal).
+var franchise_id: String = ""        # empty string = no franchise yet
+var sequel_number: int = 0           # 1 = first in series, 2 = II, etc.
+var remaster_released: bool = false  # original game received a remaster/re-release (permanent)
+var retro_cooldown_until_week: int = 0  # "Skip wave" sets a cooldown to prevent annual spam
+# Single source of truth for units sold. Previously tooltip and release_modal computed
+# different copy counts from the same revenue; now sales_units is written once in
+# ReleaseManager and read by both UI surfaces.
 var sales_units: int = 0
-# P20-A6: выбор дистрибуции после релиза. Значения:
-#   "self_publish"         — 100% выручки нам (по умолчанию).
-#   "publisher:<pub_id>"   — 60% выручки (40% издателю) + marketing_boost 1.3×.
-#   "skipped"              — игрок нажал «Пропустить», treated как self_publish.
+# Distribution choice made after release.
+#   "self_publish"         — 100 % revenue (default).
+#   "publisher:<pub_id>"   — 60 % revenue (40 % to publisher) + marketing_boost 1.3×.
+#   "skipped"              — player pressed Skip, treated as self_publish.
 var distribution_choice: String = "self_publish"
-# P20-A6: маркетинговый буст от издателя. 1.0 = нет буста, 1.3 = +30% хайп/фанбаза.
-# Применяется в будущих тиках хайп-менеджера; пока хранится для будущего использования.
+# Marketing boost from publisher. 1.0 = no boost, 1.3 = +30 % hype / fanbase.
+# Applied on future hype-manager ticks; stored here for future use.
 var marketing_boost: float = 1.0
-# Pass 27 — milestone indices this game has crossed (LegacyManager thresholds).
+# Milestone indices this game has crossed (LegacyManager thresholds).
 # Index aligns with LegacyManager.MILESTONE_THRESHOLDS / MILESTONE_LABELS.
-# Optional field — empty array for legacy saves and games released before the
-# milestones feature.
+# Empty array for legacy saves and games released before the milestones feature.
 var milestones_passed: Array[int] = []
 
 
@@ -45,7 +43,7 @@ func _init(p_title: String, p_genre: String, p_theme: String, p_console: String,
 	week_released = p_week
 
 
-# P8-S1: сериализация для save.json.
+# Serialises for save.json.
 func to_dict() -> Dictionary:
 	return {
 		"title": title,
@@ -66,7 +64,7 @@ func to_dict() -> Dictionary:
 	}
 
 
-# P8-S1: восстановление выпущенной игры из dict.
+# Restores a released game from dict.
 static func from_dict(d: Dictionary) -> ReleasedGame:
 	var rg := ReleasedGame.new(
 		String(d.get("title", "")),
@@ -84,7 +82,7 @@ static func from_dict(d: Dictionary) -> ReleasedGame:
 	rg.sales_units = int(d.get("sales_units", 0))
 	rg.distribution_choice = String(d.get("distribution_choice", "self_publish"))
 	rg.marketing_boost = float(d.get("marketing_boost", 1.0))
-	# milestones_passed — optional; defaults to empty for legacy saves.
+	# milestones_passed is optional — defaults to empty for legacy saves.
 	var raw_ms: Variant = d.get("milestones_passed", [])
 	if raw_ms is Array:
 		var ms: Array[int] = []

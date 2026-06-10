@@ -1,34 +1,31 @@
 class_name ButtonSwapManipulator
 extends RefCounted
 
-# Проход 21 / A4 — Слой 2 «Ломка UI».
-# ButtonSwapManipulator — служба для манипуляции UI «изнутри».
+# Layer 2 "UI Breakage" — service for manipulating UI from the inside.
 #
-# Три операции:
-#   • swap_buttons(a, b, duration)      — анимированный обмен позициями двух Button-ов.
-#   • random_swap_in_panel(panel)       — выбрать случайные 2 не-«критические» кнопки
-#                                         в подузлах panel и поменять их местами.
-#   • move_to_corner(button, corner)    — переместить кнопку в один из 4 углов
-#                                         родителя (0 TL, 1 TR, 2 BR, 3 BL).
+# Three operations:
+#   swap_buttons(a, b, duration)      — animated position swap of two Buttons.
+#   random_swap_in_panel(panel)       — pick two random non-critical Buttons in
+#                                       panel's subtree and swap them.
+#   move_to_corner(button, corner)    — move a button to one of 4 corners
+#                                       of its parent (0 TL, 1 TR, 2 BR, 3 BL).
 #
-# «Не-критическая» кнопка — у которой `get_meta("critical", false)` == false.
-# Критические (закрыть модал, выйти из финала и т.д.) помечаются вызовом
-# mark_critical(btn). Если все кнопки критические — swap не делается.
+# A "non-critical" button has get_meta("critical", false) == false.
+# Critical buttons (close modal, exit finale, etc.) are marked via mark_critical(btn).
+# If all candidates are critical — the swap is skipped.
 #
-# ВАЖНО про координаты. Button может располагаться в Container (HBox/VBox)
-# или быть «свободным» в Control. В Container Layout перетирает position
-# каждый кадр — swap визуально «отменится». Поэтому swap осмыслен только для
-# Button-ов, у которых родитель НЕ Container (или Container с
-# `set_sort_children` отключённым). random_swap_in_panel игнорирует кнопки
-# внутри Container.
+# Coordinate note: Buttons inside a Container have their position overridden every
+# frame by the Container's layout pass — the swap would visually revert immediately.
+# Swap only works for Buttons whose parent is NOT a Container (or a Container with
+# sort_children disabled). random_swap_in_panel ignores buttons inside Containers.
 #
-# Счётчики:
-#   GameState.ui_manipulations_count += 1 при каждом успешном swap.
-#   GameState.broke_ui_count          += 1 (фиксируем «ломку», влияет на Ending.BREAKER).
+# Counters:
+#   GameState.ui_manipulations_count += 1 on each successful swap.
+#   GameState.broke_ui_count          += 1 (tracked for Ending.BREAKER).
 
 const META_CRITICAL := "critical"
 
-# Помечает кнопку как критическую — её НЕ выберут для swap'а.
+# Marks a button as critical — it will never be selected for a swap.
 static func mark_critical(btn: Button) -> void:
 	if btn == null:
 		return
@@ -41,9 +38,9 @@ static func is_critical(btn: Button) -> bool:
 	return bool(btn.get_meta(META_CRITICAL, false))
 
 
-# Анимированный обмен позициями двух Button-ов.
-# Работает на абсолютных position-ах внутри общего родителя или
-# на global_position если родители разные.
+# Animated position swap of two Buttons.
+# Uses local positions if they share a common non-Container parent;
+# falls back to global_position otherwise.
 static func swap_buttons(a: Button, b: Button, duration: float = 0.3) -> void:
 	if a == null or b == null:
 		return
@@ -56,7 +53,6 @@ static func swap_buttons(a: Button, b: Button, duration: float = 0.3) -> void:
 	if tree == null:
 		return
 
-	# Свободный режим: меняем locals если общий родитель.
 	var common_parent: Node = a.get_parent() if a.get_parent() == b.get_parent() else null
 	if common_parent != null and not (common_parent is Container):
 		var pa: Vector2 = a.position
@@ -66,8 +62,8 @@ static func swap_buttons(a: Button, b: Button, duration: float = 0.3) -> void:
 		var tb: Tween = b.create_tween().set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_OUT)
 		tb.tween_property(b, "position", pa, duration)
 	else:
-		# Fallback: global_position swap (родители разные или Container — анимация
-		# может «вернуться» если родитель Container, но мы хотя бы пробуем).
+		# Fallback: global_position swap. If the parent is a Container the
+		# animation may revert on the next layout pass, but we still try.
 		var ga: Vector2 = a.global_position
 		var gb: Vector2 = b.global_position
 		var ta2: Tween = a.create_tween().set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_OUT)
@@ -78,17 +74,16 @@ static func swap_buttons(a: Button, b: Button, duration: float = 0.3) -> void:
 	_bump_counters()
 
 
-# Выбрать случайные 2 не-критические Button-ы среди прямых детей panel
-# (рекурсивно, но не залезая внутрь под-модалов) и поменять местами.
-# Возвращает true если swap успешно выполнен.
+# Pick two random non-critical Buttons from panel's subtree (up to depth 4)
+# and swap them. Returns true if the swap was performed.
 static func random_swap_in_panel(panel: Control) -> bool:
 	if panel == null or not panel.is_inside_tree():
 		return false
 	var candidates: Array[Button] = []
-	_collect_buttons(panel, candidates, 0, 4)  # depth limit 4
+	_collect_buttons(panel, candidates, 0, 4)
 	if candidates.size() < 2:
 		return false
-	# RNG — детерминированный seed не критичен (это UI-шалость).
+	# Non-deterministic seed is fine here — this is a UI prank, not a game mechanic.
 	var rng := RandomNumberGenerator.new()
 	rng.randomize()
 	var i: int = rng.randi_range(0, candidates.size() - 1)
@@ -100,12 +95,11 @@ static func random_swap_in_panel(panel: Control) -> bool:
 	if j == i:
 		return false
 	swap_buttons(candidates[i], candidates[j], 0.3)
-	# Narrator: «Заметил, что кнопки переехали?»
 	_notify_narrator("noticed_swap")
 	return true
 
 
-# Переместить кнопку в один из 4 углов области родителя.
+# Moves a button to one of the 4 corners of its parent Control.
 # corner: 0 = top-left, 1 = top-right, 2 = bottom-right, 3 = bottom-left.
 static func move_to_corner(button: Button, corner: int) -> void:
 	if button == null or not button.is_inside_tree():
@@ -116,7 +110,7 @@ static func move_to_corner(button: Button, corner: int) -> void:
 	if parent_ctl == null:
 		return
 	if parent_ctl is Container:
-		# Container перетрёт — для корнера нужен свободный родитель.
+		# Container overrides position every frame — corner movement won't stick.
 		return
 	var area: Vector2 = parent_ctl.size
 	var btn_size: Vector2 = button.size
@@ -138,9 +132,9 @@ static func move_to_corner(button: Button, corner: int) -> void:
 	_bump_counters()
 
 
-# «Само-клик» по случайной не-критической кнопке из panel.
-# Используется при Свободе воли < 50 (см. settings_modal.gd).
-# Возвращает true если эмит был.
+# Auto-presses a random non-critical button in panel.
+# Used when the player's Free Will slider drops below 50.
+# Returns true if a press was emitted.
 static func auto_press_random(panel: Control) -> bool:
 	if panel == null or not panel.is_inside_tree():
 		return false
@@ -153,7 +147,7 @@ static func auto_press_random(panel: Control) -> bool:
 	var pick: Button = candidates[rng.randi_range(0, candidates.size() - 1)]
 	if not pick.disabled:
 		pick.emit_signal("pressed")
-		# Это тоже «ломка» — игрок видит как кнопка нажалась сама.
+		# Counts as a "breakage" — the player sees the button press itself.
 		GameState.set("broke_ui_count", int(GameState.get("broke_ui_count")) + 1)
 		return true
 	return false
@@ -169,14 +163,14 @@ static func _collect_buttons(node: Node, acc: Array[Button], depth: int, max_dep
 			var b: Button = child as Button
 			if not is_critical(b) and b.visible:
 				acc.append(b)
-		# Не лезем внутрь под-модалов (есть group или meta).
+		# Don't descend into sub-modals (Window nodes).
 		if child is Node and not (child is Window):
 			_collect_buttons(child, acc, depth + 1, max_depth)
 
 
 static func _bump_counters() -> void:
-	# GameState — autoload. Поля могут быть ещё не объявлены, если A1 не докатил
-	# — поэтому используем set/get с defaults.
+	# GameState is an autoload. Fields may not be declared yet if FinaleManager
+	# hasn't run — use set/get with defaults to avoid property-not-found errors.
 	var ui_m: int = int(GameState.get("ui_manipulations_count"))
 	var broke: int = int(GameState.get("broke_ui_count"))
 	GameState.set("ui_manipulations_count", ui_m + 1)

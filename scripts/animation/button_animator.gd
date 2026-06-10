@@ -1,25 +1,19 @@
 class_name ButtonAnimator
 extends Node
 
-# P20-A2 / Слой 4 — Hover-эффекты на кнопках.
+# Hover and click animations for Button nodes.
 #
-# Компонент. Прикрепляется к Button как child:
+# Attach as a child of any Button:
 #   button.add_child(ButtonAnimator.new())
 #
-# При _ready() сам ищет родителя-Button, подписывается на mouse_entered /
-# mouse_exited / pressed. Hover → scale 1.05, click → squash 0.92, disabled →
-# opacity 0.5.
+# On _ready() finds its Button parent automatically and subscribes to
+# mouse_entered / mouse_exited / pressed. Hover → scale 1.05, click → squash 0.92,
+# disabled → opacity 0.5.
 #
-# Use case:
-#   for child in hud_inner.get_children():
-#       if child is Button:
-#           child.add_child(ButtonAnimator.new())
-#
-# Safety:
-#   - Если parent — НЕ Button (или Button дисконнектится) — silently skips.
-#   - При queue_free корректно отписывается (Godot обнуляет connect'ы).
-#   - В _exit_tree() возвращаем scale/opacity к норме чтобы при reparent'е не
-#     остались поломанные значения.
+# Safe to use with any Button:
+#   - If the parent is not a Button — silently does nothing.
+#   - On queue_free, Godot clears all signal connections.
+#   - In _exit_tree() scale/opacity are restored so reparenting leaves no artifacts.
 
 var _btn: Button
 var _is_hovered: bool = false
@@ -31,20 +25,17 @@ var _hover_tween: Tween
 func _ready() -> void:
 	_btn = get_parent() as Button
 	if _btn == null:
-		# Parent — не Button. Silently отключаемся — не push_error, чтобы
-		# не загромождать лог если по ошибке прикрепили к не-Button.
+		# Parent is not a Button — silently skip (not an error).
 		return
 	_orig_scale = _btn.scale
 	_orig_modulate_a = _btn.modulate.a
-	# Pivot ставим в центр для squash/scale без смещения. Если caller сам
-	# управляет pivot_offset — он переопределит после add_child.
+	# Pivot at center so scale animations don't shift the button's position.
+	# Callers that manage pivot_offset themselves can override after add_child.
 	_btn.pivot_offset = _btn.size * 0.5
 	_btn.mouse_entered.connect(_on_mouse_entered)
 	_btn.mouse_exited.connect(_on_mouse_exited)
 	_btn.pressed.connect(_on_pressed)
-	# Disabled state — реагируем на изменения через signal. Button сам не
-	# имеет changed-signal для disabled, но мы можем проверять при events.
-	# Применяем сразу.
+	# Apply disabled visual immediately in case button starts disabled.
 	_apply_disabled_visual()
 
 
@@ -55,8 +46,7 @@ func _exit_tree() -> void:
 
 
 func _process(_delta: float) -> void:
-	# Cheap-check disabled state каждый frame — если parent изменил .disabled,
-	# подхватываем без явного signal'а.
+	# Cheap per-frame check — picks up .disabled changes without a dedicated signal.
 	if _btn != null and is_instance_valid(_btn):
 		_apply_disabled_visual()
 
@@ -69,7 +59,7 @@ func _on_mouse_entered() -> void:
 	if _btn == null or _btn.disabled:
 		return
 	_is_hovered = true
-	# Pivot пересчитываем — size мог измениться (resize HUD).
+	# Recalculate pivot — button size may have changed since _ready.
 	_btn.pivot_offset = _btn.size * 0.5
 	if _hover_tween != null and _hover_tween.is_valid():
 		_hover_tween.kill()
@@ -92,8 +82,7 @@ func _on_mouse_exited() -> void:
 func _on_pressed() -> void:
 	if _btn == null or _btn.disabled:
 		return
-	# Squash — короткая последовательность scale 0.92 → 1.0 (или к hover-scale
-	# если кнопка под hover).
+	# Squash: 0.92 → restore (or to hover-scale if the cursor is still over the button).
 	if _hover_tween != null and _hover_tween.is_valid():
 		_hover_tween.kill()
 	var return_scale: Vector2 = _orig_scale * 1.05 if _is_hovered else _orig_scale
@@ -104,7 +93,7 @@ func _on_pressed() -> void:
 	_hover_tween.tween_property(_btn, "scale", return_scale, 0.10)
 
 
-# Disabled state: alpha 0.5 (видимость есть, но кнопка не активна на вид).
+# Disabled state: alpha 0.5 — visible but clearly inactive.
 func _apply_disabled_visual() -> void:
 	if _btn == null:
 		return
@@ -117,11 +106,12 @@ func _apply_disabled_visual() -> void:
 
 
 # ─────────────────────────────────────────────────────────────────────
-# Static helper — массовое прикрепление
+# Static helper — bulk attachment
 # ─────────────────────────────────────────────────────────────────────
 
-# Проходит по children парента и прикрепляет ButtonAnimator к каждому Button
-# (включая вложенные через recurse=true). Удобно для HUD'а.
+# Walks parent's children and attaches ButtonAnimator to every Button found.
+# With recurse=true descends into child nodes. Convenient for HUD setup.
+# Returns the number of animators attached.
 static func attach_to_buttons_in(parent: Node, recurse: bool = true) -> int:
 	if parent == null:
 		return 0
@@ -131,7 +121,7 @@ static func attach_to_buttons_in(parent: Node, recurse: bool = true) -> int:
 		var n: Node = stack.pop_back()
 		for child in n.get_children():
 			if child is Button:
-				# Skip если уже есть ButtonAnimator.
+				# Skip if a ButtonAnimator is already attached.
 				var already: bool = false
 				for sub in child.get_children():
 					if sub is ButtonAnimator:

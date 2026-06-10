@@ -1,37 +1,34 @@
 class_name TweenHelpers
 extends RefCounted
 
-# P20-A2 / Слой 1 — Tween переходы между экранами + universal helpers.
+# Static helpers for tween transitions and generic UI animations.
 #
-# Все функции — static. Зовутся как TweenHelpers.animate_modal_open(modal).
-# Используют существующие константы Spacing.MOTION_FAST / MOTION_BASE — единая
-# motion-сетка с modal_base.gd._dismiss().
+# All functions are static. Call as TweenHelpers.animate_modal_open(modal).
+# Duration constants come from Spacing.MOTION_* — shared motion grid with modal_base.gd.
 #
-# Контракт:
-#   - animate_modal_open / animate_modal_close — для любого Control. Modal должен
-#     быть уже добавлен в дерево (pivot_offset зависит от .size).
-#   - pulse_button — короткий squash для feedback'а на нажатие.
-#   - slide_in_from_right — для notification-карточек (S2 «релиз конкурента»).
-#   - bounce_landing — для S2 «найм сотрудника». Аватар прилетает справа,
-#     приземляется с easing EASE_OUT_BOUNCE.
+# Contract:
+#   - animate_modal_open / animate_modal_close — for any Control already in the tree
+#     (pivot_offset depends on .size being set).
+#   - pulse_button — short squash for press feedback.
+#   - slide_in_from_right — for notification cards (competitor release).
+#   - bounce_landing — for new hire avatars; node flies in from upper-right with EASE_OUT_BOUNCE.
 #
-# Все Tween'ы возвращаются — caller может .finished.connect или цеплять колбэки.
+# All Tweens are returned — callers can chain .finished.connect or add callbacks.
 
 
 # ─────────────────────────────────────────────────────────────────────
-# Modal open / close — Слой 1
+# Modal open / close
 # ─────────────────────────────────────────────────────────────────────
 
-# scale 0.8 → 1.0 + alpha 0 → 1, easing EASE_OUT_BACK (лёгкий bounce).
-# Длительность Spacing.MOTION_BASE (0.22s). modal должен быть в дереве.
+# Scale 0.8 → 1.0 + alpha 0 → 1, EASE_OUT_BACK (light overshoot).
+# Duration: Spacing.MOTION_BASE (0.22 s). Modal must be in the scene tree.
 static func animate_modal_open(modal: Control) -> Tween:
 	if modal == null or not modal.is_inside_tree():
 		return null
 	modal.modulate.a = 0.0
 	modal.scale = Vector2(0.8, 0.8)
-	# pivot — центр карточки. size мог быть 0 если PRESET_FULL_RECT ещё не
-	# рассчитался — это нормально для root-модала (FULL_RECT покрывает viewport),
-	# но дочерние Controls (карточка модала) уже имеют корректный size.
+	# pivot at card center. size may be 0 if PRESET_FULL_RECT hasn't resolved yet —
+	# that's fine for root modals; child Controls (the card itself) have correct size.
 	modal.pivot_offset = modal.size * 0.5
 	var tw: Tween = modal.create_tween().set_parallel(true)
 	tw.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
@@ -40,8 +37,8 @@ static func animate_modal_open(modal: Control) -> Tween:
 	return tw
 
 
-# alpha 1 → 0 + scale 1.0 → 0.95. easing EASE_IN_QUAD, длительность MOTION_FAST.
-# Если on_complete передан — зовётся через tween_callback (например queue_free).
+# Alpha 1 → 0 + scale 1.0 → 0.95. EASE_IN_QUAD, duration MOTION_FAST.
+# If on_complete is provided it is called via tween_callback (e.g. queue_free).
 static func animate_modal_close(modal: Control, on_complete: Callable = Callable()) -> Tween:
 	if modal == null or not modal.is_inside_tree():
 		if on_complete.is_valid():
@@ -58,11 +55,10 @@ static func animate_modal_close(modal: Control, on_complete: Callable = Callable
 
 
 # ─────────────────────────────────────────────────────────────────────
-# Button feedback — Слой 4
+# Button feedback
 # ─────────────────────────────────────────────────────────────────────
 
-# Squash на нажатие: 1.0 → 0.92 → 1.0. ~120ms total. Не блокирует — параллельно
-# обычной логике pressed.
+# Squash on press: 1.0 → 0.92 → 1.0. ~120 ms total. Runs in parallel with pressed logic.
 static func pulse_button(btn: Control) -> Tween:
 	if btn == null or not btn.is_inside_tree():
 		return null
@@ -75,12 +71,13 @@ static func pulse_button(btn: Control) -> Tween:
 
 
 # ─────────────────────────────────────────────────────────────────────
-# Slide-in справа — для notification-карточек (S2 «конкурент»)
+# Slide in from right — for notification cards (competitor release)
 # ─────────────────────────────────────────────────────────────────────
 
-# Сдвигает node из положения вне правого края экрана в текущую позицию.
-# Использовать когда node УЖЕ позиционирован финально — функция временно
-# сдвигает его за край, анимирует возврат. duration по умолчанию MOTION_SLOW.
+# Shifts node from off-screen right to its current position.
+# Call after the node is already positioned at its final destination —
+# this function temporarily moves it off-screen then animates it back.
+# Default duration: Spacing.MOTION_SLOW.
 static func slide_in_from_right(node: Control, duration: float = -1.0) -> Tween:
 	if node == null or not node.is_inside_tree():
 		return null
@@ -88,7 +85,7 @@ static func slide_in_from_right(node: Control, duration: float = -1.0) -> Tween:
 		duration = Spacing.MOTION_SLOW
 	var target_pos: Vector2 = node.position
 	var viewport_w: float = node.get_viewport_rect().size.x
-	# Стартуем за правым краем (node.position.x + ширина node, чтобы он был полностью невидим).
+	# Start fully off-screen to the right.
 	node.position = Vector2(viewport_w + node.size.x, target_pos.y)
 	node.modulate.a = 0.0
 	var tw: Tween = node.create_tween().set_parallel(true)
@@ -98,7 +95,7 @@ static func slide_in_from_right(node: Control, duration: float = -1.0) -> Tween:
 	return tw
 
 
-# Slide-out — node уезжает обратно вправо. Удобно цеплять через .finished.
+# Slide out to the right — convenient to chain via .finished.
 static func slide_out_to_right(node: Control, duration: float = -1.0) -> Tween:
 	if node == null or not node.is_inside_tree():
 		return null
@@ -114,25 +111,22 @@ static func slide_out_to_right(node: Control, duration: float = -1.0) -> Tween:
 
 
 # ─────────────────────────────────────────────────────────────────────
-# Bounce landing — для S2 «найм сотрудника»
+# Bounce landing — for new hire avatars
 # ─────────────────────────────────────────────────────────────────────
 
-# Прилёт node'ы в target_pos из положения «выше + правее» с EASE_OUT_BOUNCE.
-# Используется для аватаров новых сотрудников (расширение _animate_new_avatar).
-# Длительность ~0.6s — достаточно ощутимо.
+# Flies node into target_pos from upper-right with EASE_OUT_BOUNCE.
+# Used for new employee avatar entrances. Duration ~0.6 s.
 static func bounce_landing(node: Control, target_pos: Vector2) -> Tween:
 	if node == null or not node.is_inside_tree():
 		return null
-	# Стартуем выше и правее на ~120px (читается как «прилетел сверху-справа»).
+	# Start above and to the right — reads as "arrived from the upper right".
 	node.position = target_pos + Vector2(120.0, -100.0)
 	node.modulate.a = 0.0
 	node.pivot_offset = node.size * 0.5
 	node.scale = Vector2(0.7, 0.7)
 	var tw: Tween = node.create_tween().set_parallel(true)
-	# Position — bounce.
 	var tw_pos := tw.tween_property(node, "position", target_pos, 0.55)
 	tw_pos.set_trans(Tween.TRANS_BOUNCE).set_ease(Tween.EASE_OUT)
-	# Modulate / scale — quart out.
 	var tw_a := tw.tween_property(node, "modulate:a", 1.0, 0.30)
 	tw_a.set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_OUT)
 	var tw_sc := tw.tween_property(node, "scale", Vector2.ONE, 0.40)
@@ -141,11 +135,11 @@ static func bounce_landing(node: Control, target_pos: Vector2) -> Tween:
 
 
 # ─────────────────────────────────────────────────────────────────────
-# Generic helpers (используются внутри context_animations.gd и пр.)
+# Generic helpers (used by context_animations.gd and others)
 # ─────────────────────────────────────────────────────────────────────
 
-# Pulse 1.0 → mid_scale → 1.0. Для chip'ов, бэйджей. Без feedback на pressed —
-# для этого pulse_button.
+# Pulse 1.0 → mid_scale → 1.0. For chips and badges.
+# Use pulse_button for pressed feedback instead.
 static func pulse_scale(node: Control, mid_scale: float = 1.15, duration: float = -1.0) -> Tween:
 	if node == null or not node.is_inside_tree():
 		return null
@@ -159,15 +153,15 @@ static func pulse_scale(node: Control, mid_scale: float = 1.15, duration: float 
 	return tw
 
 
-# Shake — кратковременный shake position ±offset на duration. Для desaturate/
-# burnout эффекта в Слое 2. Возвращает node в стартовую position через finished.
+# Brief horizontal shake ±offset over duration. Returns node to its original position.
+# Used for burnout desaturate effect.
 static func shake_position(node: Control, offset: float = 2.0, duration: float = 0.5) -> Tween:
 	if node == null or not node.is_inside_tree():
 		return null
 	var origin: Vector2 = node.position
 	var tw: Tween = node.create_tween()
 	tw.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-	# 6 микросдвигов по 1/6 длительности.
+	# 6 micro-shifts, each 1/6 of the total duration.
 	var step: float = duration / 6.0
 	tw.tween_property(node, "position", origin + Vector2(offset, 0), step)
 	tw.tween_property(node, "position", origin + Vector2(-offset, 0), step)
@@ -178,8 +172,8 @@ static func shake_position(node: Control, offset: float = 2.0, duration: float =
 	return tw
 
 
-# Looping red flash для money_chip при кризисе. Возвращает tween — caller
-# держит ссылку и зовёт .kill() когда кризис закончится.
+# Looping red modulate flash for the money chip during a crisis.
+# Caller holds the reference and calls .kill() when the crisis ends.
 static func crisis_pulse_loop(node: CanvasItem) -> Tween:
 	if node == null:
 		return null

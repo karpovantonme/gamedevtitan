@@ -1,23 +1,20 @@
 extends Control
 
-# P21 / B1 — E5: preload для FinaleStateConst (доступ к enum без class_name lookup).
+# Preload for FinaleStateConst — accesses the enum without a class_name runtime lookup.
 const FinaleStateConst = preload("res://scripts/finale/finale_state.gd")
 
-# Проход 21 / A6 — Концовка «Архитектор».
-#
-# Условие: rep >= 90 + 3+ культовых релиза + 1+ франшиза 5+ играми с рейтингом >= 80
+# Ending: "Architect".
+# Condition: rep >= 90 + 3+ cult releases + 1+ franchise with 5+ games rated >= 80
 # (FinaleManager.choose_ending → ARCHITECT).
 #
-# Визуал placeholder:
-#   - ColorRect тёплый золотисто-коричневый фон
-#   - HBoxContainer с обложками всех релизов из GameState.released_games
-#     (если нет реальных текстур → placeholder ColorRect с Label названия)
-#   - 4 текстовые реплики end_architect_1..4 через Narrator.react()
-#     с Label-fallback [TODO Антон]
-#   - Legacy текст «легенда» (5 целей, из _level_3_data) под репликами
-#   - Кнопка «Начать заново» через 60 секунд
+# Placeholder visual:
+#   - Warm gold-brown ColorRect background (replaced by art/finale/architect.png when ready)
+#   - HBoxContainer with cover placeholders for each released game
+#   - 4 Narrator lines (end_architect_1..4) with Label fallback text
+#   - Legacy "legend" text (from _level_3_data) fading in under the lines
+#   - "Start over" button revealed after 60 s
 #
-# Аудио: voice_end_architect_N.ogg — пустые строки, Антон запишет позже.
+# Audio: voice_end_architect_N.ogg — empty strings until Anton records them.
 
 const ENDING_DURATION_SEC: float = 60.0
 const COVER_PLACEHOLDER_SIZE: Vector2 = Vector2(120, 160)
@@ -31,14 +28,14 @@ const BG_PATH: String = "res://art/finale/architect.png"
 @onready var _restart_btn: Button = $VBox/RestartBtn
 
 var _sequence_timer: float = 0.0
-var _sequence_phase: int = 0  # 0=реплика1, 1=реплика2, 2=пауза, 3=реплика4, 4=кнопка
+var _sequence_phase: int = 0  # 0=line1, 1=line2, 2=pause, 3=line4, 4=button
 var _narrator_lines: Array[String] = [
 	"[TODO Антон: end_architect_1] Ты дошёл. Архитектор. Тот, кто строил миры, пока другие их ломали.",
 	"[TODO Антон: end_architect_2] Здесь твои игры. Каждая — мост в чужую жизнь, который ты собрал из ничего.",
-	"",  # пауза под музыку
+	"",  # silence — music only
 	"[TODO Антон: end_architect_4] Ты сделал то, что мало кому удаётся. Спасибо, что прошёл этот путь со мной.",
 ]
-# Паузы (в секундах) между репликами: фаза0→1, 1→2, 2→3, 3→4(кнопка)
+# Phase delays (seconds): phase0→1, 1→2, 2→3, 3→4 (button reveal)
 var _phase_delays: Array[float] = [10.0, 8.0, 18.0, 12.0]
 
 
@@ -72,18 +69,16 @@ func _build_ui() -> void:
 	else:
 		_bg.color = BG_COLOR
 
-	# Кнопка «Начать заново» — скрыта до конца последовательности
+	# "Start over" button — hidden until the sequence completes.
 	_restart_btn.text = "Начать заново"
 	_restart_btn.visible = false
 	_restart_btn.pressed.connect(_on_restart_pressed)
 
-	# Нарратор-лейбл
 	_narrator_label.text = ""
 	_narrator_label.add_theme_font_size_override("font_size", 20)
 	_narrator_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_narrator_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
-	# Legacy лейбл
 	_legacy_label.text = ""
 	_legacy_label.add_theme_font_size_override("font_size", 14)
 	_legacy_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -92,14 +87,13 @@ func _build_ui() -> void:
 	_legacy_label.visible = false
 
 
-# ---------- Галерея обложек ----------
+# ---------- Cover gallery ----------
 
 func _build_gallery() -> void:
 	var games: Array = []
 	if Engine.has_singleton("GameState"):
 		games = GameState.released_games
 	if games.is_empty():
-		# Placeholder когда нет реальных игр
 		for i in range(3):
 			_add_cover_placeholder("Игра %d" % (i + 1), Color(0.55, 0.45, 0.3))
 		return
@@ -131,7 +125,7 @@ func _add_cover_placeholder(title: String, bg_color: Color) -> void:
 	_gallery_container.add_child(frame)
 
 
-# ---------- Legacy текст ----------
+# ---------- Legacy text ----------
 
 func _load_legacy_text() -> void:
 	var legacy_text: String = ""
@@ -145,13 +139,12 @@ func _load_legacy_text() -> void:
 	_legacy_label.text = legacy_text
 
 
-# ---------- Последовательность реплик ----------
+# ---------- Narrator sequence ----------
 
 func _start_ending_sequence() -> void:
 	_sequence_phase = 0
 	_sequence_timer = 0.0
 	_show_narrator_line(0)
-	# Первая реплика через Narrator
 	_narrator_react("end_architect_1")
 
 
@@ -166,13 +159,12 @@ func _advance_sequence() -> void:
 				_show_narrator_line(1)
 				_narrator_react("end_architect_2")
 			2:
-				# Пауза — очищаем текст, музыка
+				# Pause — clear text, let the music breathe.
 				_narrator_label.text = ""
 			3:
 				_show_narrator_line(3)
 				_narrator_react("end_architect_4")
 				_legacy_label.visible = true
-				# Плавный fade-in legacy текста через Tween
 				var tw: Tween = create_tween()
 				tw.tween_property(_legacy_label, "modulate:a", 1.0, 3.0)
 			4:
@@ -185,17 +177,17 @@ func _show_narrator_line(idx: int) -> void:
 
 
 func _narrator_react(key: String) -> void:
-	# Вызывает Narrator если он зарегистрирован; иначе — тихо игнорируем.
+	# Narrator may not be registered in headless tests — silently skip if absent.
 	if Engine.has_singleton("Narrator"):
 		Narrator.react(key)
 
 
-# ---------- Завершение ----------
+# ---------- Finish ----------
 
 func _on_finish() -> void:
 	_restart_btn.visible = true
 	_show_future_epilog_offer()
-	# P21 / B1 — E5: complete_ending() вместо прямого GameState.finale_layer = 6.
+	# complete_ending() is the canonical way to set ENDING_DONE — never write finale_layer directly.
 	FinaleManager.complete_ending(FinaleStateConst.Ending.ARCHITECT)
 
 

@@ -1,13 +1,13 @@
 class_name CompetitorGame
 extends RefCounted
 
-# Проход 17 / B — модель одного релиза индустрии (конкурент или игрок).
-# Используется CompetitorGames-синглтоном и GamesBrowser.
+# Model for a single industry release — either a competitor or a player title.
+# Used by CompetitorGames singleton and GamesBrowser.
 #
-# Два режима создания:
-#   CompetitorGame.new()  — пустой объект, заполняется вручную
-#   CompetitorGame.make_from_antigravity(d)  — из словаря AntigravityContent
-#   CompetitorGame.make_from_player(d)       — из словаря GameState.released_games
+# Two construction modes:
+#   CompetitorGame.new()              — empty object, filled manually
+#   fill_from_antigravity(d)          — from AntigravityContent dictionary
+#   fill_from_player_release(d)       — from GameState.released_games dictionary
 
 var id: String        = ""
 var title: String     = ""
@@ -23,9 +23,8 @@ var is_player: bool   = false
 var etalon: String    = ""
 
 
-# --- Fabric helpers (static-free; вызываются снаружи) ----------------------
+# --- Fabric helpers (static-free; called externally) ----------------------
 
-# Заполнить из словаря AntigravityContent (конкурент).
 func fill_from_antigravity(d: Dictionary) -> void:
 	is_player = false
 	id        = str(d.get("id", ""))
@@ -36,7 +35,7 @@ func fill_from_antigravity(d: Dictionary) -> void:
 	platform  = str(d.get("platform", ""))
 	era_id    = str(d.get("era", ""))
 	etalon    = str(d.get("etalon", ""))
-	# rating / sales — детерминированно из id.
+	# rating / sales are deterministic from id so repeated calls yield identical results.
 	var rng := RandomNumberGenerator.new()
 	rng.seed = abs(hash(id))
 	rating    = rng.randi_range(38, 98)
@@ -44,7 +43,6 @@ func fill_from_antigravity(d: Dictionary) -> void:
 	theme_id  = _theme_from_genre(genre)
 
 
-# Заполнить из словаря GameState.released_games (игрок).
 func fill_from_player_release(d: Dictionary) -> void:
 	is_player = true
 	id        = str(d.get("id", "player_%s" % str(d.get("title", "game"))))

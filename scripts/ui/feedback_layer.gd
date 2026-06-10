@@ -128,6 +128,12 @@ func _ready() -> void:
 		MediaMultipliers.media_event_started.connect(_on_media_event_started)
 		MediaMultipliers.decade_trend_changed.connect(_on_decade_trend_changed)
 
+	# The toast gate only blocks NEW gameplay toasts during the finale; a toast
+	# born seconds before the finale used to survive on top of the dim overlay
+	# (seen on the P39 recap frame). Sweep them on finale entry.
+	if GameState != null and GameState.has_signal("finale_layer_changed"):
+		GameState.finale_layer_changed.connect(_on_finale_layer_changed_sweep)
+
 
 # ===========================================================================
 # Public API
@@ -151,6 +157,33 @@ func toast(text: String, kind: String = "info", priority: String = "", payload: 
 	if tier == "":
 		tier = String(KIND_DEFAULT_PRIORITY.get(kind, PRIORITY_P3))
 	_show_toast(text, kind, tier, payload)
+
+
+# Fade out every pre-finale gameplay toast (and the collapsed folder) the
+# moment the layered finale becomes active. Narrator-kind toasts stay — they
+# ARE the finale.
+func _on_finale_layer_changed_sweep(_new_layer: int) -> void:
+	if not _is_finale_active():
+		return
+	if _toast_stack != null:
+		for child in _toast_stack.get_children():
+			if not (child is Control):
+				continue
+			if String((child as Control).get_meta("kind", "")) == "narrator":
+				continue
+			var ctrl := child as Control
+			var tw: Tween = create_tween()
+			tw.tween_property(ctrl, "modulate:a", 0.0, 0.25)
+			tw.tween_callback(func() -> void:
+				if is_instance_valid(ctrl):
+					ctrl.queue_free())
+	if _folder_panel != null and is_instance_valid(_folder_panel):
+		var ftw: Tween = create_tween()
+		ftw.tween_property(_folder_panel, "modulate:a", 0.0, 0.25)
+		ftw.tween_callback(func() -> void:
+			if is_instance_valid(_folder_panel):
+				_folder_panel.queue_free()
+				_folder_panel = null)
 
 
 # Reads GameState.finale_layer directly — same pattern as Narrator._is_finale_active.
@@ -375,6 +408,9 @@ func _spawn_toast(text: String, kind: String, payload: Dictionary,
 	var panel := PanelContainer.new()
 	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	# Kind is needed later: gameplay toasts born BEFORE the finale are swept
+	# when the finale begins (narrator lines stay).
+	panel.set_meta("kind", kind)
 
 	var sb := _make_toast_sb(kind, false)
 	if quiet:

@@ -112,6 +112,16 @@ var _project_poster: Control = null
 # are read in _draw, where queue_redraw() is also called. No per-element
 # Timers.
 var _ambient_time: float = 0.0          # accumulating ambient time
+# Random phase offsets so the micro-life elements breathe out of step —
+# synchronized sinusoids read as "the room is pulsing", not "alive".
+var _phase_sun: float = randf() * TAU
+var _phase_plant: float = randf() * TAU
+var _phase_window: float = randf() * TAU
+var _phase_monitor: float = randf() * TAU
+# Intro reveal: 1 = base layer veiled, 0 = revealed. Driven by _start_room_intro.
+var _intro_curtain_alpha: float = 0.0
+# People-reveal timeline; <0 = idle (see _process).
+var _intro_people_elapsed: float = -1.0
 var _sun_flicker_alpha: float = 1.0     # window-sun alpha (0.85..1.0)
 var _plant_sway_angle: float = 0.0      # plant sway angle in radians (±0.035)
 var _window_light_alpha: float = 0.0    # floor daylight alpha (0.0..0.08)
@@ -276,6 +286,8 @@ func _ready() -> void:
 	resized.connect(_relayout_drop_zone)
 	call_deferred("_relayout_drop_zone")
 	_load_zoom_from_settings()
+	# Etalon entrance: the room builds up in a soft cascade, not all at once.
+	call_deferred("_start_room_intro")
 	# Zoom indicator — Label in the top-right corner, fades out after 1.5s.
 	_zoom_indicator = Label.new()
 	_zoom_indicator.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -439,9 +451,13 @@ func _draw() -> void:
 	var top_pad: float = max(12.0, (size.y - content_h) * 0.5)
 	var iso_center_offset_x: float = (float(FLOOR_TILES_X) - float(FLOOR_TILES_Y)) * TILE_W * 0.25
 	_origin = Vector2(size.x / 2.0 - iso_center_offset_x, WALL_HEIGHT + top_pad)
+	# Dark surround first — the room is an island of warm light (etalon).
+	draw_rect(Rect2(Vector2.ZERO, size), _room_palette()["bg"], true)
 	_draw_floor()
 	_draw_floor_rug()
 	_draw_floor_scuffs()
+	# Per-seat pools of lamp light go under the furniture.
+	_draw_seat_glows()
 	# Diagonal semi-transparent light patch from the window (morning sun on the floor).
 	_draw_window_light_patch()
 	_draw_walls()
@@ -451,12 +467,20 @@ func _draw() -> void:
 	_draw_corner_coffee()     # front-left — coffee corner
 	_draw_corner_plant()      # back-left — plant
 	_draw_corner_sofa()       # front-right — sofa + floor lamp
+	_draw_door_mat()
 	_draw_desks()
 	_draw_floor_cables()
 	_draw_desk_clutter()
 	# Cat in the front-right corner (sleeping on a stack of release boxes).
 	# Always drawn; head rotates toward the player during finale layer 0.
 	_draw_cat_layer0()
+	# Intro curtain: the drawn base reveals first, children cascade after
+	# (see _start_room_intro). Children render above this, so the curtain
+	# only veils the base layer.
+	if _intro_curtain_alpha > 0.01:
+		var veil: Color = _room_palette()["bg"]
+		veil.a = _intro_curtain_alpha
+		draw_rect(Rect2(Vector2.ZERO, size), veil, true)
 
 
 # Isometric helpers.
@@ -474,26 +498,32 @@ func _s(value: float) -> float:
 	return value * (TILE_W / BASE_TILE_W)
 
 
+# === Etalon room palette (concepts-pack-3, sampled from the accepted frames) ===
+# The etalon's core lighting idea: each room is an island of warm light inside
+# a dark surround. bg = the dark surround, wall = both wall planes, floor_a/b =
+# the checker pair, seam = tile grout, glow = the per-seat pool of lamp light.
+const ERA_ROOM_PALETTE: Dictionary = {
+	"era_dawn":   {"bg": Color("#150E09"), "wall": Color("#7E5E3C"), "floor_a": Color("#6E4626"), "floor_b": Color("#5A3719"), "seam": Color("#2C1E12"), "glow": Color("#A86A3A")},
+	"era_8bit":   {"bg": Color("#16140C"), "wall": Color("#9C8A66"), "floor_a": Color("#8A7A52"), "floor_b": Color("#7A6A44"), "seam": Color("#332E1E"), "glow": Color("#4E7A66")},
+	"era_16bit":  {"bg": Color("#12161C"), "wall": Color("#C2C8CE"), "floor_a": Color("#9AA1A8"), "floor_b": Color("#8B929A"), "seam": Color("#222932"), "glow": Color("#6A6AB8")},
+	"era_cd":     {"bg": Color("#121418"), "wall": Color("#C2C2BC"), "floor_a": Color("#9A9A92"), "floor_b": Color("#8A8A82"), "seam": Color("#26282C"), "glow": Color("#6A7AA0")},
+	"era_online": {"bg": Color("#0C1416"), "wall": Color("#2E9E8E"), "floor_a": Color("#C8A878"), "floor_b": Color("#B8986A"), "seam": Color("#1B2C31"), "glow": Color("#2E9E8E")},
+	"era_modern": {"bg": Color("#0E1219"), "wall": Color("#E7EAEF"), "floor_a": Color("#C9CDD4"), "floor_b": Color("#BBC0C8"), "seam": Color("#202732"), "glow": Color("#8A93A5")},
+	"era_future": {"bg": Color("#0B1418"), "wall": Color("#EAF0F2"), "floor_a": Color("#C8D0D6"), "floor_b": Color("#BAC2C9"), "seam": Color("#1C2E34"), "glow": Color("#4EC2D6")},
+}
+
+
+func _room_palette() -> Dictionary:
+	var era: String = _drawn_era_id if _drawn_era_id != "" else "era_dawn"
+	return ERA_ROOM_PALETTE.get(era, ERA_ROOM_PALETTE["era_dawn"])
+
+
 func _draw_floor() -> void:
-	# Diamond tile pattern with warm paper tones.
-	# Each era carries a faint tint (lerp 0.08-0.14) so 8-bit and 16-bit read
-	# as distinct epochs without painting the floor a solid era colour.
-	var era_id: String = _drawn_era_id if _drawn_era_id != "" else "era_dawn"
-	var floor_color: Color = Colors.PAPER_2
-	var tile_dark: Color = Colors.PAPER_3
-	match era_id:
-		"era_dawn":
-			# Warm amber — lamp light on linoleum.
-			floor_color = Colors.PAPER_2.lerp(Colors.ORANGE_2, 0.08)
-			tile_dark = Colors.PAPER_3.lerp(Colors.ORANGE_2, 0.10)
-		"era_8bit":
-			# Yellow-green carpeted office of the late 80s — Famitsu palette.
-			floor_color = Colors.PAPER_2.lerp(Colors.MUSTARD, 0.10)
-			tile_dark = Colors.PAPER_3.lerp(Colors.LIME_TINT, 0.14)
-		"era_16bit":
-			# Cooler, neon-tinted — early-90s mall vibe under fluorescent light.
-			floor_color = Colors.PAPER_2.lerp(Colors.BLUE_TINT, 0.10)
-			tile_dark = Colors.PAPER_3.lerp(Colors.VIOLET, 0.10)
+	# Warm two-brown checker straight from the etalon frame of the era.
+	var pal: Dictionary = _room_palette()
+	var floor_color: Color = pal["floor_a"]
+	var tile_dark: Color = pal["floor_b"]
+	var seam: Color = pal["seam"]
 	for ty in FLOOR_TILES_Y:
 		for tx in FLOOR_TILES_X:
 			if not _in_floor(tx, ty):
@@ -505,7 +535,7 @@ func _draw_floor() -> void:
 			var pts := PackedVector2Array([top, right, bottom, left])
 			var fill: Color = floor_color if (tx + ty) % 2 == 0 else tile_dark
 			draw_colored_polygon(pts, fill)
-			draw_polyline(PackedVector2Array([top, right, bottom, left, top]), Colors.INK, 1.0)
+			draw_polyline(PackedVector2Array([top, right, bottom, left, top]), seam, 1.0)
 
 
 # Per-era footprint mask gate. Empty mask => full 11x6 rectangle (current
@@ -545,22 +575,26 @@ func _seat_positions() -> Array:
 
 
 func _draw_walls() -> void:
-	# Both walls are parallelograms with a faint era tint (lerp 0.18).
-	var era_color: Color = Colors.for_era(String(EraManager.current_era().get("id", "")))
-	var wall_tint: Color = Colors.PAPER_3.lerp(era_color, 0.18)
+	# Etalon wall planes with a dark roofline trim along the top edge.
+	var pal: Dictionary = _room_palette()
+	var wall_tint: Color = pal["wall"]
+	var trim: Color = pal["seam"]
+	var trim_h: float = max(3.0, _s(4.0))
 	var l_top: Vector2 = iso_point(Vector2(0, 0))
 	var l_top_up: Vector2 = l_top + Vector2(0, -WALL_HEIGHT)
 	var l_bot: Vector2 = iso_point(Vector2(0, FLOOR_TILES_Y))
 	var l_bot_up: Vector2 = l_bot + Vector2(0, -WALL_HEIGHT)
 	draw_colored_polygon(PackedVector2Array([l_top, l_top_up, l_bot_up, l_bot]), wall_tint)
-	draw_polyline(PackedVector2Array([l_top, l_top_up, l_bot_up, l_bot, l_top]), Colors.INK, 1.5)
+	draw_colored_polygon(PackedVector2Array([l_top_up, l_top_up + Vector2(0, trim_h), l_bot_up + Vector2(0, trim_h), l_bot_up]), trim)
+	draw_polyline(PackedVector2Array([l_top, l_top_up, l_bot_up, l_bot, l_top]), trim, 1.5)
 	# Right wall.
 	var r_top: Vector2 = iso_point(Vector2(0, 0))
 	var r_top_up: Vector2 = r_top + Vector2(0, -WALL_HEIGHT)
 	var r_bot: Vector2 = iso_point(Vector2(FLOOR_TILES_X, 0))
 	var r_bot_up: Vector2 = r_bot + Vector2(0, -WALL_HEIGHT)
-	draw_colored_polygon(PackedVector2Array([r_top, r_top_up, r_bot_up, r_bot]), wall_tint.darkened(0.05))
-	draw_polyline(PackedVector2Array([r_top, r_top_up, r_bot_up, r_bot, r_top]), Colors.INK, 1.5)
+	draw_colored_polygon(PackedVector2Array([r_top, r_top_up, r_bot_up, r_bot]), wall_tint.darkened(0.06))
+	draw_colored_polygon(PackedVector2Array([r_top_up, r_top_up + Vector2(0, trim_h), r_bot_up + Vector2(0, trim_h), r_bot_up]), trim)
+	draw_polyline(PackedVector2Array([r_top, r_top_up, r_bot_up, r_bot, r_top]), trim, 1.5)
 
 
 func _draw_desks() -> void:
@@ -631,16 +665,17 @@ func _draw_desks() -> void:
 # =============================================================================
 
 # Central runner rug between back row (y=1) and front row (y=4) desks.
-# Muted to the floor palette: a bright mustard runner read as a stranger in
-# the 1977 garage on Anton's screen — the rug is texture, not a highlight.
+# Tones derive from the era floor palette so the rug reads as fabric texture,
+# never as a highlight (the etalon floor carries no bright runner).
 func _draw_floor_rug() -> void:
+	var pal: Dictionary = _room_palette()
 	var t0: Vector2 = iso_point(Vector2(2.5, 2.1))
 	var t1: Vector2 = iso_point(Vector2(8.5, 2.1))
 	var t2: Vector2 = iso_point(Vector2(8.5, 3.1))
 	var t3: Vector2 = iso_point(Vector2(2.5, 3.1))
 	var pts := PackedVector2Array([t0, t1, t2, t3])
-	var rug_fill: Color = Colors.PAPER_3.darkened(0.05)
-	var rug_line: Color = Colors.PAPER_3.darkened(0.18)
+	var rug_fill: Color = (pal["floor_a"] as Color).lightened(0.05)
+	var rug_line: Color = pal["seam"]
 	draw_colored_polygon(pts, rug_fill)
 	draw_polyline(PackedVector2Array([t0, t1, t2, t3, t0]), rug_line, max(1.0, _s(1.0)))
 	# Three thin stripe lines along the rug — fabric texture suggestion.
@@ -651,9 +686,116 @@ func _draw_floor_rug() -> void:
 		draw_line(a, b, rug_line, max(1.0, _s(1.0)))
 
 
+# --- Room intro cascade (artdir animation spec: items never appear at once) ---
+# Stage timings: base reveal 0.35 s → furniture +0.15 s → poster/props +0.30 s
+# → people one by one (stagger 0.08 s). Easing lives here, in one place.
+const INTRO_BASE_SEC: float = 0.35
+const INTRO_STAGE_DELAY: float = 0.15
+const INTRO_CHILD_SEC: float = 0.25
+const INTRO_PEOPLE_AT: float = 0.40
+const INTRO_PEOPLE_STAGGER: float = 0.08
+
+
+func _start_room_intro() -> void:
+	# Base drawn layer: a bg-colored curtain fades out (children render above
+	# it, so they cascade independently below).
+	_intro_curtain_alpha = 1.0
+	var tw: Tween = create_tween()
+	tw.tween_method(func(v: float) -> void:
+		_intro_curtain_alpha = v
+		queue_redraw(), 1.0, 0.0, INTRO_BASE_SEC).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	# Furniture still-lifes follow the base.
+	if _furniture_overlay != null and is_instance_valid(_furniture_overlay):
+		_fade_in_child(_furniture_overlay, INTRO_STAGE_DELAY, INTRO_CHILD_SEC)
+	# Props layer (PNG props, when they exist) joins with the furniture beat.
+	if _props_layer != null and is_instance_valid(_props_layer):
+		_fade_in_child(_props_layer, INTRO_STAGE_DELAY * 2.0, INTRO_CHILD_SEC)
+	# People come last, one by one — they are the heroes of the frame.
+	# The reveal is driven from _process, not Tween/SceneTreeTimer: tweens on
+	# these wraps were silently frozen/reset during the prologue-to-main
+	# hand-off on 4.6 (caught by an alpha poller), a plain per-frame ramp is
+	# deterministic regardless of pause/visibility juggling around boot.
+	for emp_id in _avatars.keys():
+		var av: Control = _avatars[emp_id]
+		if av == null or not is_instance_valid(av) or av.has_meta("leaving"):
+			continue
+		av.set_meta("spawning", true)
+		av.modulate.a = 0.0
+	_intro_people_elapsed = 0.0
+	set_process(true)
+
+
+func _process(delta: float) -> void:
+	# Only alive while the intro people-reveal is running.
+	if _intro_people_elapsed < 0.0:
+		set_process(false)
+		return
+	_intro_people_elapsed += delta
+	var idx: int = 0
+	var all_done: bool = true
+	for emp_id in _avatars.keys():
+		var av: Control = _avatars[emp_id]
+		if av == null or not is_instance_valid(av) or av.has_meta("leaving"):
+			continue
+		var k: float = clampf((_intro_people_elapsed - INTRO_PEOPLE_AT - float(idx) * INTRO_PEOPLE_STAGGER) / INTRO_CHILD_SEC, 0.0, 1.0)
+		idx += 1
+		av.modulate.a = 1.0 - (1.0 - k) * (1.0 - k)
+		if k < 1.0:
+			all_done = false
+		else:
+			av.remove_meta("spawning")
+	if all_done:
+		_intro_people_elapsed = -1.0
+		set_process(false)
+
+
+func _fade_in_child(node: CanvasItem, delay: float, dur: float) -> void:
+	node.modulate.a = 0.0
+	var tw: Tween = create_tween()
+	tw.tween_interval(delay)
+	tw.tween_property(node, "modulate:a", 1.0, dur).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+
+
+# Soft pool of lamp light under each occupied seat — the etalon gives every
+# workplace its own warm halo, which is what makes the room read as "lived in
+# light" instead of a flat plan.
+func _draw_seat_glows() -> void:
+	var glow: Color = _room_palette()["glow"]
+	for emp_id in _avatars.keys():
+		var ctrl: Control = _avatars[emp_id]
+		if ctrl == null or not is_instance_valid(ctrl) or not ctrl.has_meta("tile"):
+			continue
+		if ctrl.has_meta("leaving"):
+			continue
+		var c: Vector2 = iso_point(ctrl.get_meta("tile"))
+		for ring in 3:
+			var rx: float = _s(44.0 + float(ring) * 14.0)
+			var g: Color = glow
+			g.a = 0.14 - float(ring) * 0.04
+			var pts := PackedVector2Array()
+			for j in 20:
+				var ang: float = (float(j) / 20.0) * TAU
+				pts.append(c + Vector2(cos(ang) * rx, sin(ang) * rx * 0.5))
+			draw_colored_polygon(pts, g)
+
+
+# Entry mat by the front-right edge — the etalon's purple doormat; a quiet
+# "this room has a door" beat shared by every era frame.
+func _draw_door_mat() -> void:
+	var m0: Vector2 = iso_point(Vector2(8.4, 5.35))
+	var m1: Vector2 = iso_point(Vector2(9.4, 5.35))
+	var m2: Vector2 = iso_point(Vector2(9.4, 5.95))
+	var m3: Vector2 = iso_point(Vector2(8.4, 5.95))
+	var mat_fill := Color("#493B5B")
+	draw_colored_polygon(PackedVector2Array([m0, m1, m2, m3]), mat_fill)
+	draw_polyline(PackedVector2Array([m0, m1, m2, m3, m0]), mat_fill.darkened(0.35), max(1.0, _s(1.0)))
+
+
 # Dark smudge ellipses on the floor — worn-in marks that make the space feel lived-in.
 func _draw_floor_scuffs() -> void:
-	var scuff_color: Color = Colors.PAPER_3.darkened(0.12)
+	# Worn-in marks darken the floor, never lighten it (dark etalon palette).
+	var scuff_color: Color = _room_palette()["seam"]
+	scuff_color.a = 0.35
 	var spots: Array[Vector2] = [
 		Vector2(1.2, 4.3),  # front-left desk
 		Vector2(5.3, 4.4),  # front-centre desk
@@ -877,11 +1019,19 @@ func _draw_wall_window(anchor: Vector2, w: float, h: float) -> void:
 	var tr: Vector2 = pts[1]
 	var br: Vector2 = pts[2]
 	var bl: Vector2 = pts[3]
+	# Dawn looks out at night (etalon: moon over dark hills — the garage era
+	# works late); later eras keep the day view. Flat fills + silhouettes only.
+	var is_night: bool = (_drawn_era_id if _drawn_era_id != "" else "era_dawn") == "era_dawn"
+	var frame_col: Color = Color("#392514") if is_night else Colors.INK_SOFT
+	var sky_col: Color = Color("#3E4E6E") if is_night else Colors.BLUE_TINT
+	var hill_col: Color = Color("#3C4A2E") if is_night else Colors.BLUE_2.lerp(Colors.INK, 0.3)
+	var orb_col: Color = Color("#FED88A") if is_night else Colors.MUSTARD
+	var halo_base: Color = Color("#FED88A") if is_night else Colors.MUSTARD_TINT
 	var fr_pad: float = max(3.0, w * 0.045)
 	var frame_pts: PackedVector2Array = _iso_aligned_rect(
 		left_anchor + Vector2(-fr_pad, 0.0), w + fr_pad * 2.0, h + fr_pad * 2.0, slope_y)
-	draw_colored_polygon(frame_pts, Colors.INK_SOFT)
-	draw_colored_polygon(pts, Colors.BLUE_TINT)
+	draw_colored_polygon(frame_pts, frame_col)
+	draw_colored_polygon(pts, sky_col)
 	# Distant hill silhouette along the lower quarter of the window.
 	var hill_pts := PackedVector2Array([
 		tl.lerp(bl, 0.65),
@@ -892,26 +1042,26 @@ func _draw_wall_window(anchor: Vector2, w: float, h: float) -> void:
 		br,
 		bl,
 	])
-	draw_colored_polygon(hill_pts, Colors.BLUE_2.lerp(Colors.INK, 0.3))
-	# Sun (top-right zone). Alpha breathes via _sun_flicker_alpha (0.85–1.0, ~5 s period)
-	# with sharp glints from _lamp_flicker_multiplier (0.2 s bursts every 8–15 s).
-	var sun_center: Vector2 = tl.lerp(tr, 0.78).lerp(bl.lerp(br, 0.78), 0.30)
-	var sun_r: float = max(5.0, min(w, h) * 0.08)
-	var sun_col: Color = Colors.MUSTARD
-	sun_col.a = _sun_flicker_alpha * _lamp_flicker_multiplier
-	draw_circle(sun_center, sun_r, sun_col)
-	var halo_col: Color = Colors.MUSTARD_TINT
-	halo_col.a = _sun_flicker_alpha * 0.30 * _lamp_flicker_multiplier
-	draw_circle(sun_center, sun_r * 1.8, halo_col)
+	draw_colored_polygon(hill_pts, hill_col)
+	# Moon at night / sun at day (top-right zone). Alpha breathes via
+	# _sun_flicker_alpha with sharp glints from _lamp_flicker_multiplier.
+	var orb_center: Vector2 = tl.lerp(tr, 0.78).lerp(bl.lerp(br, 0.78), 0.30)
+	var orb_r: float = max(5.0, min(w, h) * 0.08)
+	var orb: Color = orb_col
+	orb.a = _sun_flicker_alpha * _lamp_flicker_multiplier
+	draw_circle(orb_center, orb_r, orb)
+	var halo_col: Color = halo_base
+	halo_col.a = _sun_flicker_alpha * 0.30 * _lamp_flicker_multiplier * (0.6 if is_night else 1.0)
+	draw_circle(orb_center, orb_r * 1.8, halo_col)
 	# Mullion cross (iso-space aligned).
 	var mull_w: float = max(2.5, w * 0.04)
 	var mid_left: Vector2 = tl.lerp(bl, 0.5)
 	var mid_right: Vector2 = tr.lerp(br, 0.5)
 	var mid_top: Vector2 = tl.lerp(tr, 0.5)
 	var mid_bot: Vector2 = bl.lerp(br, 0.5)
-	draw_line(mid_top, mid_bot, Colors.INK_SOFT, mull_w)
-	draw_line(mid_left, mid_right, Colors.INK_SOFT, mull_w)
-	draw_polyline(PackedVector2Array([tl, tr, br, bl, tl]), Colors.INK, max(1.5, w * 0.025))
+	draw_line(mid_top, mid_bot, frame_col, mull_w)
+	draw_line(mid_left, mid_right, frame_col, mull_w)
+	draw_polyline(PackedVector2Array([tl, tr, br, bl, tl]), frame_col.darkened(0.3), max(1.5, w * 0.025))
 
 
 # Bookshelf on the right wall: iso-aligned shelf plank + 5 coloured book spines.
@@ -1006,6 +1156,10 @@ func _draw_wall_kanban(anchor: Vector2, w: float, h: float) -> void:
 
 # Coffee nook: front-left corner, outside any seat tile (tile 0, FLOOR_Y−0.4).
 func _draw_corner_coffee() -> void:
+	# Etalon air rule: the young garage keeps only the plant and the
+	# doormat; comfort furniture arrives as the studio grows.
+	if GameState.team.size() < 4:
+		return
 	var base: Vector2 = iso_point(Vector2(0.0, FLOOR_TILES_Y - 0.4))
 	var counter_top: Vector2 = base + Vector2(_s(8.0), _s(-16.0))
 	var counter_w: float = _s(56.0)
@@ -1096,6 +1250,10 @@ func _draw_corner_plant() -> void:
 
 # Sofa + floor lamp in the front-right corner.
 func _draw_corner_sofa() -> void:
+	# Etalon air rule: the young garage keeps only the plant and the
+	# doormat; comfort furniture arrives as the studio grows.
+	if GameState.team.size() < 4:
+		return
 	var base: Vector2 = iso_point(Vector2(float(FLOOR_TILES_X) - 0.2, float(FLOOR_TILES_Y) - 0.3))
 	var seat_w: float = _s(50.0)
 	var seat_d: float = _s(22.0)
@@ -1156,6 +1314,10 @@ func _draw_corner_sofa() -> void:
 # Desk clutter drawn below the furniture overlay (era-specific overlay sits on top).
 # Objects are placed at the desk edges so they don't conflict with the era still-life centre.
 func _draw_desk_clutter() -> void:
+	# Air rule from the etalon: a 2-3 person garage holds almost nothing on
+	# the floor. Clutter returns as the studio grows — growth should be felt.
+	if GameState.team.size() < 4:
+		return
 	# Waste bin under the back-left desk.
 	var bin_tile: Vector2 = Vector2(1.0, 1.6)
 	var bin_center: Vector2 = iso_point(bin_tile)
@@ -1314,12 +1476,14 @@ func _rebuild_seats() -> void:
 
 
 func _make_seated_avatar(emp: Employee, tile: Vector2) -> Control:
-	# Avatar is 56×56 px. clip_contents=true prevents SVG native size (96×96) from
+	# Avatar is 76×76 px — people are the heroes of the frame (etalon: the
+	# person reads larger than the monitor, the face is legible from across
+	# the room). clip_contents=true prevents SVG native size (96×96) from
 	# overflowing. PRESET_FULL_RECT must NOT be set on any child TextureRect —
 	# it would override the explicit size and cause avatars to overflow onto desks.
 	# pivot_offset = (size_px/2, size_px) so pose tilts rotate around the shoulder
 	# line rather than the top-left corner.
-	var size_px: int = 56
+	var size_px: int = 76
 	var wrap := Button.new()
 	wrap.flat = true
 	wrap.focus_mode = Control.FOCUS_NONE
@@ -1329,7 +1493,7 @@ func _make_seated_avatar(emp: Employee, tile: Vector2) -> Control:
 	# shoulders, not the corner. tilt=0.04 rad works without a visible lateral jump.
 	wrap.pivot_offset = Vector2(size_px / 2.0, size_px)
 	wrap.clip_contents = true
-	# _relayout_seats will apply a -32 px Y offset so the seat sits behind the desk top.
+	# _relayout_seats will apply a -42 px Y offset so the seat sits behind the desk top.
 	wrap.set_meta("tile", tile)
 	wrap.set_meta("emp_id", emp.id)
 	# Pose meta prevents duplicate tweens when the signal fires faster than a tween finishes.
@@ -1826,8 +1990,9 @@ func _relayout_seats() -> void:
 			continue
 		var tile: Vector2 = ctrl.get_meta("tile")
 		var iso_pos: Vector2 = iso_point(tile)
-		# -32 Y: avatar sits behind the desk top — head and shoulders visible above it.
-		ctrl.position = iso_pos - ctrl.size / 2.0 - Vector2(0, 32)
+		# -42 Y keeps the feet planted where the 56 px avatar used to sit while
+		# the taller 76 px frame lifts the head clear above the monitor.
+		ctrl.position = iso_pos - ctrl.size / 2.0 - Vector2(0, 42)
 		# Recovery: an avatar that is neither leaving nor mid-spawn must be
 		# fully visible — a dead spawn tween must never hide the team.
 		if ctrl.modulate.a < 0.99 and not ctrl.has_meta("spawning"):
@@ -1854,7 +2019,9 @@ func _relayout_seats() -> void:
 		var av: Control = _avatars[emp_id]
 		if av == null or not is_instance_valid(av):
 			continue
-		badge.position = av.position + Vector2(-12.0, -20.0)
+		# Etalon callout: the badge floats centred ABOVE the head, one style
+		# for every era — not pinned to the avatar's corner.
+		badge.position = av.position + Vector2((av.size.x - 16.0) * 0.5, -24.0)
 	# Focus glow halos: same anchor as badges, inset by (FOCUS_GLOW_DIAMETER − 16) / 2
 	# so the 28 px halo sits centred behind the 16 px badge (6 px inset each side).
 	for emp_id in _focus_glow_halos.keys():
@@ -1867,7 +2034,7 @@ func _relayout_seats() -> void:
 		if av_h == null or not is_instance_valid(av_h):
 			continue
 		var center_offset_h: float = float(FOCUS_GLOW_DIAMETER - 16) * 0.5
-		halo.position = av_h.position + Vector2(-12.0 - center_offset_h, -20.0 - center_offset_h)
+		halo.position = av_h.position + Vector2((av_h.size.x - 16.0) * 0.5 - center_offset_h, -24.0 - center_offset_h)
 	# Coffee steam re-anchors to the cup position which moves when the scale changes.
 	_relayout_coffee_steam()
 
@@ -1921,6 +2088,8 @@ func _on_team_changed() -> void:
 			_create_stage_badge_for(emp.id)
 			_ensure_focus_glow_for(emp.id)
 	_seen_emp_ids = current_ids
+	if _coffee_steam != null and is_instance_valid(_coffee_steam):
+		_coffee_steam.emitting = GameState.team.size() >= 4
 	queue_redraw()
 	_relayout_seats()
 
@@ -2354,14 +2523,16 @@ func _on_week_tick(week: int) -> void:
 # One queue_redraw() per tick covers all updated variables.
 func _on_ambient_tick() -> void:
 	_ambient_time += 0.10
+	# Each element keeps its own random phase (artdir storyboard: random phase
+	# per node, so the room breathes instead of pulsing in lockstep).
 	# Sun alpha: 0.85–1.0, period ≈5 s.
-	_sun_flicker_alpha = 0.85 + 0.15 * (0.5 + 0.5 * sin(_ambient_time * TAU / 5.0))
+	_sun_flicker_alpha = 0.85 + 0.15 * (0.5 + 0.5 * sin(_phase_sun + _ambient_time * TAU / 5.0))
 	# Plant sway: ±0.035 rad, period ≈6 s.
-	_plant_sway_angle = 0.035 * sin(_ambient_time * TAU / 6.0)
+	_plant_sway_angle = 0.035 * sin(_phase_plant + _ambient_time * TAU / 6.0)
 	# Window light patch alpha: 0.0–0.08, period ≈8 s.
-	_window_light_alpha = 0.04 + 0.04 * sin(_ambient_time * TAU / 8.0)
+	_window_light_alpha = 0.04 + 0.04 * sin(_phase_window + _ambient_time * TAU / 8.0)
 	# Monitor screen flicker: 0.95–1.05, period ≈4 s.
-	_monitor_flicker = 1.0 + 0.05 * sin(_ambient_time * TAU / 4.0)
+	_monitor_flicker = 1.0 + 0.05 * sin(_phase_monitor + _ambient_time * TAU / 4.0)
 	# Apply to furniture overlay (rgb only; alpha is owned by the crossfade tween).
 	if _furniture_overlay != null and is_instance_valid(_furniture_overlay) and _furniture_overlay_next == null:
 		var f: float = _monitor_flicker
@@ -2935,6 +3106,9 @@ func _setup_coffee_steam() -> void:
 	var tex := PlaceholderTexture2D.new()
 	tex.size = Vector2(4, 4)
 	p.texture = tex
+	# Steam follows the coffee corner's growth gate — no plume over an
+	# invisible cup while the studio is still a 2-3 person garage.
+	p.emitting = GameState.team.size() >= 4
 	add_child(p)
 	_coffee_steam = p
 
@@ -2996,7 +3170,7 @@ func _create_stage_badge_for(emp_id: String) -> void:
 	add_child(badge)
 	var avatar: Control = _avatars[emp_id]
 	if avatar != null and is_instance_valid(avatar):
-		badge.position = avatar.position + Vector2(-12.0, -20.0)
+		badge.position = avatar.position + Vector2((avatar.size.x - 16.0) * 0.5, -24.0)
 	# If employee is under a life-event, start hidden — event resolution will fade it in.
 	var hidden_by_event: bool = _life_event_markers.has(emp_id)
 	if hidden_by_event:
@@ -3338,7 +3512,7 @@ func _ensure_focus_glow_for(emp_id: String) -> void:
 	var avatar: Control = _avatars[emp_id]
 	if avatar != null and is_instance_valid(avatar):
 		var center_offset: float = float(FOCUS_GLOW_DIAMETER - 16) * 0.5
-		halo.position = avatar.position + Vector2(-12.0 - center_offset, -20.0 - center_offset)
+		halo.position = avatar.position + Vector2((avatar.size.x - 16.0) * 0.5 - center_offset, -24.0 - center_offset)
 	# Start the pulse — looped tween ±10% alpha around the midpoint.
 	_start_focus_glow_pulse(halo)
 
@@ -4207,6 +4381,11 @@ class _FurnitureOverlay extends Control:
 	# poster_dawn_01.png / poster_dawn_02.png replace the procedural draw when present.
 	func _draw_dawn_left_wall_posters() -> void:
 		var pr := parent_room
+		# Air rule: one accent per wall segment. The base décor already hangs
+		# three accents on the left wall; the mini posters join later, when a
+		# grown team has "settled in" the place.
+		if GameState.team.size() < 4:
+			return
 		var pong_anchor: Vector2 = pr.iso_point(Vector2(0.0, 2.2)) + Vector2(pr._s(8.0), -pr.WALL_HEIGHT + pr._s(50.0))
 		if not _draw_centered_png("res://assets/generated/office_dawn/poster_dawn_01.png", pong_anchor, pr._s(30.0), pr._s(22.0)):
 			_draw_dawn_pong_poster(pong_anchor, pr._s(30.0), pr._s(22.0))
@@ -4377,6 +4556,10 @@ class _FurnitureOverlay extends Control:
 	# Placed near the left wall, away from seats and the avatar fade-overlay zone.
 	func _draw_dawn_floor_props() -> void:
 		var pr := parent_room
+		# Etalon air rule: the young garage floor carries only the plant and
+		# the doormat; workshop clutter arrives with the team.
+		if GameState.team.size() < 4:
+			return
 		# Crate: tile (0.3, 1.6) — above the procedural plant at (0.3, 2.7).
 		var crate_center: Vector2 = pr.iso_point(Vector2(0.3, 1.6))
 		_draw_dawn_crate(crate_center, pr._s(20.0), pr._s(14.0))
@@ -4462,6 +4645,9 @@ class _FurnitureOverlay extends Control:
 	func _draw_dawn_garage_extras(occupied_dawn: Array[Vector2]) -> void:
 		var pr := parent_room
 		if pr == null:
+			return
+		# Same air rule as the floor props — extras arrive with the team.
+		if GameState.team.size() < 4:
 			return
 		var cabinet_center: Vector2 = pr.iso_point(Vector2(0.4, 0.5)) + Vector2(pr._s(4.0), -pr._s(20.0))
 		_draw_dawn_floppy_cabinet(cabinet_center)
@@ -4959,6 +5145,9 @@ class _FurnitureOverlay extends Control:
 	# era_8bit floor props: game boxes (replace dawn tool crates) + cartridge tape roll + controller cable.
 	func _draw_8bit_floor_props() -> void:
 		var pr := parent_room
+		# Etalon air rule — see _draw_dawn_floor_props.
+		if GameState.team.size() < 4:
+			return
 		var box_center: Vector2 = pr.iso_point(Vector2(0.3, 1.6))
 		_draw_8bit_game_box(box_center, pr._s(22.0), pr._s(14.0))
 		var box2_center: Vector2 = pr.iso_point(Vector2(4.5, 0.6))
@@ -5488,6 +5677,9 @@ class _FurnitureOverlay extends Control:
 	# era_16bit floor props: CD stack + skateboard + soda can + lone CD.
 	func _draw_16bit_floor_props() -> void:
 		var pr := parent_room
+		# Etalon air rule — see _draw_dawn_floor_props.
+		if GameState.team.size() < 4:
+			return
 		var cd_center: Vector2 = pr.iso_point(Vector2(0.3, 1.6))
 		_draw_16bit_cd_stack(cd_center)
 		var skate_center: Vector2 = pr.iso_point(Vector2(0.6, 2.4))

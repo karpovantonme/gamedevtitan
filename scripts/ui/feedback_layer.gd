@@ -165,6 +165,9 @@ func toast(text: String, kind: String = "info", priority: String = "", payload: 
 func _on_finale_layer_changed_sweep(_new_layer: int) -> void:
 	if not _is_finale_active():
 		return
+	# Tweens are bound to the toasts themselves: a toast may expire through
+	# its own lifecycle mid-fade, and a layer-bound tween would then fire a
+	# callback over a freed node ("lambda capture freed" spam in --sweep).
 	if _toast_stack != null:
 		for child in _toast_stack.get_children():
 			if not (child is Control):
@@ -172,18 +175,14 @@ func _on_finale_layer_changed_sweep(_new_layer: int) -> void:
 			if String((child as Control).get_meta("kind", "")) == "narrator":
 				continue
 			var ctrl := child as Control
-			var tw: Tween = create_tween()
+			var tw: Tween = ctrl.create_tween()
 			tw.tween_property(ctrl, "modulate:a", 0.0, 0.25)
-			tw.tween_callback(func() -> void:
-				if is_instance_valid(ctrl):
-					ctrl.queue_free())
+			tw.tween_callback(ctrl.queue_free)
 	if _folder_panel != null and is_instance_valid(_folder_panel):
-		var ftw: Tween = create_tween()
+		var ftw: Tween = _folder_panel.create_tween()
 		ftw.tween_property(_folder_panel, "modulate:a", 0.0, 0.25)
-		ftw.tween_callback(func() -> void:
-			if is_instance_valid(_folder_panel):
-				_folder_panel.queue_free()
-				_folder_panel = null)
+		ftw.tween_callback(_folder_panel.queue_free)
+		_folder_panel = null
 
 
 # Reads GameState.finale_layer directly — same pattern as Narrator._is_finale_active.

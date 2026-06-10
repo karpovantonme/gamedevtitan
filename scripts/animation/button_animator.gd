@@ -20,6 +20,7 @@ var _is_hovered: bool = false
 var _orig_scale: Vector2 = Vector2.ONE
 var _orig_modulate_a: float = 1.0
 var _hover_tween: Tween
+var _last_disabled: bool = false
 
 
 func _ready() -> void:
@@ -28,7 +29,6 @@ func _ready() -> void:
 		# Parent is not a Button — silently skip (not an error).
 		return
 	_orig_scale = _btn.scale
-	_orig_modulate_a = _btn.modulate.a
 	# Pivot at center so scale animations don't shift the button's position.
 	# Callers that manage pivot_offset themselves can override after add_child.
 	_btn.pivot_offset = _btn.size * 0.5
@@ -36,19 +36,30 @@ func _ready() -> void:
 	_btn.mouse_exited.connect(_on_mouse_exited)
 	_btn.pressed.connect(_on_pressed)
 	# Apply disabled visual immediately in case button starts disabled.
-	_apply_disabled_visual()
+	_last_disabled = _btn.disabled
+	if _btn.disabled:
+		_set_dim(true)
 
 
 func _exit_tree() -> void:
 	if _btn != null and is_instance_valid(_btn):
 		_btn.scale = _orig_scale
-		_btn.modulate.a = _orig_modulate_a
+		# Only undo our own dim — the button's alpha may be animated by
+		# others (avatar fades); stomping it here strands them mid-value.
+		if _last_disabled:
+			_btn.modulate.a = _orig_modulate_a
 
 
 func _process(_delta: float) -> void:
-	# Cheap per-frame check — picks up .disabled changes without a dedicated signal.
-	if _btn != null and is_instance_valid(_btn):
-		_apply_disabled_visual()
+	# Watch for .disabled TRANSITIONS only. The old per-frame enforcement of
+	# a baseline alpha silently pinned any externally animated Button (seated
+	# avatars are Buttons!) to whatever alpha it happened to have at attach —
+	# fades froze at 0 with no error anywhere.
+	if _btn == null or not is_instance_valid(_btn):
+		return
+	if _btn.disabled != _last_disabled:
+		_last_disabled = _btn.disabled
+		_set_dim(_btn.disabled)
 
 
 # ─────────────────────────────────────────────────────────────────────
@@ -93,16 +104,16 @@ func _on_pressed() -> void:
 	_hover_tween.tween_property(_btn, "scale", return_scale, 0.10)
 
 
-# Disabled state: alpha 0.5 — visible but clearly inactive.
-func _apply_disabled_visual() -> void:
+# Disabled state: alpha 0.5 — visible but clearly inactive. The pre-dim
+# alpha is captured at the moment of dimming and restored on re-enable.
+func _set_dim(on: bool) -> void:
 	if _btn == null:
 		return
-	if _btn.disabled:
-		if not is_equal_approx(_btn.modulate.a, _orig_modulate_a * 0.5):
-			_btn.modulate.a = _orig_modulate_a * 0.5
+	if on:
+		_orig_modulate_a = _btn.modulate.a
+		_btn.modulate.a = _orig_modulate_a * 0.5
 	else:
-		if not is_equal_approx(_btn.modulate.a, _orig_modulate_a):
-			_btn.modulate.a = _orig_modulate_a
+		_btn.modulate.a = _orig_modulate_a
 
 
 # ─────────────────────────────────────────────────────────────────────

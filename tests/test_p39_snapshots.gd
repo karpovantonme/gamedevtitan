@@ -31,9 +31,13 @@ func _run() -> void:
 	if GameState.prologue_state == "in_progress":
 		PrologueManager.force_complete()
 		GameState.dev_skip_to_main_ui.emit()
+	if frame == "room-dump":
+		await _frame_room_dump()
+		print("=== P39 injector: frame=%s done ===" % frame)
+		get_tree().quit(0)
+		return
 	await _wait(1.2)
 	match frame:
-		"room-dump":         await _frame_room_dump()
 		"toasts":            await _frame_toasts()
 		"toasts-folder":     await _frame_toasts_folder()
 		"finale-recap":      await _frame_finale_recap()

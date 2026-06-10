@@ -1052,7 +1052,7 @@ func _show_finale_loadgame_recap() -> void:
 	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	body.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	body.add_theme_color_override("font_color", Colors.INK)
-	body.add_theme_font_size_override("font_size", Spacing.FS_MD)
+	body.add_theme_font_size_override("font_size", Spacing.FS_H3)
 	vb.add_child(body)
 	var btn_row := HBoxContainer.new()
 	btn_row.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -2222,6 +2222,12 @@ func _on_finale_completed(branch: String) -> void:
 func _p21_on_finale_ending_chosen(ending: int) -> void:
 	if ending < 0 or ending >= FinaleStateConst.ENDING_NAMES.size():
 		push_warning("[finale] _p21_on_finale_ending_chosen invalid ending=%d" % ending)
+		return
+	# complete_ending() re-emits this signal with the layer already at
+	# ENDING_DONE — that is a completion notification, not a play request.
+	# Instantiating here would restart the ending on top of its final frame
+	# (heard live on the P39 run: end_architect_1 fired again at layer 6).
+	if int(GameState.finale_layer) != FinaleStateConst.FinaleState.ENDING_PLAYING:
 		return
 	var name: String = FinaleStateConst.ENDING_NAMES[ending]
 	var scene_path: String = "res://scenes/finale/endings/%s.tscn" % name

@@ -631,20 +631,24 @@ func _draw_desks() -> void:
 # =============================================================================
 
 # Central runner rug between back row (y=1) and front row (y=4) desks.
+# Muted to the floor palette: a bright mustard runner read as a stranger in
+# the 1977 garage on Anton's screen — the rug is texture, not a highlight.
 func _draw_floor_rug() -> void:
 	var t0: Vector2 = iso_point(Vector2(2.5, 2.1))
 	var t1: Vector2 = iso_point(Vector2(8.5, 2.1))
 	var t2: Vector2 = iso_point(Vector2(8.5, 3.1))
 	var t3: Vector2 = iso_point(Vector2(2.5, 3.1))
 	var pts := PackedVector2Array([t0, t1, t2, t3])
-	draw_colored_polygon(pts, Colors.MUSTARD_TINT)
-	draw_polyline(PackedVector2Array([t0, t1, t2, t3, t0]), Colors.MUSTARD_2, max(1.0, _s(1.0)))
+	var rug_fill: Color = Colors.PAPER_3.darkened(0.05)
+	var rug_line: Color = Colors.PAPER_3.darkened(0.18)
+	draw_colored_polygon(pts, rug_fill)
+	draw_polyline(PackedVector2Array([t0, t1, t2, t3, t0]), rug_line, max(1.0, _s(1.0)))
 	# Three thin stripe lines along the rug — fabric texture suggestion.
 	for i in 3:
 		var f: float = 0.25 + float(i) * 0.25
 		var a: Vector2 = t0.lerp(t3, f)
 		var b: Vector2 = t1.lerp(t2, f)
-		draw_line(a, b, Colors.MUSTARD_2, max(1.0, _s(1.0)))
+		draw_line(a, b, rug_line, max(1.0, _s(1.0)))
 
 
 # Dark smudge ellipses on the floor — worn-in marks that make the space feel lived-in.
@@ -1046,20 +1050,13 @@ func _draw_corner_coffee() -> void:
 
 
 # Potted plant on the left wall, between back and middle desk rows (tile 0.3, 2.7).
-# Positioned clear of all SEAT tiles. If a pre-generated PNG exists, uses that;
-# otherwise falls back to a procedural polygon plant with sway animation.
+# Positioned clear of all SEAT tiles. Procedural polygon plant with sway.
 func _draw_corner_plant() -> void:
 	var base: Vector2 = iso_point(Vector2(0.3, 2.7)) + Vector2(_s(-8.0), _s(-2.0))
-	# PNG is static (no sway) but reads cleaner than the procedural version.
-	var plant_png_path: String = "res://assets/generated/office_dawn/plant_potted.png"
-	if ResourceLoader.exists(plant_png_path):
-		var tex: Texture2D = load(plant_png_path) as Texture2D
-		if tex != null:
-			var plant_w: float = _s(36.0)
-			var plant_h: float = _s(56.0)
-			var plant_center: Vector2 = base + Vector2(0, _s(-12.0))
-			draw_texture_rect(tex, Rect2(plant_center.x - plant_w * 0.5, plant_center.y - plant_h * 0.5, plant_w, plant_h), false)
-			return
+	# plant_potted.png is sticker-style art (cream die-cut backing) and rendered
+	# as a blank white card at room scale on the P39 frames — a style alien in
+	# the paper+ink room. The procedural pot stays until a clean-cut asset
+	# lands (asset-gap-register). Empty space beats a white square.
 	# Pot: trapezoid shape.
 	var pot_top_y: float = base.y
 	var pot_pts := PackedVector2Array([
@@ -1818,16 +1815,24 @@ func _relayout_seats() -> void:
 	var iso_center_offset_x: float = (float(FLOOR_TILES_X) - float(FLOOR_TILES_Y)) * TILE_W * 0.25
 	_origin = Vector2(size.x / 2.0 - iso_center_offset_x, WALL_HEIGHT + top_pad)
 	# Skip avatars in fade-out (employee leaving) — their tween owns position.
+	# The "leaving" meta replaces the old modulate-alpha proxy: a spawn tween
+	# frozen mid-flight (dev-skip boot race) left avatars stuck invisible at
+	# stale positions forever, because alpha<0.99 also blocked re-seating.
 	for emp_id in _avatars.keys():
 		var ctrl: Control = _avatars[emp_id]
 		if ctrl == null or not is_instance_valid(ctrl):
 			continue
-		if ctrl.modulate.a < 0.99:
+		if ctrl.has_meta("leaving"):
 			continue
 		var tile: Vector2 = ctrl.get_meta("tile")
 		var iso_pos: Vector2 = iso_point(tile)
 		# -32 Y: avatar sits behind the desk top — head and shoulders visible above it.
 		ctrl.position = iso_pos - ctrl.size / 2.0 - Vector2(0, 32)
+		# Recovery: an avatar that is neither leaving nor mid-spawn must be
+		# fully visible — a dead spawn tween must never hide the team.
+		if ctrl.modulate.a < 0.99 and not ctrl.has_meta("spawning"):
+			ctrl.modulate.a = 1.0
+			ctrl.scale = Vector2.ONE
 	# Life event markers track their avatar (top-right).
 	for emp_id in _life_event_markers.keys():
 		var marker: Control = _life_event_markers[emp_id]
@@ -1924,8 +1929,24 @@ func _on_team_changed() -> void:
 func _animate_new_avatar(avatar: Control) -> void:
 	if avatar == null:
 		return
+	# No bounce before the room has a settled layout (early dev-skip boot):
+	# the tween would capture a garbage target and strand the avatar
+	# off-screen. Static placement via _relayout_seats is already correct.
+	if size.x < 2.0 or size.y < 2.0:
+		return
 	var final_pos: Vector2 = avatar.position
-	TweenHelpers.bounce_landing(avatar, final_pos)
+	avatar.set_meta("spawning", true)
+	var tw: Tween = TweenHelpers.bounce_landing(avatar, final_pos)
+	if tw != null:
+		# Settle guarantee — whatever happens to the tween, the avatar ends
+		# visible at its seat (the relayout recovery path needs the meta gone).
+		tw.finished.connect(func() -> void:
+			if is_instance_valid(avatar):
+				avatar.remove_meta("spawning")
+				avatar.modulate.a = 1.0
+				avatar.scale = Vector2.ONE)
+	else:
+		avatar.remove_meta("spawning")
 	_spawn_overhead_glyph(avatar, "+", Colors.LIME_2, 1.2)
 	_trigger_team_bubble("hire")
 
@@ -2011,6 +2032,7 @@ func _on_employee_left(employee: Employee, _reason: String) -> void:
 				if is_instance_valid(halo_left):
 					halo_left.queue_free())
 		_focus_glow_halos.erase(employee.id)
+	avatar.set_meta("leaving", true)
 	var tw: Tween = create_tween().set_parallel(true).set_trans(Tween.TRANS_QUART).set_ease(Tween.EASE_IN_OUT)
 	tw.tween_property(avatar, "modulate:a", 0.0, 1.5)
 	tw.tween_property(avatar, "scale", Vector2(0.7, 0.7), 1.5)
@@ -4363,8 +4385,10 @@ class _FurnitureOverlay extends Control:
 		_draw_dawn_toolcase(case_center, pr._s(22.0), pr._s(10.0))
 		var tape_center: Vector2 = pr.iso_point(Vector2(0.6, 2.3))
 		_draw_dawn_tape_roll(tape_center, pr._s(5.0))
-		# Cable runs from the crate along the back wall to the seat row.
-		_draw_dawn_thick_cable(crate_center, pr.iso_point(Vector2(4.6, 0.9)), pr)
+		# No trunk cable: the crate-to-desk line crossed open floor (read as
+		# debris on Anton's screen), and any wall route overdraws the desk
+		# still-lifes because floor props paint after desks. The thin wall
+		# stubs from _draw_floor_cables already carry the lived-in wiring.
 
 	# Wooden crate: iso-diamond top + front parallelogram + right side.
 	func _draw_dawn_crate(center: Vector2, w: float, h: float) -> void:
@@ -4431,18 +4455,6 @@ class _FurnitureOverlay extends Control:
 		draw_circle(center, r * 0.38, Colors.PAPER_2)
 		draw_circle(center, r * 0.18, Colors.INK_2)
 		draw_arc(center, r, 0, TAU, 24, Colors.INK, max(0.6, parent_room._s(0.6)), true)
-
-	# Thick trunk cable: quadratic Bézier from crate to the seat row.
-	func _draw_dawn_thick_cable(start: Vector2, end: Vector2, pr: StudioRoom) -> void:
-		var mid: Vector2 = start.lerp(end, 0.5) + Vector2(0, pr._s(8.0))
-		var prev_pt: Vector2 = start
-		var steps: int = 12
-		for s in steps:
-			var t: float = float(s + 1) / float(steps)
-			var inv: float = 1.0 - t
-			var p: Vector2 = inv * inv * start + 2.0 * inv * t * mid + t * t * end
-			draw_line(prev_pt, p, Colors.INK_2, max(2.0, pr._s(2.4)))
-			prev_pt = p
 
 	# era_dawn garage extras: floppy cabinet near the left wall +
 	# soldering station on the first unoccupied seat tile.
@@ -4953,8 +4965,9 @@ class _FurnitureOverlay extends Control:
 		_draw_8bit_game_box(box2_center, pr._s(20.0), pr._s(12.0))
 		var tape_center: Vector2 = pr.iso_point(Vector2(0.6, 2.3))
 		_draw_8bit_cartridge_tape(tape_center, pr._s(5.0))
-		# Controller cable: bezier from first box to the mid seat.
-		_draw_8bit_controller_cable(box_center, pr.iso_point(Vector2(4.6, 0.9)), pr)
+		# No box-to-seat controller cable: it crossed four tiles of open floor
+		# (same "debris across the walkway" read as the dawn trunk cable).
+		# Wall stubs from _draw_floor_cables carry the wiring texture.
 
 	# Game box: iso-diamond top (MAGENTA) + checkerboard logo + front parallelogram (MAGENTA_2).
 	func _draw_8bit_game_box(center: Vector2, w: float, h: float) -> void:
@@ -4999,27 +5012,6 @@ class _FurnitureOverlay extends Control:
 		draw_circle(center, r * 0.45, Colors.MAGENTA_2)
 		draw_circle(center, r * 0.20, Colors.INK_2)
 		draw_arc(center, r, 0, TAU, 24, Colors.INK, max(0.6, parent_room._s(0.6)), true)
-
-	# Controller cable: cubic S-bezier (two opposing control points) + NES pad silhouette at the end.
-	func _draw_8bit_controller_cable(start: Vector2, end: Vector2, pr: StudioRoom) -> void:
-		var mid1: Vector2 = start.lerp(end, 0.30) + Vector2(0, pr._s(12.0))
-		var mid2: Vector2 = start.lerp(end, 0.65) + Vector2(0, pr._s(-6.0))
-		var prev_pt: Vector2 = start
-		var steps: int = 16
-		for s in steps:
-			var t: float = float(s + 1) / float(steps)
-			var inv: float = 1.0 - t
-			var p: Vector2 = (inv * inv * inv) * start \
-				+ (3.0 * inv * inv * t) * mid1 \
-				+ (3.0 * inv * t * t) * mid2 \
-				+ (t * t * t) * end
-			draw_line(prev_pt, p, Colors.INK_2, max(1.5, pr._s(1.8)))
-			prev_pt = p
-		var pad_rect := Rect2(end.x - pr._s(8.0), end.y - pr._s(2.0), pr._s(16.0), pr._s(4.0))
-		draw_rect(pad_rect, Colors.INK_SOFT.darkened(0.25), true)
-		draw_rect(pad_rect, Colors.INK, false, max(0.4, pr._s(0.4)))
-		draw_circle(end + Vector2(pr._s(5.0), 0), max(0.6, pr._s(0.8)), Colors.MAGENTA_2)
-		draw_circle(end + Vector2(pr._s(7.0), 0), max(0.6, pr._s(0.8)), Colors.MAGENTA_2)
 
 	# =========================================================================
 	# Era: 16-bit (1989-1995) — console war, attitude marketing, RPG from the East.
@@ -5613,6 +5605,7 @@ class _ProjectPoster extends Control:
 		_title_label.size = Vector2(StudioRoom.POSTER_W - 16.0, 22.0)
 		_title_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_title_label.clip_text = true
+		_title_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		add_child(_title_label)
 		_subtitle_label = Label.new()
 		_subtitle_label.theme_type_variation = "small"
@@ -5624,6 +5617,10 @@ class _ProjectPoster extends Control:
 		_subtitle_label.size = Vector2(StudioRoom.POSTER_W - 16.0, 20.0)
 		_subtitle_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_subtitle_label.clip_text = true
+		# Trim overflow from the tail only — clip_text alone on a centred
+		# label eats the leading characters too when the text is wider than
+		# the box ("Экшн" became "кшн").
+		_subtitle_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		add_child(_subtitle_label)
 
 	# 4 vertical mini-bars (26×6 px) below title+meta, centred in POSTER_W (4×26+3×2=110 px).
@@ -5734,7 +5731,10 @@ class _ProjectPoster extends Control:
 		_title_label.text = _truncate(project.title, 16)
 		var genre_name: String = ContentLoader.get_genre(project.genre_id).get("name", project.genre_id)
 		var console_name: String = ContentLoader.get_console(project.console_id).get("name", project.console_id)
-		_subtitle_label.text = "%s · %s" % [_truncate(genre_name, 10), _truncate(console_name, 10)]
+		# Genre stays a full word; the tail ellipsizes via overrun trimming.
+		# Manual truncation + clip_text on a centred label clipped BOTH edges
+		# when the text overflowed — the player saw "кшн · Лесопилка".
+		_subtitle_label.text = "%s · %s" % [genre_name, console_name]
 		refresh_stage_strip()
 		var fresh_progresses: Dictionary = {}
 		for stage in Project.STAGES:

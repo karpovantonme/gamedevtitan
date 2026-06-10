@@ -8,11 +8,15 @@ const DraggableCandidateCardScript := preload("res://scripts/ui/hiring/draggable
 # On a valid candidate drop calls HiringManager.hire() and notifies the pile.
 #
 # Visual feedback:
-#   - Default: thin dashed "drop here" frame.
+#   - Idle: fully invisible — a permanent "drop here" plate on the floor
+#     reads as broken UI (Anton's 2026-06-10 screen). The zone fades in only
+#     while a candidate drag is in flight (NOTIFICATION_DRAG_BEGIN/END).
 #   - Hover (can_drop_data): warm amber highlight.
 #   - Successful drop: green flash, then fades back to normal.
 
 signal candidate_dropped(candidate_id: String)
+
+const FADE_SEC: float = 0.15
 
 const COLOR_NORMAL_BG: Color = Color(0.30, 0.22, 0.10, 0.08)
 const COLOR_NORMAL_BORDER: Color = Color(0.55, 0.42, 0.18, 0.50)
@@ -27,7 +31,10 @@ var _sb: StyleBoxFlat
 func _ready() -> void:
 	# Zone occupies the lower part of the studio (sized in studio_room).
 	custom_minimum_size = Vector2(200, 60)
-	mouse_filter = Control.MOUSE_FILTER_STOP
+	# Idle: invisible and mouse-transparent. Both flip on for the duration of
+	# a candidate drag — see _notification below.
+	modulate.a = 0.0
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 	_sb = StyleBoxFlat.new()
 	_sb.bg_color = COLOR_NORMAL_BG
@@ -58,6 +65,30 @@ func _ready() -> void:
 func _draw() -> void:
 	if _sb != null:
 		_sb.draw(get_canvas_item(), Rect2(Vector2.ZERO, size))
+
+
+# Global drag lifecycle — Godot 4 notifies every node when any gui drag
+# starts/ends. The zone only materialises for candidate payloads.
+func _notification(what: int) -> void:
+	match what:
+		NOTIFICATION_DRAG_BEGIN:
+			if _drag_payload_is_candidate():
+				mouse_filter = Control.MOUSE_FILTER_STOP
+				_fade_to(1.0)
+		NOTIFICATION_DRAG_END:
+			_set_hover(false)
+			mouse_filter = Control.MOUSE_FILTER_IGNORE
+			_fade_to(0.0)
+
+
+func _drag_payload_is_candidate() -> bool:
+	var data: Variant = get_viewport().gui_get_drag_data()
+	return data is Dictionary and String((data as Dictionary).get("type", "")) == "candidate"
+
+
+func _fade_to(target: float) -> void:
+	var tw := create_tween()
+	tw.tween_property(self, "modulate:a", target, FADE_SEC)
 
 
 # ─── Drag-and-drop protocol ─────────────────────────────────────────────────

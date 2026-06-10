@@ -16,6 +16,13 @@ extends Control
 # glow:true entries get an additive halo child node spawned inline (see
 # _attach_glow_halo). The halo colour is sourced from the atmosphere layer's
 # current_screen_glow() so each era's screen tint applies uniformly.
+#
+# ONE OWNER PER ITEM (scene inventory rule, 2026-06-10): every visible item
+# belongs to exactly one layer — drawn décor (studio_room._draw), this PNG
+# props layer, or atmosphere. A prop present in the manifest with a PNG on
+# disk SUPERSEDES its drawn counterpart: the drawn version must be removed in
+# the same commit that lands the PNG. Known pending dub: "cat" (drawn in the
+# finale layer-0 scene vs prop_cat.png in the manifest).
 
 const PROPS_MANIFEST_PATH: String = "res://data/art/props_manifest.json"
 const PROPS_PNG_DIR: String = "res://art/props/"

@@ -33,6 +33,7 @@ func _run() -> void:
 		GameState.dev_skip_to_main_ui.emit()
 	await _wait(1.2)
 	match frame:
+		"room-dump":         await _frame_room_dump()
 		"toasts":            await _frame_toasts()
 		"toasts-folder":     await _frame_toasts_folder()
 		"finale-recap":      await _frame_finale_recap()
@@ -53,6 +54,42 @@ func _run() -> void:
 
 
 # --- Frames -------------------------------------------------------------------
+
+# Diagnostic: dump every Control under StudioRoom with its global rect —
+# identifies mystery nodes seen on snapshots (e.g. the white sheet near the
+# first desk). Dev-only frame, not part of the P39 deliverable.
+func _frame_room_dump() -> void:
+	await _wait(1.5)
+	var rooms: Array = []
+	var stack: Array = [get_tree().root]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		for c in n.get_children():
+			stack.append(c)
+		if n.get_class() == "Control" or n is Control:
+			if String(n.get_script().resource_path if n.get_script() != null else "").contains("studio_room"):
+				rooms.append(n)
+	print("[P39 dump] tree.paused=%s team=%d" % [str(get_tree().paused), GameState.team.size()])
+	for room in rooms:
+		print("[P39 dump] room=%s global=%s size=%s" % [room.name, str((room as Control).global_position), str((room as Control).size)])
+		if "_avatars" in room:
+			var avs: Dictionary = room.get("_avatars")
+			for k in avs.keys():
+				var av: Control = avs[k]
+				print("[P39 dump]   avatar %s pos=%s mod.a=%.2f scale=%s tile=%s" % [
+					k, str(av.position), av.modulate.a, str(av.scale), str(av.get_meta("tile"))])
+		for c in (room as Node).get_children():
+			if c is Control:
+				var ctrl := c as Control
+				print("[P39 dump]   %s(%s) script=%s pos=%s size=%s visible=%s mod.a=%.2f" % [
+					ctrl.name, ctrl.get_class(),
+					String(ctrl.get_script().resource_path).get_file() if ctrl.get_script() != null else "-",
+					str(ctrl.global_position), str(ctrl.size), str(ctrl.visible), ctrl.modulate.a,
+				])
+			elif c is Node2D:
+				print("[P39 dump]   %s(%s) pos=%s" % [c.name, c.get_class(), str((c as Node2D).global_position)])
+	_snap("99-room-dump")
+
 
 func _frame_toasts() -> void:
 	Feedback.toast("Ретро-волна: игроки вспомнили «Космокурьер»", "info")

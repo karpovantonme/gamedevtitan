@@ -1,0 +1,3454 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>GameDevTitan — Art Catalog: 153 Game Covers</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;800&family=Playfair+Display:ital,wght@0,600;1,400&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --bg-paper: #FCFAF2;
+            --text-dark: #2D2B28;
+            --accent-red: #8B263E;
+            --accent-muted: #D4C5A9;
+            --card-shadow: 0 4px 15px rgba(45, 43, 40, 0.08);
+            --card-shadow-hover: 0 12px 30px rgba(45, 43, 40, 0.15);
+        }
+        
+        body {
+            background-color: var(--bg-paper);
+            color: var(--text-dark);
+            font-family: 'Outfit', sans-serif;
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            background-image: radial-gradient(rgba(0, 0, 0, 0.02) 1px, transparent 0);
+            background-size: 24px 24px;
+        }
+
+        header {
+            max-width: 1400px;
+            margin: 40px auto 20px auto;
+            padding: 0 30px;
+            text-align: center;
+        }
+
+        h1 {
+            font-family: 'Playfair Display', serif;
+            font-size: 3.5rem;
+            margin: 0 0 15px 0;
+            font-weight: 600;
+            letter-spacing: -0.02em;
+        }
+
+        .subtitle {
+            font-size: 1.2rem;
+            color: #6E685E;
+            max-width: 800px;
+            margin: 0 auto 30px auto;
+            line-height: 1.6;
+        }
+
+        /* Filter Controls */
+        .filter-container {
+            display: flex;
+            justify-content: center;
+            flex-wrap: wrap;
+            gap: 10px;
+            max-width: 1000px;
+            margin: 0 auto 40px auto;
+            padding: 0 20px;
+        }
+
+        .filter-btn {
+            background: #FAFcf4;
+            border: 1px solid var(--accent-muted);
+            border-radius: 30px;
+            padding: 10px 20px;
+            font-size: 0.95rem;
+            font-family: 'Outfit', sans-serif;
+            font-weight: 600;
+            color: var(--text-dark);
+            cursor: pointer;
+            transition: all 0.25s ease;
+        }
+
+        .filter-btn:hover, .filter-btn.active {
+            background: var(--text-dark);
+            color: var(--bg-paper);
+            border-color: var(--text-dark);
+            box-shadow: 0 4px 10px rgba(0, 0, 0, 0.1);
+        }
+
+        /* Main Container */
+        .catalog-container {
+            max-width: 1400px;
+            margin: 0 auto 80px auto;
+            padding: 0 30px;
+        }
+
+        /* Era Section */
+        .era-section {
+            margin-bottom: 60px;
+            opacity: 1;
+            transition: opacity 0.3s ease, transform 0.3s ease;
+        }
+        
+        .era-header {
+            border-bottom: 2px solid var(--accent-muted);
+            padding-bottom: 12px;
+            margin-bottom: 30px;
+        }
+
+        .era-title {
+            font-family: 'Playfair Display', serif;
+            font-size: 2.2rem;
+            margin: 0 0 5px 0;
+            color: var(--accent-red);
+        }
+
+        .era-desc {
+            font-size: 1.05rem;
+            color: #6E685E;
+            margin: 0;
+        }
+
+        /* Grid */
+        .covers-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+            gap: 25px;
+        }
+
+        /* Card */
+        .cover-card {
+            background: #FFFFFF;
+            border-radius: 12px;
+            overflow: hidden;
+            box-shadow: var(--card-shadow);
+            transition: all 0.3s cubic-bezier(0.25, 0.8, 0.25, 1);
+            position: relative;
+            aspect-ratio: 3/4;
+            border: 1px solid rgba(0, 0, 0, 0.03);
+        }
+
+        .cover-card:hover {
+            transform: translateY(-8px);
+            box-shadow: var(--card-shadow-hover);
+        }
+
+        .cover-img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            display: block;
+            background-color: #ECE9DF;
+        }
+
+        /* Hover Overlay */
+        .card-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(252, 250, 242, 0.95);
+            backdrop-filter: blur(8px);
+            opacity: 0;
+            transition: opacity 0.3s ease;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            padding: 24px;
+            box-sizing: border-box;
+            color: var(--text-dark);
+        }
+
+        .cover-card:hover .card-overlay {
+            opacity: 1;
+        }
+
+        .card-title {
+            font-family: 'Playfair Display', serif;
+            font-size: 1.4rem;
+            font-weight: 600;
+            margin: 0 0 12px 0;
+            color: var(--accent-red);
+            line-height: 1.2;
+        }
+
+        .card-meta-item {
+            margin-bottom: 8px;
+            font-size: 0.9rem;
+            color: #6E685E;
+        }
+
+        .card-meta-label {
+            font-weight: 600;
+            text-transform: uppercase;
+            font-size: 0.75rem;
+            letter-spacing: 0.05em;
+            color: var(--text-dark);
+            display: block;
+            margin-bottom: 2px;
+        }
+
+        .card-meta-val {
+            font-size: 0.95rem;
+        }
+
+        .tag {
+            display: inline-block;
+            background: rgba(139, 38, 62, 0.1);
+            color: var(--accent-red);
+            border-radius: 4px;
+            padding: 3px 8px;
+            font-size: 0.8rem;
+            font-weight: 600;
+            margin-top: 5px;
+        }
+
+        footer {
+            text-align: center;
+            padding: 40px 0;
+            border-top: 1px solid var(--accent-muted);
+            margin-top: 80px;
+            color: #6E685E;
+            font-size: 0.95rem;
+        }
+
+        /* Responsive adjustments */
+        @media (max-width: 768px) {
+            h1 {
+                font-size: 2.5rem;
+            }
+            .era-title {
+                font-size: 1.8rem;
+            }
+            .covers-grid {
+                grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+                gap: 15px;
+            }
+        }
+    </style>
+</head>
+<body>
+
+<header>
+    <h1>GameDevTitan — Art Catalog</h1>
+    <div class="subtitle">A full visual gallery showcasing all 153 procedural video-game box covers across the 9 distinct historical eras, mapped with unique genre and theme pairings.</div>
+</header>
+
+<div class="filter-container">
+    <button class="filter-btn active" onclick="filterEra('all')">Show All Eras</button>
+    <button class="filter-btn" onclick="filterEra('dawn')">Dawn Era</button>
+    <button class="filter-btn" onclick="filterEra('bit')">Bit Era</button>
+    <button class="filter-btn" onclick="filterEra('16bit')">16-Bit Era</button>
+    <button class="filter-btn" onclick="filterEra('cd')">CD Era</button>
+    <button class="filter-btn" onclick="filterEra('3d')">3D Era</button>
+    <button class="filter-btn" onclick="filterEra('online')">Online Era</button>
+    <button class="filter-btn" onclick="filterEra('mobile')">Mobile Era</button>
+    <button class="filter-btn" onclick="filterEra('streaming')">Streaming Era</button>
+    <button class="filter-btn" onclick="filterEra('future')">Future Era</button>
+</div>
+
+<div class="catalog-container">
+
+    <section class="era-section" id="section-dawn">
+        <div class="era-header">
+            <h2 class="era-title">Dawn Era (1972-1982)</h2>
+            <p class="era-desc">Soviet constructivist cinema-poster aesthetic. Restrained palette (sepia, brick-red, cream), bold geometry, Cyrillic letterforms.</p>
+        </div>
+        <div class="covers-grid">
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_dawn_01.png" alt="КОСМОС-72" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">КОСМОС-72</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Shooter</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Sci-Fi</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#01</span>
+                    </div>
+                    <span class="tag">DAWN ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_dawn_02.png" alt="ГЕРОЙ МЕЧА" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">ГЕРОЙ МЕЧА</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">RPG</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Fantasy</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#02</span>
+                    </div>
+                    <span class="tag">DAWN ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_dawn_03.png" alt="ПОБЕДНЫЙ МАРШ" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">ПОБЕДНЫЙ МАРШ</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Strategy</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Historical</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#03</span>
+                    </div>
+                    <span class="tag">DAWN ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_dawn_04.png" alt="РУИНЫ МИРА" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">РУИНЫ МИРА</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Action</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Post-Apocalypse</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#04</span>
+                    </div>
+                    <span class="tag">DAWN ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_dawn_05.png" alt="СКАЗОЧНЫЙ КРАЙ" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">СКАЗОЧНЫЙ КРАЙ</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Platformer</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Fairytale</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#05</span>
+                    </div>
+                    <span class="tag">DAWN ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_dawn_06.png" alt="СКОРОСТЬ" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">СКОРОСТЬ</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Racing</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Sports</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#06</span>
+                    </div>
+                    <span class="tag">DAWN ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_dawn_07.png" alt="ПОИСК УЛИК" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">ПОИСК УЛИК</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Adventure</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Mystery</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#07</span>
+                    </div>
+                    <span class="tag">DAWN ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_dawn_08.png" alt="МАГНАТ" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">МАГНАТ</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Simulation</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Business</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#08</span>
+                    </div>
+                    <span class="tag">DAWN ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_dawn_09.png" alt="СПОРТ" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">СПОРТ</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Sports</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Sports</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#09</span>
+                    </div>
+                    <span class="tag">DAWN ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_dawn_10.png" alt="ЛОГИКА" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">ЛОГИКА</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Puzzle</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Business</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#10</span>
+                    </div>
+                    <span class="tag">DAWN ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_dawn_11.png" alt="ФРОНТ" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">ФРОНТ</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Shooter</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Military</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#11</span>
+                    </div>
+                    <span class="tag">DAWN ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_dawn_12.png" alt="ЗВЕЗДНЫЙ ПУТЬ" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">ЗВЕЗДНЫЙ ПУТЬ</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Strategy</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Sci-Fi</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#12</span>
+                    </div>
+                    <span class="tag">DAWN ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_dawn_13.png" alt="АНТИУТОПИЯ" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">АНТИУТОПИЯ</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">RPG</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Dystopia</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#13</span>
+                    </div>
+                    <span class="tag">DAWN ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_dawn_14.png" alt="КИБЕРНЕТИКА" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">КИБЕРНЕТИКА</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Action</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Sci-Fi</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#14</span>
+                    </div>
+                    <span class="tag">DAWN ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_dawn_15.png" alt="СПУТНИК" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">СПУТНИК</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Platformer</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Dystopia</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#15</span>
+                    </div>
+                    <span class="tag">DAWN ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_dawn_16.png" alt="ЛЕГЕНДА" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">ЛЕГЕНДА</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Adventure</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Fairytale</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#16</span>
+                    </div>
+                    <span class="tag">DAWN ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_dawn_17.png" alt="СТАЛЬНЫЕ КОЛЕСА" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">СТАЛЬНЫЕ КОЛЕСА</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Racing</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Post-Apocalypse</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#17</span>
+                    </div>
+                    <span class="tag">DAWN ERA</span>
+                </div>
+            </div>
+
+        </div>
+    </section>
+
+    <section class="era-section" id="section-bit">
+        <div class="era-header">
+            <h2 class="era-title">Bit Era (1983-1987)</h2>
+            <p class="era-desc">NES/arcade 8-bit box-art. Saturated flat colors, airbrushed hero silhouettes, thick black lines, and pixel-sprite insets.</p>
+        </div>
+        <div class="covers-grid">
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_bit_01.png" alt="DRAGON QUEST" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">DRAGON QUEST</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">RPG</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Fantasy</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#01</span>
+                    </div>
+                    <span class="tag">BIT ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_bit_02.png" alt="STAR STRIKE" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">STAR STRIKE</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Shooter</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Sci-Fi</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#02</span>
+                    </div>
+                    <span class="tag">BIT ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_bit_03.png" alt="EMPIRE" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">EMPIRE</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Strategy</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Historical</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#03</span>
+                    </div>
+                    <span class="tag">BIT ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_bit_04.png" alt="WASTE SURVIVOR" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">WASTE SURVIVOR</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Action</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Post-Apocalypse</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#04</span>
+                    </div>
+                    <span class="tag">BIT ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_bit_05.png" alt="WONDER RUN" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">WONDER RUN</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Platformer</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Fairytale</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#05</span>
+                    </div>
+                    <span class="tag">BIT ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_bit_06.png" alt="F1 GRAND PRIX" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">F1 GRAND PRIX</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Racing</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Sports</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#06</span>
+                    </div>
+                    <span class="tag">BIT ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_bit_07.png" alt="SHADOW DETECTIVE" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">SHADOW DETECTIVE</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Adventure</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Mystery</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#07</span>
+                    </div>
+                    <span class="tag">BIT ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_bit_08.png" alt="PORT SIMULATOR" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">PORT SIMULATOR</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Simulation</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Business</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#08</span>
+                    </div>
+                    <span class="tag">BIT ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_bit_09.png" alt="WORLD CUP" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">WORLD CUP</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Sports</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Sports</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#09</span>
+                    </div>
+                    <span class="tag">BIT ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_bit_10.png" alt="BLOCK PUZZLE" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">BLOCK PUZZLE</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Puzzle</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Business</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#10</span>
+                    </div>
+                    <span class="tag">BIT ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_bit_11.png" alt="WAR ZONE" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">WAR ZONE</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Shooter</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Military</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#11</span>
+                    </div>
+                    <span class="tag">BIT ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_bit_12.png" alt="STAR COMMAND" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">STAR COMMAND</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Strategy</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Sci-Fi</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#12</span>
+                    </div>
+                    <span class="tag">BIT ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_bit_13.png" alt="ROBOT REBEL" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">ROBOT REBEL</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">RPG</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Dystopia</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#13</span>
+                    </div>
+                    <span class="tag">BIT ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_bit_14.png" alt="CYBER RUSH" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">CYBER RUSH</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Action</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Sci-Fi</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#14</span>
+                    </div>
+                    <span class="tag">BIT ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_bit_15.png" alt="NEON JUMP" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">NEON JUMP</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Platformer</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Dystopia</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#15</span>
+                    </div>
+                    <span class="tag">BIT ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_bit_16.png" alt="MYSTIC FOREST" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">MYSTIC FOREST</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Adventure</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Fairytale</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#16</span>
+                    </div>
+                    <span class="tag">BIT ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_bit_17.png" alt="ROAD FIGHTER" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">ROAD FIGHTER</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Racing</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Post-Apocalypse</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#17</span>
+                    </div>
+                    <span class="tag">BIT ERA</span>
+                </div>
+            </div>
+
+        </div>
+    </section>
+
+    <section class="era-section" id="section-16bit">
+        <div class="era-header">
+            <h2 class="era-title">16-Bit Era (1989-1995)</h2>
+            <p class="era-desc">SNES/Genesis airbrush box art. Dynamic dramatic action, smooth gradient backgrounds, and chrome metallic titles.</p>
+        </div>
+        <div class="covers-grid">
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_16bit_01.png" alt="FANTASY QUEST" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">FANTASY QUEST</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">RPG</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Fantasy</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#01</span>
+                    </div>
+                    <span class="tag">16BIT ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_16bit_02.png" alt="STAR STRIKE" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">STAR STRIKE</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Shooter</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Sci-Fi</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#02</span>
+                    </div>
+                    <span class="tag">16BIT ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_16bit_03.png" alt="EMPIRE AGE" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">EMPIRE AGE</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Strategy</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Historical</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#03</span>
+                    </div>
+                    <span class="tag">16BIT ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_16bit_04.png" alt="WASTELAND FURY" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">WASTELAND FURY</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Action</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Post-Apocalypse</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#04</span>
+                    </div>
+                    <span class="tag">16BIT ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_16bit_05.png" alt="FAIRY RUNNER" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">FAIRY RUNNER</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Platformer</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Fairytale</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#05</span>
+                    </div>
+                    <span class="tag">16BIT ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_16bit_06.png" alt="TURBO DRIFT" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">TURBO DRIFT</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Racing</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Sports</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#06</span>
+                    </div>
+                    <span class="tag">16BIT ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_16bit_07.png" alt="SHADOW CLUE" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">SHADOW CLUE</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Adventure</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Mystery</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#07</span>
+                    </div>
+                    <span class="tag">16BIT ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_16bit_08.png" alt="TYCOON CORP" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">TYCOON CORP</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Simulation</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Business</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#08</span>
+                    </div>
+                    <span class="tag">16BIT ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_16bit_09.png" alt="SUPER SLAM" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">SUPER SLAM</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Sports</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Sports</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#09</span>
+                    </div>
+                    <span class="tag">16BIT ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_16bit_10.png" alt="LOGIC MERGE" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">LOGIC MERGE</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Puzzle</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Business</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#10</span>
+                    </div>
+                    <span class="tag">16BIT ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_16bit_11.png" alt="COMBAT ZONE" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">COMBAT ZONE</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Shooter</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Military</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#11</span>
+                    </div>
+                    <span class="tag">16BIT ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_16bit_12.png" alt="GALAXY WAR" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">GALAXY WAR</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Strategy</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Sci-Fi</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#12</span>
+                    </div>
+                    <span class="tag">16BIT ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_16bit_13.png" alt="NEON REBEL" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">NEON REBEL</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">RPG</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Dystopia</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#13</span>
+                    </div>
+                    <span class="tag">16BIT ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_16bit_14.png" alt="CYBER ATTACK" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">CYBER ATTACK</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Action</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Sci-Fi</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#14</span>
+                    </div>
+                    <span class="tag">16BIT ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_16bit_15.png" alt="GRID RUNNER" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">GRID RUNNER</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Platformer</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Dystopia</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#15</span>
+                    </div>
+                    <span class="tag">16BIT ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_16bit_16.png" alt="MYSTIC PATH" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">MYSTIC PATH</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Adventure</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Fairytale</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#16</span>
+                    </div>
+                    <span class="tag">16BIT ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_16bit_17.png" alt="DEATH ROAD" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">DEATH ROAD</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Racing</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Post-Apocalypse</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#17</span>
+                    </div>
+                    <span class="tag">16BIT ERA</span>
+                </div>
+            </div>
+
+        </div>
+    </section>
+
+    <section class="era-section" id="section-cd">
+        <div class="era-header">
+            <h2 class="era-title">CD Era (1992-1997)</h2>
+            <p class="era-desc">CD-ROM multimedia interactive movie covers. Early-CGI rendered spheres/grids, dark dramatic lighting, lens flares, and shiny sheen.</p>
+        </div>
+        <div class="covers-grid">
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_cd_01.png" alt="MAGE OF MYST" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">MAGE OF MYST</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">RPG</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Fantasy</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#01</span>
+                    </div>
+                    <span class="tag">CD ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_cd_02.png" alt="NEBULA HUNTER" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">NEBULA HUNTER</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Shooter</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Sci-Fi</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#02</span>
+                    </div>
+                    <span class="tag">CD ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_cd_03.png" alt="ROME CRUSADER" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">ROME CRUSADER</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Strategy</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Historical</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#03</span>
+                    </div>
+                    <span class="tag">CD ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_cd_04.png" alt="FALLEN WORLD" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">FALLEN WORLD</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Action</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Post-Apocalypse</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#04</span>
+                    </div>
+                    <span class="tag">CD ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_cd_05.png" alt="WONDER LAND" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">WONDER LAND</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Platformer</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Fairytale</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#05</span>
+                    </div>
+                    <span class="tag">CD ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_cd_06.png" alt="SPEED DEMON CD" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">SPEED DEMON CD</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Racing</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Sports</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#06</span>
+                    </div>
+                    <span class="tag">CD ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_cd_07.png" alt="SECRET FILE" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">SECRET FILE</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Adventure</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Mystery</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#07</span>
+                    </div>
+                    <span class="tag">CD ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_cd_08.png" alt="CROP TYCOON" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">CROP TYCOON</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Simulation</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Business</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#08</span>
+                    </div>
+                    <span class="tag">CD ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_cd_09.png" alt="PRO BASKET CD" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">PRO BASKET CD</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Sports</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Sports</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#09</span>
+                    </div>
+                    <span class="tag">CD ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_cd_10.png" alt="LOGIC SHIFT" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">LOGIC SHIFT</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Puzzle</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Business</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#10</span>
+                    </div>
+                    <span class="tag">CD ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_cd_11.png" alt="STEEL FORCE" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">STEEL FORCE</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Shooter</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Military</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#11</span>
+                    </div>
+                    <span class="tag">CD ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_cd_12.png" alt="STAR CRUSADE" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">STAR CRUSADE</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Strategy</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Sci-Fi</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#12</span>
+                    </div>
+                    <span class="tag">CD ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_cd_13.png" alt="CYBER AGE" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">CYBER AGE</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">RPG</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Dystopia</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#13</span>
+                    </div>
+                    <span class="tag">CD ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_cd_14.png" alt="BIO DANGER" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">BIO DANGER</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Action</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Sci-Fi</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#14</span>
+                    </div>
+                    <span class="tag">CD ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_cd_15.png" alt="NEON RUN" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">NEON RUN</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Platformer</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Dystopia</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#15</span>
+                    </div>
+                    <span class="tag">CD ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_cd_16.png" alt="MAGIC FOREST" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">MAGIC FOREST</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Adventure</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Fairytale</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#16</span>
+                    </div>
+                    <span class="tag">CD ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_cd_17.png" alt="ROAD WARRIOR" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">ROAD WARRIOR</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Racing</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Post-Apocalypse</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#17</span>
+                    </div>
+                    <span class="tag">CD ERA</span>
+                </div>
+            </div>
+
+        </div>
+    </section>
+
+    <section class="era-section" id="section-3d">
+        <div class="era-header">
+            <h2 class="era-title">3D Era (1994-1999)</h2>
+            <p class="era-desc">PS1/N64 polygon-render. Flat-shaded 3D model vertices, pixelated dithering filters, bold colors, and vertical system banners.</p>
+        </div>
+        <div class="covers-grid">
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_3d_01.png" alt="HERO 64" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">HERO 64</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">RPG</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Fantasy</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#01</span>
+                    </div>
+                    <span class="tag">3D ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_3d_02.png" alt="QUAKE SHOCK" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">QUAKE SHOCK</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Shooter</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Sci-Fi</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#02</span>
+                    </div>
+                    <span class="tag">3D ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_3d_03.png" alt="WAR COMMAND" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">WAR COMMAND</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Strategy</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Historical</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#03</span>
+                    </div>
+                    <span class="tag">3D ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_3d_04.png" alt="WASTE SURVIVOR" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">WASTE SURVIVOR</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Action</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Post-Apocalypse</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#04</span>
+                    </div>
+                    <span class="tag">3D ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_3d_05.png" alt="BOUNCE WORLD" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">BOUNCE WORLD</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Platformer</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Fairytale</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#05</span>
+                    </div>
+                    <span class="tag">3D ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_3d_06.png" alt="POLY RIDER" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">POLY RIDER</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Racing</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Sports</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#06</span>
+                    </div>
+                    <span class="tag">3D ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_3d_07.png" alt="LOST RUN" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">LOST RUN</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Adventure</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Mystery</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#07</span>
+                    </div>
+                    <span class="tag">3D ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_3d_08.png" alt="SIM TOWN" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">SIM TOWN</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Simulation</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Business</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#08</span>
+                    </div>
+                    <span class="tag">3D ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_3d_09.png" alt="STREET HOOPS" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">STREET HOOPS</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Sports</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Sports</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#09</span>
+                    </div>
+                    <span class="tag">3D ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_3d_10.png" alt="BLOCK CRUSH" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">BLOCK CRUSH</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Puzzle</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Business</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#10</span>
+                    </div>
+                    <span class="tag">3D ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_3d_11.png" alt="DESERT STORM" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">DESERT STORM</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Shooter</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Military</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#11</span>
+                    </div>
+                    <span class="tag">3D ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_3d_12.png" alt="MECH WARS" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">MECH WARS</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Strategy</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Sci-Fi</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#12</span>
+                    </div>
+                    <span class="tag">3D ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_3d_13.png" alt="METAL PROJECT" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">METAL PROJECT</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">RPG</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Dystopia</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#13</span>
+                    </div>
+                    <span class="tag">3D ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_3d_14.png" alt="CYBER STRIKE" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">CYBER STRIKE</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Action</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Sci-Fi</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#14</span>
+                    </div>
+                    <span class="tag">3D ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_3d_15.png" alt="JUMP ZONE" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">JUMP ZONE</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Platformer</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Dystopia</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#15</span>
+                    </div>
+                    <span class="tag">3D ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_3d_16.png" alt="ELF QUEST 3D" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">ELF QUEST 3D</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Adventure</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Fairytale</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#16</span>
+                    </div>
+                    <span class="tag">3D ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_3d_17.png" alt="CRASH DRIVE" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">CRASH DRIVE</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Racing</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Post-Apocalypse</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#17</span>
+                    </div>
+                    <span class="tag">3D ERA</span>
+                </div>
+            </div>
+
+        </div>
+    </section>
+
+    <section class="era-section" id="section-online">
+        <div class="era-header">
+            <h2 class="era-title">Online Era (1999-2004)</h2>
+            <p class="era-desc">Y2K / Web-2.0 glossy aesthetic. Soft bubbly gel titles, reflection grids, steel-blue/lime gradients, and PC DVD-ROM banners.</p>
+        </div>
+        <div class="covers-grid">
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_online_01.png" alt="REALM ONLINE" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">REALM ONLINE</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">RPG</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Fantasy</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#01</span>
+                    </div>
+                    <span class="tag">ONLINE ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_online_02.png" alt="ORBITAL WARS" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">ORBITAL WARS</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Shooter</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Sci-Fi</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#02</span>
+                    </div>
+                    <span class="tag">ONLINE ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_online_03.png" alt="NATION CLASH" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">NATION CLASH</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Strategy</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Historical</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#03</span>
+                    </div>
+                    <span class="tag">ONLINE ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_online_04.png" alt="RUST LAND" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">RUST LAND</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Action</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Post-Apocalypse</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#04</span>
+                    </div>
+                    <span class="tag">ONLINE ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_online_05.png" alt="TOON RUNNER" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">TOON RUNNER</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Platformer</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Fairytale</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#05</span>
+                    </div>
+                    <span class="tag">ONLINE ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_online_06.png" alt="STREET SPEED" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">STREET SPEED</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Racing</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Sports</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#06</span>
+                    </div>
+                    <span class="tag">ONLINE ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_online_07.png" alt="SECRET FILE" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">SECRET FILE</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Adventure</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Mystery</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#07</span>
+                    </div>
+                    <span class="tag">ONLINE ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_online_08.png" alt="HOTEL TYCOON" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">HOTEL TYCOON</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Simulation</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Business</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#08</span>
+                    </div>
+                    <span class="tag">ONLINE ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_online_09.png" alt="KICK OFF" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">KICK OFF</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Sports</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Sports</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#09</span>
+                    </div>
+                    <span class="tag">ONLINE ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_online_10.png" alt="MINE MATCH" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">MINE MATCH</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Puzzle</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Business</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#10</span>
+                    </div>
+                    <span class="tag">ONLINE ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_online_11.png" alt="STRIKE FORCE" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">STRIKE FORCE</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Shooter</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Military</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#11</span>
+                    </div>
+                    <span class="tag">ONLINE ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_online_12.png" alt="SPACE COMMAND" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">SPACE COMMAND</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Strategy</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Sci-Fi</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#12</span>
+                    </div>
+                    <span class="tag">ONLINE ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_online_13.png" alt="NET RUNNER" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">NET RUNNER</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">RPG</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Dystopia</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#13</span>
+                    </div>
+                    <span class="tag">ONLINE ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_online_14.png" alt="VIRUS HACK" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">VIRUS HACK</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Action</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Sci-Fi</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#14</span>
+                    </div>
+                    <span class="tag">ONLINE ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_online_15.png" alt="WIRE DASH" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">WIRE DASH</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Platformer</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Dystopia</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#15</span>
+                    </div>
+                    <span class="tag">ONLINE ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_online_16.png" alt="FANTASY PATH" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">FANTASY PATH</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Adventure</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Fairytale</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#16</span>
+                    </div>
+                    <span class="tag">ONLINE ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_online_17.png" alt="TOXIC ROAD" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">TOXIC ROAD</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Racing</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Post-Apocalypse</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#17</span>
+                    </div>
+                    <span class="tag">ONLINE ERA</span>
+                </div>
+            </div>
+
+        </div>
+    </section>
+
+    <section class="era-section" id="section-mobile">
+        <div class="era-header">
+            <h2 class="era-title">Mobile Era (2007-2012)</h2>
+            <p class="era-desc">App-Store casual minimal cards. Rounded app icons, cute flat vector mascot designs, cheerful gradients, and 45-degree long shadows.</p>
+        </div>
+        <div class="covers-grid">
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_mobile_01.png" alt="TAP QUEST" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">TAP QUEST</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">RPG</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Fantasy</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#01</span>
+                    </div>
+                    <span class="tag">MOBILE ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_mobile_02.png" alt="SPACE POP" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">SPACE POP</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Shooter</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Sci-Fi</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#02</span>
+                    </div>
+                    <span class="tag">MOBILE ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_mobile_03.png" alt="CLAN WARS" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">CLAN WARS</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Strategy</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Historical</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#03</span>
+                    </div>
+                    <span class="tag">MOBILE ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_mobile_04.png" alt="ZOMBIE SMASH" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">ZOMBIE SMASH</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Action</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Post-Apocalypse</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#04</span>
+                    </div>
+                    <span class="tag">MOBILE ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_mobile_05.png" alt="BOUNCY BIRD" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">BOUNCY BIRD</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Platformer</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Fairytale</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#05</span>
+                    </div>
+                    <span class="tag">MOBILE ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_mobile_06.png" alt="TINY RACER" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">TINY RACER</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Racing</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Sports</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#06</span>
+                    </div>
+                    <span class="tag">MOBILE ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_mobile_07.png" alt="FIND ITEMS" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">FIND ITEMS</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Adventure</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Mystery</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#07</span>
+                    </div>
+                    <span class="tag">MOBILE ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_mobile_08.png" alt="FARM SIMULATOR" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">FARM SIMULATOR</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Simulation</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Business</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#08</span>
+                    </div>
+                    <span class="tag">MOBILE ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_mobile_09.png" alt="FLICK SHOT" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">FLICK SHOT</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Sports</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Sports</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#09</span>
+                    </div>
+                    <span class="tag">MOBILE ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_mobile_10.png" alt="CANDY MATCH" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">CANDY MATCH</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Puzzle</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Business</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#10</span>
+                    </div>
+                    <span class="tag">MOBILE ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_mobile_11.png" alt="MINI FORCE" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">MINI FORCE</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Shooter</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Military</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#11</span>
+                    </div>
+                    <span class="tag">MOBILE ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_mobile_12.png" alt="STAR FLIGHT" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">STAR FLIGHT</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Strategy</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Sci-Fi</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#12</span>
+                    </div>
+                    <span class="tag">MOBILE ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_mobile_13.png" alt="NEON RUNNER" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">NEON RUNNER</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">RPG</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Dystopia</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#13</span>
+                    </div>
+                    <span class="tag">MOBILE ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_mobile_14.png" alt="JETPACK DASH" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">JETPACK DASH</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Action</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Sci-Fi</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#14</span>
+                    </div>
+                    <span class="tag">MOBILE ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_mobile_15.png" alt="GRAVITY FLIP" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">GRAVITY FLIP</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Platformer</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Dystopia</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#15</span>
+                    </div>
+                    <span class="tag">MOBILE ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_mobile_16.png" alt="MAGIC RUN" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">MAGIC RUN</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Adventure</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Fairytale</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#16</span>
+                    </div>
+                    <span class="tag">MOBILE ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_mobile_17.png" alt="DESERT RUSH" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">DESERT RUSH</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Racing</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Post-Apocalypse</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#17</span>
+                    </div>
+                    <span class="tag">MOBILE ERA</span>
+                </div>
+            </div>
+
+        </div>
+    </section>
+
+    <section class="era-section" id="section-streaming">
+        <div class="era-header">
+            <h2 class="era-title">Streaming Era (2013-2020)</h2>
+            <p class="era-desc">Modern AAA streaming key art. Cinematic teal/orange color grade, volumetric smoke rays, detailed edge lighting, and minimal white headers.</p>
+        </div>
+        <div class="covers-grid">
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_streaming_01.png" alt="VALHALLA" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">VALHALLA</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">RPG</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Fantasy</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#01</span>
+                    </div>
+                    <span class="tag">STREAMING ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_streaming_02.png" alt="HALO RAIDER" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">HALO RAIDER</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Shooter</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Sci-Fi</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#02</span>
+                    </div>
+                    <span class="tag">STREAMING ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_streaming_03.png" alt="ROME REBORN" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">ROME REBORN</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Strategy</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Historical</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#03</span>
+                    </div>
+                    <span class="tag">STREAMING ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_streaming_04.png" alt="SURVIVAL 2033" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">SURVIVAL 2033</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Action</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Post-Apocalypse</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#04</span>
+                    </div>
+                    <span class="tag">STREAMING ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_streaming_05.png" alt="FOREST LEGEND" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">FOREST LEGEND</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Platformer</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Fairytale</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#05</span>
+                    </div>
+                    <span class="tag">STREAMING ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_streaming_06.png" alt="APEX RIDER" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">APEX RIDER</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Racing</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Sports</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#06</span>
+                    </div>
+                    <span class="tag">STREAMING ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_streaming_07.png" alt="LOST ARCHIVE" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">LOST ARCHIVE</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Adventure</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Mystery</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#07</span>
+                    </div>
+                    <span class="tag">STREAMING ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_streaming_08.png" alt="METROPOLIS SIM" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">METROPOLIS SIM</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Simulation</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Business</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#08</span>
+                    </div>
+                    <span class="tag">STREAMING ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_streaming_09.png" alt="CHAMPIONS LEAGUE" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">CHAMPIONS LEAGUE</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Sports</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Sports</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#09</span>
+                    </div>
+                    <span class="tag">STREAMING ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_streaming_10.png" alt="LOGIC CUBE" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">LOGIC CUBE</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Puzzle</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Business</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#10</span>
+                    </div>
+                    <span class="tag">STREAMING ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_streaming_11.png" alt="TACTICAL STRIKE" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">TACTICAL STRIKE</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Shooter</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Military</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#11</span>
+                    </div>
+                    <span class="tag">STREAMING ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_streaming_12.png" alt="STELLAR COMMAND" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">STELLAR COMMAND</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Strategy</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Sci-Fi</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#12</span>
+                    </div>
+                    <span class="tag">STREAMING ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_streaming_13.png" alt="NIGHT CITY 2099" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">NIGHT CITY 2099</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">RPG</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Dystopia</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#13</span>
+                    </div>
+                    <span class="tag">STREAMING ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_streaming_14.png" alt="CHROME WARS" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">CHROME WARS</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Action</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Sci-Fi</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#14</span>
+                    </div>
+                    <span class="tag">STREAMING ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_streaming_15.png" alt="CYBER DASH" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">CYBER DASH</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Platformer</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Dystopia</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#15</span>
+                    </div>
+                    <span class="tag">STREAMING ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_streaming_16.png" alt="MYSTICAL ODYSSEY" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">MYSTICAL ODYSSEY</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Adventure</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Fairytale</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#16</span>
+                    </div>
+                    <span class="tag">STREAMING ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_streaming_17.png" alt="MOTOR WASTELAND" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">MOTOR WASTELAND</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Racing</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Post-Apocalypse</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#17</span>
+                    </div>
+                    <span class="tag">STREAMING ERA</span>
+                </div>
+            </div>
+
+        </div>
+    </section>
+
+    <section class="era-section" id="section-future">
+        <div class="era-header">
+            <h2 class="era-title">Future Era (2021+)</h2>
+            <p class="era-desc">Speculative holographic style. Iridescent violet neon grid, translucent overlapping crystal polygons, glowing lasers, and corner brackets.</p>
+        </div>
+        <div class="covers-grid">
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_future_01.png" alt="NEURAL REALM" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">NEURAL REALM</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">RPG</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Fantasy</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#01</span>
+                    </div>
+                    <span class="tag">FUTURE ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_future_02.png" alt="QUANTUM SHOT" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">QUANTUM SHOT</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Shooter</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Sci-Fi</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#02</span>
+                    </div>
+                    <span class="tag">FUTURE ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_future_03.png" alt="ARCHIVE CONFLICT" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">ARCHIVE CONFLICT</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Strategy</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Historical</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#03</span>
+                    </div>
+                    <span class="tag">FUTURE ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_future_04.png" alt="DUST EVOLUTION" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">DUST EVOLUTION</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Action</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Post-Apocalypse</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#04</span>
+                    </div>
+                    <span class="tag">FUTURE ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_future_05.png" alt="GRAVITY WONDER" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">GRAVITY WONDER</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Platformer</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Fairytale</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#05</span>
+                    </div>
+                    <span class="tag">FUTURE ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_future_06.png" alt="PHOTON DRIVE" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">PHOTON DRIVE</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Racing</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Sports</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#06</span>
+                    </div>
+                    <span class="tag">FUTURE ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_future_07.png" alt="MIND HACKER" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">MIND HACKER</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Adventure</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Mystery</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#07</span>
+                    </div>
+                    <span class="tag">FUTURE ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_future_08.png" alt="SYNAPSE CORP" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">SYNAPSE CORP</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Simulation</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Business</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#08</span>
+                    </div>
+                    <span class="tag">FUTURE ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_future_09.png" alt="CYBER LEAGUE" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">CYBER LEAGUE</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Sports</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Sports</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#09</span>
+                    </div>
+                    <span class="tag">FUTURE ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_future_10.png" alt="QUANTUM BEADS" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">QUANTUM BEADS</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Puzzle</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Business</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#10</span>
+                    </div>
+                    <span class="tag">FUTURE ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_future_11.png" alt="DREADNOUGHT" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">DREADNOUGHT</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Shooter</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Military</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#11</span>
+                    </div>
+                    <span class="tag">FUTURE ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_future_12.png" alt="GALAXY ENGINE" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">GALAXY ENGINE</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Strategy</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Sci-Fi</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#12</span>
+                    </div>
+                    <span class="tag">FUTURE ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_future_13.png" alt="NEON REVOLUTION" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">NEON REVOLUTION</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">RPG</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Dystopia</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#13</span>
+                    </div>
+                    <span class="tag">FUTURE ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_future_14.png" alt="SINGULARITY" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">SINGULARITY</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Action</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Sci-Fi</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#14</span>
+                    </div>
+                    <span class="tag">FUTURE ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_future_15.png" alt="PORTAL SHIFT" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">PORTAL SHIFT</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Platformer</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Dystopia</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#15</span>
+                    </div>
+                    <span class="tag">FUTURE ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_future_16.png" alt="HOLO FOREST" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">HOLO FOREST</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Adventure</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Fairytale</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#16</span>
+                    </div>
+                    <span class="tag">FUTURE ERA</span>
+                </div>
+            </div>
+
+            <div class="cover-card">
+                <img class="cover-img" src="covers/cover_future_17.png" alt="ZERO RUNNER" loading="lazy">
+                <div class="card-overlay">
+                    <h3 class="card-title">ZERO RUNNER</h3>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Genre</span>
+                        <span class="card-meta-val">Racing</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Theme</span>
+                        <span class="card-meta-val">Post-Apocalypse</span>
+                    </div>
+                    <div class="card-meta-item">
+                        <span class="card-meta-label">Index</span>
+                        <span class="card-meta-val">#17</span>
+                    </div>
+                    <span class="tag">FUTURE ERA</span>
+                </div>
+            </div>
+
+        </div>
+    </section>
+
+</div>
+
+<footer>
+    <p>GameDevTitan Art Catalog &copy; 2026. Made with Google Antigravity SDK.</p>
+</footer>
+
+<script>
+    function filterEra(eraKey) {
+        // Toggle active button
+        const buttons = document.querySelectorAll('.filter-btn');
+        buttons.forEach(btn => btn.classList.remove('active'));
+        
+        // Find which button was clicked
+        event.target.classList.add('active');
+        
+        // Show/hide sections
+        const sections = document.querySelectorAll('.era-section');
+        sections.forEach(sec => {
+            if (eraKey === 'all') {
+                sec.style.display = 'block';
+                setTimeout(() => {
+                    sec.style.opacity = '1';
+                    sec.style.transform = 'translateY(0)';
+                }, 50);
+            } else {
+                const targetId = `section-${eraKey}`;
+                if (sec.id === targetId) {
+                    sec.style.display = 'block';
+                    setTimeout(() => {
+                        sec.style.opacity = '1';
+                        sec.style.transform = 'translateY(0)';
+                    }, 50);
+                } else {
+                    sec.style.opacity = '0';
+                    sec.style.transform = 'translateY(20px)';
+                    setTimeout(() => {
+                        sec.style.display = 'none';
+                    }, 300);
+                }
+            }
+        });
+    }
+</script>
+
+</body>
+</html>

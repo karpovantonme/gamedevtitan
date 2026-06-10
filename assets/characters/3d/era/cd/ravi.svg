@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 250" fill="none"><defs>
+<radialGradient id="ravi-bg" cx="0.5" cy="0.34" r="0.85"><stop offset="0" stop-color="#EAD8C6"></stop><stop offset="0.7" stop-color="#CBB59E"></stop><stop offset="1" stop-color="#A8907A"></stop></radialGradient>
+<radialGradient id="ravi-skin" cx="0.4" cy="0.32" r="0.78"><stop offset="0" stop-color="#B6794A"></stop><stop offset="0.55" stop-color="#945A30"></stop><stop offset="1" stop-color="#5E3618"></stop></radialGradient>
+<linearGradient id="ravi-neck" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5E3618"></stop><stop offset="1" stop-color="#945A30"></stop></linearGradient>
+<linearGradient id="ravi-torso" x1="0.2" y1="0" x2="0.8" y2="1"><stop offset="0" stop-color="#A8D84A"></stop><stop offset="0.5" stop-color="#7BA82A"></stop><stop offset="1" stop-color="#52741A"></stop></linearGradient>
+<radialGradient id="ravi-hair" cx="0.38" cy="0.25" r="0.85"><stop offset="0" stop-color="#3A2E22"></stop><stop offset="0.4" stop-color="#160F0A"></stop><stop offset="1" stop-color="#080402"></stop></radialGradient>
+<radialGradient id="ravi-hairb" cx="0.5" cy="0.3" r="0.9"><stop offset="0" stop-color="#160F0A"></stop><stop offset="1" stop-color="#080402"></stop></radialGradient>
+<linearGradient id="ravi-ped" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#EAD9BC"></stop><stop offset="1" stop-color="#B79E78"></stop></linearGradient>
+<linearGradient id="ravi-plumb" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#9BE86A"></stop><stop offset="1" stop-color="#2E8B3A"></stop></linearGradient>
+<linearGradient id="ravi-visor" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1E4A78"></stop><stop offset="1" stop-color="#0E2540"></stop></linearGradient>
+<filter id="ravi-soft" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="3"></feGaussianBlur></filter>
+<filter id="ravi-glow" x="-80%" y="-80%" width="260%" height="260%"><feGaussianBlur stdDeviation="3.5"></feGaussianBlur></filter>
+</defs>
+<rect width="200" height="250" rx="18" fill="url(#ravi-bg)"></rect>
+<ellipse cx="100" cy="236" rx="62" ry="15" fill="#000" opacity="0.16" filter="url(#ravi-soft)"></ellipse>
+<ellipse cx="100" cy="230" rx="60" ry="14" fill="url(#ravi-ped)" stroke="#8E764F" stroke-width="1.5"></ellipse>
+<ellipse cx="100" cy="227" rx="52" ry="10" fill="#fff" opacity="0.25"></ellipse>
+<g class="ravi-pl"><polygon points="100,18 112,40 100,62 88,40" fill="url(#ravi-plumb)" opacity="0.95" filter="url(#ravi-glow)"></polygon><polygon points="100,18 112,40 100,62 88,40" fill="url(#ravi-plumb)" stroke="#1F6B2A" stroke-width="1.5"></polygon><polygon points="100,18 100,62 88,40" fill="#fff" opacity="0.28"></polygon><ellipse cx="95" cy="30" rx="2.4" ry="5" fill="#fff" opacity="0.7"></ellipse></g>
+<g class="ravi-fig">
+<path d="M40 250 Q40 188 64 178 L78 172 Q88 184 100 184 Q112 184 122 172 L136 178 Q160 188 160 250 Z" fill="url(#ravi-torso)"></path>
+<path d="M44 250 Q44 192 66 182 Q60 210 62 250 Z" fill="#fff" opacity="0.14"></path><path d="M156 250 Q156 192 134 182 Q140 210 138 250 Z" fill="#000" opacity="0.13"></path>
+<path d="M84 150 L84 178 Q100 190 116 178 L116 150 Z" fill="url(#ravi-neck)"></path>
+<ellipse cx="100" cy="150" rx="21" ry="10" fill="#000" opacity="0.20" filter="url(#ravi-soft)"></ellipse>
+<g transform="translate(0,8)">
+<ellipse cx="100" cy="96" rx="46" ry="50" fill="url(#ravi-skin)"></ellipse>
+<path d="M140 116 Q150 96 142 70 Q150 100 138 124 Z" fill="#fff" opacity="0.18"></path>
+<ellipse cx="55" cy="100" rx="7" ry="11" fill="url(#ravi-skin)"></ellipse><ellipse cx="145" cy="100" rx="7" ry="11" fill="url(#ravi-skin)"></ellipse>
+<path d="M58 70 Q58 38 100 36 Q142 38 142 70 Q120 56 100 56 Q80 56 58 70 Z" fill="url(#ravi-hair)"></path><path d="M100 70 Q150 70 170 80 L170 87 Q140 76 100 76 Z" fill="url(#ravi-hair)"></path><path d="M74 80 Q84 76 94 80" stroke="#080402" stroke-width="3" fill="none" stroke-linecap="round" opacity="0.85"></path><path d="M106 80 Q116 76 126 80" stroke="#080402" stroke-width="3" fill="none" stroke-linecap="round" opacity="0.85"></path><ellipse cx="84" cy="92" rx="6.5" ry="7.5" fill="#fff"></ellipse><ellipse cx="116" cy="92" rx="6.5" ry="7.5" fill="#fff"></ellipse><circle cx="85" cy="93" r="3.4" fill="#3A2A1A"></circle><circle cx="115" cy="93" r="3.4" fill="#3A2A1A"></circle><circle cx="85" cy="93" r="1.5" fill="#100"></circle><circle cx="115" cy="93" r="1.5" fill="#100"></circle><circle cx="86.5" cy="90.5" r="1.5" fill="#fff"></circle><circle cx="116.5" cy="90.5" r="1.5" fill="#fff"></circle>
+<path d="M100 96 Q96 108 100 112 Q104 112 104 109" fill="#5E3618" opacity="0.28"></path><path d="M100 96 L96 108 L101 110" stroke="#5E3618" stroke-width="1.6" fill="none" stroke-linecap="round" opacity="0.6"></path>
+<path d="M88 122 Q100 134 112 122 Q100 128 88 122 Z" fill="#9A4A4A" opacity="0.55"></path><path d="M88 122 Q100 133 112 122" stroke="#7A3636" stroke-width="2" fill="none" stroke-linecap="round"></path>
+<ellipse cx="74" cy="108" rx="7" ry="5" fill="#E58B7A" opacity="0.3"></ellipse><ellipse cx="126" cy="108" rx="7" ry="5" fill="#E58B7A" opacity="0.3"></ellipse><ellipse cx="80" cy="74" rx="12" ry="9" fill="#fff" opacity="0.22"></ellipse>
+</g></g></svg>

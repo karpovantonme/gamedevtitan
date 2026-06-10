@@ -139,8 +139,8 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _load_games() -> void:
 	# Prefer autoload CompetitorGames singleton.
-	if Engine.has_singleton("CompetitorGames"):
-		_all_games = Engine.get_singleton("CompetitorGames").get_all()
+	if CompetitorGames != null:
+		_all_games = CompetitorGames.get_all()
 		return
 
 	# Fallback: прямо из AntigravityContent.

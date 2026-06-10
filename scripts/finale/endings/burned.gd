@@ -235,8 +235,8 @@ func _start_ending_sequence() -> void:
 func _play_step_intro() -> void:
 	_step = STEP_INTRO
 	_show_narrator_text("[TODO Антон: «Узнаёшь? Это пульс. Не твой — того, кого ты гнал.»]")
-	if Engine.has_singleton("Narrator"):
-		Engine.get_singleton("Narrator").react("end_burned_1", true)
+	if Narrator != null and Narrator.has_method("react"):
+		Narrator.react("end_burned_1", true)
 	var tw := create_tween()
 	tw.tween_interval(DELAY_INTRO_SEC)
 	tw.tween_callback(_play_step_question)
@@ -245,8 +245,8 @@ func _play_step_intro() -> void:
 func _play_step_question() -> void:
 	_step = STEP_QUESTION
 	_show_narrator_text("[TODO Антон: «Стоило это того? Скажи мне. Можешь напечатать. Можешь молчать.»]")
-	if Engine.has_singleton("Narrator"):
-		Engine.get_singleton("Narrator").react("end_burned_2", true)
+	if Narrator != null and Narrator.has_method("react"):
+		Narrator.react("end_burned_2", true)
 	_question_active = true
 	_question_elapsed = 0.0
 	# Reveal the answer UI with a short delay so the narrator line lands first.
@@ -263,8 +263,8 @@ func _on_answer_yes() -> void:
 	_hide_answer_ui()
 	_show_narrator_text("[TODO Антон: «Я надеялся, что ты так скажешь.»]")
 	# Positive reply branch — warm acknowledgement (3a recording).
-	if Engine.has_singleton("Narrator"):
-		Engine.get_singleton("Narrator").react("end_burned_3a", true)
+	if Narrator != null and Narrator.has_method("react"):
+		Narrator.react("end_burned_3a", true)
 	var tw := create_tween()
 	tw.tween_interval(DELAY_FINISH_AFTER_REPLY_SEC)
 	tw.tween_callback(_trigger_finish)
@@ -280,8 +280,8 @@ func _on_answer_no() -> void:
 	_ecg_phase = 0.0
 	_show_narrator_text("[TODO Антон: «…Понятно.»]")
 	# Negative reply branch — cold close-out (3b recording).
-	if Engine.has_singleton("Narrator"):
-		Engine.get_singleton("Narrator").react("end_burned_3b", true)
+	if Narrator != null and Narrator.has_method("react"):
+		Narrator.react("end_burned_3b", true)
 	var tw := create_tween()
 	tw.tween_interval(DELAY_FINISH_AFTER_REPLY_SEC)
 	tw.tween_callback(_trigger_finish)
@@ -297,8 +297,8 @@ func _on_answer_silent() -> void:
 	_ecg_phase = 0.0
 	_show_narrator_text("[TODO Антон: «…Понятно.»]")
 	# Silence treated as negative reply — same cold close-out (3b recording).
-	if Engine.has_singleton("Narrator"):
-		Engine.get_singleton("Narrator").react("end_burned_3b", true)
+	if Narrator != null and Narrator.has_method("react"):
+		Narrator.react("end_burned_3b", true)
 	var tw := create_tween()
 	tw.tween_interval(DELAY_FINISH_AFTER_REPLY_SEC)
 	tw.tween_callback(_trigger_finish)

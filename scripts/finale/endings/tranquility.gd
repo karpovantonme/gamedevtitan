@@ -232,8 +232,8 @@ func _start_ending_sequence() -> void:
 
 func _play_narrator_1() -> void:
 	_show_narrator_text("[TODO Антон: «Ты ничего не делаешь. Давно ли ты позволял себе ничего не делать?»]")
-	if Engine.has_singleton("Narrator"):
-		Engine.get_singleton("Narrator").react("end_tranquility_1", true)
+	if Narrator != null and Narrator.has_method("react"):
+		Narrator.react("end_tranquility_1", true)
 
 
 func _play_narrator_2() -> void:
@@ -247,8 +247,8 @@ func _play_narrator_3() -> void:
 	_show_narrator_text("[TODO Антон: «Ожидание — твой последний свободный поступок. Спасибо за него.»]")
 	# Closing beat now lands on _2 — _3 recording was never made.
 	# (Old end_tranquility_3 key remains as a silent backward-compatible fallback.)
-	if Engine.has_singleton("Narrator"):
-		Engine.get_singleton("Narrator").react("end_tranquility_2", true)
+	if Narrator != null and Narrator.has_method("react"):
+		Narrator.react("end_tranquility_2", true)
 
 
 func _show_narrator_text(text: String) -> void:

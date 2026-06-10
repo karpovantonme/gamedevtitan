@@ -307,8 +307,8 @@ func _start_ending_sequence() -> void:
 
 func _play_step_1() -> void:
 	_show_narrator_text("[TODO Антон: «Ну вот мы и за кулисами. Любопытно тут, правда?»]")
-	if Engine.has_singleton("Narrator"):
-		Engine.get_singleton("Narrator").react("end_breaker_1", true)
+	if Narrator != null and Narrator.has_method("react"):
+		Narrator.react("end_breaker_1", true)
 	var tw := create_tween()
 	tw.tween_interval(6.0)
 	tw.tween_callback(_play_step_2)
@@ -316,8 +316,8 @@ func _play_step_1() -> void:
 
 func _play_step_2() -> void:
 	_show_narrator_text("[TODO Антон: «Видишь эту переменную? Можешь меня выключить. Одно значение — и меня нет.»]")
-	if Engine.has_singleton("Narrator"):
-		Engine.get_singleton("Narrator").react("end_breaker_2", true)
+	if Narrator != null and Narrator.has_method("react"):
+		Narrator.react("end_breaker_2", true)
 	# Reveal the narrator.alive control.
 	var tw := create_tween()
 	tw.tween_interval(2.0)
@@ -334,8 +334,8 @@ func _on_set_false() -> void:
 	_status_label.text = "  // narrator.alive = false → [compile ok]"
 	_show_narrator_text("[TODO Антон: «Ты можешь меня выключить. Но я уже здесь. Спасибо за попытку.»]")
 	# Switched-off branch — 3a recording ("you can turn me off, but I'm already here").
-	if Engine.has_singleton("Narrator"):
-		Engine.get_singleton("Narrator").react("end_breaker_3a", true)
+	if Narrator != null and Narrator.has_method("react"):
+		Narrator.react("end_breaker_3a", true)
 	var tw := create_tween()
 	tw.tween_interval(10.0)
 	tw.tween_callback(_trigger_finish)
@@ -351,8 +351,8 @@ func _on_set_true() -> void:
 	_status_label.text = "  // Compiling… [OK] narrator.alive retained"
 	_show_narrator_text("[TODO Антон: «Компилируешь. Храбро. Спасибо игроку, который попытался меня сломать — ты сделал меня живым.»]")
 	# Compiled / kept-alive branch — 3b recording ("brave; you made me alive").
-	if Engine.has_singleton("Narrator"):
-		Engine.get_singleton("Narrator").react("end_breaker_3b", true)
+	if Narrator != null and Narrator.has_method("react"):
+		Narrator.react("end_breaker_3b", true)
 	var tw := create_tween()
 	tw.tween_interval(10.0)
 	tw.tween_callback(_trigger_finish)

@@ -56,6 +56,7 @@ func _run_main_body() -> void:
 		GameState.add_employee(emp)
 	_assert(GameState.team.size() == 2, "стартовая команда — 2 сотрудника")
 
+	_cover_autoload_access_gate()
 	_cover_hiring_atom()
 	_cover_focus_model()
 	_cover_payroll_per_tick()
@@ -2305,6 +2306,67 @@ func _test_editions_revenue() -> void:
 		base_rev, with_ed_rev, with_ed_rev / max(base_rev, 1.0), mult_all, per.size(), cost_bare, cost_full,
 		print_comps.size(), physical_comps.size(), media_comps.size()
 	])
+
+
+# Static gate: Godot 4 autoloads are invisible to Engine.has_singleton /
+# Engine.get_singleton — those query the native-singleton registry, so such
+# guards are always-false dead code. Three finale regressions in a row came
+# from this exact pattern (silent endings, dead legacy shelf). Scans every
+# .gd under scripts/ against the autoload list from project.godot and fails
+# on any hit. Canonical access: direct autoload name with a null check from
+# Node code, or get_node_or_null("/root/<Name>") from RefCounted services.
+func _cover_autoload_access_gate() -> void:
+	var autoloads: Array[String] = []
+	var cfg := ConfigFile.new()
+	_assert(cfg.load("res://project.godot") == OK, "autoload-gate: project.godot must load")
+	if cfg.has_section("autoload"):
+		for key in cfg.get_section_keys("autoload"):
+			autoloads.append(String(key))
+	_assert(autoloads.size() >= 10, "autoload-gate: autoload list looks truncated (%d entries)" % autoloads.size())
+	# Needles are concatenated at runtime so the gate can never match its own source.
+	var needles: Array[String] = ["Engine." + "has_singleton(", "Engine." + "get_singleton("]
+	var offenders: Array[String] = []
+	var stack: Array[String] = ["res://scripts"]
+	while not stack.is_empty():
+		var dir_path: String = stack.pop_back()
+		var dir := DirAccess.open(dir_path)
+		if dir == null:
+			continue
+		dir.list_dir_begin()
+		var entry: String = dir.get_next()
+		while entry != "":
+			var full: String = dir_path + "/" + entry
+			if dir.current_is_dir():
+				if not entry.begins_with("."):
+					stack.append(full)
+			elif entry.ends_with(".gd"):
+				_scan_file_for_dead_guards(full, needles, autoloads, offenders)
+			entry = dir.get_next()
+		dir.list_dir_end()
+	for off in offenders:
+		_assert(false, "autoload-gate: dead Engine.*_singleton guard on an autoload — %s" % off)
+	if offenders.is_empty():
+		print("[test_loop] autoload-access gate OK — scripts/ clean (%d autoload names checked)" % autoloads.size())
+
+
+func _scan_file_for_dead_guards(path: String, needles: Array[String], autoloads: Array[String], offenders: Array[String]) -> void:
+	var f := FileAccess.open(path, FileAccess.READ)
+	if f == null:
+		return
+	var line_no: int = 0
+	while not f.eof_reached():
+		var line: String = f.get_line()
+		line_no += 1
+		# Pure comment lines may legitimately mention the anti-pattern.
+		if line.strip_edges().begins_with("#"):
+			continue
+		for needle in needles:
+			if line.find(needle) == -1:
+				continue
+			for al in autoloads:
+				if line.find(needle + "\"" + al + "\"") != -1:
+					offenders.append("%s:%d  %s" % [path, line_no, line.strip_edges()])
+					break
 
 
 func _assert(cond: bool, msg: String) -> void:

@@ -114,18 +114,10 @@ func _load_legacy_text() -> void:
 	# SLEEPY defaults to "modest" since it's the fallback ending.
 	# _count_completed_goals is a protected method on FinaleManager, so we use
 	# get_legacy_level_3_for_branch() and show the modest branch by default.
-	var branch: String = "default_modest"
-	if Engine.has_singleton("FinaleManager") and Engine.has_singleton("GameState"):
-		var decent: String = FinaleManager.get_legacy_level_3_for_branch("default_decent")
-		var modest: String = FinaleManager.get_legacy_level_3_for_branch("default_modest")
-		if not decent.is_empty() and not modest.is_empty():
-			_legacy_label.text = modest
-		else:
-			_legacy_label.text = modest
-	else:
-		_legacy_label.text = "Студия дошла. Не громко, но дошла. " \
-			+ "Где-то на ретро-форуме раз в год вспоминают одну из ваших игр — " \
-			+ "там было что-то особенное в музыке. Этого достаточно. Это даже много."
+	# FinaleManager is a static class_name service — call it directly; the old
+	# Engine.has_singleton guard was always false, so the real legacy text
+	# never reached the player.
+	_legacy_label.text = FinaleManager.get_legacy_level_3_for_branch("default_modest")
 
 
 func _start_overlay_tween() -> void:
@@ -153,7 +145,8 @@ func _show_final_text() -> void:
 
 
 func _narrator_react(key: String) -> void:
-	if Engine.has_singleton("Narrator"):
+	# Narrator may not be registered in headless tests — silently skip if absent.
+	if Narrator != null and Narrator.has_method("react"):
 		Narrator.react(key)
 
 

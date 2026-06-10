@@ -118,13 +118,13 @@ func _ready() -> void:
 	_build_toast_stack()
 
 	# Subscribe with autoload guards so headless smoke tests stay safe.
-	if Engine.has_singleton("TimeManager") or TimeManager != null:
+	if TimeManager != null:
 		TimeManager.tick.connect(_on_week_tick)
-	if Engine.has_singleton("GameState") or GameState != null:
+	if GameState != null:
 		GameState.morale_changed.connect(_on_morale_changed)
 
 	# MediaMultipliers is registered as an autoload after AntigravityContent.
-	if Engine.has_singleton("MediaMultipliers") or MediaMultipliers != null:
+	if MediaMultipliers != null:
 		MediaMultipliers.media_event_started.connect(_on_media_event_started)
 		MediaMultipliers.decade_trend_changed.connect(_on_decade_trend_changed)
 

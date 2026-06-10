@@ -143,16 +143,10 @@ func _build_ui() -> void:
 
 
 func _load_legacy_text() -> void:
-	var legacy_text: String = ""
-	if Engine.has_singleton("FinaleManager"):
-		legacy_text = FinaleManager.get_legacy_level_3_for_branch("negative")
-	else:
-		legacy_text = "Студия достигла всех высот. К 2030 году индустрия регрессировала — " \
-			+ "игры опять считают на счётах, фанаты ушли в книги. " \
-			+ "Где-то это ваша заслуга: каждый раз, когда был выбор, вы выбирали деньги. " \
-			+ "И вы их получили. Они в вас сейчас, как тёплый чай в холодный вечер. " \
-			+ "И вы сидите один."
-	_legacy_label.text = legacy_text
+	# FinaleManager is a static class_name service — call it directly; the old
+	# Engine.has_singleton guard was always false, so the real legacy text
+	# never reached the player.
+	_legacy_label.text = FinaleManager.get_legacy_level_3_for_branch("negative")
 
 
 func _start_bg_tween() -> void:
@@ -176,7 +170,8 @@ func _show_narrator_line(idx: int) -> void:
 
 
 func _narrator_react(key: String) -> void:
-	if Engine.has_singleton("Narrator"):
+	# Narrator may not be registered in headless tests — silently skip if absent.
+	if Narrator != null and Narrator.has_method("react"):
 		Narrator.react(key)
 
 

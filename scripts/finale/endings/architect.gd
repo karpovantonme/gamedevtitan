@@ -91,7 +91,7 @@ func _build_ui() -> void:
 
 func _build_gallery() -> void:
 	var games: Array = []
-	if Engine.has_singleton("GameState"):
+	if GameState != null:
 		games = GameState.released_games
 	if games.is_empty():
 		for i in range(3):
@@ -128,15 +128,10 @@ func _add_cover_placeholder(title: String, bg_color: Color) -> void:
 # ---------- Legacy text ----------
 
 func _load_legacy_text() -> void:
-	var legacy_text: String = ""
-	if Engine.has_singleton("FinaleManager"):
-		legacy_text = FinaleManager.get_legacy_level_3_for_branch("default_legend")
-	else:
-		legacy_text = "Игра, которую вы сделали тридцать лет назад, до сих пор перевыпускается. " \
-			+ "Имя студии произносят шёпотом — не потому что её боятся, а потому что она стала именем. " \
-			+ "У кого-то на стене висит постер вашей первой игры, и этот кто-то — ребёнок, " \
-			+ "который теперь сам делает игры."
-	_legacy_label.text = legacy_text
+	# FinaleManager is a static class_name service — call it directly; the old
+	# Engine.has_singleton guard was always false, so the real legacy text
+	# never reached the player.
+	_legacy_label.text = FinaleManager.get_legacy_level_3_for_branch("default_legend")
 
 
 # ---------- Narrator sequence ----------
@@ -178,7 +173,7 @@ func _show_narrator_line(idx: int) -> void:
 
 func _narrator_react(key: String) -> void:
 	# Narrator may not be registered in headless tests — silently skip if absent.
-	if Engine.has_singleton("Narrator"):
+	if Narrator != null and Narrator.has_method("react"):
 		Narrator.react(key)
 
 

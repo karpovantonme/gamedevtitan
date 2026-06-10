@@ -658,17 +658,17 @@ func _make_critic_roster(pub: Dictionary, style: String) -> Control:
 	var critic_name: String = ""
 	var critic_arch: String = ""
 	var found_critic: Dictionary = {}
-	if Engine.has_singleton("CriticsManager") or true:
-		CriticsManager.ensure_generated()
-		for c in GameState.critics:
-			if not c is Dictionary:
-				continue
-			var cid: String = String(c.get("id", ""))
-			if CriticsManager.get_publication_id(cid) == pub_id:
-				found_critic = c
-				critic_name = String(c.get("name", ""))
-				critic_arch = String(c.get("archetype", ""))
-				break
+	# CriticsManager is a static class_name service — always available, no guard.
+	CriticsManager.ensure_generated()
+	for c in GameState.critics:
+		if not c is Dictionary:
+			continue
+		var cid: String = String(c.get("id", ""))
+		if CriticsManager.get_publication_id(cid) == pub_id:
+			found_critic = c
+			critic_name = String(c.get("name", ""))
+			critic_arch = String(c.get("archetype", ""))
+			break
 
 	if critic_name.is_empty():
 		critic_name = String(derived.get("critic_lead", ""))
@@ -1114,7 +1114,7 @@ func _build_rail_stream(rail: VBoxContainer) -> void:
 # the same chat strip on every visit.
 func _resolve_stream_chat() -> Array:
 	var pool: Array = []
-	if Engine.has_singleton("AntigravityContent") or true:
+	if AntigravityContent != null:
 		var by_cat: Dictionary = AntigravityContent.team_replies_by_category
 		if by_cat.has("world"):
 			pool = Array(by_cat["world"])

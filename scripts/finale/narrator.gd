@@ -256,6 +256,17 @@ func has_key(reaction_key: String) -> bool:
 	return REACTION_MAP.has(reaction_key)
 
 
+# Voice length for a reaction key — 0.0 for silence markers, unknown keys and
+# unrecorded clips. Ending scenes derive their beat pacing from this.
+func voice_length_of_key(reaction_key: String) -> float:
+	if not REACTION_MAP.has(reaction_key):
+		return 0.0
+	var clip: String = String((REACTION_MAP[reaction_key] as Dictionary).get("voice_clip", ""))
+	if clip == "":
+		return 0.0
+	return NotificationInjector.voice_length_of(clip)
+
+
 # All reaction keys in the map — for the voice-playbook reference doc and tests.
 func all_keys() -> Array[String]:
 	var out: Array[String] = []

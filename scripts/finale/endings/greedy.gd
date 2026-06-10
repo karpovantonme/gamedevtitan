@@ -9,17 +9,18 @@ const SandMinigameScript = preload("res://scripts/finale/sand_minigame.gd")
 # Condition: bankruptcy_history == true OR money < 0
 # (FinaleManager.choose_ending → GREEDY).
 #
-# Placeholder visual:
-#   - ColorRect fades from grey to black over ENDING_DURATION_SEC.
+# Visual:
+#   - ColorRect fades from grey to black over the ending duration.
 #   - Era labels regress from Era 9 back to Era 1 every 5 seconds.
 #   - Final frame shows an ASCII abacus label.
-#   - 4 Narrator lines (end_greedy_1..4) fired at fixed timings.
+#   - 4 Narrator beats (end_greedy_1..4) at fixed timings; copy comes from
+#     Narrator.text_of(), no local duplicates.
 #   - Negative legacy text from _level_3_data.
-#   - Duration: 60 seconds, then sand mini-game hand-off (~30 s).
-#
-# Voice: Narrator.react("end_greedy_N") — empty strings until Anton records them.
+#   - Duration: 60 seconds (stretched if clips need room), then sand mini-game (~30 s).
 
 const ENDING_DURATION_SEC: float = 60.0
+# Breathing room appended to a clip before the next beat may start.
+const VOICE_TAIL_SEC: float = 1.5
 const BG_START_COLOR: Color = Color(0.55, 0.55, 0.55, 1.0)
 const BG_END_COLOR: Color = Color(0.0, 0.0, 0.0, 1.0)
 const BG_PATH: String = "res://art/finale/greedy.png"
@@ -51,24 +52,20 @@ var _sequence_done: bool = false
 var _minigame_spawned: bool = false
 var _minigame: Control = null
 
-var _narrator_lines: Array[String] = [
-	"[TODO Антон: end_greedy_1] Ты выжимал всё. Людей, время, рынок. Рынок запомнил.",
-	"[TODO Антон: end_greedy_2]",  # era regression — wordless
-	"[TODO Антон: end_greedy_3] Вот они, твои миллиарды. Десять в девятой степени деревянных костяшек. Посчитай, если хочешь.",
-	"[TODO Антон: end_greedy_4] Четвёртая мировая будет на палках и копьях. Спасибо тебе.",
-]
-# Absolute timings (seconds from start) at which each line fires.
+# Absolute timings (seconds from start) at which each beat fires.
 var _narrator_timings: Array[float] = [2.0, 18.0, 50.0, 56.0]
 var _narrator_fired: Array[bool] = [false, false, false, false]
 var _narrator_keys: Array[String] = [
 	"end_greedy_1", "end_greedy_2", "end_greedy_3", "end_greedy_4"
 ]
+var _duration_sec: float = ENDING_DURATION_SEC
 
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	_build_ui()
 	_load_legacy_text()
+	_apply_voice_pacing()
 	_start_bg_tween()
 
 
@@ -93,9 +90,30 @@ func _process(delta: float) -> void:
 
 	# After the auto-cinematic ends, hand off to the sand mini-game rather than
 	# completing the ending immediately — completion fires on minigame_finished.
-	if not _sequence_done and _elapsed >= ENDING_DURATION_SEC:
+	if not _sequence_done and _elapsed >= _duration_sec:
 		_sequence_done = true
 		_spawn_sand_minigame()
+
+
+# Stretch the fixed timeline so a voiced beat keeps the floor until its clip
+# ends plus a breath — the shared voice player stops the running stream on
+# the next react(), so a too-short gap would cut the line mid-word.
+func _apply_voice_pacing() -> void:
+	if Narrator == null or not Narrator.has_method("voice_length_of_key"):
+		return
+	var shift: float = 0.0
+	for i in range(_narrator_timings.size()):
+		_narrator_timings[i] += shift
+		var clip_len: float = Narrator.voice_length_of_key(_narrator_keys[i])
+		if clip_len <= 0.0:
+			continue
+		var next_at: float = _duration_sec + shift
+		if i + 1 < _narrator_timings.size():
+			next_at = _narrator_timings[i + 1] + shift
+		var min_next: float = _narrator_timings[i] + clip_len + VOICE_TAIL_SEC
+		if min_next > next_at:
+			shift += min_next - next_at
+	_duration_sec += shift
 
 
 # ---------- UI builder ----------
@@ -153,7 +171,7 @@ func _start_bg_tween() -> void:
 	var tw: Tween = create_tween()
 	tw.set_ease(Tween.EASE_IN)
 	tw.set_trans(Tween.TRANS_QUAD)
-	tw.tween_property(_bg, "color", BG_END_COLOR, ENDING_DURATION_SEC)
+	tw.tween_property(_bg, "color", BG_END_COLOR, _duration_sec)
 
 
 func _show_abacus() -> void:
@@ -165,14 +183,25 @@ func _show_abacus() -> void:
 
 
 func _show_narrator_line(idx: int) -> void:
-	if idx < _narrator_lines.size() and not _narrator_lines[idx].is_empty():
-		_narrator_label.text = _narrator_lines[idx]
+	if idx < _narrator_keys.size():
+		var text: String = _line_text(_narrator_keys[idx])
+		if not text.is_empty():
+			_narrator_label.text = text
+
+
+# Single source of narrator copy — Narrator.REACTION_MAP via text_of().
+func _line_text(key: String) -> String:
+	if Narrator != null and Narrator.has_method("text_of"):
+		return Narrator.text_of(key)
+	return ""
 
 
 func _narrator_react(key: String) -> void:
 	# Narrator may not be registered in headless tests — silently skip if absent.
+	# force=true: ending beats must cut through both the layer guard and the
+	# cooldown (narrator.gd contract — "Ending sequences use force=true").
 	if Narrator != null and Narrator.has_method("react"):
-		Narrator.react(key)
+		Narrator.react(key, true)
 
 
 # ---------- Finish ----------

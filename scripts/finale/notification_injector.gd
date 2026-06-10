@@ -160,6 +160,18 @@ func clear_voice_cache() -> void:
 	_voice_cache.clear()
 
 
+# Length of a voice clip in seconds, 0.0 when the clip is missing or empty.
+# Ending scenes size their beat pauses from this so a line is never cut
+# mid-word by the next react() (the shared player stops the running stream).
+func voice_length_of(voice_clip: String) -> float:
+	if voice_clip == "":
+		return 0.0
+	var stream: AudioStream = _load_voice(voice_clip)
+	if stream == null or not stream.has_method("get_length"):
+		return 0.0
+	return stream.get_length()
+
+
 # --- Internals ---
 
 func _push_to_feedback(text: String, _duration: float, is_narrator: bool = false) -> void:

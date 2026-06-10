@@ -7,19 +7,19 @@ const FinaleStateConst = preload("res://scripts/finale/finale_state.gd")
 # Condition: rep >= 90 + 3+ cult releases + 1+ franchise with 5+ games rated >= 80
 # (FinaleManager.choose_ending → ARCHITECT).
 #
-# Placeholder visual:
+# Visual:
 #   - Warm gold-brown ColorRect background (replaced by art/finale/architect.png when ready)
-#   - HBoxContainer with cover placeholders for each released game
-#   - 4 Narrator lines (end_architect_1..4) with Label fallback text
+#   - HBoxContainer gallery of GameCover renders — the player's real released games
+#   - 4 Narrator beats (end_architect_1..4); all copy comes from Narrator.text_of()
 #   - Legacy "legend" text (from _level_3_data) fading in under the lines
-#   - "Start over" button revealed after 60 s
-#
-# Audio: voice_end_architect_N.ogg — empty strings until Anton records them.
+#   - "Start over" button revealed once the sequence completes
 
 const ENDING_DURATION_SEC: float = 60.0
-const COVER_PLACEHOLDER_SIZE: Vector2 = Vector2(120, 160)
+const COVER_SIZE: Vector2 = Vector2(120, 160)
 const BG_COLOR: Color = Color(0.45, 0.35, 0.2, 1.0)  # warm gold-brown fallback
 const BG_PATH: String = "res://art/finale/architect.png"
+# Breathing room appended to a clip before the next beat may start.
+const VOICE_TAIL_SEC: float = 1.5
 
 @onready var _bg: ColorRect = $BG
 @onready var _gallery_container: HBoxContainer = $VBox/ScrollContainer/Gallery
@@ -29,13 +29,11 @@ const BG_PATH: String = "res://art/finale/architect.png"
 
 var _sequence_timer: float = 0.0
 var _sequence_phase: int = 0  # 0=line1, 1=line2, 2=pause, 3=line4, 4=button
-var _narrator_lines: Array[String] = [
-	"[TODO Антон: end_architect_1] Ты дошёл. Архитектор. Тот, кто строил миры, пока другие их ломали.",
-	"[TODO Антон: end_architect_2] Здесь твои игры. Каждая — мост в чужую жизнь, который ты собрал из ничего.",
-	"",  # silence — music only
-	"[TODO Антон: end_architect_4] Ты сделал то, что мало кому удаётся. Спасибо, что прошёл этот путь со мной.",
-]
-# Phase delays (seconds): phase0→1, 1→2, 2→3, 3→4 (button reveal)
+# Beat keys per phase; "" is the wordless pause. The copy itself lives in
+# Narrator.REACTION_MAP only — the scene renders text_of(key), no local duplicates.
+var _phase_keys: Array[String] = ["end_architect_1", "end_architect_2", "", "end_architect_4"]
+# Minimum pauses (seconds): phase0→1, 1→2, 2→3, 3→4 (button reveal).
+# Effective pause = max(base, clip length + VOICE_TAIL_SEC) — see _delay_for_phase.
 var _phase_delays: Array[float] = [10.0, 8.0, 18.0, 12.0]
 
 
@@ -90,39 +88,25 @@ func _build_ui() -> void:
 # ---------- Cover gallery ----------
 
 func _build_gallery() -> void:
+	# Honest shelf: the player's real games rendered by GameCover, however
+	# many there are. An empty studio shows an empty shelf — no fake "Игра N".
 	var games: Array = []
 	if GameState != null:
 		games = GameState.released_games
-	if games.is_empty():
-		for i in range(3):
-			_add_cover_placeholder("Игра %d" % (i + 1), Color(0.55, 0.45, 0.3))
-		return
 	for game in games:
-		var title: String = String(game.get("title", "Без названия")) if game is Dictionary else String(game.title)
-		_add_cover_placeholder(title, Color(0.5 + randf() * 0.2, 0.4 + randf() * 0.2, 0.25 + randf() * 0.1))
-
-
-func _add_cover_placeholder(title: String, bg_color: Color) -> void:
-	var frame: PanelContainer = PanelContainer.new()
-	frame.custom_minimum_size = COVER_PLACEHOLDER_SIZE
-
-	var style: StyleBoxFlat = StyleBoxFlat.new()
-	style.bg_color = bg_color
-	style.corner_radius_top_left = 4
-	style.corner_radius_top_right = 4
-	style.corner_radius_bottom_right = 4
-	style.corner_radius_bottom_left = 4
-	frame.add_theme_stylebox_override("panel", style)
-
-	var lbl: Label = Label.new()
-	lbl.text = title
-	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	lbl.add_theme_font_size_override("font_size", 11)
-	lbl.add_theme_color_override("font_color", Color.WHITE)
-	frame.add_child(lbl)
-	_gallery_container.add_child(frame)
+		var cover := GameCover.new()
+		cover.custom_minimum_size = COVER_SIZE
+		cover.size = COVER_SIZE
+		if game is Dictionary:
+			cover.populate(
+				String(game.get("title", "")),
+				String(game.get("genre_id", "")),
+				String(game.get("theme_id", "")),
+				String(game.get("console_id", "")),
+			)
+		else:
+			cover.populate(game.title, game.genre_id, game.theme_id, game.console_id)
+		_gallery_container.add_child(cover)
 
 
 # ---------- Legacy text ----------
@@ -139,25 +123,25 @@ func _load_legacy_text() -> void:
 func _start_ending_sequence() -> void:
 	_sequence_phase = 0
 	_sequence_timer = 0.0
-	_show_narrator_line(0)
+	_show_narrator_key("end_architect_1")
 	_narrator_react("end_architect_1")
 
 
 func _advance_sequence() -> void:
 	if _sequence_phase >= _phase_delays.size():
 		return
-	if _sequence_timer >= _phase_delays[_sequence_phase]:
+	if _sequence_timer >= _delay_for_phase(_sequence_phase):
 		_sequence_timer = 0.0
 		_sequence_phase += 1
 		match _sequence_phase:
 			1:
-				_show_narrator_line(1)
+				_show_narrator_key("end_architect_2")
 				_narrator_react("end_architect_2")
 			2:
 				# Pause — clear text, let the music breathe.
 				_narrator_label.text = ""
 			3:
-				_show_narrator_line(3)
+				_show_narrator_key("end_architect_4")
 				_narrator_react("end_architect_4")
 				_legacy_label.visible = true
 				var tw: Tween = create_tween()
@@ -166,15 +150,36 @@ func _advance_sequence() -> void:
 				_on_finish()
 
 
-func _show_narrator_line(idx: int) -> void:
-	if idx < _narrator_lines.size() and not _narrator_lines[idx].is_empty():
-		_narrator_label.text = _narrator_lines[idx]
+# A beat holds the floor at least until its clip ends plus a breath — the
+# next react() stops the running stream (single shared voice player), so a
+# fixed pause shorter than the clip would cut the line mid-word.
+func _delay_for_phase(i: int) -> float:
+	var base: float = _phase_delays[i]
+	if i >= _phase_keys.size() or _phase_keys[i].is_empty():
+		return base
+	if Narrator == null or not Narrator.has_method("voice_length_of_key"):
+		return base
+	var clip_len: float = Narrator.voice_length_of_key(_phase_keys[i])
+	if clip_len <= 0.0:
+		return base
+	return max(base, clip_len + VOICE_TAIL_SEC)
+
+
+func _show_narrator_key(key: String) -> void:
+	# Single source of narrator copy — Narrator.REACTION_MAP via text_of().
+	if Narrator == null or not Narrator.has_method("text_of"):
+		return
+	var text: String = Narrator.text_of(key)
+	if not text.is_empty():
+		_narrator_label.text = text
 
 
 func _narrator_react(key: String) -> void:
 	# Narrator may not be registered in headless tests — silently skip if absent.
+	# force=true: ending beats must cut through both the layer guard and the
+	# cooldown (narrator.gd contract — "Ending sequences use force=true").
 	if Narrator != null and Narrator.has_method("react"):
-		Narrator.react(key)
+		Narrator.react(key, true)
 
 
 # ---------- Finish ----------

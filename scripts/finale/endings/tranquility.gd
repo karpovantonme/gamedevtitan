@@ -21,11 +21,14 @@ const FinaleStateConst = preload("res://scripts/finale/finale_state.gd")
 
 const ENDING_DURATION_SEC: float = 90.0
 
-# Narrator line timings (seconds from start).
+# Narrator beat timings (seconds from start). Base values — the whole tail of
+# the timeline shifts right when a clip needs more room (_apply_voice_pacing).
 const NARRATOR_1_AT: float = 6.0    # end_tranquility_1: opening reflection
-const NARRATOR_2_AT: float = 35.0   # end_tranquility_2: silence — only birdsong
-const NARRATOR_3_AT: float = 65.0   # end_tranquility_3: closing thought
+const NARRATOR_2_AT: float = 35.0   # silence — only birdsong
+const NARRATOR_3_AT: float = 65.0   # closing thought (end_tranquility_2 recording)
 const FADEOUT_AT: float = 78.0      # warm white fade begins here
+# Breathing room appended to a clip before the next beat may start.
+const VOICE_TAIL_SEC: float = 1.5
 
 const BG_PATH: String = "res://art/finale/tranquility.png"
 const CAT_SWAY_AMP: float = 3.0
@@ -45,6 +48,12 @@ var _narrator_2_done: bool = false
 var _narrator_3_done: bool = false
 var _fade_started: bool = false
 
+# Effective timeline — base constants shifted right by _apply_voice_pacing.
+var _beat_at: Array[float] = [NARRATOR_1_AT, NARRATOR_2_AT, NARRATOR_3_AT]
+var _beat_keys: Array[String] = ["end_tranquility_1", "", "end_tranquility_2"]
+var _fadeout_at: float = FADEOUT_AT
+var _duration_sec: float = ENDING_DURATION_SEC
+
 # Cat base position (centered with a slight downward offset).
 var _cat_base_pos: Vector2 = Vector2.ZERO
 
@@ -52,7 +61,32 @@ var _cat_base_pos: Vector2 = Vector2.ZERO
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_build_ui()
+	_apply_voice_pacing()
 	_start_ending_sequence()
+
+
+# Stretch the fixed timeline so a voiced beat keeps the floor until its clip
+# ends plus a breath — the shared voice player stops the running stream on
+# the next react(), so a too-short gap would cut the line mid-word.
+func _apply_voice_pacing() -> void:
+	if Narrator == null or not Narrator.has_method("voice_length_of_key"):
+		return
+	var shift: float = 0.0
+	for i in range(_beat_at.size()):
+		_beat_at[i] += shift
+		if _beat_keys[i].is_empty():
+			continue
+		var clip_len: float = Narrator.voice_length_of_key(_beat_keys[i])
+		if clip_len <= 0.0:
+			continue
+		var next_at: float = _fadeout_at + shift
+		if i + 1 < _beat_at.size():
+			next_at = _beat_at[i + 1] + shift
+		var min_next: float = _beat_at[i] + clip_len + VOICE_TAIL_SEC
+		if min_next > next_at:
+			shift += min_next - next_at
+	_fadeout_at += shift
+	_duration_sec += shift
 
 
 func _process(delta: float) -> void:
@@ -61,21 +95,21 @@ func _process(delta: float) -> void:
 	_elapsed += delta
 
 	# Fire narrator lines at their scheduled timings.
-	if not _narrator_1_done and _elapsed >= NARRATOR_1_AT:
+	if not _narrator_1_done and _elapsed >= _beat_at[0]:
 		_narrator_1_done = true
 		_play_narrator_1()
-	if not _narrator_2_done and _elapsed >= NARRATOR_2_AT:
+	if not _narrator_2_done and _elapsed >= _beat_at[1]:
 		_narrator_2_done = true
 		_play_narrator_2()
-	if not _narrator_3_done and _elapsed >= NARRATOR_3_AT:
+	if not _narrator_3_done and _elapsed >= _beat_at[2]:
 		_narrator_3_done = true
 		_play_narrator_3()
 
-	if not _fade_started and _elapsed >= FADEOUT_AT:
+	if not _fade_started and _elapsed >= _fadeout_at:
 		_fade_started = true
 		_start_fadeout()
 
-	if _elapsed >= ENDING_DURATION_SEC:
+	if _elapsed >= _duration_sec:
 		_trigger_finish()
 
 	_animate_cat(delta)
@@ -231,7 +265,7 @@ func _start_ending_sequence() -> void:
 
 
 func _play_narrator_1() -> void:
-	_show_narrator_text("[TODO Антон: «Ты ничего не делаешь. Давно ли ты позволял себе ничего не делать?»]")
+	_show_narrator_key("end_tranquility_1")
 	if Narrator != null and Narrator.has_method("react"):
 		Narrator.react("end_tranquility_1", true)
 
@@ -244,9 +278,9 @@ func _play_narrator_2() -> void:
 
 
 func _play_narrator_3() -> void:
-	_show_narrator_text("[TODO Антон: «Ожидание — твой последний свободный поступок. Спасибо за него.»]")
 	# Closing beat now lands on _2 — _3 recording was never made.
 	# (Old end_tranquility_3 key remains as a silent backward-compatible fallback.)
+	_show_narrator_key("end_tranquility_2")
 	if Narrator != null and Narrator.has_method("react"):
 		Narrator.react("end_tranquility_2", true)
 
@@ -257,6 +291,15 @@ func _show_narrator_text(text: String) -> void:
 	tw.tween_property(_narrator_label, "modulate", Color(0.2, 0.1, 0.05, 1.0), 2.0)
 	tw.tween_interval(18.0)
 	tw.tween_property(_narrator_label, "modulate", Color(0.2, 0.1, 0.05, 0.0), 3.0)
+
+
+# Single source of narrator copy — Narrator.REACTION_MAP via text_of().
+func _show_narrator_key(key: String) -> void:
+	if Narrator == null or not Narrator.has_method("text_of"):
+		return
+	var text: String = Narrator.text_of(key)
+	if not text.is_empty():
+		_show_narrator_text(text)
 
 
 func _start_fadeout() -> void:

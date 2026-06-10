@@ -26,6 +26,8 @@ const FinaleStateConst = preload("res://scripts/finale/finale_state.gd")
 
 const AUTO_FINISH_SEC: float = 45.0
 const BG_PATH: String = "res://art/finale/breaker.png"
+# Breathing room appended to a clip before the next beat may start.
+const VOICE_TAIL_SEC: float = 1.5
 
 # Fake GDScript lines appended one by one by the typewriter effect.
 const FAKE_CODE_LINES: Array = [
@@ -306,16 +308,16 @@ func _start_ending_sequence() -> void:
 
 
 func _play_step_1() -> void:
-	_show_narrator_text("[TODO Антон: «Ну вот мы и за кулисами. Любопытно тут, правда?»]")
+	_show_narrator_key("end_breaker_1")
 	if Narrator != null and Narrator.has_method("react"):
 		Narrator.react("end_breaker_1", true)
 	var tw := create_tween()
-	tw.tween_interval(6.0)
+	tw.tween_interval(_beat_delay("end_breaker_1", 6.0))
 	tw.tween_callback(_play_step_2)
 
 
 func _play_step_2() -> void:
-	_show_narrator_text("[TODO Антон: «Видишь эту переменную? Можешь меня выключить. Одно значение — и меня нет.»]")
+	_show_narrator_key("end_breaker_2")
 	if Narrator != null and Narrator.has_method("react"):
 		Narrator.react("end_breaker_2", true)
 	# Reveal the narrator.alive control.
@@ -332,12 +334,12 @@ func _on_set_false() -> void:
 	_rebuild_code_with_alive()
 	_hide_edit_ui()
 	_status_label.text = "  // narrator.alive = false → [compile ok]"
-	_show_narrator_text("[TODO Антон: «Ты можешь меня выключить. Но я уже здесь. Спасибо за попытку.»]")
+	_show_narrator_key("end_breaker_3a")
 	# Switched-off branch — 3a recording ("you can turn me off, but I'm already here").
 	if Narrator != null and Narrator.has_method("react"):
 		Narrator.react("end_breaker_3a", true)
 	var tw := create_tween()
-	tw.tween_interval(10.0)
+	tw.tween_interval(_beat_delay("end_breaker_3a", 10.0))
 	tw.tween_callback(_trigger_finish)
 
 
@@ -349,12 +351,12 @@ func _on_set_true() -> void:
 	_rebuild_code_with_alive()
 	_hide_edit_ui()
 	_status_label.text = "  // Compiling… [OK] narrator.alive retained"
-	_show_narrator_text("[TODO Антон: «Компилируешь. Храбро. Спасибо игроку, который попытался меня сломать — ты сделал меня живым.»]")
+	_show_narrator_key("end_breaker_3b")
 	# Compiled / kept-alive branch — 3b recording ("brave; you made me alive").
 	if Narrator != null and Narrator.has_method("react"):
 		Narrator.react("end_breaker_3b", true)
 	var tw := create_tween()
-	tw.tween_interval(10.0)
+	tw.tween_interval(_beat_delay("end_breaker_3b", 10.0))
 	tw.tween_callback(_trigger_finish)
 
 
@@ -369,6 +371,26 @@ func _show_narrator_text(text: String) -> void:
 	tw.tween_property(_narrator_label, "modulate", Color(1.0, 0.95, 0.8, 1.0), 0.5)
 	tw.tween_interval(5.0)
 	tw.tween_property(_narrator_label, "modulate", Color(1.0, 0.95, 0.8, 0.5), 1.0)
+
+
+# Single source of narrator copy — Narrator.REACTION_MAP via text_of().
+func _show_narrator_key(key: String) -> void:
+	if Narrator == null or not Narrator.has_method("text_of"):
+		return
+	var text: String = Narrator.text_of(key)
+	if not text.is_empty():
+		_show_narrator_text(text)
+
+
+# A beat holds the floor at least until its clip ends plus a breath — the
+# next react() stops the running stream (single shared voice player).
+func _beat_delay(key: String, base: float) -> float:
+	if Narrator == null or not Narrator.has_method("voice_length_of_key"):
+		return base
+	var clip_len: float = Narrator.voice_length_of_key(key)
+	if clip_len <= 0.0:
+		return base
+	return max(base, clip_len + VOICE_TAIL_SEC)
 
 
 func _trigger_finish() -> void:

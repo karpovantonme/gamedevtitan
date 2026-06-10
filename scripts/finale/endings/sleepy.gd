@@ -7,22 +7,21 @@ const FinaleStateConst = preload("res://scripts/finale/finale_state.gd")
 # Condition: default — no other ending condition triggered.
 # (FinaleManager.choose_ending → SLEEPY).
 #
-# Placeholder visual:
+# Visual:
 #   - Semi-transparent grey ColorRect overlay fading from alpha 0.0 → 1.0 over 90 s
 #     over a dark studio background rect.
-#   - 3 Narrator lines (end_sleepy_1..3) at fixed timings.
-#   - Legacy "decent" or "modest" text depending on completed goals from FinaleManager.
-#   - Final label with placeholder text.
-#   - Duration: 90 seconds.
+#   - 3 Narrator beats (end_sleepy_1..3) at fixed timings; copy comes from
+#     Narrator.text_of(), no local duplicates.
+#   - Legacy "modest" text from FinaleManager.
+#   - Duration: 90 seconds (stretched if the closing clip needs more room).
 #
 # No "Start over" button — screen quietly dissolves.
-#
-# Voice: Narrator.react("end_sleepy_N") — empty strings until Anton records them.
 
 const ENDING_DURATION_SEC: float = 90.0
 const OVERLAY_COLOR: Color = Color(0.15, 0.15, 0.15, 1.0)  # grey overlay
-const FINAL_TEXT: String = "[TODO Антон: end_sleepy_3] Многие так и не закончили эту игру. Ты — один из них. И это тоже нормально."
 const BG_PATH: String = "res://art/finale/sleepy.png"
+# Breathing room appended to a clip before the next beat may start.
+const VOICE_TAIL_SEC: float = 1.5
 
 @onready var _studio_bg: ColorRect = $StudioBG
 @onready var _overlay: ColorRect = $Overlay
@@ -32,12 +31,8 @@ const BG_PATH: String = "res://art/finale/sleepy.png"
 
 var _elapsed: float = 0.0
 var _sequence_done: bool = false
+var _duration_sec: float = ENDING_DURATION_SEC
 
-var _narrator_lines: Array[String] = [
-	"[TODO Антон: end_sleepy_1] …",  # near-silence beat
-	"",  # ~30 s pause
-	FINAL_TEXT,
-]
 var _narrator_timings: Array[float] = [5.0, 35.0, 70.0]
 var _narrator_fired: Array[bool] = [false, false, false]
 var _narrator_keys: Array[String] = ["end_sleepy_1", "end_sleepy_2", "end_sleepy_3"]
@@ -47,6 +42,7 @@ func _ready() -> void:
 	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	_build_ui()
 	_load_legacy_text()
+	_apply_voice_pacing()
 	_start_overlay_tween()
 
 
@@ -62,9 +58,30 @@ func _process(delta: float) -> void:
 			if i == 2:
 				_show_final_text()
 
-	if not _sequence_done and _elapsed >= ENDING_DURATION_SEC:
+	if not _sequence_done and _elapsed >= _duration_sec:
 		_sequence_done = true
 		_on_finish()
+
+
+# Stretch the fixed timeline so a voiced beat keeps the floor until its clip
+# ends plus a breath — the shared voice player stops the running stream on
+# the next react(), so a too-short gap would cut the line mid-word.
+func _apply_voice_pacing() -> void:
+	if Narrator == null or not Narrator.has_method("voice_length_of_key"):
+		return
+	var shift: float = 0.0
+	for i in range(_narrator_timings.size()):
+		_narrator_timings[i] += shift
+		var clip_len: float = Narrator.voice_length_of_key(_narrator_keys[i])
+		if clip_len <= 0.0:
+			continue
+		var next_at: float = _duration_sec + shift
+		if i + 1 < _narrator_timings.size():
+			next_at = _narrator_timings[i + 1] + shift
+		var min_next: float = _narrator_timings[i] + clip_len + VOICE_TAIL_SEC
+		if min_next > next_at:
+			shift += min_next - next_at
+	_duration_sec += shift
 
 
 # ---------- UI builder ----------
@@ -84,7 +101,7 @@ func _build_ui() -> void:
 	else:
 		_studio_bg.color = Color(0.18, 0.15, 0.12, 1.0)
 
-	# Overlay alpha starts at 0 — Tween raises it to 1 over 90 s.
+	# Overlay alpha starts at 0 — Tween raises it to 1 over the full ending.
 	_overlay.color = OVERLAY_COLOR
 	_overlay.modulate.a = 0.0
 
@@ -121,21 +138,23 @@ func _load_legacy_text() -> void:
 
 
 func _start_overlay_tween() -> void:
-	# Gradual darkening over the full 90-second ending.
+	# Gradual darkening over the full ending duration.
 	var tw: Tween = create_tween()
 	tw.set_ease(Tween.EASE_IN_OUT)
 	tw.set_trans(Tween.TRANS_SINE)
-	tw.tween_property(_overlay, "modulate:a", 1.0, ENDING_DURATION_SEC)
+	tw.tween_property(_overlay, "modulate:a", 1.0, _duration_sec)
 
 
 func _show_narrator_line(idx: int) -> void:
-	if idx < _narrator_lines.size() and not _narrator_lines[idx].is_empty():
-		_narrator_label.text = _narrator_lines[idx]
+	if idx < _narrator_keys.size():
+		var text: String = _line_text(_narrator_keys[idx])
+		if not text.is_empty():
+			_narrator_label.text = text
 
 
 func _show_final_text() -> void:
 	_legacy_label.visible = true
-	_final_label.text = FINAL_TEXT
+	_final_label.text = _line_text("end_sleepy_3")
 	_narrator_label.text = ""
 	# Fade in both the final and legacy labels together.
 	var tw: Tween = create_tween()
@@ -144,10 +163,19 @@ func _show_final_text() -> void:
 	tw2.tween_property(_legacy_label, "modulate:a", 1.0, 8.0)
 
 
+# Single source of narrator copy — Narrator.REACTION_MAP via text_of().
+func _line_text(key: String) -> String:
+	if Narrator != null and Narrator.has_method("text_of"):
+		return Narrator.text_of(key)
+	return ""
+
+
 func _narrator_react(key: String) -> void:
 	# Narrator may not be registered in headless tests — silently skip if absent.
+	# force=true: ending beats must cut through both the layer guard and the
+	# cooldown (narrator.gd contract — "Ending sequences use force=true").
 	if Narrator != null and Narrator.has_method("react"):
-		Narrator.react(key)
+		Narrator.react(key, true)
 
 
 # ---------- Finish ----------

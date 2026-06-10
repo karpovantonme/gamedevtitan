@@ -33,10 +33,13 @@ const STEP_INTRO: int = 0     # end_burned_1: recognition beat
 const STEP_QUESTION: int = 1  # end_burned_2: "Was it worth it?"
 const STEP_REPLY: int = 2     # end_burned_3 — branch chosen by player answer
 
-# Delays between narrator lines (real-time seconds).
+# Minimum delays between narrator lines (real-time seconds). Effective delay
+# is max(base, clip length + VOICE_TAIL_SEC) — see _beat_delay.
 const DELAY_INTRO_SEC: float = 5.0
 const DELAY_QUESTION_SEC: float = 6.0
 const DELAY_FINISH_AFTER_REPLY_SEC: float = 8.0
+# Breathing room appended to a clip before the next beat may start.
+const VOICE_TAIL_SEC: float = 1.5
 
 var _bg: ColorRect
 var _ecg: Node2D
@@ -139,7 +142,7 @@ func _build_ui() -> void:
 	add_child(_answer_container)
 
 	_line_edit = LineEdit.new()
-	_line_edit.placeholder_text = "[TODO Антон: напечатай ответ…]"
+	_line_edit.placeholder_text = "напечатай ответ… или молчи"
 	_line_edit.custom_minimum_size = Vector2(500.0, 40.0)
 	_line_edit.text_submitted.connect(_on_text_submitted)
 	_answer_container.add_child(_line_edit)
@@ -234,17 +237,17 @@ func _start_ending_sequence() -> void:
 
 func _play_step_intro() -> void:
 	_step = STEP_INTRO
-	_show_narrator_text("[TODO Антон: «Узнаёшь? Это пульс. Не твой — того, кого ты гнал.»]")
+	_show_narrator_key("end_burned_1")
 	if Narrator != null and Narrator.has_method("react"):
 		Narrator.react("end_burned_1", true)
 	var tw := create_tween()
-	tw.tween_interval(DELAY_INTRO_SEC)
+	tw.tween_interval(_beat_delay("end_burned_1", DELAY_INTRO_SEC))
 	tw.tween_callback(_play_step_question)
 
 
 func _play_step_question() -> void:
 	_step = STEP_QUESTION
-	_show_narrator_text("[TODO Антон: «Стоило это того? Скажи мне. Можешь напечатать. Можешь молчать.»]")
+	_show_narrator_key("end_burned_2")
 	if Narrator != null and Narrator.has_method("react"):
 		Narrator.react("end_burned_2", true)
 	_question_active = true
@@ -261,12 +264,12 @@ func _on_answer_yes() -> void:
 	_answered = true
 	_question_active = false
 	_hide_answer_ui()
-	_show_narrator_text("[TODO Антон: «Я надеялся, что ты так скажешь.»]")
+	_show_narrator_key("end_burned_3a")
 	# Positive reply branch — warm acknowledgement (3a recording).
 	if Narrator != null and Narrator.has_method("react"):
 		Narrator.react("end_burned_3a", true)
 	var tw := create_tween()
-	tw.tween_interval(DELAY_FINISH_AFTER_REPLY_SEC)
+	tw.tween_interval(_beat_delay("end_burned_3a", DELAY_FINISH_AFTER_REPLY_SEC))
 	tw.tween_callback(_trigger_finish)
 
 
@@ -278,12 +281,12 @@ func _on_answer_no() -> void:
 	_hide_answer_ui()
 	_flatline = true
 	_ecg_phase = 0.0
-	_show_narrator_text("[TODO Антон: «…Понятно.»]")
+	_show_narrator_key("end_burned_3b")
 	# Negative reply branch — cold close-out (3b recording).
 	if Narrator != null and Narrator.has_method("react"):
 		Narrator.react("end_burned_3b", true)
 	var tw := create_tween()
-	tw.tween_interval(DELAY_FINISH_AFTER_REPLY_SEC)
+	tw.tween_interval(_beat_delay("end_burned_3b", DELAY_FINISH_AFTER_REPLY_SEC))
 	tw.tween_callback(_trigger_finish)
 
 
@@ -295,12 +298,12 @@ func _on_answer_silent() -> void:
 	_hide_answer_ui()
 	_flatline = true
 	_ecg_phase = 0.0
-	_show_narrator_text("[TODO Антон: «…Понятно.»]")
+	_show_narrator_key("end_burned_3b")
 	# Silence treated as negative reply — same cold close-out (3b recording).
 	if Narrator != null and Narrator.has_method("react"):
 		Narrator.react("end_burned_3b", true)
 	var tw := create_tween()
-	tw.tween_interval(DELAY_FINISH_AFTER_REPLY_SEC)
+	tw.tween_interval(_beat_delay("end_burned_3b", DELAY_FINISH_AFTER_REPLY_SEC))
 	tw.tween_callback(_trigger_finish)
 
 
@@ -331,6 +334,26 @@ func _show_narrator_text(text: String) -> void:
 	tw.tween_property(_narrator_label, "modulate", Color(0.85, 0.9, 1.0, 1.0), 0.5)
 	tw.tween_interval(4.0)
 	tw.tween_property(_narrator_label, "modulate", Color(0.85, 0.9, 1.0, 0.5), 1.0)
+
+
+# Single source of narrator copy — Narrator.REACTION_MAP via text_of().
+func _show_narrator_key(key: String) -> void:
+	if Narrator == null or not Narrator.has_method("text_of"):
+		return
+	var text: String = Narrator.text_of(key)
+	if not text.is_empty():
+		_show_narrator_text(text)
+
+
+# A beat holds the floor at least until its clip ends plus a breath — the
+# next react() stops the running stream (single shared voice player).
+func _beat_delay(key: String, base: float) -> float:
+	if Narrator == null or not Narrator.has_method("voice_length_of_key"):
+		return base
+	var clip_len: float = Narrator.voice_length_of_key(key)
+	if clip_len <= 0.0:
+		return base
+	return max(base, clip_len + VOICE_TAIL_SEC)
 
 
 func _trigger_finish() -> void:

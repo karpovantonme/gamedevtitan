@@ -24,14 +24,18 @@ const PALETTES: Dictionary = {
 	"era_dawn":   {"bg": Color("#150E09"), "wall": Color("#7E5E3C"), "floor_a": Color("#6E4626"), "floor_b": Color("#5A3719"), "seam": Color("#2C1E12"), "glow": Color("#A86A3A")},
 	"era_8bit":   {"bg": Color("#16140C"), "wall": Color("#9C8A66"), "floor_a": Color("#8A7A52"), "floor_b": Color("#7A6A44"), "seam": Color("#332E1E"), "glow": Color("#4E7A66"),
 		"desk_top": Color("#5B4E32"), "desk_left": Color("#4C3918"), "desk_right": Color("#2B271A"),
-		"poster": "byte", "right3": "radiator"},
+		"poster": "byte", "right3": "radiator",
+		"window_uv": Vector2(0.36, 0.18)},
 	"era_16bit":  {"bg": Color("#12161C"), "wall": Color("#C2C8CE"), "floor_a": Color("#9AA1A8"), "floor_b": Color("#8B929A"), "seam": Color("#222932"), "glow": Color("#6A6AB8"),
 		"desk_top": Color("#B8B2A2"), "desk_left": Color("#979182"), "desk_right": Color("#6E6A60"),
 		"poster": "planet", "notice": "whiteboard", "right3": "dotpanel"},
-	"era_cd":     {"bg": Color("#121418"), "wall": Color("#C2C2BC"), "floor_a": Color("#9B9B93"), "floor_b": Color("#8A8A82"), "seam": Color("#26282C"), "glow": Color("#6A7AA0"),
-		"checker_flip": true,
+	"era_cd":     {"bg": Color("#121418"), "wall": Color("#C2C2BC"), "floor_a": Color("#93938B"), "floor_b": Color("#93938B"), "seam": Color("#26282C"), "glow": Color("#6A7AA0"),
 		"desk_top": Color("#D2C8B0"), "desk_left": Color("#A6A192"), "desk_right": Color("#8A8780"),
 		"poster": "planet", "notice": "whiteboard", "right3": "dotpanel"},
+	# Late-era tones kept from the pипетка pass: the rederive-from-zone-means
+	# experiment overshot dark (zone means include decor + surround slivers);
+	# with these values the gate's zone means already sit within 2-5 units of
+	# the etalon — the residual is open-space layout density, not tone.
 	"era_online": {"bg": Color("#0C1416"), "wall": Color("#2E9E8E"), "floor_a": Color("#C8A878"), "floor_b": Color("#B8986A"), "seam": Color("#1B2C31"), "glow": Color("#2E9E8E"),
 		"desk_top": Color("#D2C8B0"), "desk_left": Color("#A6A192"), "desk_right": Color("#8A8780"),
 		"poster": "planet", "notice": "whiteboard", "right3": "dotpanel"},
@@ -93,6 +97,12 @@ const SEAT_TILES_DEFAULT: Array[Vector2] = [
 const SEAT_TILES_DAWN: Array[Vector2] = [
 	Vector2(4.0, 1.0), Vector2(6.5, 2.5), Vector2(9.0, 4.0),
 ]
+# cd studio per its frame: a staggered five — left worker, top-center pair
+# zone, mid-right, right-lower anchor, bottom-center (cells u0.77-0.95
+# v0.47-0.66 of the etalon hold a desk my old grid left empty).
+const SEAT_TILES_CD: Array[Vector2] = [
+	Vector2(1.5, 2.0), Vector2(5.0, 1.0), Vector2(9.0, 1.0), Vector2(1.0, 4.0), Vector2(5.0, 4.0),
+]
 const BASE_SEATS: Dictionary = {"era_dawn": 3, "era_8bit": 4, "era_16bit": 5, "era_cd": 5}
 
 
@@ -104,10 +114,13 @@ static func base_seat_count(era_id: String) -> int:
 # the etalon population — desks appear with people, growth stays visible.
 static func seat_tiles(era_id: String, count: int) -> Array[Vector2]:
 	var tiles: Array[Vector2] = []
-	if era_id == "era_dawn":
-		tiles = SEAT_TILES_DAWN.duplicate()
-	else:
-		tiles.assign(SEAT_TILES_DEFAULT.slice(0, base_seat_count(era_id)))
+	match era_id:
+		"era_dawn":
+			tiles = SEAT_TILES_DAWN.duplicate()
+		"era_cd", "era_16bit":
+			tiles = SEAT_TILES_CD.duplicate()
+		_:
+			tiles.assign(SEAT_TILES_DEFAULT.slice(0, base_seat_count(era_id)))
 	for extra in SEAT_TILES_DEFAULT:
 		if tiles.size() >= count:
 			break
@@ -205,14 +218,22 @@ static func draw_floor(r: StudioSceneRenderer, _obj: RoomRegistry.RoomObject) ->
 	var a: Color = r.palette["floor_a"]
 	var b: Color = r.palette["floor_b"]
 	var seam: Color = r.palette["seam"]
-	for ty in r.FLOOR_TILES_Y:
-		for tx in r.FLOOR_TILES_X:
-			var p0: Vector2 = r.iso_point(Vector2(tx, ty))
-			var p1: Vector2 = r.iso_point(Vector2(tx + 1, ty))
-			var p2: Vector2 = r.iso_point(Vector2(tx + 1, ty + 1))
-			var p3: Vector2 = r.iso_point(Vector2(tx, ty + 1))
-			var parity: int = 1 if bool(r.palette.get("checker_flip", false)) else 0
-			var col: Color = a if (tx + ty) % 2 == parity else b
+	# Later-era etalons lay a FINER checker than the 1-tile garage floor —
+	# checker_subdiv splits each tile into n×n sub-tiles (cd reads as 2).
+	var subdiv: int = int(r.palette.get("checker_subdiv", 1))
+	var parity: int = 1 if bool(r.palette.get("checker_flip", false)) else 0
+	var step: float = 1.0 / float(subdiv)
+	for ty_i in r.FLOOR_TILES_Y * subdiv:
+		for tx_i in r.FLOOR_TILES_X * subdiv:
+			var fx: float = float(tx_i) * step
+			var fy: float = float(ty_i) * step
+			var tx: int = tx_i / subdiv
+			var ty: int = ty_i / subdiv
+			var p0: Vector2 = r.iso_point(Vector2(fx, fy))
+			var p1: Vector2 = r.iso_point(Vector2(fx + step, fy))
+			var p2: Vector2 = r.iso_point(Vector2(fx + step, fy + step))
+			var p3: Vector2 = r.iso_point(Vector2(fx, fy + step))
+			var col: Color = a if (tx_i + ty_i) % 2 == parity else b
 			# Radial falloff toward the floor edges — the etalon floor is an
 			# island of lamp light, its rim sinks toward the dark surround.
 			var nx: float = (float(tx) + 0.5 - float(r.FLOOR_TILES_X) * 0.5) / (float(r.FLOOR_TILES_X) * 0.5)
@@ -511,8 +532,12 @@ static func draw_desk(r: StudioSceneRenderer, obj: RoomRegistry.RoomObject) -> v
 	]), PC_SIDE)
 	r.draw_rect(Rect2(pc_c + Vector2(-pc_w * 0.5, -pc_h), Vector2(pc_w, pc_h)), PC_BODY, true)
 	# Screen inset with flickering content lines (monitor glow micro-life).
+	# The dawn garage glows warm paper-beige; later-era etalons show dark CRT
+	# glass with light text — "screen_dark" flips the polarity per palette.
 	var flick: float = 1.0 + 0.05 * sin(float(obj.anim.get("phase", 0.0)) + r.ambient_time * TAU / 4.0)
-	var scr: Color = PC_SCREEN
+	var dark_crt: bool = bool(r.palette.get("screen_dark", false))
+	var scr: Color = Color("#262B26") if dark_crt else PC_SCREEN
+	var line_col: Color = Color("#C8D8C4") if dark_crt else PC_LINES
 	scr = scr.lightened(clampf((flick - 1.0) * 2.0, -0.1, 0.1))
 	var scr_rect := Rect2(pc_c + Vector2(-pc_w * 0.36, -pc_h * 0.82), Vector2(pc_w * 0.72, pc_h * 0.58))
 	r.draw_rect(scr_rect, scr, true)
@@ -520,7 +545,7 @@ static func draw_desk(r: StudioSceneRenderer, obj: RoomRegistry.RoomObject) -> v
 		var ly: float = scr_rect.position.y + scr_rect.size.y * (0.28 + 0.22 * float(i))
 		r.draw_line(Vector2(scr_rect.position.x + r.s(4.0), ly),
 			Vector2(scr_rect.position.x + scr_rect.size.x * (0.86 - 0.18 * float(i)), ly),
-			PC_LINES, maxf(1.0, r.s(1.8)))
+			line_col, maxf(1.0, r.s(1.8)))
 
 	# Mug + papers at the desk's front edge (etalon: red mug left, papers right).
 	var front: Vector2 = top3.lerp(top2, 0.30)

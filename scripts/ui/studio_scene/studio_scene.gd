@@ -1199,6 +1199,10 @@ func _play_cat_look_anim(cat: RoomRegistry.RoomObject, finale_mode: bool) -> voi
 # the whole island bright. Until Artdir calibrates the spec against the
 # accepted etalons, the overlay stays mounted but disabled — flipping this
 # constant is the whole switch.
+# Calibration verdict (--room-diff, all zones, dawn/8bit/cd): even a soft
+# global wash (ring alpha 0.04 + tone 0.06) degrades every zone — the etalon
+# light is already baked INTO the scene (seat glows, floor vignette, dark
+# surround), so a screen-wide overlay double-counts it. Optimum = off.
 const ATMOSPHERE_ENABLED: bool = false
 
 

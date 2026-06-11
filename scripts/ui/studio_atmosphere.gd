@@ -132,6 +132,11 @@ func _draw_key_light() -> void:
 	var py: float = float(pos_arr[1]) * size.y if pos_arr is Array and pos_arr.size() >= 2 else size.y * 0.2
 	var center := Vector2(px, py)
 	var tint: Color = _hex_to_color(String(light.get("tint", "#FFFFFF")), Color.WHITE)
+	# Per-era ring alpha. The original hardcoded 0.10 stacked to ~0.75 at the
+	# centre — discovered only when the layer was first mounted with a real
+	# size (it had been 0×0 since P32). Spec value is calibrated against the
+	# etalon frames via the room-diff gate, awaiting Artdir confirm.
+	var ring_alpha: float = float(light.get("alpha", 0.10))
 	# Radius covers viewport diagonal so the brightest ring sits at center and
 	# the dimmest ring still spans most of the screen.
 	var max_radius: float = size.length() * 0.85
@@ -141,14 +146,15 @@ func _draw_key_light() -> void:
 		var t: float = 1.0 - float(i) / float(rings)
 		var r: float = max_radius * (0.15 + 0.85 * (1.0 - t))
 		var col: Color = tint
-		col.a = 0.10 * t  # softer; concentric rings stack
+		col.a = ring_alpha * t
 		_draw_filled_circle(center, r, col, 24)
 
 
 func _draw_tone_overlay() -> void:
 	var tone: Color = current_tone()
-	# Mood wash — kept low alpha so it does not flatten the paper studio.
-	tone.a = 0.18
+	# Mood wash — low alpha so it does not flatten the paper studio. Spec key
+	# allows per-era calibration against the etalon frames.
+	tone.a = float(_current_data.get("tone_alpha", 0.18))
 	draw_rect(Rect2(Vector2.ZERO, size), tone, true)
 
 

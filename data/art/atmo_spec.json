@@ -13,7 +13,8 @@
           0.18,
           0.12
         ],
-        "tint": "#FFCE7A"
+        "tint": "#FFCE7A",
+        "alpha": 0.04
       },
       "grain": 0.35,
       "vignette": 0.45,
@@ -27,7 +28,9 @@
         "#E8D6B0",
         "#D4BE92"
       ],
-      "note": "два источника тёплого света для Зари"
+      "note": "два источника тёплого света для Зари",
+      "tone_alpha": 0.06,
+      "_calibration": "room-diff calibration 2026-06-11: any visible screen-wide wash (light.alpha 0.04 + tone_alpha 0.06) degraded every zone vs the etalon frames - their light language is baked into the scene itself (seat glows, floor vignette, dark surround). Layer stays OFF (StudioScene.ATMOSPHERE_ENABLED); needs an Artdir re-design before enabling."
     },
     "e2_8bit": {
       "label": "8-бит",
@@ -36,7 +39,8 @@
           0.22,
           0.15
         ],
-        "tint": "#FFD08A"
+        "tint": "#FFD08A",
+        "alpha": 0.04
       },
       "grain": 0.3,
       "vignette": 0.38,
@@ -50,7 +54,9 @@
         "#F0DCC0",
         "#E0C49A"
       ],
-      "note": "danger уходит в бордо (красный эра-тинт)"
+      "note": "danger уходит в бордо (красный эра-тинт)",
+      "tone_alpha": 0.06,
+      "_calibration": "room-diff calibration 2026-06-11: any visible screen-wide wash (light.alpha 0.04 + tone_alpha 0.06) degraded every zone vs the etalon frames - their light language is baked into the scene itself (seat glows, floor vignette, dark surround). Layer stays OFF (StudioScene.ATMOSPHERE_ENABLED); needs an Artdir re-design before enabling."
     },
     "e3_16bit": {
       "label": "16-бит",
@@ -59,7 +65,8 @@
           0.25,
           0.14
         ],
-        "tint": "#FFC070"
+        "tint": "#FFC070",
+        "alpha": 0.04
       },
       "grain": 0.28,
       "vignette": 0.42,
@@ -73,7 +80,9 @@
         "#5A4A38",
         "#3A2C1F"
       ],
-      "note": "deep-wood паркет, ЭЛТ со стеклом"
+      "note": "deep-wood паркет, ЭЛТ со стеклом",
+      "tone_alpha": 0.06,
+      "_calibration": "room-diff calibration 2026-06-11: any visible screen-wide wash (light.alpha 0.04 + tone_alpha 0.06) degraded every zone vs the etalon frames - their light language is baked into the scene itself (seat glows, floor vignette, dark surround). Layer stays OFF (StudioScene.ATMOSPHERE_ENABLED); needs an Artdir re-design before enabling."
     },
     "e4_cd": {
       "label": "CD/3D",
@@ -82,7 +91,8 @@
           0.3,
           0.1
         ],
-        "tint": "#DCE6F0"
+        "tint": "#DCE6F0",
+        "alpha": 0.04
       },
       "grain": 0.22,
       "vignette": 0.4,
@@ -96,7 +106,9 @@
         "#B8BEC6",
         "#969CA6"
       ],
-      "note": "серый металл; кранч-режим = тёмная палитра+золото"
+      "note": "серый металл; кранч-режим = тёмная палитра+золото",
+      "tone_alpha": 0.06,
+      "_calibration": "room-diff calibration 2026-06-11: any visible screen-wide wash (light.alpha 0.04 + tone_alpha 0.06) degraded every zone vs the etalon frames - their light language is baked into the scene itself (seat glows, floor vignette, dark surround). Layer stays OFF (StudioScene.ATMOSPHERE_ENABLED); needs an Artdir re-design before enabling."
     },
     "e5_online": {
       "label": "Онлайн",
@@ -105,7 +117,8 @@
           0.5,
           0.08
         ],
-        "tint": "#F0FFF4"
+        "tint": "#F0FFF4",
+        "alpha": 0.04
       },
       "grain": 0.16,
       "vignette": 0.3,
@@ -119,7 +132,9 @@
         "#E6ECE8",
         "#CBD4CE"
       ],
-      "note": "глянец, осторожные прозрачности"
+      "note": "глянец, осторожные прозрачности",
+      "tone_alpha": 0.06,
+      "_calibration": "room-diff calibration 2026-06-11: any visible screen-wide wash (light.alpha 0.04 + tone_alpha 0.06) degraded every zone vs the etalon frames - their light language is baked into the scene itself (seat glows, floor vignette, dark surround). Layer stays OFF (StudioScene.ATMOSPHERE_ENABLED); needs an Artdir re-design before enabling."
     },
     "e6_hd": {
       "label": "HD/Steam",
@@ -128,7 +143,8 @@
           0.5,
           0.06
         ],
-        "tint": "#1A2230"
+        "tint": "#1A2230",
+        "alpha": 0.04
       },
       "grain": 0.2,
       "vignette": 0.52,
@@ -142,7 +158,9 @@
         "#2E323A",
         "#1C1F25"
       ],
-      "note": "тёмный office, RGB; опц. Cyberpunk-mode"
+      "note": "тёмный office, RGB; опц. Cyberpunk-mode",
+      "tone_alpha": 0.06,
+      "_calibration": "room-diff calibration 2026-06-11: any visible screen-wide wash (light.alpha 0.04 + tone_alpha 0.06) degraded every zone vs the etalon frames - their light language is baked into the scene itself (seat glows, floor vignette, dark surround). Layer stays OFF (StudioScene.ATMOSPHERE_ENABLED); needs an Artdir re-design before enabling."
     },
     "e7_modern": {
       "label": "Современная",
@@ -151,7 +169,8 @@
           0.5,
           0.1
         ],
-        "tint": "#FFFFFF"
+        "tint": "#FFFFFF",
+        "alpha": 0.04
       },
       "grain": 0.12,
       "vignette": 0.34,
@@ -165,7 +184,9 @@
         "#EEF1F5",
         "#D6DBE2"
       ],
-      "note": "glass / backdrop-blur, LED-мегаполис в окне"
+      "note": "glass / backdrop-blur, LED-мегаполис в окне",
+      "tone_alpha": 0.06,
+      "_calibration": "room-diff calibration 2026-06-11: any visible screen-wide wash (light.alpha 0.04 + tone_alpha 0.06) degraded every zone vs the etalon frames - their light language is baked into the scene itself (seat glows, floor vignette, dark surround). Layer stays OFF (StudioScene.ATMOSPHERE_ENABLED); needs an Artdir re-design before enabling."
     },
     "e89_future": {
       "label": "Будущее",
@@ -174,7 +195,8 @@
           0.5,
           0.4
         ],
-        "tint": "#9A7BFF"
+        "tint": "#9A7BFF",
+        "alpha": 0.04
       },
       "grain": 0.1,
       "vignette": 0.46,
@@ -188,7 +210,9 @@
         "#241F38",
         "#14112A"
       ],
-      "note": "холо-неон оверлей, цифровые аватары"
+      "note": "холо-неон оверлей, цифровые аватары",
+      "tone_alpha": 0.06,
+      "_calibration": "room-diff calibration 2026-06-11: any visible screen-wide wash (light.alpha 0.04 + tone_alpha 0.06) degraded every zone vs the etalon frames - their light language is baked into the scene itself (seat glows, floor vignette, dark surround). Layer stays OFF (StudioScene.ATMOSPHERE_ENABLED); needs an Artdir re-design before enabling."
     }
   }
 }

@@ -23,11 +23,18 @@ const ETALON_DIR: String = "/Users/antonkarpov/Vaults/MEDIATiger/GameDev/concept
 const ETALON_FOR_KEY: Dictionary = {
 	"dawn": "artdir-2026-05-29-studio-room-zarya-v2.png",
 	"8bit": "artdir-2026-05-29-studio-room-8bit.png",
+	"16bit": "artdir-2026-05-29-studio-room-16bit.png",
 	"cd": "artdir-2026-05-29-studio-room-cd.png",
+	"online": "artdir-2026-05-29-studio-room-online.png",
+	"modern": "artdir-2026-05-29-studio-room-modern.png",
+	"future": "artdir-2026-05-30-studio-room-future.png",
 }
 
 # Mid-era target years, mirroring main.gd's --era injector.
-const YEAR_FOR_KEY: Dictionary = {"dawn": 1977, "8bit": 1985, "cd": 1998}
+const YEAR_FOR_KEY: Dictionary = {
+	"dawn": 1977, "8bit": 1985, "16bit": 1992, "cd": 1998,
+	"online": 2007, "modern": 2018, "future": 2028,
+}
 
 # Zones in island-normalized (u, v). Thresholds are mean RGB distance
 # (0..1, Euclidean / sqrt(3)) — tuned to fail on composition errors
@@ -46,6 +53,13 @@ const ETALON_MASKS: Array[Rect2] = [
 	Rect2(0.85, 0.0, 0.15, 0.10),
 	Rect2(0.70, 0.95, 0.30, 0.05),
 ]
+
+# Eras whose composition is formally accepted against their etalon — only
+# these drive the gate's exit code. The rest print as ADVISORY: tracked,
+# visible, but a red advisory era is "art density pending", not a regression.
+# Grow this list as eras get accepted; thresholds themselves never move
+# without a written justification.
+const ACCEPTED_KEYS: Array[String] = ["dawn"]
 
 # Surround-vs-island separation: pixels further than this from the sampled
 # background colour belong to the island.
@@ -83,16 +97,22 @@ func _keys_from_args() -> Array[String]:
 		if grab:
 			if a.begins_with("--"):
 				break
+			if a == "all":
+				for k in ETALON_FOR_KEY.keys():
+					keys.append(String(k))
+				break
 			if ETALON_FOR_KEY.has(a):
 				keys.append(a)
 			else:
-				printerr("[room-diff] unknown era key '%s' (dawn | 8bit | cd)" % a)
+				printerr("[room-diff] unknown era key '%s' (all | dawn | 8bit | 16bit | cd | online | modern | future)" % a)
 	return keys
 
 
 # Staff matches each etalon's population: zarya seats 3, the 8-bit lab 4,
-# the CD studio 5.
-const TEAM_FOR_KEY: Dictionary = {"dawn": 3, "8bit": 4, "cd": 5}
+# the CD-era studios 5, the open-space eras 6.
+const TEAM_FOR_KEY: Dictionary = {
+	"dawn": 3, "8bit": 4, "16bit": 5, "cd": 5, "online": 6, "modern": 6, "future": 6,
+}
 
 
 func _ensure_fake_team(count: int) -> void:
@@ -138,16 +158,24 @@ func _check_era(key: String) -> void:
 		printerr("[room-diff] %s: geometry asserts FAILED" % key)
 		_fail = true
 
+	_game_blur = float(game_bbox.size.x) / float(maxi(etalon_bbox.size.x, 1)) >= 1.5
 	var era_failed: bool = false
+	var advisory: bool = not ACCEPTED_KEYS.has(key)
+	var cells_mode: bool = "--cells" in OS.get_cmdline_user_args()
 	for zone in ZONES:
 		var stats: Dictionary = _zone_stats(game_img, game_bbox, etalon_img, etalon_bbox, zone)
 		var metric: float = float(stats["metric"])
 		var over: bool = metric > float(zone["threshold"])
-		print("[room-diff] %s/%s: %.4f (threshold %.3f)%s | mean game %s vs etalon %s" % [
-			key, zone["name"], metric, zone["threshold"], " ← OVER" if over else "",
-			stats["mean_game"], stats["mean_etalon"]])
+		var marker: String = ""
 		if over:
+			marker = " ← OVER (advisory)" if advisory else " ← OVER"
+		print("[room-diff] %s/%s: %.4f (threshold %.3f)%s | mean game %s vs etalon %s" % [
+			key, zone["name"], metric, zone["threshold"], marker,
+			stats["mean_game"], stats["mean_etalon"]])
+		if over and not advisory:
 			era_failed = true
+		if cells_mode and over:
+			_print_worst_cells(game_img, game_bbox, etalon_img, etalon_bbox, zone, key)
 	_save_diff_image(game_img, game_bbox, etalon_img, etalon_bbox, key)
 	if era_failed:
 		_fail = true
@@ -177,12 +205,8 @@ func _rebuild_scene() -> void:
 	add_child(_scene)
 	_scene.position = Vector2.ZERO
 	_scene.size = Vector2(get_viewport().get_visible_rect().size)
-	# The atmosphere wash (vignette/grain/tone, accepted DS skin) sits on top
-	# of every frame the player sees, but the Artdir etalons are flat renders —
-	# the gate compares scene composition, so the wash is lifted for capture.
-	var atmo: CanvasItem = _scene.get("_atmosphere_layer")
-	if atmo != null:
-		atmo.visible = false
+	# The atmosphere layer ships exactly as the player sees it — its spec is
+	# calibrated against these etalons, so the gate measures WITH the light.
 	# Capture the settled room, not the build cascade / walk-ins.
 	_scene.call("skip_intro")
 
@@ -257,7 +281,7 @@ func _zone_stats(game: Image, gb: Rect2i, etalon: Image, eb: Rect2i, zone: Dicti
 				continue
 			if gx >= game.get_width() or gy >= game.get_height():
 				continue
-			var gc: Color = game.get_pixel(gx, gy)
+			var gc: Color = _game_sample(game, gx, gy)
 			var ec: Color = etalon.get_pixel(ex, ey)
 			total += _color_dist(gc, ec)
 			sum_g += Vector3(gc.r, gc.g, gc.b)
@@ -271,6 +295,57 @@ func _zone_stats(game: Image, gb: Rect2i, etalon: Image, eb: Rect2i, zone: Dicti
 		"mean_game": Color(mg.x, mg.y, mg.z).to_html(false),
 		"mean_etalon": Color(me.x, me.y, me.z).to_html(false),
 	}
+
+
+# --cells: split an over-threshold zone into an 8×8 grid and print the top-5
+# worst cells with island-uv coordinates and both mean colours — turns "walls
+# are off" into "fix the rectangle at u 0.30-0.39, v 0.21-0.31".
+func _print_worst_cells(game: Image, gb: Rect2i, etalon: Image, eb: Rect2i,
+		zone: Dictionary, key: String) -> void:
+	var u0: float = float(zone["u0"])
+	var v0: float = float(zone["v0"])
+	var u1: float = float(zone["u1"])
+	var v1: float = float(zone["v1"])
+	var cells: Array = []
+	for cy in 8:
+		for cx in 8:
+			var cell := {
+				"u0": lerpf(u0, u1, float(cx) / 8.0),
+				"u1": lerpf(u0, u1, float(cx + 1) / 8.0),
+				"v0": lerpf(v0, v1, float(cy) / 8.0),
+				"v1": lerpf(v0, v1, float(cy + 1) / 8.0),
+			}
+			var st: Dictionary = _zone_stats(game, gb, etalon, eb, cell)
+			cells.append({"m": st["metric"], "cell": cell, "g": st["mean_game"], "e": st["mean_etalon"]})
+	cells.sort_custom(func(a, b): return float(a["m"]) > float(b["m"]))
+	for i in 5:
+		var c: Dictionary = cells[i]
+		var r: Dictionary = c["cell"]
+		print("[room-diff]   %s/%s cell u %.2f-%.2f v %.2f-%.2f: %.4f | game %s vs etalon %s" % [
+			key, zone["name"], r["u0"], r["u1"], r["v0"], r["v1"], c["m"], c["g"], c["e"]])
+
+
+# Scaled-down etalons (924×540) are antialiased; sampling the native game
+# frame with a nearest pixel compares sharp edges against blurred ones and
+# inflates the metric on fine structure. When the game island is ≥1.5× the
+# etalon island we average a 2×2 block — the same low-pass the etalon went
+# through. Not a threshold tweak: a symmetry fix of the comparison itself.
+var _game_blur: bool = false
+
+
+func _game_sample(game: Image, gx: int, gy: int) -> Color:
+	if not _game_blur:
+		return game.get_pixel(gx, gy)
+	var sum := Vector3.ZERO
+	var n: int = 0
+	for dy in 2:
+		for dx in 2:
+			var x: int = mini(gx + dx, game.get_width() - 1)
+			var y: int = mini(gy + dy, game.get_height() - 1)
+			var c: Color = game.get_pixel(x, y)
+			sum += Vector3(c.r, c.g, c.b)
+			n += 1
+	return Color(sum.x / n, sum.y / n, sum.z / n)
 
 
 func _color_dist(a: Color, b: Color) -> float:

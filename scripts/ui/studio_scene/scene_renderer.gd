@@ -124,6 +124,12 @@ func wall_rect(which: String, center_uv: Vector2, half_u: float, half_v: float) 
 	])
 
 
+# Build-cascade veil: 1 = static base fully covered, 0 = revealed. The scene
+# root drives it on first build (floor → walls fade in under it while
+# furniture pops after — Artdir storyboard cascade).
+var intro_veil_alpha: float = 0.0
+
+
 # --- The single pass ---
 
 func _draw() -> void:
@@ -135,9 +141,28 @@ func _draw() -> void:
 			# Hosted Controls (poster, drop zone) render as real children;
 			# the scene root positions them from this same registry record.
 			continue
+		# Cascade: not-yet-introduced objects are skipped; mid-pop objects
+		# scale up around their floor anchor (fade lives in the veil + person
+		# reveal — draw callables keep their own colours).
+		var pop: float = clampf(float(obj.anim.get("intro_scale", 1.0)), 0.0, 1.0)
+		if pop <= 0.01:
+			continue
+		if pop < 0.99:
+			var anchor: Vector2 = iso_point(obj.tile)
+			var xf := Transform2D().translated(-anchor).scaled(Vector2(pop, pop)).translated(anchor)
+			draw_set_transform_matrix(xf)
+			_draw_shadow(obj)
+			if obj.draw.is_valid():
+				obj.draw.call(self, obj)
+			draw_set_transform_matrix(Transform2D())
+			continue
 		_draw_shadow(obj)
 		if obj.draw.is_valid():
 			obj.draw.call(self, obj)
+	if intro_veil_alpha > 0.01:
+		var veil: Color = palette["bg"]
+		veil.a = intro_veil_alpha
+		draw_rect(Rect2(Vector2.ZERO, size), veil, true)
 
 
 func _draw_shadow(obj: RoomRegistry.RoomObject) -> void:

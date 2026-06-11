@@ -72,6 +72,10 @@ static func draw_person(r: StudioSceneRenderer, obj: RoomRegistry.RoomObject) ->
 	skin.a = reveal
 	hair.a = reveal
 
+	if pose == "walking":
+		_draw_walking_person(r, obj, sweater, skin, hair, reveal)
+		return
+
 	# Breathing bob — tiny, desynced per person so the room never pulses.
 	var bob: float = sin(r.ambient_time * TAU / 4.0 + phase) * r.s(1.2)
 	# Low morale reads as a slouch: the whole upper body sits lower.
@@ -151,6 +155,41 @@ static func draw_person(r: StudioSceneRenderer, obj: RoomRegistry.RoomObject) ->
 		Vector2(torso_w, base.y - (head_c.y - head_r)))
 	obj.anchors["head"] = Rect2(
 		Vector2(head_c.x - head_r, head_c.y - head_r),
+		Vector2(head_r * 2.0, head_r * 2.0))
+
+
+# Standing figure for the door→desk walk-in: same head/torso proportions,
+# plus legs that actually step. The walk_phase comes from the scene's walk
+# clock so step cadence is tied to travel, not wall time.
+static func _draw_walking_person(r: StudioSceneRenderer, obj: RoomRegistry.RoomObject,
+		sweater: Color, skin: Color, hair: Color, reveal: float) -> void:
+	var base: Vector2 = r.iso_point(obj.tile)
+	var torso_w: float = r.s(TORSO_W) * 0.92
+	var torso_h: float = r.s(TORSO_H)
+	var head_r: float = r.s(HEAD_R)
+	var leg_h: float = r.s(26.0)
+	var step: float = sin(float(obj.anim.get("walk_phase", 0.0)) * TAU * 2.2)
+	var leg_c: Color = Color("#4A3A2E")
+	leg_c.a = reveal
+	var hip: Vector2 = base + Vector2(0, -leg_h)
+	r.draw_line(hip + Vector2(-torso_w * 0.18, 0),
+		base + Vector2(-torso_w * 0.18 + step * r.s(7.0), 0), leg_c, r.s(7.0))
+	r.draw_line(hip + Vector2(torso_w * 0.18, 0),
+		base + Vector2(torso_w * 0.18 - step * r.s(7.0), 0), leg_c, r.s(7.0))
+	var torso_top: float = hip.y - torso_h
+	var half: float = torso_w * 0.5
+	r.draw_colored_polygon(PackedVector2Array([
+		Vector2(base.x - half * 0.9, hip.y),
+		Vector2(base.x - half * 0.55, torso_top),
+		Vector2(base.x + half * 0.55, torso_top),
+		Vector2(base.x + half * 0.9, hip.y),
+	]), sweater)
+	var head_c: Vector2 = Vector2(base.x, torso_top - head_r * 0.72)
+	r.draw_circle(head_c, head_r, skin)
+	_draw_hair(r, head_c, head_r, hair)
+	obj.last_rect = Rect2(Vector2(base.x - half, head_c.y - head_r),
+		Vector2(torso_w, base.y - (head_c.y - head_r)))
+	obj.anchors["head"] = Rect2(Vector2(head_c.x - head_r, head_c.y - head_r),
 		Vector2(head_r * 2.0, head_r * 2.0))
 
 

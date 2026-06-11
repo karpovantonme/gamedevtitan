@@ -183,6 +183,8 @@ func _rebuild_scene() -> void:
 	var atmo: CanvasItem = _scene.get("_atmosphere_layer")
 	if atmo != null:
 		atmo.visible = false
+	# Capture the settled room, not the build cascade / walk-ins.
+	_scene.call("skip_intro")
 
 
 func _override_archetypes(archetypes: Array) -> void:

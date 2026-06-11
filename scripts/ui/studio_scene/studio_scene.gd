@@ -33,6 +33,17 @@ const ZOOM_STEP_WHEEL: float = 0.15
 const ZOOM_SAVE_DEBOUNCE: float = 0.5
 const ERA_CROSSFADE_SEC: float = 0.8
 const REVEAL_SEC: float = 0.45
+# Build cascade (Artdir storyboard): base reveals under a fading veil, then
+# furniture pops object by object, then people fade in last.
+const INTRO_VEIL_SEC: float = 0.35
+const INTRO_FURNITURE_AT: float = 0.30
+const INTRO_STAGGER_SEC: float = 0.05
+const INTRO_POP_SEC: float = 0.18
+const INTRO_PEOPLE_AT: float = 0.60
+const INTRO_PEOPLE_STAGGER: float = 0.08
+# Hire walk-in: the new person enters at the door mat and walks to the desk.
+const WALK_IN_SEC: float = 0.9
+const ENTRANCE_TILE: Vector2 = Vector2(8.6, 5.4)
 # Pulse-line refresh cadence matches the legacy room (every ~3 work ticks)
 # so the player sees a breathing project status without flicker.
 const PULSE_LINE_EVERY_TICKS: int = 3
@@ -81,6 +92,10 @@ var _effects_rng := RandomNumberGenerator.new()
 # Person objects mid-reveal: emp_id -> elapsed seconds. Deterministic ramp in
 # _process (not tweens): a dead tween must never be able to hide the team.
 var _revealing: Dictionary = {}
+# Hired people mid-walk: emp_id -> elapsed seconds along the door→desk path.
+var _walking: Dictionary = {}
+# Build-cascade clock; -1 = idle (cascade runs once per scene build).
+var _intro_elapsed: float = -1.0
 var _geometry_checked: bool = false
 
 
@@ -182,6 +197,8 @@ func _ready() -> void:
 	# next project_started signal — otherwise the player loses the cue.
 	if GameState.has_active_project():
 		call_deferred("_reveal_project_poster")
+	# Build cascade: veil → furniture pops → people. Once per scene mount.
+	_start_room_intro()
 
 
 # --- Contract surface ------------------------------------------------------
@@ -277,11 +294,19 @@ func _sync_people(animate_new: bool) -> void:
 		}
 		_registry.add(person)
 		if animate_new:
-			_revealing[emp.id] = 0.0
+			# The hire enters at the door mat and walks to the desk (storyboard
+			# №2 extended: проход по тайлам). Seating + the "+" glyph happen on
+			# arrival in _process.
+			person.tile = ENTRANCE_TILE
+			person.anim["walking"] = true
+			person.anim["walk_from"] = ENTRANCE_TILE
+			person.anim["walk_to"] = EraSceneSpecs.seat_anchor(desk.tile)
+			person.anim["base_lift"] = 0.0
+			person.anim["pose"] = "walking"
+			person.anim["reveal"] = 1.0
+			_walking[emp.id] = 0.0
 		if not _seen_emp_ids.has(emp.id):
 			_seen_emp_ids.append(emp.id)
-		if animate_new:
-			_spawn_overhead_glyph(person, "plus", Color("#8A5AB8"))
 	# New hires deserve a stage badge immediately when a project is already
 	# active — otherwise they read as idle next to a working room.
 	if GameState.has_active_project():
@@ -631,8 +656,12 @@ func _finalize_era_crossfade() -> void:
 # --- Per-frame state -------------------------------------------------------
 
 func _process(delta: float) -> void:
-	if _revealing.is_empty() and not _has_leaving():
+	if _revealing.is_empty() and _walking.is_empty() and _intro_elapsed < 0.0 and not _has_leaving():
 		return
+	if _intro_elapsed >= 0.0:
+		_advance_intro(delta)
+	if not _walking.is_empty():
+		_advance_walk_ins(delta)
 	var done: Array[String] = []
 	for emp_id in _revealing.keys():
 		var t: float = float(_revealing[emp_id]) + delta
@@ -660,6 +689,99 @@ func _has_leaving() -> bool:
 		if obj.type == "person" and obj.anim.get("leaving", false):
 			return true
 	return false
+
+
+# --- Build cascade + hire walk-in -------------------------------------------
+
+# Cascade per the Artdir storyboard: the dark veil lifts off the drawn base,
+# furniture pops up object by object (40-60ms stagger), people come last.
+# Runs once per scene build; era cross-fade keeps its own dissolve instead.
+func _start_room_intro() -> void:
+	_intro_elapsed = 0.0
+	if _renderer != null:
+		_renderer.intro_veil_alpha = 1.0
+	var order: int = 0
+	var people_seen: int = 0
+	for obj in _registry.ordered():
+		if obj.band != RoomRegistry.Band.FLOOR_OBJECTS or obj.hosted != null:
+			continue
+		if obj.type == "person":
+			obj.anim["reveal"] = 0.0
+			_revealing[obj.employee_id] = -(INTRO_PEOPLE_AT + float(people_seen) * INTRO_PEOPLE_STAGGER)
+			people_seen += 1
+			continue
+		obj.anim["intro_scale"] = 0.0
+		obj.anim["intro_order"] = order
+		order += 1
+
+
+func _advance_intro(delta: float) -> void:
+	_intro_elapsed += delta
+	if _renderer != null:
+		_renderer.intro_veil_alpha = clampf(1.0 - _intro_elapsed / INTRO_VEIL_SEC, 0.0, 1.0)
+	var all_done: bool = _intro_elapsed >= INTRO_VEIL_SEC
+	for obj in _registry.all_objects():
+		if not obj.anim.has("intro_order"):
+			continue
+		var local: float = (_intro_elapsed - INTRO_FURNITURE_AT \
+			- float(obj.anim["intro_order"]) * INTRO_STAGGER_SEC) / INTRO_POP_SEC
+		obj.anim["intro_scale"] = 1.0 - pow(1.0 - clampf(local, 0.0, 1.0), 2.0)
+		if local < 1.0:
+			all_done = false
+	if all_done and _revealing.is_empty():
+		_intro_elapsed = -1.0
+	_request_redraw()
+
+
+func _advance_walk_ins(delta: float) -> void:
+	var arrived: Array[String] = []
+	for emp_id in _walking.keys():
+		var wt: float = float(_walking[emp_id]) + delta
+		_walking[emp_id] = wt
+		var person := _person_for(emp_id)
+		if person == null:
+			arrived.append(emp_id)
+			continue
+		var k: float = clampf(wt / WALK_IN_SEC, 0.0, 1.0)
+		var s: float = k * k * (3.0 - 2.0 * k)
+		var from: Vector2 = person.anim.get("walk_from", ENTRANCE_TILE)
+		var to: Vector2 = person.anim.get("walk_to", person.tile)
+		person.tile = from.lerp(to, s)
+		person.anim["walk_phase"] = wt
+		# Tile changes re-rank the painter's order, so the walker passes
+		# behind and in front of furniture correctly.
+		_registry.mark_dirty()
+		if k >= 1.0:
+			person.anim["walking"] = false
+			person.anim["pose"] = _current_pose()
+			person.anim["base_lift"] = EraSceneSpecs.SEAT_BASE_LIFT
+			_spawn_overhead_glyph(person, "plus", Color("#8A5AB8"))
+			arrived.append(emp_id)
+	for emp_id in arrived:
+		_walking.erase(emp_id)
+	_request_redraw()
+
+
+# Dev/gate helper: jump past the cascade and any walk-ins so a capture sees
+# the settled room.
+func skip_intro() -> void:
+	_intro_elapsed = -1.0
+	if _renderer != null:
+		_renderer.intro_veil_alpha = 0.0
+	_revealing.clear()
+	for obj in _registry.all_objects():
+		if obj.anim.has("intro_order"):
+			obj.anim["intro_scale"] = 1.0
+		if obj.type == "person":
+			obj.anim["reveal"] = 1.0
+			if obj.anim.get("walking", false):
+				obj.anim["walking"] = false
+				obj.anim["pose"] = _current_pose()
+				obj.anim["base_lift"] = EraSceneSpecs.SEAT_BASE_LIFT
+				obj.tile = obj.anim.get("walk_to", obj.tile)
+	_walking.clear()
+	_registry.mark_dirty()
+	_request_redraw()
 
 
 func _on_ambient_tick() -> void:
@@ -1071,6 +1193,15 @@ func _play_cat_look_anim(cat: RoomRegistry.RoomObject, finale_mode: bool) -> voi
 
 # --- Atmosphere overlay + coffee-steam reposition ------------------------
 
+# Found during the rebuild: the legacy room never SIZED its atmosphere child
+# (0×0 → _draw bailed), so the accepted frames have effectively never shown
+# the key-light/tone wash from atmo_spec. First properly-sized mount washed
+# the whole island bright. Until Artdir calibrates the spec against the
+# accepted etalons, the overlay stays mounted but disabled — flipping this
+# constant is the whole switch.
+const ATMOSPHERE_ENABLED: bool = false
+
+
 func _mount_atmosphere_layer(era_id: String) -> void:
 	if _atmosphere_layer != null and is_instance_valid(_atmosphere_layer):
 		return
@@ -1079,6 +1210,7 @@ func _mount_atmosphere_layer(era_id: String) -> void:
 		return
 	_atmosphere_layer.name = "Atmosphere"
 	_atmosphere_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_atmosphere_layer.visible = ATMOSPHERE_ENABLED
 	add_child(_atmosphere_layer)
 	if _atmosphere_layer.has_method("apply_era"):
 		_atmosphere_layer.call("apply_era", era_id)

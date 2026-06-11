@@ -19,8 +19,11 @@ extends Control
 # Same grid the etalon frames were composed against ("координаты = реальные
 # tile из studio_room.gd" — Artdir footer on every accepted frame).
 const BASE_TILE_W: float = 80.0
-const BASE_TILE_D: float = 40.0
-const BASE_WALL_HEIGHT: float = 180.0
+# 34/200 (legacy used 40/180): measured from the etalon island bounding boxes
+# (aspect 1.40) — the Artdir camera is flatter on the floor and taller on the
+# walls than the legacy projection. Tile coordinates stay identical.
+const BASE_TILE_D: float = 34.0
+const BASE_WALL_HEIGHT: float = 200.0
 const SCALE_MIN: float = 1.0
 const SCALE_MAX: float = 2.2
 const FLOOR_TILES_X: int = 11
@@ -33,6 +36,8 @@ var WALL_HEIGHT: float = BASE_WALL_HEIGHT
 var registry: RoomRegistry = null
 # Era palette dict: bg / wall / floor_a / floor_b / seam / glow (+ accents).
 var palette: Dictionary = {}
+# Era id for visuals that branch on era (night vs day window, accent decor).
+var era_id: String = ""
 # User zoom multiplier on top of fit-to-panel scale (scene root writes it).
 var user_zoom: float = 1.0
 # Ambient time in seconds, accumulated by the scene root's single timer.
@@ -141,7 +146,7 @@ func _draw_shadow(obj: RoomRegistry.RoomObject) -> void:
 	var kind: String = String(obj.shadow.get("kind", "ellipse"))
 	var fallback: Color = palette.get("glow", Color(1, 1, 1)) if kind == "seat_glow" else Color(0, 0, 0, 0.18)
 	if kind == "seat_glow":
-		fallback.a = 0.16
+		fallback.a = 0.26
 	var color: Color = obj.shadow.get("color", fallback)
 	var center: Vector2 = iso_point(obj.tile) + Vector2(obj.shadow.get("offset", Vector2.ZERO)) * (TILE_W / BASE_TILE_W)
 	var w: float = s(float(obj.shadow.get("w", 64.0)))

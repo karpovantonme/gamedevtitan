@@ -19,6 +19,7 @@ signal employee_clicked(employee_id: String)
 signal project_poster_clicked()
 
 const HiringDropZoneScript := preload("res://scripts/ui/hiring/hiring_drop_zone.gd")
+const ProjectPosterScript := preload("res://scripts/ui/studio_scene/project_poster.gd")
 
 const ZOOM_MIN: float = 0.5
 const ZOOM_MAX: float = 2.5
@@ -27,6 +28,13 @@ const ZOOM_STEP_WHEEL: float = 0.15
 const ZOOM_SAVE_DEBOUNCE: float = 0.5
 const ERA_CROSSFADE_SEC: float = 0.8
 const REVEAL_SEC: float = 0.45
+# Pulse-line refresh cadence matches the legacy room (every ~3 work ticks)
+# so the player sees a breathing project status without flicker.
+const PULSE_LINE_EVERY_TICKS: int = 3
+# Poster hide sequence after release: a beat of celebration, then a soft fade.
+const POSTER_HIDE_DELAY_SEC: float = 1.5
+const POSTER_HIDE_FADE_SEC: float = 0.6
+const POSTER_REVEAL_FADE_SEC: float = 0.4
 
 var _registry: RoomRegistry = null
 var _renderer: StudioSceneRenderer = null
@@ -40,6 +48,13 @@ var _zoom_indicator_tween: Tween = null
 var _zoom_save_timer: Timer = null
 
 var _hire_drop_zone: Control = null
+var _project_poster: Control = null
+# Counts work ticks between pulse-line refreshes; the line speaks in plain
+# language ("↑Арт ↓Дизайн") and would jitter if updated every tick.
+var _pulse_line_tick_counter: int = 0
+# Local RNG for poster pulse-line variation; seeded so etalon-diff runs stay
+# reproducible across reruns of the same save.
+var _poster_rng := RandomNumberGenerator.new()
 var _ambient_timer: Timer = null
 var _ambient_time: float = 0.0
 var _hovered_employee: String = ""
@@ -64,6 +79,11 @@ func _ready() -> void:
 	GameState.morale_changed.connect(_on_morale_changed)
 	GameState.project_started.connect(_on_project_state_changed)
 	GameState.project_released.connect(_on_project_state_changed)
+	# Poster lifecycle: reveal on start, refresh on progress, hide after release.
+	# Kept separate from pose updates so each handler has one job.
+	GameState.project_started.connect(_on_project_started_poster)
+	GameState.project_progressed.connect(_on_project_progressed_poster)
+	GameState.project_released.connect(_on_project_released_poster)
 	if GameState.has_signal("burnout_started"):
 		GameState.burnout_started.connect(_on_burnout_changed)
 	if GameState.has_signal("employee_returned"):
@@ -95,6 +115,15 @@ func _ready() -> void:
 	zone_obj.hosted = _hire_drop_zone
 	_registry.add(zone_obj)
 
+	# Project poster: a hosted Control on the right wall, between the shelf and
+	# the cork board. The registry owns its slot; this root owns the pixels.
+	_poster_rng.seed = 0xB051E2A
+	_project_poster = ProjectPosterScript.new()
+	_project_poster.name = "ProjectPoster"
+	_project_poster.gui_input.connect(_on_poster_gui_input)
+	add_child(_project_poster)
+	_register_poster_hosted()
+
 	_zoom_indicator = Label.new()
 	_zoom_indicator.name = "ZoomIndicator"
 	_zoom_indicator.add_theme_font_size_override("font_size", 12)
@@ -102,6 +131,11 @@ func _ready() -> void:
 	add_child(_zoom_indicator)
 
 	call_deferred("_on_resized")
+	# If a project is already active when the scene mounts (mid-game save load
+	# or era cross-fade reseating), reveal the poster without waiting for the
+	# next project_started signal — otherwise the player loses the cue.
+	if GameState.has_active_project():
+		call_deferred("_reveal_project_poster")
 
 
 # --- Contract surface ------------------------------------------------------
@@ -132,11 +166,15 @@ func _current_era_id() -> String:
 
 func _build_scene(era_id: String) -> void:
 	_registry = RoomRegistry.new()
-	EraSceneSpecs.populate(_registry, era_id)
+	# Workstation count grows with the studio: the era baseline (garage = 3)
+	# extends when the team is larger, so nobody is ever left standing.
+	var seat_count: int = maxi(EraSceneSpecs.base_seat_count(era_id), mini(GameState.team.size(), 6))
+	EraSceneSpecs.populate(_registry, era_id, seat_count)
 	var renderer := StudioSceneRenderer.new()
 	renderer.name = "SceneRenderer"
 	renderer.registry = _registry
 	renderer.palette = EraSceneSpecs.palette_for(era_id)
+	renderer.era_id = era_id
 	renderer.user_zoom = _user_zoom
 	renderer.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_renderer = renderer
@@ -160,7 +198,9 @@ func _seat_index_taken(idx: int) -> bool:
 # anchor through the desk record (furniture anchors, not bare tiles).
 func _sync_people(animate_new: bool) -> void:
 	var team: Array = GameState.team
-	for i in mini(team.size(), EraSceneSpecs.SEAT_TILES.size()):
+	# Six seats maximum; the desk lookup below is the real gate (desk count
+	# follows the era baseline + team size in _build_scene).
+	for i in mini(team.size(), 6):
 		var emp: Employee = team[i]
 		if _person_for(emp.id) != null:
 			continue
@@ -180,7 +220,9 @@ func _sync_people(animate_new: bool) -> void:
 		person.draw = ScenePeople.draw_person
 		person.anim = {
 			"archetype": ScenePeople.archetype_for_id(emp.id),
-			"phase": randf() * TAU,
+			# Hash, not randf: micro-life stays desynced per person AND every
+			# frame of the etalon-diff gate is reproducible.
+			"phase": float(abs(hash(emp.id)) % 628) / 100.0,
 			"pose": _current_pose(),
 			"morale": emp.morale,
 			"burnout": emp.burnout_active,
@@ -253,10 +295,202 @@ func _on_dnd_candidate_dropped(candidate_id: String) -> void:
 	push_warning("StudioScene: hired %s via DnD" % candidate_id)
 
 
+# --- Project poster wiring -------------------------------------------------
+
+func _register_poster_hosted() -> void:
+	if _project_poster == null or not is_instance_valid(_project_poster):
+		return
+	if _registry == null:
+		return
+	# WALLS band keeps the poster behind avatars and quality-tick effects but
+	# in front of the wall plane itself — matches the legacy depth layering.
+	var poster_obj := RoomRegistry.RoomObject.new()
+	poster_obj.type = "poster_project"
+	poster_obj.slot = "right-wall"
+	poster_obj.wall = "right"
+	poster_obj.band = RoomRegistry.Band.WALLS
+	poster_obj.hosted = _project_poster
+	_registry.add(poster_obj)
+
+
+func _on_poster_gui_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton:
+		var mb: InputEventMouseButton = event
+		if mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT:
+			project_poster_clicked.emit()
+			get_viewport().set_input_as_handled()
+
+
+func _on_project_started_poster(_project) -> void:
+	_reveal_project_poster()
+	# Prime the pulse-line counter so the first tick after start refreshes
+	# the line — the player should see the project breathe immediately.
+	_pulse_line_tick_counter = PULSE_LINE_EVERY_TICKS - 1
+	_refresh_poster_progress()
+
+
+func _on_project_progressed_poster(_project) -> void:
+	_refresh_poster_progress()
+
+
+func _on_project_released_poster(_released_game) -> void:
+	_hide_project_poster_delayed()
+
+
+func _reveal_project_poster() -> void:
+	if _project_poster == null or not is_instance_valid(_project_poster):
+		return
+	_relayout_hosted()
+	if _project_poster.has_method("refresh_from_state"):
+		_project_poster.refresh_from_state()
+	# A pending hide-timer from a previous release would re-hide the poster
+	# the moment we revealed it; cancel before fading in.
+	if _project_poster.has_meta("hide_timer"):
+		var t: Variant = _project_poster.get_meta("hide_timer")
+		if t != null and t is SceneTreeTimer:
+			# SceneTreeTimer has no cancel API — clear the meta and the
+			# guarded callback (see _do_hide_project_poster) will no-op.
+			pass
+		_project_poster.remove_meta("hide_timer")
+	_project_poster.set_meta("hide_armed", false)
+	_project_poster.mouse_filter = Control.MOUSE_FILTER_STOP
+	# Tween bound to the poster node itself: if the scene is freed mid-fade
+	# the captured `self` here is the poster, which survives era cross-fade.
+	var tw: Tween = _project_poster.create_tween()
+	tw.tween_property(_project_poster, "modulate:a", 1.0, POSTER_REVEAL_FADE_SEC)
+
+
+func _refresh_poster_progress() -> void:
+	if _project_poster == null or not is_instance_valid(_project_poster):
+		return
+	if not GameState.has_active_project():
+		return
+	var project: Project = GameState.current_project
+	# Dominant stage drives the bottom strip colour.
+	if _project_poster.has_method("refresh_stage_strip"):
+		_project_poster.refresh_stage_strip()
+	# Mini-bar fills tween towards the current per-stage progress.
+	var progresses: Dictionary = {}
+	for stage in Project.STAGES:
+		progresses[stage] = float(project.progress.get(stage, 0.0))
+	if _project_poster.has_method("set_stage_progress"):
+		_project_poster.set_stage_progress(progresses)
+	# Hot-stage ring follows whichever stage is leading quality_per_tick.
+	if _project_poster.has_method("set_hot_stage"):
+		var hot: String = DevelopmentSim.hottest_stage(project, GameState.team)
+		_project_poster.set_hot_stage(hot)
+	# Pulse-line refreshes every ~3 ticks so the change reads as a sentence,
+	# not as flicker. Plain language + colour: green flow, amber mix, red stall.
+	_pulse_line_tick_counter += 1
+	if _pulse_line_tick_counter < PULSE_LINE_EVERY_TICKS:
+		return
+	_pulse_line_tick_counter = 0
+	_refresh_poster_pulse_line(project)
+
+
+func _refresh_poster_pulse_line(project: Project) -> void:
+	if _project_poster == null or not is_instance_valid(_project_poster):
+		return
+	if not _project_poster.has_method("set_pulse_line"):
+		return
+	var team: Array[Employee] = GameState.team
+	var health: Dictionary = DevelopmentSim.stage_health(project, team)
+	var hot_stages: Array[String] = []
+	var cold_stages: Array[String] = []
+	for stage in Project.STAGES:
+		var label: String = String(health.get(stage, {}).get("label", "warm"))
+		if label == "hot":
+			hot_stages.append(stage)
+		elif label == "cold":
+			cold_stages.append(stage)
+	var line_text: String = ""
+	var line_color: Color = Colors.INK_SOFT
+	if hot_stages.is_empty() and cold_stages.is_empty():
+		var phrases: Array[String] = ["В потоке", "Идёт ровно", "Темп ровный"]
+		line_text = phrases[_poster_rng.randi() % phrases.size()]
+		line_color = Colors.LIME_2
+	elif not hot_stages.is_empty() and cold_stages.is_empty():
+		line_text = "↑ %s тащит" % _stage_label_ru(hot_stages[0])
+		line_color = Colors.LIME_2
+	elif not cold_stages.is_empty() and hot_stages.is_empty():
+		line_text = "↓ %s буксует" % _stage_label_ru(cold_stages[0])
+		line_color = Colors.MAGENTA_2
+	else:
+		# 120 px is too narrow for two full sentences — use short arrows.
+		line_text = "↑%s ↓%s" % [_stage_label_ru(hot_stages[0]), _stage_label_ru(cold_stages[0])]
+		line_color = Colors.MUSTARD_2
+	_project_poster.set_pulse_line(line_text, line_color)
+
+
+func _stage_label_ru(stage: String) -> String:
+	match stage:
+		"design": return "Дизайн"
+		"code":   return "Код"
+		"art":    return "Арт"
+		"sound":  return "Звук"
+		_:        return stage
+
+
+func _hide_project_poster_delayed() -> void:
+	if _project_poster == null or not is_instance_valid(_project_poster):
+		return
+	# A SceneTreeTimer never blocks the main thread and never holds a hard
+	# ref to the scene — exactly what the celebration beat wants. The guard
+	# token below lets a re-reveal during the wait cancel this scheduled hide.
+	_project_poster.set_meta("hide_armed", true)
+	var t: SceneTreeTimer = get_tree().create_timer(POSTER_HIDE_DELAY_SEC)
+	_project_poster.set_meta("hide_timer", t)
+	t.timeout.connect(_do_hide_project_poster)
+
+
+func _do_hide_project_poster() -> void:
+	if _project_poster == null or not is_instance_valid(_project_poster):
+		return
+	# A new project may have started mid-wait — in that case _reveal_*
+	# cleared the armed flag and we must not punch a hole in the visible
+	# poster.
+	if not bool(_project_poster.get_meta("hide_armed", false)):
+		return
+	_project_poster.set_meta("hide_armed", false)
+	# Tween bound to the poster itself for the same lambda-capture reason.
+	var tw: Tween = _project_poster.create_tween()
+	tw.tween_property(_project_poster, "modulate:a", 0.0, POSTER_HIDE_FADE_SEC)
+	tw.tween_callback(func() -> void:
+		if _project_poster != null and is_instance_valid(_project_poster):
+			_project_poster.mouse_filter = Control.MOUSE_FILTER_IGNORE)
+
+
 func _on_resized() -> void:
 	_relayout_drop_zone()
+	_relayout_hosted()
 	_relayout_zoom_indicator()
 	_request_redraw()
+
+
+# Hosted Controls (right now: the project poster) anchor through registry
+# slots, but their pixel rect comes from the renderer's wall geometry.
+# Recompute every resize so the poster never floats off the wall.
+func _relayout_hosted() -> void:
+	if _renderer == null or not is_instance_valid(_renderer):
+		return
+	if _project_poster == null or not is_instance_valid(_project_poster):
+		return
+	_renderer.refresh_geometry()
+	# Right wall, between the vinyl shelf (u≈0.63±0.085 → ≤0.715) and the
+	# cork board (u≈0.88±0.055 → ≥0.825). u=0.77 ± 0.05 sits in the gap.
+	# v=0.38 ± 0.10 keeps it above the corkboard and away from the seam.
+	var quad: PackedVector2Array = _renderer.wall_rect("right", Vector2(0.77, 0.38), 0.05, 0.10)
+	var bbox: Rect2 = Rect2(quad[0], Vector2.ZERO)
+	for p in quad:
+		bbox = bbox.expand(p)
+	# The poster's intrinsic size is its design size; we centre that rect
+	# inside the wall bbox so the sticker reads as a flat plaque, not a
+	# stretched parallelogram. Layout pivots around centre for hover scale.
+	var target_size: Vector2 = _project_poster.size
+	if target_size == Vector2.ZERO:
+		target_size = Vector2(120, 102)
+	_project_poster.position = bbox.position + (bbox.size - target_size) * 0.5
+	_project_poster.pivot_offset = target_size / 2.0
 
 
 # --- Era cross-fade (double overlay) ---------------------------------------
@@ -291,6 +525,10 @@ func _start_era_crossfade(new_era_id: String) -> void:
 	zone_obj.band = RoomRegistry.Band.EFFECTS
 	zone_obj.hosted = _hire_drop_zone
 	_registry.add(zone_obj)
+	# Re-host the poster too — the new era's registry must own its slot or
+	# get_project_poster() would silently return null after the fade.
+	_register_poster_hosted()
+	_relayout_hosted()
 
 	_renderer.modulate.a = 0.0
 	move_child(_renderer, _renderer_old.get_index() + 1)

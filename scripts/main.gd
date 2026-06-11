@@ -542,6 +542,13 @@ func _ready() -> void:
 		_start_ui()
 		_run_node("res://tests/test_p39_snapshots.gd")
 		return
+	if "--room-diff" in user_args:
+		# Etalon-diff gate for the studio scene rebuild: renders the registry
+		# StudioScene standalone (no HUD) and measures per-zone divergence
+		# against the accepted concepts-pack-3 frame. Graphical run only.
+		# Usage: --room-diff dawn [8bit] [cd]. See tests/test_room_diff.gd.
+		_run_node("res://tests/test_room_diff.gd")
+		return
 	if "--p9s3-feedback-burst" in user_args:
 		_start_ui()
 		var t_fb: SceneTreeTimer = get_tree().create_timer(0.5)

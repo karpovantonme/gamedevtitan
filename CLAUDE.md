@@ -25,19 +25,7 @@
 
 **GameDevTitan** — глубокий тайкун-трибьют игровому сообществу. Концепт — «GameDev Tycoon из 2026». Движок — **Godot 4.6**. Соло-разработка через ИИ-агентов.
 
-**Текущая фаза — Фаза 1**, ядро GameDevTitan. **Идёт Проход 3 — живой обжитый мир** (старт 2026-05-25). Проход 2 закрыт (13 коммитов, 6 этапов), F5 Антона — каркас принят, но мир пустой и UX-хвост остался. Бриф — `studio/phase-1-pass-3-kickoff.md`. Этапы: (1) UX-доводка, (2) обстановка офиса, (3) офисы по эпохам, (4) человечки глубже, (5) экономика первой игры.
-
-Проход 2 закрывает эти дефекты с обязательным визуальным контролем. Бриф: `~/Vaults/MEDIATiger/GameDev/studio/phase-1-interface-pass-kickoff.md`. Эталон — `~/Vaults/MEDIATiger/GameDev/design/ekran-etalon-tycoon.md` (чек-лист 13 пунктов).
-
-Что закрыто (с оговоркой «вслепую»):
-- Системы (рубежи m1-m7): фокус-модель, эпохи, найм/апгрейды, баланс, репутация/приём, эндгейм-петля, пролог и мета-финал — **код работает**.
-- Визуальный рубеж D1-D8: дизайн-система paper+ink через UIThemeBuilder — токены корректны.
-- Играбельный пас P0-P10: каркас, отклик, комната, экономика, цикл, пролог, нарратив, эндгейм, онбординг, тех-долг — **систематически, но без визуальной проверки**. Многое переделывается в Проходе 2.
-
-Что НЕ закрыто:
-- **Каркас (Проход 2 Этап 1)** — время не идёт, окно режется, студия разъезжается.
-- **Главный экран по эталону (Проход 2 Этап 2-4)** — сейчас 80% текста.
-- Phase 2: контент-движок, реальные ассеты, save/load.
+**Где мы (честный абзац, 2026-06-11):** Фаза 1, пасы дошли до P39+. Комната пересобрана на реестровую сцену (`scripts/ui/studio_scene/`, dev-default; legacy за `StudioRoomFactory`); финал звучит (P38: корень тишины починен); уведомления идут через одну трубу (FeedbackLayer); sweep детерминирован бит-в-бит. Открыто: приёмка комнаты Ловчим/Антоном (пакет `GameDev/screens/room-rebuild/acceptance/`), advisory-эпохи комнаты до Артдир-наполнения, Артдир-ассеты (спрайтшит человечков, atmo-пере-замысел), Phase 2 (контент-движок, save/load — save/load частично есть с P8). **Актуальное состояние сессий — `GameDev/PRORAB-SESSION-HANDOFF.md` + отчёты в `GameDev/studio/`; страница истины — за Ловчим (корень 3 вердикта).** Историческая хроника проходов 1-2 ниже в этом файле не поддерживается — не верь ей без сверки с handoff.
 
 ---
 
@@ -234,9 +222,14 @@ GameDevTitan/
 │   │   └── crisis_manager.gd      # мягкое банкротство (P4)
 │   ├── models/                    # POGO-классы
 │   │   └── released_game.gd       # + sales_units (P10)
+│   ├── finale/                    # Narrator, NotificationInjector, MetaLayer, биты слоёв
 │   ├── ui/
+│   │   ├── studio_scene/          # РЕЕСТРОВАЯ КОМНАТА (default): room_registry, scene_renderer,
+│   │   │                          #   era_scene_specs, scene_people, scene_effects, project_poster,
+│   │   │                          #   room_factory (переключатель legacy)
 │   │   ├── phase_0_ui.gd          # главный UI экран
-│   │   ├── studio_room.gd         # изометрическая комната + мебель по эпохам + полка
+│   │   ├── feedback_layer.gd      # ЕДИНАЯ труба уведомлений (priorities, финал-гейт, narrator-kind)
+│   │   ├── studio_room.gd         # LEGACY комната (за флагом до приёмки; удалить после)
 │   │   ├── employee_modal.gd
 │   │   ├── event_modal.gd
 │   │   ├── release_modal.gd       # paper-газета (P5)
@@ -250,10 +243,14 @@ GameDevTitan/
 │   └── ui/                        # сцены UI
 ├── sim/
 │   ├── headless_run.gd            # один реалистичный прогон
-│   └── balance_sweep.gd           # 10 сидов с handlers
+│   └── balance_sweep.gd           # 10 сидов (+ --journal: понедельный денежный журнал)
+├── tools/
+│   └── room_diff_cells.py         # офлайн-анализ худших ячеек etalon-diff (PIL)
 └── tests/
-    ├── test_loop.gd               # smoke-тесты цикла + _cover_p4_economy + _cover_p7_narrative
-    └── test_p8_ui_smoke.gd        # UI smoke для эндгейма/финала (--p8-smoke)
+    ├── test_loop.gd               # smoke-тесты цикла + cover'ы (autoload-gate, toast finale gate, ...)
+    ├── test_room_diff.gd          # etalon-diff гейт комнаты (--room-diff, графический)
+    ├── test_finale_e2e.gd         # 6 концовок e2e (--finale-e2e)
+    └── test_p39_snapshots.gd      # инжектор кадров состояний (--p39)
 ```
 
 ---
@@ -275,7 +272,7 @@ GameDevTitan/
 - **С графикой:** открыть `project.godot` в Godot 4.6, F5.
 - **Headless smoke-тест цикла:** `/Applications/Godot.app/Contents/MacOS/Godot --headless --path . -- --test` → ожидаемо `[test_loop] OK — 3 циклов прошли` (включает autoload-access gate).
 - **Headless realistic run:** `... -- --sim`.
-- **Headless 10-seed sweep:** `... -- --sweep` → стабильные метрики базы: rating≈108.6, releases avg=70.4/median=71, 10/10 в профите; денежный агрегат шумит между прогонами (~$300–320M на одном и том же коде) — сравнивать по стабильным метрикам.
+- **Headless 10-seed sweep:** `... -- --sweep` → база: rating 108.6, releases avg=70.4/median=71, 10/10 в профите, **деньги детерминированы** (avg=$300,434,916; шум починен 2026-06-11 — глобальный randi в выборе медиа-событий года). Два прогона подряд обязаны диффаться бит-в-бит; `--sweep --journal` — понедельный денежный журнал первого сида для поиска развилок.
 - **UI smoke (эндгейм/финал):** `... -- --p8-smoke`.
 - **Финал e2e (6 концовок):** `... -- --finale-e2e` → `[finale-e2e] OK` + инвариант «записанный ключ подключён сценой».
 - **P39 снимки состояний (с графикой):** `Godot --path . -- --p39 <frame>` → PNG в `GameDev/screens/p39/` (см. tests/test_p39_snapshots.gd).

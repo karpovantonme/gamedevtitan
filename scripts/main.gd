@@ -718,6 +718,10 @@ func _inject_era(era_key: String) -> void:
 	TimeManager.pause()
 	TimeManager.current_week = target_week
 	TimeManager.tick.emit(target_week)
+	# The teleport jumps years, so listeners keyed on year_changed (era theme,
+	# contextual hints) must hear it too — otherwise injector frames diverge
+	# from real gameplay, where the year ticks past the boundary naturally.
+	TimeManager.year_changed.emit(TimeManager.get_year())
 	print("[main] --era %s → week=%d, year=%d" % [era_key, target_week, TimeManager.get_year()])
 
 

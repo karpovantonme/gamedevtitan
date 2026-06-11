@@ -64,6 +64,7 @@ func load_settings() -> Dictionary:
 		"cinematic_mode":    raw_cinematic,
 		"studio_zoom_level": clampf(float(d.get("studio_zoom_level", DEFAULT_STUDIO_ZOOM)), 0.5, 2.5),
 		"tutorial_seen":     bool(d.get("tutorial_seen", DEFAULT_TUTORIAL_SEEN)),
+		"hints_seen":        _sanitize_hints(d.get("hints_seen", [])),
 	}
 
 
@@ -85,6 +86,7 @@ func save_settings(data: Dictionary) -> void:
 		"cinematic_mode":    raw_cin,
 		"studio_zoom_level": clampf(float(current.get("studio_zoom_level", DEFAULT_STUDIO_ZOOM)), 0.5, 2.5),
 		"tutorial_seen":     bool(current.get("tutorial_seen", DEFAULT_TUTORIAL_SEEN)),
+		"hints_seen":        _sanitize_hints(current.get("hints_seen", [])),
 	}
 	var text := JSON.stringify(to_save, "\t")
 	var f := FileAccess.open(SETTINGS_PATH, FileAccess.WRITE)
@@ -118,7 +120,33 @@ func _defaults() -> Dictionary:
 		"cinematic_mode":    DEFAULT_CINEMATIC_MODE,
 		"studio_zoom_level": DEFAULT_STUDIO_ZOOM,
 		"tutorial_seen":     DEFAULT_TUTORIAL_SEEN,
+		"hints_seen":        [],
 	}
+
+
+# One-shot contextual hints (tutorial steps that fire on events, not at boot):
+# "engine_8bit" — Технологии bubble on first entry into era_8bit;
+# "promo_first_release" — promotion hint on the first marketing picker.
+func _sanitize_hints(raw) -> Array:
+	var result: Array = []
+	if raw is Array:
+		for v in raw:
+			if v is String and v != "":
+				result.append(v)
+	return result
+
+
+func is_hint_seen(hint_id: String) -> bool:
+	return load_settings().get("hints_seen", []).has(hint_id)
+
+
+func mark_hint_seen(hint_id: String) -> void:
+	var data: Dictionary = load_settings()
+	var hints: Array = data.get("hints_seen", [])
+	if hints.has(hint_id):
+		return
+	hints.append(hint_id)
+	save_settings({"hints_seen": hints})
 
 
 # Returns true if the first-run onboarding tour has already been completed

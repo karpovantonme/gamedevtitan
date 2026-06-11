@@ -2089,6 +2089,37 @@ func _finalize_prologue_to_main() -> void:
 	# through 4 key surfaces. Persisted via SettingsManager.tutorial_seen, so
 	# repeat runs start straight into the studio.
 	_maybe_start_onboarding_tour()
+	# Contextual tutorial steps 5-6: one-shot hints that fire on the first
+	# matching event instead of at boot (era_8bit -> Технологии; first
+	# marketing picker -> promotion below in _open_marketing_picker).
+	EraThemeManager.theme_changed.connect(_maybe_show_engine_hint)
+
+
+# Single-bubble contextual hint reusing the onboarding tour overlay. Unlike
+# the boot tour it ignores tutorial_seen (these ARE tutorial steps 5-6, they
+# just trigger mid-game) and never re-fires thanks to the hints_seen flags.
+func _show_hint_bubble(hint_id: String, step: Dictionary) -> void:
+	if SettingsManager.is_hint_seen(hint_id):
+		return
+	if _active_tour != null and is_instance_valid(_active_tour):
+		return
+	SettingsManager.mark_hint_seen(hint_id)
+	var tour: CanvasLayer = OnboardingTourScript.new()
+	add_child(tour)
+	_active_tour = tour
+	tour.tour_finished.connect(_on_onboarding_tour_finished)
+	tour.start([step])
+
+
+func _maybe_show_engine_hint(era_id: String) -> void:
+	if era_id != "era_8bit":
+		return
+	_show_hint_bubble("engine_8bit", {
+		"target": _hud_engine_btn,
+		"fallback_anchor": "top",
+		"title": "Технологии",
+		"text": "Студия дозрела до собственных технологий. Загляни сюда: исследования движка дают постоянные бонусы качеству игр.",
+	})
 
 
 # Launches the first-run tour after the prologue if it has not been completed
@@ -5678,6 +5709,15 @@ func _open_marketing_picker(project: Project) -> void:
 	add_child(picker)
 	(picker as Object).call("populate", project, era_id)
 	(picker as Object).call("appear")
+	# Tutorial step 6: the first release is the moment promotion starts to
+	# matter — one bubble over the picker, never again.
+	if GameState.released_games.is_empty():
+		_show_hint_bubble("promo_first_release", {
+			"target": picker,
+			"fallback_anchor": "center",
+			"title": "Продвижение",
+			"text": "Первый выпуск! Выбери, как мир узнает об игре: уровень кампании поднимает шумиху и продажи, но стоит денег.",
+		})
 	(picker as Object).connect("confirmed", func(level: String):
 		_marketing_selected_projects.append(proj_key)
 		var target: Project = GameState.current_project if GameState.current_project != null else project

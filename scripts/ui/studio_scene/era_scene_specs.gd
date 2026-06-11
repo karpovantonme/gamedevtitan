@@ -1,0 +1,400 @@
+class_name EraSceneSpecs
+extends RefCounted
+
+# Scene composition per era, rebuilt from the accepted concepts-pack-3 frames.
+# zarya-v2 is the master reference: a warm checker-floor island in a dark
+# surround, ONE accent per wall segment (space poster / single moon window /
+# single vinyl shelf / board), per-seat pools of lamp light, figures seated
+# behind desks.
+#
+# Everything here goes through the registry — builders add RoomObjects, draw
+# callables paint them in the renderer's single pass. Positions are tile/uv
+# anchors only (no free pixels). A desk is ONE object (top + legs + base +
+# computer as a single visual unit, per the etalon); the person anchors to the
+# desk's seat node, never to a bare tile.
+
+# Base palettes sampled from the etalon frames of all seven eras (pипеткой,
+# previous pass) + zarya accent colours sampled from zarya-v2.
+const PALETTES: Dictionary = {
+	"era_dawn":   {"bg": Color("#150E09"), "wall": Color("#7E5E3C"), "floor_a": Color("#6E4626"), "floor_b": Color("#5A3719"), "seam": Color("#2C1E12"), "glow": Color("#A86A3A")},
+	"era_8bit":   {"bg": Color("#16140C"), "wall": Color("#9C8A66"), "floor_a": Color("#8A7A52"), "floor_b": Color("#7A6A44"), "seam": Color("#332E1E"), "glow": Color("#4E7A66")},
+	"era_16bit":  {"bg": Color("#12161C"), "wall": Color("#C2C8CE"), "floor_a": Color("#9AA1A8"), "floor_b": Color("#8B929A"), "seam": Color("#222932"), "glow": Color("#6A6AB8")},
+	"era_cd":     {"bg": Color("#121418"), "wall": Color("#C2C2BC"), "floor_a": Color("#9A9A92"), "floor_b": Color("#8A8A82"), "seam": Color("#26282C"), "glow": Color("#6A7AA0")},
+	"era_online": {"bg": Color("#0C1416"), "wall": Color("#2E9E8E"), "floor_a": Color("#C8A878"), "floor_b": Color("#B8986A"), "seam": Color("#1B2C31"), "glow": Color("#2E9E8E")},
+	"era_modern": {"bg": Color("#0E1219"), "wall": Color("#E7EAEF"), "floor_a": Color("#C9CDD4"), "floor_b": Color("#BBC0C8"), "seam": Color("#202732"), "glow": Color("#8A93A5")},
+	"era_future": {"bg": Color("#0B1418"), "wall": Color("#EAF0F2"), "floor_a": Color("#C8D0D6"), "floor_b": Color("#BAC2C9"), "seam": Color("#1C2E34"), "glow": Color("#4EC2D6")},
+}
+
+# Zarya accents (sampled from zarya-v2; other eras reuse shapes with their
+# palette until their accent deltas land — flagged for the Artdir delta).
+const DESK_TOP: Color = Color("#9A6A38")
+const DESK_LEFT: Color = Color("#7E5226")
+const DESK_RIGHT: Color = Color("#5E3A1A")
+const PC_BODY: Color = Color("#C9BA9B")
+const PC_SIDE: Color = Color("#A8997C")
+const PC_SCREEN: Color = Color("#D8CFB6")
+const PC_LINES: Color = Color("#8A8068")
+const MUG: Color = Color("#C04020")
+const PAPERS: Color = Color("#EDE6D2")
+const POSTER_BLUE: Color = Color("#1E3A6E")
+const POSTER_YELLOW: Color = Color("#E8C84A")
+const PICTURE_ORANGE: Color = Color("#D2571E")
+const FRAME_DARK: Color = Color("#4A3420")
+const NOTICE_TAN: Color = Color("#C9A05E")
+const NOTICE_LINES: Color = Color("#6E5630")
+const WINDOW_SKY: Color = Color("#232F47")
+const MOON: Color = Color("#FED88A")
+const HILLS: Color = Color("#2C403A")
+const WINDOW_FRAME: Color = Color("#3C2C1A")
+const SHELF_BOARD: Color = Color("#4A3018")
+const VINYL_SPINES: Array[Color] = [
+	Color("#C04030"), Color("#D87838"), Color("#E8C84A"), Color("#56A85E"),
+	Color("#4A6AB8"), Color("#8A5AB8"), Color("#3EAE9E"),
+]
+const CORK: Color = Color("#B89868")
+const CORK_DOTS: Color = Color("#7E6840")
+const MAT_PURPLE: Color = Color("#5A4A7E")
+const PLANT_GREEN: Color = Color("#5FA84E")
+const PLANT_DARK: Color = Color("#47803A")
+const POT: Color = Color("#A55E32")
+const LEDGE: Color = Color("#3E342A")
+const LEDGE_OBJ: Color = Color("#1E1A16")
+
+# Desk height in design px; the seated figure's waistline (base_lift) hangs
+# off it so person and furniture stay glued through any size iteration.
+const DESK_HEIGHT: float = 50.0
+const SEAT_BASE_LIFT: float = DESK_HEIGHT * 0.9
+
+# The same 6 seats the whole game was composed against (etalon footer:
+# "координаты = реальные tile из studio_room.gd").
+const SEAT_TILES: Array[Vector2] = [
+	Vector2(1, 1), Vector2(5, 1), Vector2(9, 1),
+	Vector2(1, 4), Vector2(5, 4), Vector2(9, 4),
+]
+
+
+static func palette_for(era_id: String) -> Dictionary:
+	return PALETTES.get(era_id, PALETTES["era_dawn"])
+
+
+# Seat node of a desk: straight up on screen, half a tile behind in iso —
+# the desk's front face naturally crops the figure's lower body (the
+# "человек ЗА столом" invariant comes from geometry, not tuning).
+static func seat_anchor(desk_tile: Vector2) -> Vector2:
+	return desk_tile + Vector2(-0.5, -0.5)
+
+
+# --- Composition ---------------------------------------------------------
+
+static func populate(reg: RoomRegistry, _era_id: String) -> void:
+	var B := RoomRegistry.Band
+
+	_add(reg, "surround", "bg", B.BACKDROP, Vector2(-99, -99), EraSceneSpecs.draw_surround)
+	_add(reg, "floor", "main", B.BACKDROP, Vector2(-50, -50), EraSceneSpecs.draw_floor)
+	_add(reg, "mat", "entrance", B.BACKDROP, Vector2(8.6, 5.4), EraSceneSpecs.draw_door_mat)
+
+	_add(reg, "wall", "left", B.WALLS, Vector2(-10, 0), EraSceneSpecs.draw_wall_left)
+	_add(reg, "wall", "right", B.WALLS, Vector2(-10, 1), EraSceneSpecs.draw_wall_right)
+	# One accent per wall segment (etalon): left wall — picture / notice /
+	# space poster; right wall — ONE window / ONE vinyl shelf / board.
+	_add_wall(reg, "picture", "left-1", "left", Vector2(0.30, 0.42), EraSceneSpecs.draw_picture)
+	_add_wall(reg, "notice", "left-2", "left", Vector2(0.55, 0.34), EraSceneSpecs.draw_notice)
+	_add_wall(reg, "poster", "left-3", "left", Vector2(0.86, 0.26), EraSceneSpecs.draw_poster_space)
+	_add_wall(reg, "window", "right-1", "right", Vector2(0.30, 0.38), EraSceneSpecs.draw_window_night)
+	_add_wall(reg, "shelf", "right-2", "right", Vector2(0.63, 0.44), EraSceneSpecs.draw_vinyl_shelf)
+	_add_wall(reg, "board", "right-3", "right", Vector2(0.88, 0.60), EraSceneSpecs.draw_corkboard)
+	_add_wall(reg, "ledge", "left-door", "left", Vector2(0.10, 0.88), EraSceneSpecs.draw_ledge)
+
+	var plant := _add(reg, "plant", "corner", B.FLOOR_OBJECTS, Vector2(0.55, 2.1), EraSceneSpecs.draw_plant)
+	plant.shadow = {"kind": "ellipse", "color": Color(0, 0, 0, 0.22), "w": 44.0, "h": 14.0}
+	plant.anim["phase"] = randf() * TAU
+
+	for i in SEAT_TILES.size():
+		var desk := _add(reg, "desk", "seat-%d" % i, B.FLOOR_OBJECTS, SEAT_TILES[i], EraSceneSpecs.draw_desk)
+		desk.footprint = Vector2(1.6, 1.0)
+		desk.layer = 1  # the person at the same seat draws first (layer 0, behind)
+		# No "color" key: seat_glow defaults to the era palette glow at draw time.
+		desk.shadow = {"kind": "seat_glow", "w": 220.0, "h": 110.0}
+		desk.anim["phase"] = randf() * TAU
+
+
+static func _add(reg: RoomRegistry, type: String, slot: String, band: int,
+		tile: Vector2, draw_fn: Callable) -> RoomRegistry.RoomObject:
+	var obj := RoomRegistry.RoomObject.new()
+	obj.type = type
+	obj.slot = slot
+	obj.band = band
+	obj.tile = tile
+	obj.draw = draw_fn
+	return reg.add(obj)
+
+
+static func _add_wall(reg: RoomRegistry, type: String, slot: String, wall: String,
+		uv: Vector2, draw_fn: Callable) -> RoomRegistry.RoomObject:
+	var decor_row: float = 2.0 if wall == "right" else 1.0
+	var obj := _add(reg, type, slot, RoomRegistry.Band.WALLS, Vector2(-9, decor_row), draw_fn)
+	obj.wall = wall
+	obj.wall_uv = uv
+	return obj
+
+
+# --- Visuals: backdrop ----------------------------------------------------
+
+static func draw_surround(r: StudioSceneRenderer, _obj: RoomRegistry.RoomObject) -> void:
+	r.draw_rect(Rect2(Vector2.ZERO, r.size), r.palette["bg"], true)
+
+
+static func draw_floor(r: StudioSceneRenderer, _obj: RoomRegistry.RoomObject) -> void:
+	var a: Color = r.palette["floor_a"]
+	var b: Color = r.palette["floor_b"]
+	var seam: Color = r.palette["seam"]
+	for ty in r.FLOOR_TILES_Y:
+		for tx in r.FLOOR_TILES_X:
+			var p0: Vector2 = r.iso_point(Vector2(tx, ty))
+			var p1: Vector2 = r.iso_point(Vector2(tx + 1, ty))
+			var p2: Vector2 = r.iso_point(Vector2(tx + 1, ty + 1))
+			var p3: Vector2 = r.iso_point(Vector2(tx, ty + 1))
+			var col: Color = a if (tx + ty) % 2 == 0 else b
+			r.draw_colored_polygon(PackedVector2Array([p0, p1, p2, p3]), col)
+	# Grout: thin seams along both tile axes read as the etalon checker.
+	for ty2 in r.FLOOR_TILES_Y + 1:
+		r.draw_line(r.iso_point(Vector2(0, ty2)), r.iso_point(Vector2(r.FLOOR_TILES_X, ty2)), seam, maxf(1.0, r.s(1.2)))
+	for tx2 in r.FLOOR_TILES_X + 1:
+		r.draw_line(r.iso_point(Vector2(tx2, 0)), r.iso_point(Vector2(tx2, r.FLOOR_TILES_Y)), seam, maxf(1.0, r.s(1.2)))
+
+
+static func draw_door_mat(r: StudioSceneRenderer, obj: RoomRegistry.RoomObject) -> void:
+	var c: Vector2 = obj.tile
+	var pts := PackedVector2Array([
+		r.iso_point(c + Vector2(-0.65, -0.30)),
+		r.iso_point(c + Vector2(0.65, -0.30)),
+		r.iso_point(c + Vector2(0.65, 0.30)),
+		r.iso_point(c + Vector2(-0.65, 0.30)),
+	])
+	r.draw_colored_polygon(pts, MAT_PURPLE)
+	var rim: Color = MAT_PURPLE.darkened(0.25)
+	for i in 4:
+		r.draw_line(pts[i], pts[(i + 1) % 4], rim, maxf(1.0, r.s(1.5)))
+
+
+# --- Visuals: walls -------------------------------------------------------
+
+static func _draw_wall_plane(r: StudioSceneRenderer, which: String) -> void:
+	var q: PackedVector2Array = r.wall_quad(which)
+	r.draw_colored_polygon(q, r.palette["wall"])
+	# Dark rim along the top edge (etalon: walls end in a dark trim line).
+	var rim: Color = r.palette["seam"]
+	r.draw_line(q[0], q[1], rim, maxf(2.0, r.s(4.0)))
+	# Slight bottom shading where wall meets floor.
+	var shade: Color = Color(0, 0, 0, 0.16)
+	r.draw_colored_polygon(PackedVector2Array([
+		q[0].lerp(q[3], 0.92), q[1].lerp(q[2], 0.92), q[2], q[3],
+	]), shade)
+
+
+static func draw_wall_left(r: StudioSceneRenderer, _obj: RoomRegistry.RoomObject) -> void:
+	_draw_wall_plane(r, "left")
+
+
+static func draw_wall_right(r: StudioSceneRenderer, _obj: RoomRegistry.RoomObject) -> void:
+	_draw_wall_plane(r, "right")
+
+
+static func _wall_panel(r: StudioSceneRenderer, obj: RoomRegistry.RoomObject,
+		half_u: float, half_v: float, fill: Color, border: Color, border_w: float) -> PackedVector2Array:
+	var quad: PackedVector2Array = r.wall_rect(obj.wall, obj.wall_uv, half_u, half_v)
+	r.draw_colored_polygon(quad, fill)
+	if border.a > 0.0:
+		for i in 4:
+			r.draw_line(quad[i], quad[(i + 1) % 4], border, maxf(1.0, r.s(border_w)))
+	# Screen-space bbox for snapshot dumps and zone metrics.
+	obj.last_rect = _bbox(quad)
+	return quad
+
+
+static func draw_picture(r: StudioSceneRenderer, obj: RoomRegistry.RoomObject) -> void:
+	_wall_panel(r, obj, 0.050, 0.105, PICTURE_ORANGE, FRAME_DARK, 3.0)
+
+
+static func draw_notice(r: StudioSceneRenderer, obj: RoomRegistry.RoomObject) -> void:
+	var quad := _wall_panel(r, obj, 0.062, 0.082, NOTICE_TAN, FRAME_DARK, 2.5)
+	for i in 4:
+		var t: float = 0.25 + 0.16 * float(i)
+		var p_a: Vector2 = quad[0].lerp(quad[3], t).lerp(quad[1].lerp(quad[2], t), 0.12)
+		var p_b: Vector2 = quad[0].lerp(quad[3], t).lerp(quad[1].lerp(quad[2], t), 0.88)
+		r.draw_line(p_a, p_b, NOTICE_LINES, maxf(1.0, r.s(1.5)))
+
+
+static func draw_poster_space(r: StudioSceneRenderer, obj: RoomRegistry.RoomObject) -> void:
+	var quad := _wall_panel(r, obj, 0.058, 0.135, POSTER_BLUE, POSTER_BLUE.lightened(0.15), 2.0)
+	# "КОСМОС" reads as a warm-yellow arc of marks + the 1974 tag (no text
+	# rendering in the pass — colour masses match the etalon poster).
+	var cx_top: Vector2 = quad[0].lerp(quad[1], 0.5).lerp(quad[3].lerp(quad[2], 0.5), 0.22)
+	for i in 5:
+		var ang: float = PI * (0.15 + 0.175 * float(i))
+		var w: float = r.s(34.0)
+		var p: Vector2 = cx_top + Vector2(cos(ang + PI) * w, -sin(ang) * r.s(12.0))
+		r.draw_circle(p, r.s(3.4), POSTER_YELLOW)
+	var tag_c: Vector2 = quad[0].lerp(quad[1], 0.5).lerp(quad[3].lerp(quad[2], 0.5), 0.42)
+	r.draw_rect(Rect2(tag_c - Vector2(r.s(12.0), r.s(3.0)), Vector2(r.s(24.0), r.s(6.0))), POSTER_YELLOW, true)
+
+
+static func draw_window_night(r: StudioSceneRenderer, obj: RoomRegistry.RoomObject) -> void:
+	var half_u: float = 0.085
+	var half_v: float = 0.155
+	var quad := _wall_panel(r, obj, half_u, half_v, WINDOW_SKY, WINDOW_FRAME, 4.0)
+	# Night hills along the bottom third.
+	r.draw_colored_polygon(PackedVector2Array([
+		quad[0].lerp(quad[3], 0.62), quad[1].lerp(quad[2], 0.74),
+		quad[2], quad[3],
+	]), HILLS)
+	# The moon breathes (slow alpha shimmer, desynced via object phase).
+	var phase: float = float(obj.anim.get("phase", 0.0))
+	var glow: float = 0.85 + 0.15 * (0.5 + 0.5 * sin(phase + r.ambient_time * TAU / 5.0))
+	var moon_c: Vector2 = quad[0].lerp(quad[1], 0.68).lerp(quad[3].lerp(quad[2], 0.68), 0.34)
+	var moon: Color = MOON
+	moon.a = glow
+	r.draw_circle(moon_c, r.s(10.0), moon)
+	var halo: Color = MOON
+	halo.a = 0.10 * glow
+	r.draw_circle(moon_c, r.s(17.0), halo)
+	# Frame cross: 2×2 panes.
+	var m_top: Vector2 = quad[0].lerp(quad[1], 0.5)
+	var m_bot: Vector2 = quad[3].lerp(quad[2], 0.5)
+	r.draw_line(m_top, m_bot, WINDOW_FRAME, maxf(2.0, r.s(3.0)))
+	var m_l: Vector2 = quad[0].lerp(quad[3], 0.5)
+	var m_r: Vector2 = quad[1].lerp(quad[2], 0.5)
+	r.draw_line(m_l, m_r, WINDOW_FRAME, maxf(2.0, r.s(3.0)))
+
+
+static func draw_vinyl_shelf(r: StudioSceneRenderer, obj: RoomRegistry.RoomObject) -> void:
+	var board_quad: PackedVector2Array = r.wall_rect(obj.wall, obj.wall_uv + Vector2(0, 0.035), 0.085, 0.012)
+	# Spines stand on the board: a row of colourful records (etalon rainbow).
+	var n: int = VINYL_SPINES.size()
+	for i in n:
+		var u: float = -0.072 + 0.144 * float(i) / float(n - 1)
+		var base_c: Vector2 = r.wall_point(obj.wall, obj.wall_uv + Vector2(u, 0.023))
+		var top_c: Vector2 = r.wall_point(obj.wall, obj.wall_uv + Vector2(u + 0.006, -0.045))
+		var w: float = r.s(7.0)
+		r.draw_line(base_c, top_c, VINYL_SPINES[i], w)
+	r.draw_colored_polygon(board_quad, SHELF_BOARD)
+	obj.last_rect = _bbox(board_quad).grow(r.s(20.0))
+
+
+static func draw_corkboard(r: StudioSceneRenderer, obj: RoomRegistry.RoomObject) -> void:
+	var quad := _wall_panel(r, obj, 0.055, 0.10, CORK, FRAME_DARK, 2.5)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7  # stable scatter — the board must not shimmer between frames
+	for i in 14:
+		var u: float = rng.randf_range(0.12, 0.88)
+		var v: float = rng.randf_range(0.12, 0.88)
+		var p: Vector2 = quad[0].lerp(quad[1], u).lerp(quad[3].lerp(quad[2], u), v)
+		r.draw_circle(p, r.s(1.8), CORK_DOTS)
+
+
+static func draw_ledge(r: StudioSceneRenderer, obj: RoomRegistry.RoomObject) -> void:
+	var quad := _wall_panel(r, obj, 0.052, 0.018, LEDGE, Color(0, 0, 0, 0), 0.0)
+	# Dark unit on the ledge (etalon: small black box near the door side).
+	var c: Vector2 = quad[0].lerp(quad[1], 0.5).lerp(quad[3].lerp(quad[2], 0.5), 0.5)
+	r.draw_rect(Rect2(c - Vector2(r.s(11.0), r.s(16.0)), Vector2(r.s(22.0), r.s(14.0))), LEDGE_OBJ, true)
+
+
+# --- Visuals: floor objects ----------------------------------------------
+
+static func draw_plant(r: StudioSceneRenderer, obj: RoomRegistry.RoomObject) -> void:
+	var base: Vector2 = r.iso_point(obj.tile)
+	var sway: float = sin(float(obj.anim.get("phase", 0.0)) + r.ambient_time * TAU / 6.0) * 0.035
+	# Pot: trapezoid.
+	var pw: float = r.s(26.0)
+	var ph: float = r.s(22.0)
+	r.draw_colored_polygon(PackedVector2Array([
+		base + Vector2(-pw * 0.5, -ph),
+		base + Vector2(pw * 0.5, -ph),
+		base + Vector2(pw * 0.36, 0),
+		base + Vector2(-pw * 0.36, 0),
+	]), POT)
+	# Leaves: three lobes, swaying around the pot rim.
+	var rim: Vector2 = base + Vector2(0, -ph)
+	for i in 3:
+		var dir: float = float(i - 1) * 0.55 + sway
+		var leaf_c: Vector2 = rim + Vector2(sin(dir) * r.s(10.0), -r.s(16.0) - float(i % 2) * r.s(7.0))
+		var col: Color = PLANT_GREEN if i != 1 else PLANT_DARK
+		r._draw_ellipse(leaf_c, Vector2(r.s(7.0), r.s(12.0)), col)
+	obj.last_rect = Rect2(base - Vector2(pw, ph + r.s(30.0)), Vector2(pw * 2.0, ph + r.s(32.0)))
+
+
+# A workstation is ONE object: desk box + computer + mug + papers, painted as
+# a unit by the etalon (no composites from mismatched styles). The pool of
+# lamp light comes through shadow_spec (seat_glow), so killing the desk kills
+# its light with it.
+static func draw_desk(r: StudioSceneRenderer, obj: RoomRegistry.RoomObject) -> void:
+	var c: Vector2 = obj.tile
+	var hw: float = 0.78  # half width in tiles
+	var hd: float = 0.46  # half depth in tiles
+	var h: float = r.s(DESK_HEIGHT)
+
+	var top0: Vector2 = r.iso_point(c + Vector2(-hw, -hd)) - Vector2(0, h)
+	var top1: Vector2 = r.iso_point(c + Vector2(hw, -hd)) - Vector2(0, h)
+	var top2: Vector2 = r.iso_point(c + Vector2(hw, hd)) - Vector2(0, h)
+	var top3: Vector2 = r.iso_point(c + Vector2(-hw, hd)) - Vector2(0, h)
+	var bot2: Vector2 = r.iso_point(c + Vector2(hw, hd))
+	var bot3: Vector2 = r.iso_point(c + Vector2(-hw, hd))
+	var bot1: Vector2 = r.iso_point(c + Vector2(hw, -hd))
+
+	# Faces: left-front, right-front, then top (top last hides the seam).
+	r.draw_colored_polygon(PackedVector2Array([top3, top2, bot2, bot3]), DESK_LEFT)
+	r.draw_colored_polygon(PackedVector2Array([top2, top1, bot1, bot2]), DESK_RIGHT)
+	r.draw_colored_polygon(PackedVector2Array([top0, top1, top2, top3]), DESK_TOP)
+	var edge: Color = r.palette["seam"]
+	r.draw_line(top3, top2, edge, maxf(1.0, r.s(1.5)))
+	r.draw_line(top2, top1, edge, maxf(1.0, r.s(1.5)))
+
+	# Computer: a small box on the desk top, screen facing the viewer. Narrower
+	# than the figure behind it — the etalon person reads larger than the
+	# monitor, with the head fully above it.
+	var pc_c: Vector2 = top0.lerp(top2, 0.52)
+	var pc_w: float = r.s(50.0)
+	var pc_h: float = r.s(40.0)
+	var monitor_top_y: float = pc_c.y - pc_h
+	r.draw_colored_polygon(PackedVector2Array([
+		pc_c + Vector2(-pc_w * 0.5, -pc_h),
+		pc_c + Vector2(pc_w * 0.5, -pc_h),
+		pc_c + Vector2(pc_w * 0.5 + r.s(10.0), -pc_h + r.s(7.0)),
+		pc_c + Vector2(pc_w * 0.5 + r.s(10.0), r.s(7.0)),
+		pc_c + Vector2(pc_w * 0.5, 0),
+		pc_c + Vector2(-pc_w * 0.5, 0),
+	]), PC_SIDE)
+	r.draw_rect(Rect2(pc_c + Vector2(-pc_w * 0.5, -pc_h), Vector2(pc_w, pc_h)), PC_BODY, true)
+	# Screen inset with flickering content lines (monitor glow micro-life).
+	var flick: float = 1.0 + 0.05 * sin(float(obj.anim.get("phase", 0.0)) + r.ambient_time * TAU / 4.0)
+	var scr: Color = PC_SCREEN
+	scr = scr.lightened(clampf((flick - 1.0) * 2.0, -0.1, 0.1))
+	var scr_rect := Rect2(pc_c + Vector2(-pc_w * 0.36, -pc_h * 0.82), Vector2(pc_w * 0.72, pc_h * 0.58))
+	r.draw_rect(scr_rect, scr, true)
+	for i in 3:
+		var ly: float = scr_rect.position.y + scr_rect.size.y * (0.28 + 0.22 * float(i))
+		r.draw_line(Vector2(scr_rect.position.x + r.s(4.0), ly),
+			Vector2(scr_rect.position.x + scr_rect.size.x * (0.86 - 0.18 * float(i)), ly),
+			PC_LINES, maxf(1.0, r.s(1.8)))
+
+	# Mug + papers at the desk's front edge (etalon: red mug left, papers right).
+	var front: Vector2 = top3.lerp(top2, 0.30)
+	r.draw_rect(Rect2(front + Vector2(-r.s(5.0), -r.s(10.0)), Vector2(r.s(10.0), r.s(10.0))), MUG, true)
+	var paper_c: Vector2 = top3.lerp(top2, 0.62)
+	r.draw_colored_polygon(PackedVector2Array([
+		paper_c + Vector2(-r.s(14.0), -r.s(2.0)),
+		paper_c + Vector2(r.s(10.0), -r.s(6.0)),
+		paper_c + Vector2(r.s(16.0), r.s(2.0)),
+		paper_c + Vector2(-r.s(8.0), r.s(6.0)),
+	]), PAPERS)
+
+	obj.last_rect = _bbox(PackedVector2Array([top0, top1, bot1, bot2, bot3, top3]))
+	obj.anchors["desk_top"] = _bbox(PackedVector2Array([top0, top1, top2, top3]))
+	obj.anchors["monitor_top"] = Rect2(Vector2(pc_c.x - pc_w * 0.5, monitor_top_y), Vector2(pc_w, 2.0))
+
+
+static func _bbox(pts: PackedVector2Array) -> Rect2:
+	var rect := Rect2(pts[0], Vector2.ZERO)
+	for p in pts:
+		rect = rect.expand(p)
+	return rect

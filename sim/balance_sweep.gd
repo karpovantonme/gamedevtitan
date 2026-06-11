@@ -65,11 +65,17 @@ func _run_one(seed_value: int) -> Dictionary:
 	var releases_before_first_red: int = -1    # releases count before first money < -10k
 	var bankrupt_event_week: int = -1          # week of first money < -10k crossing
 	var released_seen: int = 0
+	# --journal: per-week money trace for the first seed only. Two sweep runs
+	# diffed on this trace pinpoint the exact week the money nondeterminism
+	# first appears (the sweep watch from the polishing pass).
+	var journal: bool = "--journal" in OS.get_cmdline_user_args() and seed_value == SEEDS[0]
 	# Reads canonical enum finale_layer; legacy String mirror has been removed.
 	while TimeManager.get_year() <= END_YEAR and ticks < TICK_CAP and GameState.finale_layer != FinaleStateConst.FinaleState.ENDING_DONE:
 		_player_turn()
 		TimeManager.advance(1)
 		ticks += 1
+		if journal:
+			print("[J] w=%d m=%d" % [TimeManager.current_week, int(GameState.money)])
 		# Track run-health floor values each tick.
 		if GameState.money < min_money:
 			min_money = GameState.money

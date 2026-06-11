@@ -198,6 +198,21 @@ func get_competitor_releases_for_era(era_id: String, year: int = 0) -> Array:
 	return result
 
 
+# Media events and decade trends feed sales multipliers — economy, not
+# flavor. Picking them with the GLOBAL randi() (auto-randomized per process)
+# was the sweep's money nondeterminism: cash drifted up to 15% per seed while
+# releases and ratings stayed bit-identical, the first divergence always a
+# release week's media_mult. Seeded like critics/retro: one cultural calendar
+# per run, stable when the same year is queried twice.
+const YEAR_PICK_RNG_OFFSET: int = 0x3D1A71C5
+
+
+func _year_pick_rng(year: int) -> RandomNumberGenerator:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = GameState.events_rng.seed ^ YEAR_PICK_RNG_OFFSET ^ year
+	return rng
+
+
 # Returns a random media event active in the given year, or {} if none.
 func get_media_event_for_year(year: int) -> Dictionary:
 	var pool: Array = []
@@ -208,7 +223,7 @@ func get_media_event_for_year(year: int) -> Dictionary:
 			pool.append(me)
 	if pool.is_empty():
 		return {}
-	return pool[randi() % pool.size()]
+	return pool[_year_pick_rng(year).randi() % pool.size()]
 
 
 # Returns a random active trend for the given year, or {}.
@@ -221,7 +236,7 @@ func get_active_trend(year: int) -> Dictionary:
 			pool.append(tr)
 	if pool.is_empty():
 		return {}
-	return pool[randi() % pool.size()]
+	return pool[_year_pick_rng(year).randi() % pool.size()]
 
 
 # ---------------------------------------------------------------------------

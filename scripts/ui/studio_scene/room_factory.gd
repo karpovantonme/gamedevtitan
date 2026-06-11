@@ -9,9 +9,11 @@ extends RefCounted
 # The legacy room stays in the repo behind this switch until the rebuild is
 # formally accepted; deleting it is a separate commit after acceptance.
 
-# Flips to false in the commit where the rebuilt zarya passes the etalon-diff
-# gate — until then every build keeps shipping the proven legacy room.
-const USE_LEGACY_DEFAULT: bool = true
+# False since the rebuilt zarya passed the etalon-diff gate with the full
+# duty set (effects, poster, cascade) green — dev builds ship the registry
+# scene. Legacy stays one constant away until the rebuild is formally
+# accepted; deleting it is a separate commit after acceptance.
+const USE_LEGACY_DEFAULT: bool = false
 
 # Project-setting override for dev runs and the diff gate:
 #   godot --path . -- (with gamedevtitan/use_legacy_room set in project.godot)

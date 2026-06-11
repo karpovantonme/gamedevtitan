@@ -41,12 +41,12 @@ const LAYER_ANY: int = -1  # reaction fires regardless of layer (endings, debug)
 # while still allowing the next reaction soon after.
 const REACTION_COOLDOWN_SEC: float = 2.0
 
-# P38-B: One-line structured diagnostic log for every react() call. Walks the
-# whole chain (key → gate → cooldown → clip → injector). Disabled in release —
-# the print stream stays clean unless debug is opted in. F5 builds set this so
-# Anton can read the log live and confirm "silence" is "react not called",
-# not "react called, asset missing".
-const DEBUG_VOICE_LOG: bool = true
+# One-line structured diagnostic log for every react() call. Walks the
+# whole chain (key → gate → cooldown → clip → injector). Off in release builds
+# so exported binaries stay quiet; F5 / headless still see the full paper trail.
+# A `var` (not `const`) — initialiser must read OS at autoload time, and `const`
+# requires a compile-time literal.
+var DEBUG_VOICE_LOG: bool = OS.is_debug_build()
 
 # Idle thresholds (real-time seconds).
 const IDLE_SHORT_SEC: float = 60.0

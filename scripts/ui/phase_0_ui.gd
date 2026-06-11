@@ -413,10 +413,9 @@ var _shelf_modal_visible: bool = false
 var _project_finished_modal_shown: bool = false
 var _root_vbox: VBoxContainer         # visibility is killed in exclusive modes
 # Visible feedback layer variables.
-var _toast_stack: VBoxContainer       # top-center overlay container for toasts (Layer 2)
-var _toasts: Array[PanelContainer] = []  # active toasts (FIFO, up to TOAST_MAX_STACK)
-var _last_toast_text: String = ""     # for 0.5s debounce of identical toasts
-var _last_toast_time_ms: int = 0      # timestamp of the last toast (debounce)
+# Note: _toast_stack and its mates moved out — the Feedback autoload owns the
+# toast stack now (single source of truth, single finale gate). _show_toast
+# below is a thin delegate that keeps the historical (text, kind) signature.
 var _last_bubble_warning_time_ms: int = -10000  # 5s debounce for bubble warnings
 var _hud_money_chip: PanelContainer   # chip wrappers — used for pulse
 var _hud_rep_chip: PanelContainer
@@ -431,12 +430,10 @@ var _log_unread_count: int = 0
 var _log_wobble_timer: Timer
 # Chip-pulse cache — paper-2 (or ChipHUD bg) default colour. Mirror for tween reset.
 const CHIP_BASE_BG_COLOR: Color = Color("#FFF5E1")  # = Colors.PAPER_2
-# Toast constants.
-const TOAST_MAX_STACK: int = 3
-const TOAST_DWELL_INFO: float = 3.0
-const TOAST_DWELL_SUCCESS: float = 3.0
+# Toast dwell defaults — owned by the Feedback autoload now, kept here as
+# local constants only because _show_toast forwards them as a "duration" hint
+# for the warning kind (the longer 4.5 s read time was specific to this UI).
 const TOAST_DWELL_WARNING: float = 4.5
-const TOAST_DEBOUNCE_S: float = 0.5
 const BUBBLE_WARNING_DEBOUNCE_S: float = 5.0
 # Pulse parameters.
 const PULSE_SCALE_PEAK: float = 1.08
@@ -2473,7 +2470,7 @@ func _build_layout() -> void:
 	#   - speed control: now in the HUD (speed cluster)
 	#   - "week — · — yr": HUD time chip + caption under the room
 	#   - "Log": HUD bar (see _build_hud_bar)
-	#   - toast slot: top-center overlay (_toast_stack)
+	#   - toast slot: Feedback autoload (CanvasLayer 10, right column under HUD)
 	#   - "Release game": project_modal
 	# Stubs for _speed_status_label / _speed_hint_label / _release_button are
 	# created free-floating (not in layout) so older code doesn't crash on null.
@@ -2563,10 +2560,8 @@ func _build_layout() -> void:
 	add_child(_budget_popup)
 	# Move the hire section from _setup_panel into the team drawer (after both builds).
 	_relocate_hire_section()
-
-	# === Toast stack — top-center overlay over the HUD ===========================
-	_build_toast_stack()
-	add_child(_toast_stack)
+	# Toast stack lives in the Feedback autoload (CanvasLayer 10) — phase_0_ui no
+	# longer owns its own overlay. _show_toast below is a thin forwarder.
 
 
 # Builds the HUD bar (56px) with the era pill, money/time/rep/hype/fan chips,
@@ -5939,7 +5934,7 @@ func _rebuild_hire_list() -> void:
 		info_col.add_child(_build_employee_skill_strip(skills))
 		row.add_child(info_col)
 		var btn := Button.new()
-		btn.text = "Нанять (%.0f$)" % HiringManager.hire_cost(candidate)
+		btn.text = "Нанять ($ %s)" % _format_money(HiringManager.hire_cost(candidate))
 		btn.disabled = not HiringManager.can_hire(candidate)
 		btn.pressed.connect(_on_hire_pressed.bind(id_value))
 		# Tooltip — 3 paragraphs (cost + payroll effect + skills/dominant).
@@ -9179,133 +9174,29 @@ func _group_thousands(amount: int) -> String:
 	return out
 
 
-# --- Layer 2: Toast stack ----------------------------------------------------
-
-func _build_toast_stack() -> void:
-	_toast_stack = VBoxContainer.new()
-	_toast_stack.set_anchors_preset(Control.PRESET_TOP_WIDE)
-	# Anchor top-center: positioned manually via offset/anchor.
-	_toast_stack.anchor_left = 0.5
-	_toast_stack.anchor_right = 0.5
-	_toast_stack.anchor_top = 0.0
-	_toast_stack.anchor_bottom = 0.0
-	_toast_stack.offset_top = 76.0  # right under the HUD bar (56) + padding
-	# offset_left/right are tuned below to the current content width.
-	_toast_stack.offset_left = -240.0
-	_toast_stack.offset_right = 240.0
-	_toast_stack.add_theme_constant_override("separation", Spacing.SPACE_2)
-	_toast_stack.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_toast_stack.alignment = BoxContainer.ALIGNMENT_CENTER
-
-
-# Main helper. kind: "info" | "success" | "warning".
-# Manages the stack (up to 3), debounce (identical text < 0.5s is suppressed),
-# warning priority (evicts old info), pop-in / dwell / fade-out.
+# --- Layer 2: Toast stack — delegated to Feedback autoload -------------------
+#
+# The whole toast pipeline (stack, debounce, finale gate, sweep on finale entry,
+# folder-on-overflow, P1..P4 priority tiers) is owned by scripts/ui/feedback_layer.gd
+# (autoload "Feedback") since the C-pass cleanup. _show_toast is kept as the
+# historical entrypoint for the ~30 internal call-sites so they don't change
+# shape — kind is mapped onto the unified Feedback dict form, and "warning"
+# inherits the longer 4.5 s dwell phase_0_ui used to give it.
 func _show_toast(text: String, kind: String = "info") -> void:
-	if text.is_empty() or _toast_stack == null:
+	if text.is_empty() or Feedback == null or not Feedback.has_method("toast"):
 		return
-	# Finale presentation gate (P37-B). Gameplay toasts route through this
-	# helper; while the layered finale is active they silently drop so they
-	# don't bleed over the narrator's modal theatre. Narrator-kind toasts go
-	# through FeedbackLayer.toast, which has its own gate-bypass for them.
-	if kind != "narrator" and FinaleManager.is_finale_active():
-		return
-	# Debounce identical text + type.
-	var key: String = "%s|%s" % [kind, text]
-	var now_ms: int = Time.get_ticks_msec()
-	if key == _last_toast_text and (now_ms - _last_toast_time_ms) < int(TOAST_DEBOUNCE_S * 1000.0):
-		return
-	_last_toast_text = key
-	_last_toast_time_ms = now_ms
-	# If the stack is full and a warning arrives — evict the oldest info.
-	# If full and a non-warning arrives — fast-fade the oldest.
-	if _toasts.size() >= TOAST_MAX_STACK:
-		var oldest: PanelContainer = _toasts[0]
-		_fast_dismiss_toast(oldest)
-	# Build the toast.
-	var toast := PanelContainer.new()
-	var variation: String = "ToastInfo"
-	var dwell: float = TOAST_DWELL_INFO
-	match kind:
-		"success":
-			variation = "ToastSuccess"
-			dwell = TOAST_DWELL_SUCCESS
-		"warning":
-			variation = "ToastWarning"
-			dwell = TOAST_DWELL_WARNING
-	toast.theme_type_variation = variation
-	toast.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	# Content — Label with text, autowrap for long messages.
-	var lbl := Label.new()
-	lbl.text = text
-	lbl.theme_type_variation = ("h3" if kind == "warning" else "body")
-	lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	lbl.custom_minimum_size = Vector2(240, 0)
-	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	toast.add_child(lbl)
-	# Pop-in: TRANS_BACK EASE_OUT, scale 0.94 → 1.0, alpha 0 → 1.
-	toast.modulate.a = 0.0
-	toast.scale = Vector2(0.94, 0.94)
-	# Warning has priority — appears at the top; others go to the bottom.
+	# Historical phase_0_ui call sites used three flavours, all auto-dismiss:
+	#   info    — 3.0 s dwell
+	#   success — 3.0 s dwell (lime border)
+	#   warning — 4.5 s dwell (orange border, longer read time)
+	# Feedback.KIND_DEFAULT_PRIORITY routes "warning"→P1 and "success"→P2
+	# (sticky tiers) — pin priority to P3 here so the legacy call sites keep
+	# their auto-dismiss shape. Only "warning" overrides duration; info/success
+	# get the P3 default (3.0 s).
+	var opts: Dictionary = {"kind": kind, "priority": "P3"}
 	if kind == "warning":
-		_toast_stack.add_child(toast)
-		_toast_stack.move_child(toast, 0)
-		_toasts.insert(0, toast)
-	else:
-		_toast_stack.add_child(toast)
-		_toasts.append(toast)
-	# Pivot after _ready — deferred.
-	await get_tree().process_frame
-	if not is_instance_valid(toast):
-		return
-	toast.pivot_offset = toast.size / 2.0
-	var tw_in: Tween = create_tween().set_parallel(true).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	tw_in.tween_property(toast, "modulate:a", 1.0, Spacing.MOTION_BASE)
-	tw_in.tween_property(toast, "scale", Vector2.ONE, Spacing.MOTION_BASE)
-	# Dwell via real-time timer — ignores TimeManager.speed (×3 doesn't flicker).
-	# get_tree().create_timer(dwell, true) → process_always=true → unaffected by pauses.
-	# Fade-out tween starts from the timer callback, not from tween_interval.
-	var fade_start_y: float = toast.position.y
-	var dismiss_timer: SceneTreeTimer = get_tree().create_timer(dwell, true)
-	dismiss_timer.timeout.connect(func():
-		# Guard: if _fast_dismiss_toast already removed the meta — the toast is on its way out; don't duplicate.
-		if not is_instance_valid(toast) or not toast.has_meta("dismiss_timer"):
-			return
-		toast.remove_meta("dismiss_timer")
-		var tw_out: Tween = create_tween()
-		tw_out.tween_property(toast, "modulate:a", 0.0, Spacing.MOTION_SLOW)
-		tw_out.parallel().tween_property(toast, "position:y", fade_start_y - 12.0, Spacing.MOTION_SLOW)
-		tw_out.tween_callback(func():
-			_remove_toast(toast))
-		toast.set_meta("dismiss_tween", tw_out))
-	toast.set_meta("dismiss_timer", dismiss_timer)
-
-
-# Accelerated dismiss — for the "stack full, new toast arrives" case.
-# Kills both the tween (if already in fade) and the dismiss_tween (if stored).
-func _fast_dismiss_toast(toast: PanelContainer) -> void:
-	if not is_instance_valid(toast):
-		return
-	if toast.has_meta("dismiss_tween"):
-		var prev: Variant = toast.get_meta("dismiss_tween")
-		if prev != null and prev is Tween:
-			(prev as Tween).kill()
-	# Timer can't be cancelled directly — just clear meta so the callback short-circuits.
-	if toast.has_meta("dismiss_timer"):
-		toast.remove_meta("dismiss_timer")
-	var tw: Tween = create_tween()
-	tw.tween_property(toast, "modulate:a", 0.0, Spacing.MOTION_FAST)
-	tw.tween_callback(func():
-		_remove_toast(toast))
-
-
-func _remove_toast(toast: PanelContainer) -> void:
-	if toast == null:
-		return
-	_toasts.erase(toast)
-	if is_instance_valid(toast):
-		toast.queue_free()
+		opts["duration"] = TOAST_DWELL_WARNING
+	Feedback.toast(text, opts)
 
 
 # --- Layer 3: card highlight -------------------------------------------------

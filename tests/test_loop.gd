@@ -74,6 +74,7 @@ func _run_main_body() -> void:
 	_cover_prologue_and_finale()
 	_cover_p4_economy()
 	_cover_p7_narrative()
+	_cover_toast_finale_gate()
 	_cover_p2s5_onboarding()
 	_cover_p3s5_first_game_affordable()
 	_cover_p10_tradeoffs()
@@ -1549,6 +1550,46 @@ func _cover_p7_narrative() -> void:
 		var era: Dictionary = ContentLoader.get_era(String(era_id))
 		_assert(era.has("tagline"), "эпоха '%s' должна иметь tagline" % era_id)
 		_assert(String(era["tagline"]) != "", "tagline эпохи '%s' не должен быть пустым" % era_id)
+
+
+# C-pass: Feedback autoload is the only toast pipeline now (single finale gate,
+# single stack). Verifies that:
+#   (a) a "gameplay" kind toast posted while the finale is active is silently
+#       dropped — the stack count does not grow.
+#   (b) a "narrator" kind toast bypasses the gate and lands in the stack.
+# State (finale layer) is restored at the end so subsequent covers see baseline
+# values. Uses Feedback.debug_active_toast_count() as the inspector — counts
+# the panel array maintained by _spawn_toast/_show_p1_overlay synchronously,
+# so we don't need to wait a frame for tweens to settle.
+func _cover_toast_finale_gate() -> void:
+	if Feedback == null:
+		_assert(false, "toast-gate: Feedback autoload must be available")
+		return
+	if not Feedback.has_method("toast") or not Feedback.has_method("debug_active_toast_count"):
+		_assert(false, "toast-gate: Feedback must expose toast() + debug_active_toast_count()")
+		return
+	# finale_layer setter emits finale_layer_changed; Feedback reads finale_layer
+	# directly via _is_finale_active(). LAYER_0_BLEEDING activates the gate.
+	var saved_layer: int = GameState.finale_layer
+	GameState.finale_layer = FinaleStateConst.FinaleState.LAYER_0_BLEEDING
+	var before_gameplay: int = Feedback.debug_active_toast_count()
+
+	# (a) Gameplay-kind toast during the finale → silently dropped.
+	Feedback.toast("gameplay during finale", {"kind": "gameplay"})
+	var after_gameplay: int = Feedback.debug_active_toast_count()
+	_assert(after_gameplay == before_gameplay,
+		"toast-gate: gameplay toast must be suppressed during finale (was %d, now %d)" % [before_gameplay, after_gameplay])
+
+	# (b) Narrator-kind toast during the finale → bypasses the gate.
+	# Use unique text so the same-text debounce window doesn't swallow it.
+	Feedback.toast("narrator during finale", {"kind": "narrator"})
+	var after_narrator: int = Feedback.debug_active_toast_count()
+	_assert(after_narrator == before_gameplay + 1,
+		"toast-gate: narrator toast must reach the stack during finale (was %d, now %d)" % [before_gameplay, after_narrator])
+
+	# Restore — leave the world untouched for the next cover.
+	GameState.finale_layer = saved_layer
+	print("[test_loop] toast finale gate OK")
 
 
 # Проход 2 / Этап 5 (Артдир): онбординг по модели GDT — узкий старт + прогрессия.

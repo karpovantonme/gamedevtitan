@@ -51,10 +51,11 @@ const NARRATOR_TOAST_KIND: String = "narrator"
 # reveal without dragging long lines past the player's attention span.
 const TYPEWRITER_INTERVAL_SEC: float = 0.035
 
-# P38-B: structured diagnostic log + dev-beep fallback flag. Mirrors
+# Structured diagnostic log + dev-beep fallback flag. Mirrors
 # Narrator.DEBUG_VOICE_LOG so the whole chain (react → injector → audio bus)
-# logs at the same level. F5 builds keep the print stream readable.
-const DEBUG_VOICE_LOG: bool = true
+# logs at the same level. Off in release builds (export); F5 / headless see it.
+# A `var` (not `const`) so the initialiser can read OS at autoload time.
+var DEBUG_VOICE_LOG: bool = OS.is_debug_build()
 
 # Dev-beep parameters — short 880 Hz sine triggered when a voice clip is
 # missing in debug builds. Quieter than the normal narrator volume so it
@@ -174,13 +175,15 @@ func voice_length_of(voice_clip: String) -> float:
 
 # --- Internals ---
 
-func _push_to_feedback(text: String, _duration: float, is_narrator: bool = false) -> void:
-	# Narrator-marked lines use NARRATOR_TOAST_KIND so FeedbackLayer.toast's
-	# in-finale gate lets them through. Non-narrator calls (legacy / dev) use
-	# "info" and are subject to the gate like every other gameplay toast.
-	var kind: String = NARRATOR_TOAST_KIND if is_narrator else "info"
+func _push_to_feedback(text: String, duration: float, is_narrator: bool = false) -> void:
+	# Narrator-marked lines route through the unified Feedback entrypoint with
+	# kind="narrator" so the in-finale gate lets them through; everything else
+	# is "gameplay" and gets suppressed during the layered finale. duration
+	# used to be dropped on the floor — now it lands in opts and reaches the
+	# actual dwell timer (E2: silence markers stay short, normal lines hold).
+	var kind: String = NARRATOR_TOAST_KIND if is_narrator else "gameplay"
 	if Feedback != null and Feedback.has_method("toast"):
-		Feedback.toast(text, kind)
+		Feedback.toast(text, {"kind": kind, "duration": duration})
 		return
 	# Headless / pruned tree — log the line so --test output shows it.
 	push_warning("[Narrator] %s" % text)

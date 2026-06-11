@@ -12,15 +12,31 @@ extends CanvasLayer
 #   - audio (already in audio.gd)
 #   - onboarding toasts (already in phase_0_ui)
 #
-# Public API:
-#   Feedback.toast(text, kind, priority?, payload?)
-#     kind:     "info"/"good"/"bad"/"era"/"warning"/"trend"
-#     priority: "P1"/"P2"/"P3"/"P4" (optional — defaults inferred from kind)
-#     payload:  optional Dictionary; carries open_id for the "Открыть →"
-#               affordance on P2 toasts (e.g. {"open_id": "release"}).
+# Public API (Feedback is the ONLY toast entrypoint in the game now):
+#   Feedback.toast(text, opts: Dictionary)
+#     opts keys (all optional):
+#       "kind":     "gameplay" (default, suppressed in finale) | "narrator"
+#                   (bypasses the finale gate) | legacy visual kinds
+#                   "info"/"good"/"bad"/"era"/"warning"/"trend"/"success" —
+#                   "success" is mapped to "good" so historical phase_0_ui
+#                   call-sites keep their lime-border style.
+#       "priority": 1..4 OR "P1".."P4". Empty → derived from kind.
+#                   P1 — sticky crisis banner.    P2 — sticky milestone toast.
+#                   P3 — auto-dismiss feed item.  P4 — quiet background trend.
+#       "duration": float seconds. Overrides the per-tier default (P3/P4 only).
+#                   E2 fix: notification_injector now actually delivers its
+#                   duration here, the param used to be silently dropped.
+#       "payload":  Dictionary forwarded to the "Открыть →" affordance and to
+#                   the P2 sticky toast (keys: "open_id", "open_label").
+#   Feedback.toast(text, kind: String, priority: String = "", payload: Dictionary = {}) —
+#     legacy positional form kept for compatibility with the dozens of internal
+#     call-sites (era polling, morale milestones, media trends). New code uses
+#     the Dictionary form.
 #   Feedback.set_chip_refs(refs) — accept chip refs from phase_0_ui (reserved
 #                                  for future cross-layer integration; pulse
 #                                  currently lives in phase_0_ui).
+#   Feedback.debug_active_toast_count() -> int — headless inspector used by
+#                                  tests/test_loop._cover_toast_finale_gate.
 #
 # Signals:
 #   open_requested(open_id: String) — emitted when the "Открыть →" affordance
@@ -52,6 +68,7 @@ const PRIORITY_P4: String = "P4"
 const KIND_DEFAULT_PRIORITY: Dictionary = {
 	"era":     PRIORITY_P2,
 	"good":    PRIORITY_P2,
+	"success": PRIORITY_P2,
 	"bad":     PRIORITY_P1,
 	"warning": PRIORITY_P1,
 	"trend":   PRIORITY_P4,
@@ -59,6 +76,17 @@ const KIND_DEFAULT_PRIORITY: Dictionary = {
 	# Narrator beats — P3 so they don't trigger the heavy P1 banner overlay
 	# (designed for crisis events). The card body stays compact.
 	"narrator": PRIORITY_P3,
+	# "gameplay" is the new generic kind used when call-sites care only about
+	# the finale gate (suppress) and not about a specific border colour. We
+	# render it as plain "info".
+	"gameplay": PRIORITY_P3,
+}
+
+# Alias map: visual kinds for callers that historically used "success" instead
+# of "good". Resolved at render time so KIND_DEFAULT_PRIORITY can keep both.
+const KIND_VISUAL_ALIAS: Dictionary = {
+	"success": "good",
+	"gameplay": "info",
 }
 
 # --- Constants ---
@@ -139,24 +167,50 @@ func _ready() -> void:
 # Public API
 # ===========================================================================
 
-# Show a toast. Backward-compatible signature — old call-sites pass only
-# (text, kind) and get sensible defaults via KIND_DEFAULT_PRIORITY.
-# - priority: optional "P1".."P4". Empty string → default by kind.
-# - payload:  optional Dictionary. Recognised keys:
-#       "open_id"      — string id forwarded by `open_requested` on click
-#       "open_label"   — label for the affordance button (default "Открыть →")
-func toast(text: String, kind: String = "info", priority: String = "", payload: Dictionary = {}) -> void:
-	# Finale presentation gate (P37-B1). While the layered finale is active
-	# (Layer 0 bleeding → ENDING_PLAYING) gameplay-kind toasts silently drop
-	# so they don't pile on top of the narrator's modal theatre. The
-	# narrator-kind path (used by NotificationInjector for whispers, react
-	# beats, layer-0 publication, silence markers) bypasses the gate.
+# Show a toast. The single entrypoint for the whole game (gameplay tickers,
+# narrator beats, era polling, morale milestones). Both legacy and new forms
+# resolve through this function — see the header for the full opts spec.
+#
+# Legacy form:   toast(text, "info"/"good"/"warning"/..., "P1".."P4", payload)
+# New form:      toast(text, {"kind": ..., "priority": ..., "duration": ...,
+#                             "payload": ...})
+func toast(text: String, opts_or_kind: Variant = {}, priority: String = "", payload: Dictionary = {}) -> void:
+	# Resolve the (legacy positional, new dict) overloads into one shape.
+	var kind: String = "info"
+	var tier: String = priority
+	var duration: float = -1.0  # -1 → use the per-tier default in _show_toast
+	var pay: Dictionary = payload
+	if typeof(opts_or_kind) == TYPE_DICTIONARY:
+		var opts: Dictionary = opts_or_kind
+		kind = String(opts.get("kind", "info"))
+		var p: Variant = opts.get("priority", "")
+		# priority accepts both string ("P1") and int (1..4) per the C-pass spec.
+		if typeof(p) == TYPE_INT:
+			tier = "P%d" % int(clamp(int(p), 1, 4))
+		else:
+			tier = String(p)
+		duration = float(opts.get("duration", -1.0))
+		if typeof(opts.get("payload", null)) == TYPE_DICTIONARY:
+			pay = opts.get("payload")
+	else:
+		kind = String(opts_or_kind)
+
+	# Finale presentation gate — the single owner. Gameplay-kind toasts (and
+	# every legacy kind that isn't "narrator") silently drop while the layered
+	# finale is active so they don't pile on top of the narrator's modal
+	# theatre. Narrator-kind toasts bypass — they ARE the finale.
 	if kind != "narrator" and _is_finale_active():
 		return
-	var tier: String = priority
 	if tier == "":
 		tier = String(KIND_DEFAULT_PRIORITY.get(kind, PRIORITY_P3))
-	_show_toast(text, kind, tier, payload)
+	_show_toast(text, kind, tier, pay, duration)
+
+
+# Inspector for headless tests — counts active (non-folder) toasts. Used by
+# tests/test_loop._cover_toast_finale_gate to assert that a gameplay-kind
+# toast silently dropped while finale was active.
+func debug_active_toast_count() -> int:
+	return _toasts.size()
 
 
 # Fade out every pre-finale gameplay toast (and the collapsed folder) the
@@ -168,16 +222,21 @@ func _on_finale_layer_changed_sweep(_new_layer: int) -> void:
 	# Tweens are bound to the toasts themselves: a toast may expire through
 	# its own lifecycle mid-fade, and a layer-bound tween would then fire a
 	# callback over a freed node ("lambda capture freed" spam in --sweep).
+	# We also drop the swept controls from _toasts synchronously so the
+	# headless inspector debug_active_toast_count() reflects the gate the same
+	# frame, not after the 0.25 s fade settles.
 	if _toast_stack != null:
-		for child in _toast_stack.get_children():
-			if not (child is Control):
+		var survivors: Array[Control] = []
+		for ctrl in _toasts:
+			if ctrl == null or not is_instance_valid(ctrl):
 				continue
-			if String((child as Control).get_meta("kind", "")) == "narrator":
+			if String(ctrl.get_meta("kind", "")) == "narrator":
+				survivors.append(ctrl)
 				continue
-			var ctrl := child as Control
 			var tw: Tween = ctrl.create_tween()
 			tw.tween_property(ctrl, "modulate:a", 0.0, 0.25)
 			tw.tween_callback(ctrl.queue_free)
+		_toasts = survivors
 	if _folder_panel != null and is_instance_valid(_folder_panel):
 		var ftw: Tween = _folder_panel.create_tween()
 		ftw.tween_property(_folder_panel, "modulate:a", 0.0, 0.25)
@@ -324,7 +383,7 @@ func _build_toast_stack() -> void:
 	add_child(_toast_stack)
 
 
-func _show_toast(text: String, kind: String, priority: String, payload: Dictionary) -> void:
+func _show_toast(text: String, kind: String, priority: String, payload: Dictionary, duration_override: float = -1.0) -> void:
 	if text.is_empty() or _toast_stack == null:
 		return
 	# Debounce identical messages.
@@ -334,17 +393,25 @@ func _show_toast(text: String, kind: String, priority: String, payload: Dictiona
 	_last_toast_text = text
 	_last_toast_ms   = now_ms
 
+	# Map "success" / "gameplay" onto their visual sibling so the stylebox
+	# branch in _make_toast_sb keeps a single table.
+	var visual_kind: String = String(KIND_VISUAL_ALIAS.get(kind, kind))
+
 	# Branch by priority tier.
 	match priority:
 		PRIORITY_P1:
-			_show_p1_overlay(text, kind, payload)
+			# P1 is sticky — duration_override is silently ignored here.
+			_show_p1_overlay(text, visual_kind, payload)
 		PRIORITY_P2:
-			_spawn_toast(text, kind, payload, true)
+			# P2 is sticky — duration_override silently ignored as well.
+			_spawn_toast(text, visual_kind, payload, true)
 		PRIORITY_P4:
-			_spawn_toast(text, kind, payload, false, TOAST_DURATION_P4, true)
+			var dwell_p4: float = duration_override if duration_override > 0.0 else TOAST_DURATION_P4
+			_spawn_toast(text, visual_kind, payload, false, dwell_p4, true)
 		_:
 			# P3 default — small auto-dismiss feed item.
-			_spawn_toast(text, kind, payload, false, TOAST_DURATION_P3, false)
+			var dwell_p3: float = duration_override if duration_override > 0.0 else TOAST_DURATION_P3
+			_spawn_toast(text, visual_kind, payload, false, dwell_p3, false)
 
 
 # --- P1: sticky banner -----------------------------------------------------

@@ -165,7 +165,11 @@ static func attach_age_overlay(parent_wrap: Control, emp, current_era_id: String
 		return
 	# Reuse existing overlay if one is already wired in — refresh path during
 	# era crossfade calls attach_age_overlay again on the same wrap.
-	var overlay: Node = parent_wrap.get_meta("age_overlay", null)
+	# has_meta guard: get_meta with a null default still logs an engine ERROR
+	# for a missing key, which spammed four red lines on every boot.
+	var overlay: Node = null
+	if parent_wrap.has_meta("age_overlay"):
+		overlay = parent_wrap.get_meta("age_overlay")
 	var level: int = int(overlay_script.call("compute_level", emp, current_era_id))
 	if level <= 0:
 		if overlay != null and is_instance_valid(overlay):

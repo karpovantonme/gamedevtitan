@@ -20,6 +20,11 @@ signal project_poster_clicked()
 
 const HiringDropZoneScript := preload("res://scripts/ui/hiring/hiring_drop_zone.gd")
 const ProjectPosterScript := preload("res://scripts/ui/studio_scene/project_poster.gd")
+const StudioAtmosphereScript := preload("res://scripts/ui/studio_atmosphere.gd")
+# Bottom-of-loop morale threshold for the droplet glyph (legacy _MoodGlyph
+# TIRED bucket caps at morale 30 — we tighten to 25 for the registry version
+# so the room only flashes the warning when someone's truly slipping).
+const MOOD_DROPLET_THRESHOLD: float = 25.0
 
 const ZOOM_MIN: float = 0.5
 const ZOOM_MAX: float = 2.5
@@ -59,6 +64,20 @@ var _ambient_timer: Timer = null
 var _ambient_time: float = 0.0
 var _hovered_employee: String = ""
 var _seen_emp_ids: Array[String] = []
+
+# Hosted scene-wide visuals that survive the era cross-fade: atmosphere overlay
+# (vignette / grain) and the coffee-corner steam particles. Both are re-added
+# to the new registry inside _start_era_crossfade.
+var _atmosphere_layer: Control = null
+var _coffee_steam: CPUParticles2D = null
+# At most one speech bubble on the studio at a time — legacy single-bubble
+# policy. Held here so the idle/event paths share the same handle.
+var _active_bubble: Control = null
+var _idle_chatter_timer: Timer = null
+var _idle_chatter_first_fired: bool = false
+# Deterministic RNG for tick bursts + chatter cadence. Seeded once at _ready
+# so etalon-diff snapshots stay reproducible.
+var _effects_rng := RandomNumberGenerator.new()
 # Person objects mid-reveal: emp_id -> elapsed seconds. Deterministic ramp in
 # _process (not tweens): a dead tween must never be able to hide the team.
 var _revealing: Dictionary = {}
@@ -84,12 +103,23 @@ func _ready() -> void:
 	GameState.project_started.connect(_on_project_started_poster)
 	GameState.project_progressed.connect(_on_project_progressed_poster)
 	GameState.project_released.connect(_on_project_released_poster)
+	# Effects layer: work ticks, stage badges, life-event markers, chatter.
+	# One handler per beat — the registry handles draw order.
+	GameState.project_progressed.connect(_on_project_progressed_effects)
+	GameState.project_started.connect(_on_project_started_effects)
+	GameState.project_released.connect(_on_project_released_effects)
+	GameState.life_event_pending.connect(_on_life_event_pending)
+	GameState.life_event_resolved.connect(_on_life_event_resolved)
 	if GameState.has_signal("burnout_started"):
 		GameState.burnout_started.connect(_on_burnout_changed)
 	if GameState.has_signal("employee_returned"):
 		GameState.employee_returned.connect(_on_burnout_changed)
 	TimeManager.tick.connect(_on_week_tick)
 	resized.connect(_on_resized)
+
+	# Deterministic RNG seed: keyed on a stable repo-wide constant so the etalon
+	# snapshots stay reproducible across runs of the same save (legacy parity).
+	_effects_rng.seed = 0xC0FFEE15
 
 	_ambient_timer = Timer.new()
 	_ambient_timer.wait_time = 0.1
@@ -124,6 +154,22 @@ func _ready() -> void:
 	add_child(_project_poster)
 	_register_poster_hosted()
 
+	# Mount scene-wide visuals AFTER the renderer is in the tree, so coordinates
+	# resolve against a non-zero geometry.
+	_mount_atmosphere_layer(_current_era_id())
+	SceneEffects.mount_cat(_registry)
+	_coffee_steam = SceneEffects.mount_coffee_corner(_registry, self)
+	# Idle chatter loop: warm-start so the room speaks within seconds, then a
+	# regular 25-40s cadence. A randf seed is OK for the timer itself (the
+	# legacy room used the same and etalon-diff doesn't care about chatter).
+	_idle_chatter_timer = Timer.new()
+	_idle_chatter_timer.one_shot = true
+	_idle_chatter_timer.autostart = false
+	add_child(_idle_chatter_timer)
+	_idle_chatter_timer.timeout.connect(_fire_idle_chatter)
+	_idle_chatter_timer.start(randf_range(SceneEffects.IDLE_CHATTER_WARM_MIN_SEC,
+		SceneEffects.IDLE_CHATTER_WARM_MAX_SEC))
+
 	_zoom_indicator = Label.new()
 	_zoom_indicator.name = "ZoomIndicator"
 	_zoom_indicator.add_theme_font_size_override("font_size", 12)
@@ -154,7 +200,7 @@ func on_employee_trained(emp_id: String, stage: String) -> void:
 # (shelf thumbnail animation) null-checks.
 func get_project_poster() -> Control:
 	var poster := _registry.get_object("poster_project", "right-wall")
-	return poster.hosted if poster != null else null
+	return (poster.hosted as Control) if poster != null else null
 
 
 # --- Scene building --------------------------------------------------------
@@ -236,6 +282,10 @@ func _sync_people(animate_new: bool) -> void:
 			_seen_emp_ids.append(emp.id)
 		if animate_new:
 			_spawn_overhead_glyph(person, "plus", Color("#8A5AB8"))
+	# New hires deserve a stage badge immediately when a project is already
+	# active — otherwise they read as idle next to a working room.
+	if GameState.has_active_project():
+		SceneEffects.ensure_stage_badges(_registry)
 	_registry.mark_dirty()
 	_request_redraw()
 
@@ -258,12 +308,20 @@ func _on_employee_left(employee: Employee, _reason: String) -> void:
 	_revealing.erase(employee.id)
 	person.anim["leaving"] = true
 	_seen_emp_ids.erase(employee.id)
+	# Tidy up the effects this person owned so they don't outlive the avatar.
+	_registry.remove("stage_badge", "badge-%s" % employee.id)
+	_registry.remove("life_event", "life-%s" % employee.id)
+	_registry.remove("mood_droplet", "mood-%s" % employee.id)
 
 
 func _on_morale_changed(employee: Employee, _delta: float, _reason: String) -> void:
 	var person := _person_for(employee.id)
 	if person != null:
 		person.anim["morale"] = employee.morale
+		# Droplet appears when morale slips under the threshold; recovery
+		# above it removes the registry record (no toggling alpha every frame).
+		SceneEffects.set_mood_droplet(_registry, employee.id,
+			employee.morale < MOOD_DROPLET_THRESHOLD)
 		_request_redraw()
 
 
@@ -280,6 +338,12 @@ func _on_project_state_changed(_payload = null) -> void:
 	for obj in _registry.all_objects():
 		if obj.type == "person":
 			obj.anim["pose"] = pose
+	# Badges follow the project, not the team: present while a project is
+	# active, gone the moment it ships.
+	if GameState.has_active_project():
+		SceneEffects.ensure_stage_badges(_registry)
+	else:
+		SceneEffects.clear_stage_badges(_registry)
 	_request_redraw()
 
 
@@ -528,6 +592,26 @@ func _start_era_crossfade(new_era_id: String) -> void:
 	# Re-host the poster too — the new era's registry must own its slot or
 	# get_project_poster() would silently return null after the fade.
 	_register_poster_hosted()
+	# Cat, atmosphere and the coffee corner are scene-wide visuals: their
+	# Controls (atmosphere overlay, CPUParticles2D) survive the fade, but
+	# their registry records belong to the new registry only.
+	SceneEffects.mount_cat(_registry)
+	# Atmosphere: re-host the existing Control under the new registry and
+	# refresh its era so vignette/grain tracks the era cross-fade.
+	if _atmosphere_layer != null and is_instance_valid(_atmosphere_layer):
+		var atmo_obj := RoomRegistry.RoomObject.new()
+		atmo_obj.type = "atmosphere"
+		atmo_obj.slot = "main"
+		atmo_obj.band = RoomRegistry.Band.ATMOSPHERE
+		atmo_obj.hosted = _atmosphere_layer
+		_registry.add(atmo_obj)
+	_refresh_atmosphere_era(new_era_id)
+	# Coffee corner: redraw object + re-host the existing steam node.
+	_coffee_steam = SceneEffects.mount_coffee_corner(_registry, self)
+	# Stage badges follow the project — re-create them after the registry swap
+	# so the new renderer paints them on the first frame of the new era.
+	if GameState.has_active_project():
+		SceneEffects.ensure_stage_badges(_registry)
 	_relayout_hosted()
 
 	_renderer.modulate.a = 0.0
@@ -585,6 +669,8 @@ func _on_ambient_tick() -> void:
 	if _renderer_old != null and is_instance_valid(_renderer_old):
 		_renderer_old.ambient_time = _ambient_time
 	_tick_effects(0.1)
+	_tick_cat_look(0.1)
+	_relayout_coffee_steam()
 	_request_redraw()
 	if not _geometry_checked and OS.is_debug_build():
 		_geometry_checked = true
@@ -739,13 +825,23 @@ func _spawn_overhead_glyph(person: RoomRegistry.RoomObject, glyph: String, color
 
 func _tick_effects(delta: float) -> void:
 	for obj in _registry.all_objects().duplicate():
-		if obj.type != "glyph":
-			continue
-		var age: float = float(obj.anim.get("age", 0.0)) + delta
-		if age >= 1.2:
-			_registry.remove(obj.type, obj.slot)
-		else:
-			obj.anim["age"] = age
+		match obj.type:
+			"glyph":
+				var age_g: float = float(obj.anim.get("age", 0.0)) + delta
+				if age_g >= 1.2:
+					_registry.remove(obj.type, obj.slot)
+				else:
+					obj.anim["age"] = age_g
+			"tick":
+				# Work-tick lifetime mirrors the legacy 1.4 s rise + fade.
+				var age_t: float = float(obj.anim.get("age", 0.0)) + delta
+				if age_t >= SceneEffects.TICK_LIFETIME:
+					_registry.remove(obj.type, obj.slot)
+				else:
+					obj.anim["age"] = age_t
+			"life_event":
+				# No expiry: marker stays until life_event_resolved fires.
+				obj.anim["age"] = float(obj.anim.get("age", 0.0)) + delta
 
 
 static func _draw_overhead_glyph(r: StudioSceneRenderer, obj: RoomRegistry.RoomObject) -> void:
@@ -764,6 +860,262 @@ static func _draw_overhead_glyph(r: StudioSceneRenderer, obj: RoomRegistry.RoomO
 	else:
 		r.draw_rect(Rect2(pos - Vector2(r.s(1.5), r.s(7.0)), Vector2(r.s(3.0), r.s(14.0))), color, true)
 		r.draw_rect(Rect2(pos - Vector2(r.s(7.0), r.s(1.5)), Vector2(r.s(14.0), r.s(3.0))), color, true)
+
+
+# --- Effects: ticks, badges, bubbles, cat, atmosphere --------------------
+
+func _on_project_started_effects(_project) -> void:
+	SceneEffects.ensure_stage_badges(_registry)
+	_request_redraw()
+
+
+func _on_project_progressed_effects(project) -> void:
+	# Work-tick burst on every progress beat: 2-3 quality-coloured glyphs above
+	# weighted-random employees. Anchors are read from each person's head rect
+	# (filled by ScenePeople on the previous frame) — the only legal way.
+	SceneEffects.spawn_work_tick_burst(self, _registry, project, GameState.team, _effects_rng)
+	_request_redraw()
+
+
+func _on_project_released_effects(released_game) -> void:
+	# Verdict-aware release reaction: legacy room maps rating buckets to three
+	# trigger keys; AntigravityContent picks the localised line per era.
+	if released_game == null:
+		return
+	var rating: int = int(released_game.get("rating"))
+	var trigger: String = "project_released"
+	if rating >= 70:
+		trigger = "release_success"
+	elif rating <= 40:
+		trigger = "release_flop"
+	_spawn_team_bubble(trigger)
+	SceneEffects.clear_stage_badges(_registry)
+	_request_redraw()
+
+
+func _on_life_event_pending(event: Dictionary) -> void:
+	var emp_id: String = String(event.get("employee_id", ""))
+	if emp_id == "":
+		return
+	if _person_for(emp_id) == null:
+		return
+	SceneEffects.add_life_event_marker(_registry, emp_id)
+	# The badge and the marker share the same screen slot — hide one when the
+	# other is up, just like the legacy room did.
+	SceneEffects.set_badge_hidden(_registry, emp_id, true)
+	var ev_type: String = String(event.get("type", ""))
+	if "crunch" in ev_type or "burnout" in ev_type or "overtime" in ev_type:
+		_spawn_team_bubble("crunch_start")
+	_request_redraw()
+
+
+func _on_life_event_resolved(event: Dictionary, _choice_key: String) -> void:
+	var emp_id: String = String(event.get("employee_id", ""))
+	if emp_id == "":
+		return
+	SceneEffects.remove_life_event_marker(_registry, emp_id)
+	SceneEffects.set_badge_hidden(_registry, emp_id, false)
+	var ev_type: String = String(event.get("type", ""))
+	if "crunch" in ev_type or "burnout" in ev_type or "overtime" in ev_type:
+		_spawn_team_bubble("crunch_end")
+	_request_redraw()
+
+
+# --- Speech bubbles -------------------------------------------------------
+
+func _fire_idle_chatter() -> void:
+	# Legacy contract: skip when nobody is home or a bubble is already up; the
+	# timer keeps rescheduling itself so we recover when the studio repopulates.
+	if _has_any_person() and _active_bubble == null:
+		var era_id: String = _drawn_era_id if _drawn_era_id != "" else "era_dawn"
+		var text: String = ""
+		if GameState.has_active_project() and randf() < SceneEffects.TASK_BUBBLE_CHANCE:
+			text = _build_focus_task_bubble_text(era_id)
+		if text == "":
+			text = AntigravityContent.pick_team_chatter(era_id)
+		if text != "":
+			_spawn_bubble_for_text(text)
+	_idle_chatter_first_fired = true
+	if _idle_chatter_timer != null and is_instance_valid(_idle_chatter_timer):
+		_idle_chatter_timer.start(randf_range(SceneEffects.IDLE_CHATTER_MIN_SEC,
+			SceneEffects.IDLE_CHATTER_MAX_SEC))
+
+
+func _spawn_team_bubble(trigger: String) -> void:
+	if not _has_any_person():
+		return
+	var era_id: String = _drawn_era_id if _drawn_era_id != "" else "era_dawn"
+	var text: String = AntigravityContent.get_team_reply(trigger, era_id)
+	if text != "":
+		_spawn_bubble_for_text(text)
+
+
+# Shared bubble plumbing. One bubble alive at a time — a re-fire while the
+# previous one is still on screen is dropped (legacy single-bubble policy).
+func _spawn_bubble_for_text(text: String) -> void:
+	if text == "" or _active_bubble != null:
+		return
+	var candidates: Array[RoomRegistry.RoomObject] = []
+	for obj in _registry.all_objects():
+		if obj.type == "person" and float(obj.anim.get("reveal", 0.0)) > 0.5:
+			candidates.append(obj)
+	if candidates.is_empty():
+		return
+	var picked: RoomRegistry.RoomObject = candidates[_effects_rng.randi() % candidates.size()]
+	var bubble: Control = SceneEffects.make_speech_bubble(text)
+	add_child(bubble)
+	_active_bubble = bubble
+	_position_bubble_over(bubble, picked)
+	bubble.modulate.a = 0.0
+	var tw_in: Tween = bubble.create_tween()
+	tw_in.tween_property(bubble, "modulate:a", 1.0, 0.20)
+	var lifetime: float = randf_range(SceneEffects.BUBBLE_LIFETIME_MIN, SceneEffects.BUBBLE_LIFETIME_MAX)
+	# Tween bound to the bubble itself, not to `self` — bubbles must outlive
+	# an era cross-fade in flight and clean up on their own.
+	var tw_out: Tween = bubble.create_tween()
+	tw_out.tween_interval(lifetime)
+	tw_out.tween_property(bubble, "modulate:a", 0.0, 0.40)
+	tw_out.tween_callback(func() -> void:
+		if is_instance_valid(bubble):
+			if _active_bubble == bubble:
+				_active_bubble = null
+			bubble.queue_free())
+
+
+func _position_bubble_over(bubble: Control, person: RoomRegistry.RoomObject) -> void:
+	if _renderer == null:
+		return
+	_renderer.refresh_geometry()
+	var head: Rect2 = person.anchors.get("head", Rect2())
+	var anchor_top: Vector2
+	if head.size != Vector2.ZERO:
+		anchor_top = head.position
+	else:
+		var iso: Vector2 = _renderer.iso_point(person.tile)
+		anchor_top = iso - Vector2(0, _renderer.s(140.0))
+	var bx: float = anchor_top.x + (head.size.x if head.size != Vector2.ZERO else 0.0) * 0.5 - bubble.size.x * 0.5
+	var by: float = anchor_top.y - bubble.size.y - 8.0
+	bubble.position = Vector2(bx, by)
+	bubble.position.x = clampf(bubble.position.x, 4.0, size.x - bubble.size.x - 4.0)
+	bubble.position.y = clampf(bubble.position.y, 4.0, size.y - bubble.size.y - 4.0)
+
+
+func _build_focus_task_bubble_text(era_id: String) -> String:
+	# When a project is rolling, the task-flavour bubble paraphrases what the
+	# slider says: "<emp> пишет ИИ-боссов" reads as a team echoing the focus.
+	# Fall back to plain chatter if the content pack misses this era/stage.
+	if not GameState.has_active_project():
+		return ""
+	var project = GameState.current_project
+	var stage: String = String(project.dominant_stage())
+	var trigger: String = "task_" + stage
+	var text: String = AntigravityContent.get_team_reply(trigger, era_id)
+	return text
+
+
+func _has_any_person() -> bool:
+	for obj in _registry.all_objects():
+		if obj.type == "person" and float(obj.anim.get("reveal", 0.0)) > 0.5:
+			return true
+	return false
+
+
+# --- Cat: head-turn timer + draw-state drive -----------------------------
+
+func _tick_cat_look(delta: float) -> void:
+	var cat := _registry.get_object("cat", "main")
+	if cat == null:
+		return
+	var is_layer_0: bool = (GameState.finale_layer == 1)
+	if is_layer_0 != bool(cat.anim.get("finale_mode", false)):
+		cat.anim["finale_mode"] = is_layer_0
+		cat.anim["look_timer"] = 0.0
+		cat.anim["next_interval"] = _roll_cat_interval(is_layer_0)
+	if bool(cat.anim.get("look_active", false)):
+		return
+	var t: float = float(cat.anim.get("look_timer", 0.0)) + delta
+	cat.anim["look_timer"] = t
+	if t >= float(cat.anim.get("next_interval", 180.0)):
+		cat.anim["look_timer"] = 0.0
+		cat.anim["next_interval"] = _roll_cat_interval(is_layer_0)
+		_play_cat_look_anim(cat, is_layer_0)
+
+
+func _roll_cat_interval(finale_mode: bool) -> float:
+	if finale_mode:
+		return randf_range(SceneEffects.CAT_LOOK_FINALE_MIN_INTERVAL,
+			SceneEffects.CAT_LOOK_FINALE_MAX_INTERVAL)
+	return randf_range(SceneEffects.CAT_LOOK_CASUAL_MIN_INTERVAL,
+		SceneEffects.CAT_LOOK_CASUAL_MAX_INTERVAL)
+
+
+# Tween bound to this scene root (a Node) — the registry object is a
+# RefCounted and binding a tween to it crashes when the scene is freed.
+func _play_cat_look_anim(cat: RoomRegistry.RoomObject, finale_mode: bool) -> void:
+	if bool(cat.anim.get("look_active", false)):
+		return
+	cat.anim["look_active"] = true
+	var hold: float = SceneEffects.CAT_LOOK_FINALE_HOLD if finale_mode else SceneEffects.CAT_LOOK_CASUAL_HOLD
+	var tw: Tween = create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	tw.tween_method(func(angle: float) -> void:
+			cat.anim["head_rotation"] = angle
+			_request_redraw(),
+		0.0, SceneEffects.CAT_LOOK_ANGLE, 0.4)
+	tw.tween_interval(hold)
+	tw.tween_method(func(angle: float) -> void:
+			cat.anim["head_rotation"] = angle
+			_request_redraw(),
+		SceneEffects.CAT_LOOK_ANGLE, 0.0, 0.6)
+	tw.tween_callback(func() -> void: cat.anim["look_active"] = false)
+
+
+# --- Atmosphere overlay + coffee-steam reposition ------------------------
+
+func _mount_atmosphere_layer(era_id: String) -> void:
+	if _atmosphere_layer != null and is_instance_valid(_atmosphere_layer):
+		return
+	_atmosphere_layer = StudioAtmosphereScript.new()
+	if _atmosphere_layer == null:
+		return
+	_atmosphere_layer.name = "Atmosphere"
+	_atmosphere_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(_atmosphere_layer)
+	if _atmosphere_layer.has_method("apply_era"):
+		_atmosphere_layer.call("apply_era", era_id)
+	# Register as a hosted ATMOSPHERE-band object so the registry's pass knows
+	# the overlay exists; the actual painting happens inside the Control.
+	var atmo_obj := RoomRegistry.RoomObject.new()
+	atmo_obj.type = "atmosphere"
+	atmo_obj.slot = "main"
+	atmo_obj.band = RoomRegistry.Band.ATMOSPHERE
+	atmo_obj.hosted = _atmosphere_layer
+	_registry.add(atmo_obj)
+
+
+func _refresh_atmosphere_era(era_id: String) -> void:
+	if _atmosphere_layer != null and is_instance_valid(_atmosphere_layer):
+		if _atmosphere_layer.has_method("apply_era"):
+			_atmosphere_layer.call("apply_era", era_id)
+
+
+func _relayout_coffee_steam() -> void:
+	if _coffee_steam == null or not is_instance_valid(_coffee_steam):
+		return
+	var corner := _registry.get_object("coffee_corner", "main")
+	if corner == null:
+		return
+	# Visibility follows the team-size gate so the steam doesn't plume over
+	# an empty garage counter.
+	_coffee_steam.emitting = GameState.team.size() >= 4
+	var cup_rect: Rect2 = corner.anchors.get("cup", Rect2())
+	if cup_rect.size == Vector2.ZERO and cup_rect.position == Vector2.ZERO:
+		# No frame drawn yet — fall back to the iso anchor of the tile.
+		if _renderer != null:
+			_coffee_steam.position = _renderer.iso_point(corner.tile) + Vector2(0, -_renderer.s(20.0))
+		return
+	# Spawn just above the cup so wisps rise out of the rim, not the counter.
+	var lift: float = 2.0 if _renderer == null else maxf(2.0, _renderer.s(2.0))
+	_coffee_steam.position = cup_rect.position + Vector2(0, -lift)
 
 
 # --- Dev geometry asserts ---------------------------------------------------

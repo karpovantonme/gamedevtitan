@@ -177,6 +177,12 @@ func _rebuild_scene() -> void:
 	add_child(_scene)
 	_scene.position = Vector2.ZERO
 	_scene.size = Vector2(get_viewport().get_visible_rect().size)
+	# The atmosphere wash (vignette/grain/tone, accepted DS skin) sits on top
+	# of every frame the player sees, but the Artdir etalons are flat renders —
+	# the gate compares scene composition, so the wash is lifted for capture.
+	var atmo: CanvasItem = _scene.get("_atmosphere_layer")
+	if atmo != null:
+		atmo.visible = false
 
 
 func _override_archetypes(archetypes: Array) -> void:

@@ -219,7 +219,7 @@ static func draw_floor(r: StudioSceneRenderer, _obj: RoomRegistry.RoomObject) ->
 			var ny: float = (float(ty) + 0.5 - float(r.FLOOR_TILES_Y) * 0.5) / (float(r.FLOOR_TILES_Y) * 0.5)
 			var edge: float = clampf((Vector2(nx, ny).length() - 0.55) / 0.45, 0.0, 1.0)
 			if edge > 0.0:
-				col = col.darkened(edge * 0.40)
+				col = col.darkened(edge * float(r.palette.get("floor_vignette", 0.40)))
 			r.draw_colored_polygon(PackedVector2Array([p0, p1, p2, p3]), col)
 	# Grout: thin seams along both tile axes read as the etalon checker.
 	for ty2 in r.FLOOR_TILES_Y + 1:
@@ -246,11 +246,11 @@ static func draw_door_mat(r: StudioSceneRenderer, obj: RoomRegistry.RoomObject) 
 
 static func _draw_wall_plane(r: StudioSceneRenderer, which: String) -> void:
 	var q: PackedVector2Array = r.wall_quad(which)
-	# Two-tone walls per the etalon: the light-facing left plane keeps the
-	# palette tone, the right plane sits ~15% darker (sampled 106/78/48
-	# against 126/94/60 on zarya-v2).
+	# Two-tone walls per the etalon: one plane keeps the palette tone, the
+	# shadowed one sits ~15% darker. Which side is shadowed flips per era
+	# (zarya darkens the right plane, the 8bit/cd frames the left one).
 	var fill: Color = r.palette["wall"]
-	if which == "right":
+	if which == String(r.palette.get("dark_wall", "right")):
 		fill = fill.darkened(0.155)
 	r.draw_colored_polygon(q, fill)
 	# Thin dark rim along the top edge.
@@ -284,7 +284,11 @@ static func _wall_panel(r: StudioSceneRenderer, obj: RoomRegistry.RoomObject,
 
 
 static func draw_picture(r: StudioSceneRenderer, obj: RoomRegistry.RoomObject) -> void:
-	_wall_panel(r, obj, 0.050, 0.105, PICTURE_ORANGE, FRAME_DARK, 3.0)
+	# Warm orange print in the garage; the cd-era studio hangs a cyan one.
+	var cyan: bool = String(r.palette.get("picture", "orange")) == "cyan"
+	var fill: Color = Color("#8FD0E0") if cyan else PICTURE_ORANGE
+	var frame: Color = Color("#FFFFFF") if cyan else FRAME_DARK
+	_wall_panel(r, obj, 0.050, 0.105, fill, frame, 3.0)
 
 
 static func draw_notice(r: StudioSceneRenderer, obj: RoomRegistry.RoomObject) -> void:

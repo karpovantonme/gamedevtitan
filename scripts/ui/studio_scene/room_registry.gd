@@ -41,11 +41,12 @@ class RoomObject:
 	var footprint: Vector2 = Vector2.ONE # tiles occupied (w, d) for geometry asserts
 	# The visual. Exactly one of:
 	#   draw:    Callable(renderer: Control, obj: RoomObject) — paints in the pass
-	#   hosted:  Control positioned/shown by the registry owner (project poster,
-	#            drop zone). Still a registry record: position, visibility and
-	#            z-band are dictated here, the Control only supplies pixels.
+	#   hosted:  real node positioned/shown by the registry owner (project
+	#            poster, drop zone, steam particles). Still a registry record:
+	#            position, visibility and z-band are dictated here, the node
+	#            only supplies pixels. CanvasItem covers Control AND Node2D.
 	var draw: Callable = Callable()
-	var hosted: Control = null
+	var hosted: CanvasItem = null
 	# Shadow spec drawn right before `draw`/hosted placement. Empty = no shadow.
 	# {"kind": "seat_glow"|"ellipse", "color": Color, "w": float, "h": float,
 	#  "offset": Vector2}  — sizes in unscaled px, renderer applies _s().

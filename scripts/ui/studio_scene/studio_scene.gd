@@ -762,6 +762,35 @@ func _advance_walk_ins(delta: float) -> void:
 	_request_redraw()
 
 
+# Dev helper for acceptance snapshots: replay the build cascade on demand
+# (the real one finishes before the window is even shown on --skip-prologue).
+func debug_replay_intro() -> void:
+	if not OS.is_debug_build():
+		return
+	_start_room_intro()
+	_request_redraw()
+
+
+# Dev helper for acceptance snapshots: send every seated person back to the
+# door mat and walk them in again.
+func debug_replay_walk_ins() -> void:
+	if not OS.is_debug_build():
+		return
+	for obj in _registry.all_objects():
+		if obj.type != "person":
+			continue
+		obj.anim["walking"] = true
+		obj.anim["walk_from"] = ENTRANCE_TILE
+		obj.anim["walk_to"] = obj.anim.get("walk_to", obj.tile)
+		obj.anim["base_lift"] = 0.0
+		obj.anim["pose"] = "walking"
+		obj.anim["reveal"] = 1.0
+		obj.tile = ENTRANCE_TILE
+		_walking[obj.employee_id] = 0.0
+	_registry.mark_dirty()
+	_request_redraw()
+
+
 # Dev/gate helper: jump past the cascade and any walk-ins so a capture sees
 # the settled room.
 func skip_intro() -> void:

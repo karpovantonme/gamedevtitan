@@ -601,6 +601,15 @@ func _ready() -> void:
 				var era_key: String = String(user_args[i + 1])
 				var t4: SceneTreeTimer = get_tree().create_timer(0.5)
 				t4.timeout.connect(_inject_era.bind(era_key))
+			elif String(user_args[i]) == "--replay-room-intro":
+				# Acceptance snapshots: the real build cascade finishes before the
+				# window shows on --skip-prologue; replay it at 3s so a --snapshot
+				# series can catch the veil / furniture-pop / people phases.
+				var t_ri: SceneTreeTimer = get_tree().create_timer(3.0)
+				t_ri.timeout.connect(_call_studio_scene.bind("debug_replay_intro"))
+			elif String(user_args[i]) == "--replay-walk-in":
+				var t_rw: SceneTreeTimer = get_tree().create_timer(3.0)
+				t_rw.timeout.connect(_call_studio_scene.bind("debug_replay_walk_ins"))
 			elif String(user_args[i]) == "--p14b-studio-v3":
 				# Проход 14 / Поток B — открыть StudioRoomV3 overlay для снимка.
 				# Если в args ещё есть --p14b-stress-burnout — впрыснем визуальные кейсы:
@@ -658,6 +667,20 @@ func _open_studio_room_v3(inject_burnout: bool = false) -> void:
 		for c in node.get_children():
 			queue.append(c)
 	printerr("[main] --p14b-studio-v3: phase_0_ui не найден")
+
+
+# Dev helper: find the live StudioScene (the registry room) and call a
+# zero-arg method on it. Used by the acceptance-snapshot replay flags.
+func _call_studio_scene(method: String) -> void:
+	var queue: Array = [get_tree().root]
+	while not queue.is_empty():
+		var node: Node = queue.pop_front()
+		if node is StudioScene:
+			node.call(method)
+			return
+		for c in node.get_children():
+			queue.append(c)
+	printerr("[main] StudioScene not found for %s" % method)
 
 
 # Проход 3 / Этап 3 — dev-инжектор смены эпохи для снимков 8-бит и 16-бит.

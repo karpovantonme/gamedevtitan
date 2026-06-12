@@ -18,7 +18,7 @@ extends Control
 # Avatars: assets/generated/characters/*.png.
 #
 # When Era != era_future_distributed this Control hides and studio_room
-# takes over. The switch lives in studio_room.gd (or phase_0_ui.gd).
+# takes over. The switch lives in the studio scene layer (phase_0_ui.gd).
 
 
 signal employee_clicked(employee_id: String)
@@ -401,7 +401,8 @@ func _load_avatar(emp_id: String) -> Texture2D:
 	return null
 
 
-# Fallback colour used by _draw_avatar outside the EraThemes5 palette.
+# Fallback colour used by _draw_avatar (palette inherited from the retired
+# EraThemes5 sheet; values live here now).
 const DIST_INK_FAINT := Color("#9A8866")
 
 

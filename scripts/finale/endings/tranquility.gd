@@ -10,7 +10,7 @@ const FinaleStateConst = preload("res://scripts/finale/finale_state.gd")
 # Placeholder visual:
 #   - Warm orange-pink ColorRect (sunset, Color(1.0, 0.6, 0.5, 1.0)).
 #   - "Cat" — placeholder Control with custom _draw() rendering an orange ellipse + ears.
-#     Replaced by a real cat asset when one becomes available in studio_room.
+#     Replaced by a real cat asset when one ships for the studio scene.
 #   - Label with placeholder text below the cat shape.
 #   - AudioStreamPlayer pre-wired for birds ambient audio (no stream yet).
 #   - Narrator lines (end_tranquility_1..3) at NARRATOR_*_AT seconds.
@@ -137,7 +137,7 @@ func _build_ui() -> void:
 		_bg.color = Color(1.0, 0.6, 0.5, 1.0)
 		add_child(_bg)
 
-	# Attempt to load an existing cat asset from studio_room.
+	# Attempt to load an existing cat asset from the studio scene.
 	_cat_node = _try_load_cat_asset()
 	add_child(_cat_node)
 

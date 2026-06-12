@@ -719,7 +719,7 @@ func _make_critic_roster(pub: Dictionary, style: String) -> Control:
 #
 # Portrait source: critic_dict.portrait_path / avatar_path when present,
 # otherwise a deterministic pick from the staff avatar pool keyed by critic id
-# (mirrors studio_room._avatar_svg_for). Era treatment goes through
+# (the legacy room's avatar hashing scheme, kept here verbatim). Era treatment goes through
 # EraAvatarTreat when its module is on disk (Stream A); without it we still
 # render the portrait, just without the shader.
 func _make_critic_portrait(critic_name: String, accent: Color, style: String, vacant: bool, critic_dict: Dictionary) -> Control:
@@ -852,7 +852,7 @@ func _apply_era_treatment(target: CanvasItem) -> void:
 
 
 # Deterministic portrait pick from the staff pool, keyed by critic id (or name
-# when id is missing). Mirrors the hashing scheme in studio_room._avatar_svg_for
+# when id is missing). Mirrors the legacy room's avatar hashing scheme
 # so the same critic always lands on the same face across reloads.
 func _critic_pool_portrait(seed_value) -> String:
 	const CRITIC_POOL: Array[String] = [

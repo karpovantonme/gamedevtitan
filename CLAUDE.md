@@ -224,12 +224,10 @@ GameDevTitan/
 │   │   └── released_game.gd       # + sales_units (P10)
 │   ├── finale/                    # Narrator, NotificationInjector, MetaLayer, биты слоёв
 │   ├── ui/
-│   │   ├── studio_scene/          # РЕЕСТРОВАЯ КОМНАТА (default): room_registry, scene_renderer,
-│   │   │                          #   era_scene_specs, scene_people, scene_effects, project_poster,
-│   │   │                          #   room_factory (переключатель legacy)
+│   │   ├── studio_scene/          # КОМНАТА (реестровая): room_registry, scene_renderer,
+│   │   │                          #   era_scene_specs, scene_people, scene_effects, project_poster
 │   │   ├── phase_0_ui.gd          # главный UI экран
 │   │   ├── feedback_layer.gd      # ЕДИНАЯ труба уведомлений (priorities, финал-гейт, narrator-kind)
-│   │   ├── studio_room.gd         # LEGACY комната (за флагом до приёмки; удалить после)
 │   │   ├── employee_modal.gd
 │   │   ├── event_modal.gd
 │   │   ├── release_modal.gd       # paper-газета (P5)
@@ -276,7 +274,7 @@ GameDevTitan/
 - **UI smoke (эндгейм/финал):** `... -- --p8-smoke`.
 - **Финал e2e (6 концовок):** `... -- --finale-e2e` → `[finale-e2e] OK` + инвариант «записанный ключ подключён сценой».
 - **P39 снимки состояний (с графикой):** `Godot --path . -- --p39 <frame>` → PNG в `GameDev/screens/p39/` (см. tests/test_p39_snapshots.gd).
-- **Etalon-diff комнаты (с графикой):** `... -- --room-diff dawn [8bit] [cd]` → зонная метрика против concepts-pack-3 + difference-PNG в `GameDev/screens/room-rebuild/`; geometry-ассерты в каждом прогоне. Комната по умолчанию — реестровая сцена (`scripts/ui/studio_scene/`); откат на legacy: ProjectSettings `gamedevtitan/use_legacy_room=true` или `StudioRoomFactory.USE_LEGACY_DEFAULT`.
+- **Etalon-diff комнаты (с графикой):** `... -- --room-diff all` (или dawn|8bit|16bit|cd|online|modern|future; `--cells` — разбор худших ячеек) → зонная метрика против concepts-pack-3 + difference-PNG в `GameDev/screens/room-rebuild/`; geometry-ассерты в каждом прогоне; exit-код валят только accepted-эпохи (`tests/test_room_diff.gd::ACCEPTED_KEYS`). Комната — реестровая сцена `scripts/ui/studio_scene/` (единственная: legacy удалён после приёмки 2026-06-12).
 
 ---
 

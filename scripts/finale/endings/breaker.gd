@@ -169,7 +169,7 @@ func _build_ui() -> void:
 		{"indent": 1, "name": "FinaleManager"},
 		{"indent": 2, "name": "Narrator"},
 		{"indent": 2, "name": "Player"},
-		{"indent": 1, "name": "StudioRoom"},
+		{"indent": 1, "name": "StudioScene"},
 		{"indent": 2, "name": "Cat"},
 	]
 	for item in tree_items:

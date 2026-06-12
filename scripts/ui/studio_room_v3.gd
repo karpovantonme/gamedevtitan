@@ -68,8 +68,7 @@ var _left_scroll: ScrollContainer
 var _left_box: VBoxContainer
 var _center_panel: PanelContainer
 var _right_box: VBoxContainer
-# Legacy StudioRoom or rebuilt StudioScene — whichever StudioRoomFactory picks.
-var _embedded_room: Control
+var _embedded_room: StudioScene
 
 # Per-employee card refs — used to refresh without a full rebuild.
 # emp_id -> Dictionary { card, mood_bar, stress_bar, stress_label, sick_pill, stats_line }
@@ -213,7 +212,7 @@ func _build_layout() -> void:
 	_center_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_center_panel.clip_contents = true
 	body_hbox.add_child(_center_panel)
-	_embedded_room = StudioRoomFactory.make_room()
+	_embedded_room = StudioScene.new()
 	_embedded_room.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_embedded_room.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	# Embedded room emits its own employee_clicked — propagate upward.

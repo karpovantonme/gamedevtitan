@@ -71,17 +71,25 @@ func _frame_room_dump() -> void:
 		for c in n.get_children():
 			stack.append(c)
 		if n.get_class() == "Control" or n is Control:
-			if String(n.get_script().resource_path if n.get_script() != null else "").contains("studio_room"):
+			var script_path: String = String(n.get_script().resource_path if n.get_script() != null else "")
+			if script_path.contains("studio_scene/studio_scene"):
 				rooms.append(n)
 	print("[P39 dump] tree.paused=%s team=%d" % [str(get_tree().paused), GameState.team.size()])
 	for room in rooms:
 		print("[P39 dump] room=%s global=%s size=%s" % [room.name, str((room as Control).global_position), str((room as Control).size)])
-		if "_avatars" in room:
-			var avs: Dictionary = room.get("_avatars")
-			for k in avs.keys():
-				var av: Control = avs[k]
-				print("[P39 dump]   avatar %s pos=%s mod.a=%.2f scale=%s tile=%s" % [
-					k, str(av.position), av.modulate.a, str(av.scale), str(av.get_meta("tile"))])
+		# Registry scene: dump every RoomObject — this IS the room inventory,
+		# nothing draws outside it (the old _avatars dict died with the legacy room).
+		if "_registry" in room:
+			var registry: RoomRegistry = room.get("_registry")
+			if registry != null:
+				for obj in registry.all_objects():
+					var extra: String = ""
+					if obj.type == "person":
+						extra = " emp=%s reveal=%.2f pose=%s" % [
+							obj.employee_id, float(obj.anim.get("reveal", -1.0)),
+							String(obj.anim.get("pose", "?"))]
+					print("[P39 dump]   %s/%s tile=%s band=%d%s" % [
+						obj.type, obj.slot, str(obj.tile), obj.band, extra])
 		for c in (room as Node).get_children():
 			if c is Control:
 				var ctrl := c as Control

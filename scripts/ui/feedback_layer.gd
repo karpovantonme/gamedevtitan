@@ -8,7 +8,7 @@ extends CanvasLayer
 #   - pulse chip + floating delta (live in phase_0_ui._pulse_chip + _spawn_floating_delta)
 #   - money/rep/hype/fan signal handlers (already in phase_0_ui)
 #   - unlock_acquired toast (already in phase_0_ui._on_unlock_acquired)
-#   - release sparkle (already in studio_room._play_release_celebration)
+#   - release sparkle (release celebration beat in the studio scene)
 #   - audio (already in audio.gd)
 #   - onboarding toasts (already in phase_0_ui)
 #

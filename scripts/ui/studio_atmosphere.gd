@@ -50,7 +50,7 @@ var _has_logged_missing: Dictionary = {}
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	# Anchors are set by the mounting code (studio_room._ready). We just make
+	# Anchors are set by the mounting code (StudioScene). We just make
 	# sure resize triggers a redraw — radial light + vignette depend on size.
 	resized.connect(queue_redraw)
 	_load_spec()

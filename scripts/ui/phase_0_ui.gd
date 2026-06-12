@@ -2283,9 +2283,9 @@ var _theme_main: Theme
 var _theme_prologue: Theme
 var _studio_panel: VBoxContainer
 var _studio_panel_card: PanelContainer
-# StudioRoom (legacy) or StudioScene (registry rebuild) — see StudioRoomFactory.
-# Untyped: both classes implement the same two-signal/two-method contract.
-var _studio_room: Control
+# The registry studio scene (scripts/ui/studio_scene/). The legacy StudioRoom
+# and its factory switch were removed after formal acceptance on 2026-06-12.
+var _studio_room: StudioScene
 
 
 func _build_layout() -> void:
@@ -2405,7 +2405,7 @@ func _build_layout() -> void:
 	_studio_panel_card.clip_contents = true
 	_studio_panel.clip_contents = true
 	_center_column.add_child(_studio_panel_card)
-	_studio_room = StudioRoomFactory.make_room()
+	_studio_room = StudioScene.new()
 	_studio_room.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_studio_room.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_studio_room.employee_clicked.connect(_on_studio_employee_clicked)

@@ -6,7 +6,6 @@ extends Node
 #   -- --sim                    — реалистичный прогон одной партии (sim/headless_run.gd).
 #   -- --sweep                  — прогон балансной матрицы по seed'ам (sim/balance_sweep.gd).
 #   -- --p8-smoke               — UI-режим + инжекции эндгейма/финала (test_p8_ui_smoke.gd).
-#   -- --p7s4a-hover-smoke      — hover-сигналы на аватарах, плакате, полке (test_p7s4a_hover_smoke.gd).
 #   -- --p8s1-save-load         — save/load roundtrip (tests/test_p8s1_save_load.gd).
 #   -- --snapshot [delay] [path]
 #                               — Проход 2 / Этап 0. Через `delay` секунд после старта
@@ -18,16 +17,14 @@ extends Node
 #   -- --era 8bit | 16bit       — Проход 3 / Этап 3: dev-инжектор смены эпохи.
 #                                  После dev_skip_to_main_ui сдвигает TimeManager.current_week
 #                                  до начала era_8bit (1985 → week=416) или era_16bit (1992 →
-#                                  week=780) и эмитит tick — StudioRoom детектит смену
-#                                  через _start_era_furniture_crossfade и рисует
-#                                  соответствующий натюрморт. Используется только PO для
+#                                  week=780), эмитит tick + year_changed — StudioScene
+#                                  кросс-фейдит рендереры эпох. Используется только PO для
 #                                  снимков облика 8-бит / 16-бит, не идёт в release-билд.
 #   -- --p13a1-content-smoke    — Проход 13 / A1: smoke AntigravityContent singleton.
 #   -- --p13a2-content-smoke    — Проход 13 / A2: интеграция world events / competitor
 #                                  releases journal / critic quotes из AntigravityContent.
 #   -- --p13-mediatrends-smoke  — Проход 13 / MediaTrends: smoke MediaMultipliers + FeedbackLayer.
 #                                  Headless-only. Статистика + тестовые выборки API.
-#   -- --p16b-test              — Проход 16 / B: smoke 4 тем эпох (8-bit/16-bit/Win98/Diablo).
 #   -- --p20s2-test             — Проход 20.2 / S2: smoke авто-смены темы эпохи (year_changed + set_theme_for_era).
 #   -- --p16d-glitch [era]      — Проход 16 / D: smoke эпохальных glitch-эффектов.
 #   -- --p17b-browser           — Проход 17 / B: UI-снимок Games Browser (1000+ карточек),
@@ -149,11 +146,6 @@ func _ready() -> void:
 		# load, проверить восстановление полей (см. tests/test_p8s1_save_load.gd).
 		_run_node("res://tests/test_p8s1_save_load.gd")
 		return
-	if "--p7s4a-hover-smoke" in user_args:
-		# Проход 7 / Этап 4a — hover-сигналы на аватарах, плакате, миниатюрах полки.
-		_start_ui()
-		_run_node("res://tests/test_p7s4a_hover_smoke.gd")
-		return
 	if "--p7s1-cover" in user_args:
 		# Проход 7 / Этап 1 — grid процедурных обложек 4×3 для era_dawn/8bit/16bit.
 		# Snapshot /tmp/p7s1-cover.png. См. tests/test_p7s1_cover.gd.
@@ -193,11 +185,6 @@ func _ready() -> void:
 		# Headless-only. Проверяет cult_combinations.json, critic_genre_affinity.json,
 		# send_promo_copy, get_modifier_for_genre, _check_cult_resonance, cult_followers.
 		_run_node("res://tests/test_p15a.gd")
-		return
-	if "--p16b-test" in user_args:
-		# Проход 16 / B — smoke-тест 4 тем эпох (8-bit Famicom, 16-bit Bullfrog,
-		# Win98 chrome, Diablo dark). Headless-only. Не требует UI.
-		_run_node("res://tests/test_p16b_era_themes.gd")
 		return
 	if "--p20s2-test" in user_args:
 		# Проход 20.2 / S2 — smoke-тест авто-смены темы эпохи:

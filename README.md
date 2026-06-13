@@ -14,8 +14,11 @@ Run a studio from a garage to a legend across five decades of gaming, from the 1
 
 </div>
 
-> **Screenshot placeholder.** Drop a gameplay screenshot or a short GIF at `docs/screenshot.png` and it will render here.
-> <!-- ![GameDevTitan studio](docs/screenshot.png) -->
+<div align="center">
+
+![GameDevTitan studio room](docs/screenshot.png)
+
+</div>
 
 ## What it is
 

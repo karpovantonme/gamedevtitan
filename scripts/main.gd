@@ -273,7 +273,7 @@ func _ready() -> void:
 		var t_p17b_snap: SceneTreeTimer = get_tree().create_timer(3.5)
 		t_p17b_snap.timeout.connect(func():
 			var img: Image = get_viewport().get_texture().get_image()
-			var snap_path: String = "/Users/antonkarpov/Vaults/MEDIATiger/GameDev/studio/p17b-games-browser.png"
+			var snap_path: String = "user://studio/p17b-games-browser.png"
 			img.save_png(snap_path)
 			print("[P17B] browser snapshot → ", snap_path))
 		return
@@ -309,7 +309,7 @@ func _ready() -> void:
 		var t_snap_p17c: SceneTreeTimer = get_tree().create_timer(3.0)
 		t_snap_p17c.timeout.connect(func():
 			var img: Image = get_viewport().get_texture().get_image()
-			var snap_path: String = "/Users/antonkarpov/Vaults/MEDIATiger/GameDev/studio/p17c-editions.png"
+			var snap_path: String = "user://studio/p17c-editions.png"
 			img.save_png(snap_path)
 			print("[P17C] editions snapshot → ", snap_path))
 		return
@@ -339,7 +339,7 @@ func _ready() -> void:
 					(child as MainMenu)._on_settings_pressed()
 					break)
 		# После settings открыт — snapshot через 1.5с.
-		var snap_path: String = "/Users/antonkarpov/Vaults/MEDIATiger/GameDev/studio/p8s3-settings.png"
+		var snap_path: String = "user://studio/p8s3-settings.png"
 		var t_snap: SceneTreeTimer = get_tree().create_timer(1.5)
 		t_snap.timeout.connect(func():
 			var img := get_viewport().get_texture().get_image()
@@ -375,7 +375,7 @@ func _ready() -> void:
 		var t_hw_snap: SceneTreeTimer = get_tree().create_timer(3.5)
 		t_hw_snap.timeout.connect(func():
 			var img: Image = get_viewport().get_texture().get_image()
-			var snap_path_hw: String = "/Users/antonkarpov/Vaults/MEDIATiger/GameDev/studio/p18a-hardware-lab.png"
+			var snap_path_hw: String = "user://studio/p18a-hardware-lab.png"
 			img.save_png(snap_path_hw)
 			print("[P18A] hardware-lab snapshot → ", snap_path_hw))
 		return
@@ -430,7 +430,7 @@ func _ready() -> void:
 		var t_snap: SceneTreeTimer = get_tree().create_timer(5.0)
 		t_snap.timeout.connect(func():
 			var img: Image = get_viewport().get_texture().get_image()
-			var snap_path: String = "/Users/antonkarpov/Vaults/MEDIATiger/GameDev/studio/p18c-cinematic-review.png"
+			var snap_path: String = "user://studio/p18c-cinematic-review.png"
 			img.save_png(snap_path)
 			print("[P18C] cinematic snapshot → ", snap_path)
 			get_tree().quit())
@@ -461,7 +461,7 @@ func _ready() -> void:
 			GameState.studio_name = studio_name
 			var pn: Node = prologue_p18b
 			# Snapshot перед переходом.
-			var snap_path_p18b: String = "/Users/antonkarpov/Vaults/MEDIATiger/GameDev/studio/p18b-prologue-final.png"
+			var snap_path_p18b: String = "user://studio/p18b-prologue-final.png"
 			var img_p18b: Image = get_viewport().get_texture().get_image()
 			img_p18b.save_png(snap_path_p18b)
 			print("[P18B] prologue snapshot → ", snap_path_p18b)
@@ -471,7 +471,7 @@ func _ready() -> void:
 		var t_snap1: SceneTreeTimer = get_tree().create_timer(1.5)
 		t_snap1.timeout.connect(func():
 			var img: Image = get_viewport().get_texture().get_image()
-			img.save_png("/Users/antonkarpov/Vaults/MEDIATiger/GameDev/studio/p18b-prologue-stage1.png")
+			img.save_png("user://studio/p18b-prologue-stage1.png")
 			print("[P18B] stage1 snapshot saved"))
 		return
 
@@ -513,7 +513,7 @@ func _ready() -> void:
 		var t_a5_snap: SceneTreeTimer = get_tree().create_timer(5.0)
 		t_a5_snap.timeout.connect(func():
 			var img_a5: Image = get_viewport().get_texture().get_image()
-			var snap_a5: String = "/Users/antonkarpov/Vaults/MEDIATiger/GameDev/studio/p20-a5-fullscreen-review.png"
+			var snap_a5: String = "user://studio/p20-a5-fullscreen-review.png"
 			img_a5.save_png(snap_a5)
 			print("[P20A5] fullscreen-review snapshot → ", snap_a5)
 			get_tree().quit())
@@ -815,7 +815,7 @@ func _inject_feedback_burst() -> void:
 		GameState.morale_changed.emit(emp_low, -5.0, "feedback_burst_low")
 
 	# Snapshot через 1с.
-	var snap_path: String = "/Users/antonkarpov/Vaults/MEDIATiger/GameDev/studio/p9s3-feedback-burst.png"
+	var snap_path: String = "user://studio/p9s3-feedback-burst.png"
 	var t_snap: SceneTreeTimer = get_tree().create_timer(1.0)
 	t_snap.timeout.connect(func():
 		var img: Image = get_viewport().get_texture().get_image()

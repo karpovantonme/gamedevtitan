@@ -3,7 +3,7 @@ import random
 import math
 from PIL import Image, ImageDraw, ImageFont
 
-output_dir = "/Users/antonkarpov/Vaults/MEDIATiger/GameDevTitan/assets/generated/covers"
+output_dir = "assets/generated/covers"
 os.makedirs(output_dir, exist_ok=True)
 
 # Colors

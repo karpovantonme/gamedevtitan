@@ -2,7 +2,7 @@ import os
 from PIL import Image, ImageDraw
 
 # Base Directory
-base_dir = "/Users/antonkarpov/Vaults/MEDIATiger/GameDevTitan/assets/generated/evolution"
+base_dir = "assets/generated/evolution"
 os.makedirs(os.path.join(base_dir, "chips"), exist_ok=True)
 os.makedirs(os.path.join(base_dir, "shelf"), exist_ok=True)
 

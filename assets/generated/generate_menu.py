@@ -2,7 +2,7 @@ import os
 from PIL import Image, ImageDraw
 
 # Ensure target folder exists
-output_dir = "/Users/antonkarpov/Vaults/MEDIATiger/GameDevTitan/assets/generated/menu"
+output_dir = "assets/generated/menu"
 os.makedirs(output_dir, exist_ok=True)
 
 # Color Palette (2D-2026 Professional Edition)

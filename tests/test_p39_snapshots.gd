@@ -17,7 +17,7 @@ extends Node
 
 const FinaleStateConst = preload("res://scripts/finale/finale_state.gd")
 
-const OUT_DIR: String = "/Users/antonkarpov/Vaults/MEDIATiger/GameDev/screens/p39"
+const OUT_DIR: String = "user://screens/p39"
 
 
 func _ready() -> void:

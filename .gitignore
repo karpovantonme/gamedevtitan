@@ -30,3 +30,8 @@ assets/_originals_before_rembg/
 # Raw cover generations (workflow material, finals live in assets/generated/covers/)
 assets/generated/covers_v2/
 .claude/worktrees/
+
+# Internal dev screenshots (not part of the public repo)
+studio/
+# Local Claude Code config
+.claude/

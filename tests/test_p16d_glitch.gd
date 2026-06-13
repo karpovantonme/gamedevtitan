@@ -163,7 +163,7 @@ func _run_graphical(era_alias: String) -> void:
 		# Снимок через 2 секунды.
 		var t_snap: SceneTreeTimer = get_tree().create_timer(2.0)
 		t_snap.timeout.connect(func():
-			var snap_path: String = "/Users/antonkarpov/Vaults/MEDIATiger/GameDev/studio/p16d-glitch-%s.png" % era_alias
+			var snap_path: String = "user://studio/p16d-glitch-%s.png" % era_alias
 			var img := get_viewport().get_texture().get_image()
 			img.save_png(snap_path)
 			print("[test_p16d_glitch] Снимок → ", snap_path)

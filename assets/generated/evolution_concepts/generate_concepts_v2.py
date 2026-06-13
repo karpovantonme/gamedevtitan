@@ -3,7 +3,7 @@ import sys
 from PIL import Image, ImageDraw, ImageFont
 
 # Define output folder
-OUTPUT_DIR = "/Users/antonkarpov/Vaults/MEDIATiger/GameDevTitan/assets/generated/evolution_concepts"
+OUTPUT_DIR = "assets/generated/evolution_concepts"
 os.makedirs(OUTPUT_DIR, exist_ok=True)
 
 # ----------------- CONSTANT COLOR SCHEMES & ASSETS -----------------

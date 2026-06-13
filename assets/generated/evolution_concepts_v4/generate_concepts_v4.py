@@ -3,7 +3,7 @@ import random
 from PIL import Image, ImageDraw, ImageFont
 
 # Define output folder
-OUTPUT_DIR = "/Users/antonkarpov/Vaults/MEDIATiger/GameDevTitan/assets/generated/evolution_concepts_v4"
+OUTPUT_DIR = "assets/generated/evolution_concepts_v4"
 os.makedirs(OUTPUT_DIR, exist_ok=True)
 
 # ----------------- GLOBAL CONSTANTS & PALETTES -----------------

@@ -3,7 +3,7 @@ import random
 from PIL import Image, ImageDraw, ImageFont
 
 # Base Directory
-base_dir = "/Users/antonkarpov/Vaults/MEDIATiger/GameDevTitan/assets/generated/evolution"
+base_dir = "assets/generated/evolution"
 os.makedirs(os.path.join(base_dir, "texture"), exist_ok=True)
 os.makedirs(os.path.join(base_dir, "era_dots"), exist_ok=True)
 os.makedirs(os.path.join(base_dir, "era_titles"), exist_ok=True)

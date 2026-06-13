@@ -17,8 +17,8 @@ extends Node
 # Etalons are loaded with Image.load_from_file from the vault (absolute
 # paths) — deliberately outside the .import pipeline.
 
-const OUT_DIR: String = "/Users/antonkarpov/Vaults/MEDIATiger/GameDev/screens/room-rebuild/"
-const ETALON_DIR: String = "/Users/antonkarpov/Vaults/MEDIATiger/GameDev/concepts-pack-3/"
+const OUT_DIR: String = "user://screens/room-rebuild/"
+const ETALON_DIR: String = "user://concepts-pack-3/"
 
 const ETALON_FOR_KEY: Dictionary = {
 	"dawn": "artdir-2026-05-29-studio-room-zarya-v2.png",

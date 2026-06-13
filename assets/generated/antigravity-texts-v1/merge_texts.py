@@ -2,7 +2,7 @@ import os
 import json
 import re
 
-BASE_DIR = "/Users/antonkarpov/Vaults/MEDIATiger/GameDevTitan/assets/generated/antigravity-texts-v1"
+BASE_DIR = "assets/generated/antigravity-texts-v1"
 RAW_DIR = os.path.join(BASE_DIR, "raw")
 os.makedirs(RAW_DIR, exist_ok=True)
 
